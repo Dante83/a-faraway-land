@@ -1,0 +1,49 @@
+{
+  "id": "buoyancy",
+  "group": "world",
+  "order": 15,
+  "title": "Auftrieb",
+  "blurb": "Bring ein Objekt zum Schwimmen: eine Box, gegen die das Wasser drückt, eine Dichte und einen Rumpf, der das Meer draußen hält.",
+  "blocks": [
+    {"t": "p", "text": "Ein schwimmfähiges Objekt wippt auf dem Wasser der laufenden Welt, reitet die Wellen und legt sich bei einer Böe schief. Um eins zu machen, öffne das Fenster **Import konfigurieren** des Objekts, geh zu **Importoptionen** und hake **Ist schwimmfähig** an. Ein Reiter **Auftrieb** erscheint. Beim ersten Anhaken wird die Box aus dem Modell bemessen. Abhaken behält die Box, sodass erneutes Anhaken deine Arbeit nicht verliert."},
+    {"t": "warn", "text": "Das Editor-Fenster hat kein lebendes Wasser, auf dem Objekte schwimmen könnten, also wippt beim Bearbeiten nichts. Beurteile es in der Vorschau des Reiters Auftrieb und in der fertigen Welt."},
+    {"t": "h", "text": "Der Reiter, im Überblick"},
+    {"t": "fig", "id": "buoyancy-tab-map", "caption": "Der Reiter Auftrieb. Die große Vorschau zeigt dein Objekt in seiner Box, mit der Wasserlinie darauf.", "labels": {"alt": "Der Reiter Auftrieb: ein Boot in einer gestrichelten Box auf einer Wasserlinie, rechts die Abschnitte Box-Collider, Dichte, Wassermaske und Vorschau", "preview": "dein Objekt, in seiner Box", "waterline": "Wasserlinie · 0,30 m tief", "box": "Box-Collider", "density": "Dichte", "floats": "Schwimmt ~49 % unter Wasser", "mask": "Wassermaske", "wind": "Vorschau"}},
+    {"t": "h", "text": "Die Box"},
+    {"t": "p", "text": "Das Wasser drückt nicht auf die feine Form deines Modells. Es drückt auf eine **Box**, und diese Box ist es, die schwimmt. Deshalb ist die Box das Wichtigste im Reiter. Die Schieberegler **Breite**, **Höhe** und **Tiefe** bemessen sie in Metern, und so auch Ziehen in der Vorschau: zieh an einer ▢-Ecke oder einer ●-Fläche, um sie zu strecken, und zieh auf leeren Raum, um die Ansicht zu drehen."},
+    {"t": "fig", "id": "buoyancy-box", "caption": "Die Box sitzt im Wasser, bis ihr Gewicht getragen wird. Wie tief sie einsinkt, ergibt sich aus Höhe mal Dichte, geteilt durch die Dichte des Meeres.", "labels": {"alt": "Ein Boot in einer gestrichelten Box, die auf einer Wasserlinie schwimmt, mit einer Dichte-Linie, die Materialien von Kork bis Stahl gegen die Dichte des Meerwassers zeigt", "sea": "Meer", "box": "der Box-Collider", "height": "Höhe 1,0 m", "draft": "Tiefgang 0,29 m", "rule": "Tiefgang = Höhe × Dichte ÷ 1,025", "seaD": "Meer 1,025", "cork": "Kork", "hull": "Hülle", "pine": "Kiefer", "oak": "Eiche", "ice": "Eis", "sinks": "Schwerer sinkt →", "floats": "Leichter schwimmt höher"}},
+    {"t": "tip", "text": "Passe die Box an den Teil des Objekts an, der wirklich schwimmt: den Rumpf, nicht den Mast oder die Flagge. Eine hohe Box mit derselben Dichte sinkt tiefer, denn sie ist ein größeres Ding, das getragen werden muss."},
+    {"t": "h", "text": "Dichte"},
+    {"t": "p", "text": "Die Dichte ist, wie schwer die Box für ihre Größe ist, in Kilogramm pro Liter. Meerwasser hat **1,025**. Alles Leichtere schwimmt, und **wie viel davon unter Wasser liegt**, ergibt sich einfach aus seiner Dichte geteilt durch die des Meeres: Eine Kiefernbox (0,50) schwimmt etwa halb untergetaucht. Alles Schwerere sinkt, und der Reiter sagt es rot: **Sinkt, schwerer als Wasser**."},
+    { "t": "table", "head": ["Voreinstellung", "Dichte", "Wie"], "rows": [
+      ["**Kork**", "0,24", "eine Boje; schwimmt hoch und wippt stark"],
+      ["**Hülle**", "0,30", "ein Boot: eine Hülle besteht meist aus Luft"],
+      ["**Kiefer**", "0,50", "ein Floß, eine Kiste, ein Beiboot; das ist der Standard"],
+      ["**Eiche**", "0,75", "schweres Holz; liegt tief"],
+      ["**Eis**", "0,92", "ein Eisberg, mit dem größten Teil verborgen"],
+      ["**Stahl**", "7,8", "ein Klumpen, der sinkt; er ist da, um dir zu zeigen, wie Sinkt aussieht"]
+    ] },
+    {"t": "p", "text": "Klick eine Voreinstellung an, oder nutze den Schieberegler **Dichte** (0,05 bis 1,5) für alles dazwischen. Die Zeile unten in der Vorschau zeigt **Wasserlinie · N m tief**, also wie weit die Box untergeht."},
+    {"t": "h", "text": "Wassermaske: kein Meer im Boot"},
+    {"t": "p", "text": "Ein Rumpf ist oben offen, also läuft ohne Hilfe das Meer direkt hindurch, und jedes Boot wäre bis zur Wasserlinie vollgelaufen. Die **Wassermaske** verbirgt das Meer im Rumpf. Die Maske fährt mit, wippt und neigt sich mit dem Boot."},
+    {"t": "fig", "id": "water-mask", "caption": "Ohne Maske zeigt sich das Meer durch den Rumpf. Mit einer Maske ist das Wasser innerhalb des Umrisses verborgen, von unten nach oben.", "labels": {"alt": "Ein Rumpf, dessen Inneres links vom Meer gefüllt ist, und derselbe Rumpf rechts, in dem das Meer durch eine rosa Maske verborgen ist", "without": "Keine Maske", "with": "Mit Maske", "mask": "der rosa Streifen ist die Maske", "flooded": "ein überflutetes Boot"}},
+    { "t": "list", "items": [
+      "**Keine** ist der Standard. Eine geschlossene Kiste hat nichts drinnen, was man sehen müsste, und eine Maske kostet ein wenig.",
+      "**Auto** schneidet den Rumpf dort, wo das Wasser ihn trifft, und verbirgt das Meer innerhalb dieses Umrisses. **Rand** (0 bis 1 m) hält die Maske ein Stück innerhalb des Rumpfs, sodass sie nie offenes Wasser neben dem Boot verbirgt.",
+      "**Mesh** nutzt einen Teil deines Modells, den du dafür gebaut hast: etwa eine Box, die eine Kajüte oder ein Vordeck füllt. Benenne ihn in deinem Modellierungswerkzeug, importiere neu und wähle ihn aus der Liste. Dieser Teil wird nie gezeichnet. Das Wasser innerhalb seines Umrisses wird verborgen, von seinem tiefsten Punkt nach oben."
+    ] },
+    {"t": "p", "text": "Die rosa Form in der Vorschau ist die Maske (in der Meeresansicht wieder ausgeblendet). Sie sitzt absichtlich am Boden des Bootes: Das Meer wird darüber verborgen, also bleiben auch die Wellentäler verborgen."},
+    {"t": "tip", "text": "Die Maske ist an den Rändern etwas verschwommen, etwa einen halben Meter. Wenn ein schmaler Streifen Meer an der Innenseite des Rumpfs zu sehen ist, senke den **Rand**. Verschwindet offenes Wasser direkt neben dem Boot, erhöhe ihn."},
+    {"t": "h", "text": "Meeresansicht: die Maske prüfen"},
+    {"t": "p", "text": "Die Vorschau zeigt normalerweise alles als durchsichtige Geister, was super ist, um eine Box zu bemessen, und nutzlos, um eine Maske zu beurteilen. Drück **Meeresansicht** (im Abschnitt Vorschau), und das Bild wechselt zu dem, was die Welt zeigen wird: Der Rumpf wird voll, das Meer wird eine feste, gitterförmige Fläche, und die Box, ihre Griffe und der rosa Streifen treten beiseite. Zieh, um die Ansicht zu kreisen, und schau in das Boot hinunter."},
+    { "t": "list", "items": [
+      "**Maske an:** Meer rundum außen, und ein trockener Rumpfboden innen.",
+      "**Maske: Keine:** Das Meer füllt den Rumpf bis knapp unter die Wasserlinie.",
+      "Ein dünner Meeresring zwischen Maske und Rumpfwand ist der **Rand** in Aktion. Wirkt er zu breit, senke den Rand; wenn Meer über die Haut des Rumpfs drückt, erhöhe ihn."
+    ] },
+    {"t": "p", "text": "Drück **Zurück zur Box**, um wieder zu bearbeiten. Die Griffe sind in der Meeresansicht ausgeschaltet, damit du nicht versehentlich einen erwischst. **Vorschau mit Wind** funktioniert auch in der Meeresansicht, damit du zusehen kannst, wie die Maske über die Wellen reitet."},
+    {"t": "h", "text": "Vorschau mit Wind"},
+    {"t": "p", "text": "Drück **Vorschau mit Wind**, und die Box reitet in der Vorschau auf einem kleinen Ersatzmeer, wobei der Schieberegler **Wind** (0 bis 20 m/s) bestimmt, wie rau es ist. Es ist nur eine Vorschau, um das Wippen zu beurteilen, und setzt nicht den Wind deiner Welt. Das Meer der fertigen Welt ist das, worauf ein platziertes Objekt wirklich reitet."},
+    {"t": "banter", "text": "Ein Boot, das sinkt, ist kein gescheitertes Boot. Es ist ein sehr langsames U-Boot."}
+  ]
+}

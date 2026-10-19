@@ -1,0 +1,105 @@
+{
+  "id": "tex",
+  "group": "surface",
+  "order": 10,
+  "title": "Texture e materiali",
+  "blurb": "Erba, roccia, fango, neve. Un materiale è un insieme di mappe immagine; un livello di texture decide dove sul terreno quel materiale si vede.",
+  "blocks": [
+    { "t": "h", "text": "Materiali e livelli di texture" },
+    { "t": "p", "text": "Due idee, e conviene tenerle separate. Un **materiale** è l'aspetto di una superficie: un insieme di immagini (colore, rilievi, lucentezza) più qualche impostazione. Un **livello di texture** è un luogo: una mappa di copertura dipinta che dice dove sul terreno si vede un materiale. I materiali vivono nella libreria. I livelli si limitano a puntare a uno di essi." },
+    { "t": "p", "text": "Se suona astratto: un materiale è un barattolo di vernice, e un livello è uno stencil. Puoi avere cento stencil per un solo barattolo. Non puoi avere uno stencil che sia anche un barattolo, e l'editor non ti lascerà nemmeno provarci." },
+    { "t": "h", "text": "Livelli di texture" },
+    { "t": "p", "text": "Nel pannello di destra, il gruppo **Texture** contiene i tuoi livelli di texture. Un nuovo progetto ne inizia con tre: **Roccia** sui pendii ripidi, **Terra** sul terreno basso e **Erba** come pavimento di base ovunque altrove. I primi due sono mascherati, quindi compaiono solo dove la maschera li lascia passare. Vedi il capitolo Maschere del terreno." },
+    { "t": "list", "items": [
+      "**Doppio clic** su un livello di texture per scegliere il suo materiale dalla libreria.",
+      "I livelli si sovrappongono dal basso verso l'alto, quindi un livello più in alto nell'elenco dipinge sopra quelli sottostanti.",
+      "Dai a un livello una **maschera** e il materiale compare solo dove la maschera è rossa.",
+      "L'**opacità** di un livello regola quanto forte si vede il suo materiale sopra ciò che sta sotto."
+    ] },
+    { "t": "fig", "id": "layer-stack", "caption": "I livelli più alti vincono. Il livello di base si vede dove nulla sopra di esso è stato dipinto.", "labels": {"alt": "Livelli di texture impilati", "top": "Neve", "topMode": "maschera: zone alte", "mid": "Roccia", "midMode": "maschera: pendii ripidi", "base": "Erba", "baseMode": "livello di base", "order": "dipinto per ultimo", "first": "dipinto per primo", "note": "Ogni livello è un materiale + una mappa di copertura."} },
+    { "t": "h", "text": "Come funziona qui il blending" },
+    { "t": "p", "text": "Se vieni da un programma di grafica, dimentica la trasparenza. Qui nulla è un'immagine trasparente posta sopra un'altra immagine. Invece, ogni punto del terreno conserva una breve ricetta: «tanta erba, tanta terra, un pizzico di roccia». I livelli non mescolano i pixel. Decidono la ricetta." },
+    { "t": "list", "items": [
+      "**Dall'alto in basso.** Il livello più in alto prende la sua quota di ogni punto (quanto hai dipinto, per la sua opacità, per la sua maschera). Ciò che resta scende al livello sotto, e così via. Il livello di base è il pavimento: prende tutto ciò che rimane.",
+      "**Un livello completamente dipinto nasconde tutto ciò che sta sotto.** Non resta nulla da far passare. I punti dipinti a metà si dividono.",
+      "**Stesso materiale, stesso contenitore.** Due livelli che usano lo stesso materiale sommano semplicemente le loro quote.",
+      "**Si mescolano i materiali, non le immagini.** Il terreno viene disegnato con l'insieme completo di mappe di ciascun materiale (colore, rilievi, lucentezza) e i risultati vengono mescolati secondo la ricetta. Metà roccia e metà erba è una vera superficie intermedia che si illumina correttamente, non un fantasma di roccia sopra l'erba.",
+      "**Nessuna modalità di fusione per le texture.** Moltiplica, schermo e simili non esistono per i livelli di texture. Solo i livelli del terreno hanno le modalità di fusione.",
+      "**Otto alla volta.** Un progetto può contenere tutti i materiali che vuoi, ma in un singolo punto possono incontrarsi fino a otto. Se più di otto ci provano, i più deboli escono. Nessuno se ne accorgerà mai."
+    ] },
+    { "t": "h", "text": "Fusione per altezza" },
+    { "t": "p", "text": "Un semplice miscuglio di due materiali sembra una sbavatura. Quando un materiale ha una mappa di spostamento, i punti in cui due materiali si incontrano vengono decisi dalle loro altezze: i sassi spuntano attraverso la terra, e la terra si deposita nelle fessure tra di essi. È l'impostazione **Fusione per altezza**, automaticamente attiva per ogni materiale che ha una mappa dell'altezza. Impostala a 0 su un materiale per riavere il normale miscuglio liscio." },
+    { "t": "tip", "text": "L'opacità su un livello di texture significa occupare meno del punto, quindi un livello al 50% lascia metà del punto a ciò che sta sotto. Il risultato è un miscuglio dei due materiali, non una copia sbiadita di uno solo." },
+    { "t": "h", "text": "La libreria dei materiali" },
+    { "t": "p", "text": "Ci sono tre modi per entrarvi:" },
+    { "t": "list", "items": [
+      "**Doppio clic su un livello di texture.** La libreria si apre con quel livello come destinazione. Seleziona un materiale e premi **Assegna a livello**, oppure fai doppio clic sulla scheda.",
+      "**File ▸ Importa ▸ Importa texture…** apre la stessa libreria senza destinazione. Qui fai doppio clic su una scheda per modificarla, oppure premi **Nuovo** per aggiungere un materiale.",
+      "Il riquadro **…** alla fine di una striscia di materiali, nelle opzioni del pennello di pittura o nel Materiale superficie dello strumento strada, apre la libreria anche lui."
+    ] },
+    { "t": "p", "text": "A sinistra ci sono le tue **cartelle**. Premi **Cartella** per aggiungerne una, fai doppio clic su una per rinominarla, e usa la sua ✕ per eliminarla. **Tutti i materiali** mostra tutto. La casella di ricerca cerca in tutte le cartelle insieme. Al centro ci sono le schede dei materiali, ciascuna con la sua scala di ripetizione e l'indicazione se ha una mappa dell'altezza. A destra c'è una sfera di anteprima che puoi trascinare per ruotarla e far scorrere per zoomare, con **Modifica materiale…** ed **Elimina materiale…** sotto." },
+    { "t": "warn", "text": "Eliminare un materiale rinumera ogni materiale che viene dopo, e quei numeri sono scritti nel terreno dipinto stesso. Quindi eliminare riscrive i dati dei materiali dell'intero mondo, il che può richiedere un po' di tempo, e l'editor attende che finisca. È l'unico pulsante di questa finestra che riorganizza l'intero mondo, quindi chiede prima una conferma. Trattalo con garbo, e fallo di proposito." },
+    { "t": "h", "text": "Creare un nuovo materiale" },
+    { "t": "p", "text": "Premi **Nuovo** nella libreria. Dai al materiale un **Nome** (non potrà essere cambiato in seguito), poi clicca su uno slot qui sotto per scegliere un file immagine. È richiesta solo la mappa del colore. Tutto ciò che lasci vuoto riceve un valore neutro predefinito sensato." },
+    { "t": "table", "head": ["Slot", "Cosa contiene"], "rows": [
+      ["**Albedo**", "Il colore di base. **Obbligatorio.** Letto come sRGB."],
+      ["**Normale**", "Piccoli rilievi e avvallamenti, come mappa in spazio tangente. Lineare."],
+      ["**ORM impacchettato**", "Occlusione ambientale, rugosità e metallicità impacchettate nei canali rosso, verde e blu di un'unica immagine. Lineare."],
+      ["**Spostamento**", "Una mappa dell'altezza: quanto in alto si trova ogni punto della superficie. Lineare. È ciò che fa sembrare i ciottoli dei ciottoli."],
+      ["**Emissivo**", "Bagliore. sRGB. Il nero non brilla affatto, e i colori chiari brillano con il proprio colore, di notte o di giorno, all'ombra o no. **Bagliore** imposta quanto è luminoso, in nit: vuoto significa 100, lo schermo di un telefono qualche centinaio, la lava incandescente qualche migliaio. Alla luce del giorno un bagliore debole è facile da non notare, come accadrebbe nella realtà."]
+    ] },
+    { "t": "p", "text": "L'anteprima della sfera e le piccole caselle **Mappe**, **VRAM stimata** e **Risoluzione** si aggiornano man mano che aggiungi mappe. I puntini sotto di esse mostrano quali mappe ha il materiale." },
+    { "t": "h", "text": "Impostazioni di Normale e ORM" },
+    { "t": "list", "items": [
+      "**GL +Y / DX −Y** si trova sotto lo slot Normale. Il predefinito è GL. Se i tuoi rilievi sembrano capovolti, con colline dove dovrebbero esserci avvallamenti, la tua mappa normale viene da un universo in cui la Y punta nell'altra direzione. Passa a DX.",
+      "I chip **R▸AO, G▸Rugosità, B▸Metallicità** sotto ORM indicano quale canale di colore della tua immagine alimenta ciascuna proprietà. L'ordine standard è già impostato. Clicca un chip per far scorrere il suo canale tra R, G e B se il tuo file li impacchetta in un ordine diverso."
+    ] },
+    { "t": "h", "text": "Le impostazioni in alto" },
+    { "t": "table", "head": ["Impostazione", "Cosa fa"], "rows": [
+      ["**Ripetizione**", "Quanti **metri di terreno copre una copia dell'immagine**. Troppo piccola e il tuo pendio sembrerà un pavimento da bagno. Troppo grande e ogni sassolino avrà la dimensione di una mucca. Il predefinito è 4."],
+      ["**Rilievo**", "Quanto appare profonda la superficie, in metri, quando ha una mappa di spostamento. Il predefinito è 0,15."],
+      ["**Fusione per altezza**", "Quanto la mappa dell'altezza del materiale decide i suoi bordi: ciottoli che emergono dalla terra, malta che sprofonda sotto di essi. Lascia vuoto per **auto**, che è attiva per un materiale con mappa dell'altezza e disattiva per uno senza. Un numero da 0 a 1 la imposta a mano, e 0 forza una dissolvenza incrociata semplice."],
+      ["**Cartella**", "In quale cartella della libreria viene archiviato il materiale."]
+    ] },
+    { "t": "h", "text": "Suono" },
+    { "t": "p", "text": "Sotto le mappe c'è una sezione **Suono**. È collegata al materiale perché il terreno dipinto sa già quale materiale si trova dove, quindi non lo dipingi mai separatamente." },
+    { "t": "list", "items": [
+      "**Suono: acustica della superficie.** Scegli un **Tipo di superficie** (roccia, neve, legno e così via) e gli echi si comporteranno di conseguenza: le superfici morbide come neve e muschio li assorbono, quelle dure li rimandano indietro. Lo stesso tipo decide anche come suona il vento che soffia sul terreno. Spunta le opzioni personalizzate per impostare a mano assorbimento e trasmissione per banda (bassa, media, alta). La **diffusione** può essere derivata automaticamente dalla mappa di spostamento."
+    ] },
+    { "t": "h", "text": "Movimento", "hidden": true },
+    { "t": "p", "text": "I materiali portano anche dei valori di movimento (quanto aderiscono, quanto affonda un piede, le impronte). L'editor per questi è nascosto per ora, finché non sarà pronto un personaggio che li usa.", "hidden": true },
+    { "t": "list", "items": [
+      "**Movimento: sotto i piedi.** Lo stesso tipo di superficie stabilisce anche come si muove un corpo su di essa. Spunta **Movimento personalizzato** per sovrascrivere i valori del tipo. Vedi sotto quali fanno qualcosa."
+    ], "hidden": true },
+    { "t": "p", "text": "Il terreno descrive soltanto il suolo. Il personaggio che vi cammina decide cosa farne dei valori, quindi alcuni cursori sono già attivi oggi e altri aspettano un personaggio che li usi.", "hidden": true },
+    { "t": "table", "head": ["Cursore", "Stato"], "rows": [
+      ["**Presa**, **Attrito di scivolamento**", "Attivo. Modellano il terreno percorribile e quello scivoloso. Un pendio ripido diventa uno scivolone una volta superato l'angolo di presa."],
+      ["**Affondamento del piede**, **Affondamento massimo**", "Attivo. Il terreno morbido è più profondo da attraversare, e una palude ti ferma sul suo fondo."],
+      ["**Trascinamento**", "Attivo per i personaggi che lo applicano. Ti rallenta in proporzione a quanto affondi."],
+      ["**Profondità impronta**, **Recupero impronta**", "Attivo. Le vere impronte vengono premute nel terreno e lentamente si riempiono di nuovo: la neve le conserva per un'ora, l'erba torna su in pochi secondi. Il terreno rigido (recupero 0) non lascia mai impronte. Le impronte compaiono solo dove un personaggio le imprime, e solo vicino a lui."],
+      ["**Etichetta animazione / foley**", "Attivo. Sceglie i suoni dei passi e l'andatura."],
+      ["**Suzione**, **Rimbalzo all'impatto**, **Bagnato**, **Sporco**", "Memorizzati e passati al personaggio, ma nulla li usa ancora. Sono ganci per personaggi che vogliono reagire a essi."]
+    ], "hidden": true },
+    { "t": "p", "text": "Premi **Crea** per aggiungere il materiale alla libreria, oppure **Aggiorna** quando ne modifichi uno. Da quel momento lo scegli semplicemente dalla libreria." },
+    { "t": "h", "text": "I materiali di partenza sono segnaposto" },
+    { "t": "p", "text": "I materiali che arrivano con un nuovo progetto sono, a dir poco generosi, un misero surrogato di texture. Sono piccoli campioncini 64 per 64 di colore piatto, lì solo perché il terreno non sia invisibile il primo giorno. Considerali un'impalcatura. Vai a cercarne di veri: esistono librerie di materiali PBR gratuite e con licenze generose online (ambientCG e Poly Haven sono buoni punti di partenza, e controlla sempre la licenza). Ogni download arriva come un insieme di mappe che si allineano agli slot qui sopra." },
+    { "t": "warn", "text": "Scegli uno stile e restaci. Una roccia fotorealistica accanto a un'erba disegnata a mano in stile cartone sembra due giochi diversi che litigano su una sola collina. Se mescoli materiali realistici e stilizzati, nessuna quantità di mascheratura ti salverà." },
+    { "t": "h", "text": "Quanto costano le texture" },
+    { "t": "p", "text": "I materiali non sono gratuiti, e il conto arriva in due posti: il download e la scheda grafica." },
+    { "t": "list", "items": [
+      "**Archiviazione e download.** Ogni mappa viene conservata come PNG a sé, alla sua dimensione originale, nella cartella `materials` del progetto, una cartella per materiale. **Compila terreno** le copia tutte nella build, e il browser di ogni visitatore scarica ciascuna di esse. Un materiale 2048 per 2048 con quattro mappe pesa circa 10 MB nel nostro mondo di prova. Dieci di questi e il tuo visitatore aspetta per 100 MB di terra.",
+      "**Memoria sulla scheda grafica.** Al caricamento, tutti i materiali vengono impacchettati in un'unica pila condivisa di livelli, un livello per materiale, e ogni livello ha la stessa dimensione. Quella dimensione è stabilita dalla **mappa più grande dell'intero progetto**. Le mappe più piccole vengono allungate per adeguarsi, il che costa memoria senza aggiungere dettagli.",
+      "**Non esiste una dimensione predefinita.** L'editor non ridimensiona nulla per te. Qualunque cosa importi è ciò che ottieni, e l'importazione più grande stabilisce la dimensione per tutti. L'unico limite rigido è 4096 per 4096, che esiste come freno del tipo «probabilmente non intendevi questo»."
+    ] },
+    { "t": "table", "head": ["Dimensione della mappa", "Memoria grafica per materiale (circa)"], "rows": [
+      ["512 × 512", "5 MB"],
+      ["1024 × 1024", "21 MB"],
+      ["2048 × 2048", "85 MB"],
+      ["4096 × 4096", "340 MB"]
+    ] },
+    { "t": "tip", "text": "Scegli una dimensione e usala per tutto. 1024 è un punto di partenza confortevole, e 2048 è la scelta del nostro mondo di prova per il terreno che vedrai da vicino. Poiché la mappa più grande stabilisce la dimensione per tutte, una sola importazione 4096 fa silenziosamente pagare il conto a tutti gli altri materiali. Salta le mappe di cui un materiale non ha bisogno (una mappa emissiva sull'erba è puro costo: il terreno fa lavoro extra per ogni materiale che brilla), e ricorda che anche i campioncini di partenza vengono allungati per adeguarsi, quindi sostituiscili prima di aggiungerne molti altri." },
+    { "t": "warn", "text": "I file `.tga` si possono scegliere nel selettore file, ma non possono essere decodificati, quindi appaiono neri. Convertili prima in PNG. Alcuni pacchetti di asset distribuiscono le mappe come secondo download (una cartella `Textures` accanto al modello). Controlla se c'è." },
+    { "t": "tip", "text": "Le tile delle texture vengono caricate man mano che ti avvicini. Se il terreno lontano sembra sfocato per un secondo dopo un lungo salto della camera, sono solo le tile che stanno arrivando." },
+    { "t": "banter", "text": "Cinquanta sfumature di verde è un obiettivo di progetto perfettamente rispettabile. Quelle di grigio, invece, lasciamole al romanzo." }
+  ]
+}

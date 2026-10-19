@@ -1,0 +1,51 @@
+{
+  "id": "paint",
+  "group": "surface",
+  "order": 20,
+  "title": "Pintura",
+  "blurb": "Escolha uma camada de textura, escolha um pincel e pinte o chão. Segure Shift para tirar tinta.",
+  "blocks": [
+    { "t": "p", "text": "Pintar muda a **cobertura da camada ativa**, ou seja, o mapa de onde aparece o material daquela camada. Selecione primeiro uma camada de textura no painel da direita, senão você pode pintar neve, com muito carinho, na camada errada. Qual material ela pinta é escolhido na própria camada. Veja o capítulo Texturas e materiais." },
+    { "t": "h", "text": "Os pincéis" },
+    { "t": "table", "head": ["Ferramenta", "O que faz"], "rows": [
+      ["{{Brush}}**Pincel**", "Pinta a cobertura sob o cursor."],
+      ["{{Bucket}}**Balde de tinta**", "Preenche a camada ativa, dentro da seleção se você tiver uma."],
+      ["{{Eraser}}**Borracha**", "Remove a cobertura."],
+      ["{{Blur}}**Desfoque**", "Suaviza a borda entre o chão pintado e o não pintado."]
+    ] },
+    { "t": "p", "text": "Pincel, Borracha e Desfoque compartilham as mesmas opções." },
+    { "t": "list", "items": [
+      "**Tamanho** é o raio do pincel, em metros.",
+      "**Força** é quanto cada traço deposita.",
+      "**Fluxo** é quanto cada toque acrescenta ao arrastar. Fluxo baixo cria aos poucos, como tinta spray, e fluxo alto deposita de uma vez. (Desfoque não tem Fluxo.)",
+      "**Ponta do pincel** escolhe o formato do toque. Veja abaixo."
+    ] },
+    { "t": "h", "text": "Pontas de pincel" },
+    { "t": "p", "text": "A pintura tem seu próprio conjunto de pontas de pincel, separado das pontas de esculpir. Um projeto novo tem apenas uma, **Arredondado**, com dois controles deslizantes: **Dureza** define o quão macia é a borda, e **Quadratura** empurra o círculo na direção de um quadrado." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Uma ponta macia se apaga devagar até o nada. Uma ponta dura continua forte até a borda.", "labels": {"alt": "Queda do pincel para pontas macia, média e dura", "soft": "Macia", "medium": "Média", "hard": "Dura"} },
+    { "t": "h", "text": "Suas próprias pontas de pincel" },
+    { "t": "p", "text": "Pressione o botão de importar ({{Import}}) ao lado da ponta do pincel para adicionar suas próprias imagens: folhas, grãos, arranhões, um dragão. O branco pinta com mais força e o preto não pinta nada. Imagens coloridas são lidas pelo brilho, e as partes transparentes não pintam nada. Veja o capítulo de Esculpir do terreno para mais." },
+    { "t": "p", "text": "Uma ponta de imagem pode ser **Girada** por um ângulo fixo, e **Variação de rotação** gira cada toque um valor aleatório, para que o traço não pareça carimbado." },
+    { "t": "p", "text": "As pontas que você importar são salvas com o projeto no próximo Salvar, então os traços feitos com elas ficam iguais depois de recarregar. Para se livrar de uma, selecione-a e pressione {{Trash}}. Os traços que a usaram voltam para Arredondado." },
+    { "t": "h", "text": "Shift faz o contrário" },
+    { "t": "p", "text": "Segure [[Shift]] enquanto pinta e o pincel apaga em vez disso. O mesmo vale para o balde: [[Shift]]-clique esvazia em vez de preencher." },
+    { "t": "h", "text": "O balde em detalhe" },
+    { "t": "p", "text": "Clique para preencher a camada ativa, dentro da seleção se houver uma. O balde tem três tipos de preenchimento, e as opções mudam para combinar." },
+    { "t": "table", "head": ["Preenchimento", "O que faz"], "rows": [
+      ["**Sólido**", "A mesma quantidade em todo lugar, definida por **Força**."],
+      ["**Gradiente**", "Esmaece ao longo de uma linha que você arrasta do início ao fim. **Forma** é Linear ou Radial, e **Início** e **Fim** são as quantidades em cada ponta."],
+      ["**Padrão**", "Preenche com um padrão. **Ruído** cria manchas, com **Escala** (em metros), **Cobertura** (quanto é preenchido), **Suavidade**, e uma **Semente** para uma disposição diferente. **Imagem** repete uma imagem sua no lugar."]
+    ] },
+    { "t": "p", "text": "**Região** decide onde o preenchimento vai:" },
+    { "t": "list", "items": [
+      "**Todos**: a seleção inteira, ou o mundo inteiro se nada estiver selecionado.",
+      "**Contíguo**: só a área conectada ao seu clique que esteja dentro da **Tolerância** em relação a ele.",
+      "**Semelhante**: em todo lugar dentro da Tolerância em relação ao clique, conectado ou não.",
+      "**Amostrar** (para Contíguo e Semelhante): compara a cobertura própria desta **Camada**, ou **Todos**, ou seja, o que você realmente vê, a mistura de todas as camadas de textura visíveis."
+    ] },
+    { "t": "tip", "text": "Para pintar só em encostas, ou só acima de certa altura, não pinte à mão. Dê à camada uma máscara que faça isso por você." },
+    { "t": "h", "text": "Mantenha dentro das linhas" },
+    { "t": "p", "text": "Faça uma seleção com o Marquee ou o Laço antes, e a pintura fica dentro dela. [[Shift]] adiciona à seleção, [[Ctrl]] subtrai, e [[Esc]] limpa. **Suavizar borda** amacia a borda da seleção, em metros, para que a tinta esmaeça em vez de parar numa linha dura." },
+    { "t": "banter", "text": "Bob Ross diria que não há erros, apenas pequenos desfazeres felizes." }
+  ]
+}

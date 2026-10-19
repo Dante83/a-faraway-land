@@ -1,0 +1,38 @@
+{
+  "id": "proj",
+  "group": "basics",
+  "order": 30,
+  "title": "Projets et enregistrement",
+  "blurb": "Un projet n'est qu'un dossier. Voici ce qu'il contient, et la différence entre Enregistrer et Compiler.",
+  "blocks": [
+    { "t": "h", "text": "La page de démarrage" },
+    { "t": "p", "text": "Quand l'éditeur s'ouvre, vous arrivez sur la **page de démarrage** : vos projets récents, avec des détails (dernier enregistrement, taille du monde, plage d'altitude) à droite. **Parcourir…** ouvre un projet depuis n'importe où, **Nouveau projet** en crée un. Faites un clic droit sur un projet pour le retirer de la liste ou l'afficher dans son dossier." },
+    { "t": "h", "text": "Créer un nouveau projet" },
+    { "t": "list", "items": [
+      "**Nom et emplacement** : le projet devient un dossier à l'intérieur de l'emplacement que vous choisissez. Le nom du dossier est votre nom en minuscules, avec des tirets (**Island Sholes** donne `island-sholes`). Le nom lui-même est conservé tel que vous l'avez tapé, et vous pourrez le changer plus tard.",
+      "**Largeur et profondeur du monde** : en mètres, par paliers de 256 m, jusqu'à 65 536 m. **Cela ne peut pas être modifié plus tard.**",
+      "**Altitude maximale et minimale possibles**, et une **altitude de départ** pour le sol plat avec lequel vous commencez.",
+      "**Niveau de la mer** : là où repose l'eau."
+    ] },
+    { "t": "h", "text": "Propriétés du projet" },
+    { "t": "p", "text": "**Fichier ▸ Propriétés du projet…** vous permet de renommer le projet, de lire la taille du monde, de modifier le niveau de la mer, de changer la plage d'altitude (entre -11 000 m et 9 000 m, à au moins 10 m d'écart) et de choisir l'image de l'**Écran de chargement** sur laquelle s'ouvre un monde compilé. Le petit aperçu montre le rendu. **Retirer** revient au noir avec le nom du projet. Voir le chapitre Compiler le terrain pour savoir ce que fait l'écran de chargement." },
+    { "t": "tip", "text": "**Le nom** est ce que voit la personne : l'onglet du navigateur, l'écran de chargement et le titre de la page d'un monde compilé. Le modifier ne déplace ni ne renomme jamais le dossier, donc les liens et la page de démarrage continuent de fonctionner. Recompilez pour mettre le nouveau nom dans un build." },
+    { "t": "warn", "text": "Modifier la plage d'altitude réécrit chaque tuile de hauteur. Si la nouvelle plage couperait une partie de votre terrain, l'éditeur vous prévient d'abord et propose **Aplanir et appliquer**. Les hauteurs hors de la plage sont ramenées dans ses limites." },
+    { "t": "h", "text": "Enregistrer n'est pas compiler" },
+    { "t": "fig", "id": "bake-flow", "caption": "Enregistrer conserve votre travail. Compiler produit le monde que vous pouvez livrer.",
+      "labels": { "alt": "Créer, enregistrer, compiler, dossier dist", "author": "Créer", "authorSub": "sculpter, peindre, placer", "save": "Enregistrer", "saveSub": "Ctrl+S", "compile": "Compiler le terrain", "compileSub": "précalcule, puis empaquette", "tiles": "tuiles", "lights": "lumières", "water": "eau", "sound": "son", "nav": "maillage de navigation", "dist": "dist/  (prêt à héberger)", "note": "Enregistrer ne précalcule jamais." } },
+    { "t": "list", "items": [
+      "**Enregistrer** ([[Ctrl]] [[S]]) écrit vos calques, ressources et réglages pour que vous puissiez reprendre plus tard. Il ne précalcule rien.",
+      "**Compiler le terrain** précalcule le monde et copie un dossier `dist/` terminé et autonome. Voir les chapitres de la partie Sortie."
+    ] },
+    { "t": "h", "text": "Ce qu'il y a dans le dossier" },
+    { "t": "table", "head": ["Fichier", "Ce que c'est"], "rows": [
+      ["`<folder>.aland`", "Le fichier principal du projet : son nom, ses réglages et sa version de format."],
+      ["`layers.json`", "Chaque modification que vous avez faite, dans l'ordre. C'est votre véritable travail."],
+      ["`map.json`", "Ce que lit le moteur pour charger le monde."],
+      ["tuiles, modèles, audio", "Les gros fichiers binaires."]
+    ] },
+    { "t": "tip", "text": "Un projet est un simple dossier : le sauvegarder revient à le copier. Synchronisez-le, compressez-le, mettez-le sur une clé USB." },
+    { "t": "banter", "text": "Enregistrez souvent. L'oie ne croit pas à la sauvegarde automatique, et l'oie se trompe rarement." }
+  ]
+}

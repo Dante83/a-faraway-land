@@ -1,0 +1,90 @@
+{
+  "id": "io",
+  "group": "output",
+  "order": 30,
+  "title": "Import und Export",
+  "blurb": "Alles, was hinein- oder herausgeht, und welches Kapitel dir sagt, wie.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Jede Art von Ding wird dort importiert, wo du es verwendest, und das zugehörige Kapitel enthält die Einzelheiten. Diese Seite ist die Landkarte."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Was",
+        "Wo du es findest",
+        "Dateien",
+        "Mehr dazu im Kapitel"
+      ],
+      "rows": [
+        [
+          "{{Geometry}}**Höhenkarten**, Import",
+          "**Datei ▸ Importieren ▸ Höhenkarte…**",
+          "RAW, R16, PNG, BMP, TIFF, EXR, Second Life RAW",
+          "Gelände: Gelände importieren und exportieren"
+        ],
+        [
+          "{{Geometry}}**Höhenkarten**, Export",
+          "**Datei ▸ Höhenkarte exportieren…**",
+          "PNG, R16, RAW float, TIFF, EXR, Second Life RAW",
+          "Gelände: Gelände importieren und exportieren"
+        ],
+        [
+          "{{Paint}}**Materialien**",
+          "**Datei ▸ Importieren ▸ Texturen…**",
+          "Bilddateien für jede Karte (nicht TGA)",
+          "Oberfläche: Texturen und Materialien"
+        ],
+        [
+          "{{Objects}}**Modelle**",
+          "**Datei ▸ Importieren ▸ Objekt…**",
+          "GLB, glTF, FBX, OBJ mit MTL",
+          "Oberfläche: Objekte"
+        ],
+        [
+          "{{Brush}}**Pinselspitzen**",
+          "Die Schaltfläche {{Import}} neben der Pinselspitze in den Werkzeugoptionen",
+          "Graustufenbilder",
+          "Gelände: Modellieren und Oberfläche: Malen"
+        ],
+        [
+          "{{Sound}}**Klänge**",
+          "**Importieren…** in der Klangbibliothek",
+          "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
+          "Welt: Klang und Ambiente"
+        ],
+        [
+          "{{Lighting}}**Licht-Cookies**",
+          "Die Cookie-Bibliothek",
+          "PNG, JPG, WebP, GIF",
+          "Welt: Beleuchtung und Himmel"
+        ],
+        [
+          "{{Road}}**Straßen-Kits**",
+          "Im Werkzeug-Optionsfeld aus Modellen gebaut, die du schon importiert hast. Keine eigene Datei.",
+          "Keine",
+          "Oberfläche: Straßen und Wege"
+        ],
+        [
+          "{{Bake}}**Die fertige Welt**",
+          "**Datei ▸ Land kompilieren…**",
+          "Ein Ordner, bereit zur Auslieferung",
+          "Ausgabe: Land kompilieren"
+        ]
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "Der Editor kann TGA-Texturen nicht lesen: Sie laden sich schwarz. Konvertiere sie vorher in PNG. Manche Asset-Pakete liefern Texturen als zweiten Download in einem Ordner neben dem Modell. Schau dort nach, wenn ein Modell ohne Textur erscheint."
+    },
+    {
+      "t": "tip",
+      "text": "Modelle, Klänge und Cookies landen zuerst in einer **Bibliothek**, und beim Platzieren wählst du aus der Bibliothek. Der einmalige Import füllt nur die Regale."
+    },
+    {
+      "t": "banter",
+      "text": "Die Bibliothek ist eine Garderobe für deine Dateien. Gib sie einmal ab und hol dir so viele Kopien, wie du magst."
+    }
+  ]
+}

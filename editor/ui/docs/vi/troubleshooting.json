@@ -1,0 +1,99 @@
+{
+  "id": "troubleshooting",
+  "group": "reference",
+  "order": 30,
+  "title": "Bẫy và cảnh báo",
+  "blurb": "Những điều trình chỉnh sửa sẽ cảnh báo bạn, và những điều nó sẽ không cảnh báo, cho đến khi bạn hỏi ở đây trước.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Độ cao bị kẹp"
+    },
+    {
+      "t": "warn",
+      "text": "Mọi độ cao đều nằm trong dải độ cao bạn đã chọn cho dự án. Cọ, nhiễu và bake đều bị kẹp ở các giới hạn của nó. Xuất bản đồ độ cao nói rõ: độ cao nằm ngoài dải sẽ bị kẹp."
+    },
+    {
+      "t": "p",
+      "text": "Thay đổi dải trong **Thuộc tính dự án** sẽ ghi lại mọi ô độ cao. Nếu mặt đất của bạn sẽ bị cắt, bạn sẽ được cho biết bao nhiêu (phần trăm bản đồ, và bao nhiêu mét) và được đề nghị **San phẳng và áp dụng**."
+    },
+    {
+      "t": "h",
+      "text": "Kích thước thế giới là vĩnh viễn"
+    },
+    {
+      "t": "p",
+      "text": "Chiều rộng và chiều sâu được đặt khi bạn tạo dự án và không thể đổi sau đó. Hãy tạo một thế giới thử trước nếu bạn không chắc."
+    },
+    {
+      "t": "h",
+      "text": "Đường đi bị sai chỗ"
+    },
+    {
+      "t": "p",
+      "text": "Nếu một con đường được chỉnh sửa sau khi mặt đất bên dưới nó thay đổi, phần đào của nó có thể đã cũ, và bản dựng sẽ vẽ nó lơ lửng hoặc chìm xuống. Biên dịch Land sẽ cảnh báo bạn kèm số lượng đường cũ."
+    },
+    {
+      "t": "steps",
+      "items": [
+        "Nhấn **Lưu & biên dịch lại** trong cảnh báo. Trình chỉnh sửa sẽ đào lại các con đường và kiểm tra chúng.",
+        "Nếu vẫn còn con đường nào chưa khớp với mặt đất, nó sẽ liệt kê chúng kèm khoảng lệch và vị trí."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bake thất bại hoặc chỉ hoàn thành một phần"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Bake thất bại**: các ô trong bản dựng là những ô đã có sẵn trên đĩa, không phải ô mới. Lỗi sẽ được hiển thị.",
+        "**Một phần**: bake đã kết thúc nhưng một số phần bị lỗi. Các phần lỗi được nêu tên."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Ánh sáng đã bake nằm trong bộ nhớ"
+    },
+    {
+      "t": "warn",
+      "text": "Ánh sáng đã bake chỉ tồn tại trong bộ nhớ của trình chỉnh sửa cho đến khi bạn biên dịch. Hãy bake ánh sáng và biên dịch trong cùng một phiên, không tải lại trang, nếu không bản dựng sẽ báo Không có ánh sáng đã bake."
+    },
+    {
+      "t": "p",
+      "text": "Chất lượng ánh sáng đánh đổi thời gian lấy vẻ đẹp: Bản nháp mất vài giây, Trung bình khoảng 40 giây, Cao hai đến ba phút, Cực cao khoảng năm phút."
+    },
+    {
+      "t": "h",
+      "text": "Mô hình nhập vào của tôi bị đen hoặc không có kết cấu"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Trình chỉnh sửa không giải mã được kết cấu **TGA**. Chúng vượt qua hộp chọn tệp nhưng ra màu đen. Hãy chuyển sang PNG hoặc JPG.",
+        "Một số chợ mô hình gửi kết cấu như một tải xuống thứ hai trong thư mục anh em. Hãy kiểm tra.",
+        "Mô hình tham chiếu tệp bên ngoài (.bin, kết cấu) mà trình nhập không tìm thấy sẽ nhập thất bại."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Không có gì nổi trong trình chỉnh sửa"
+    },
+    {
+      "t": "p",
+      "text": "Các vật thể có lực nổi chỉ bập bềnh trong thế giới đang chạy, không phải trong trình chỉnh sửa, vì trình chỉnh sửa không có mặt nước sống cho chúng."
+    },
+    {
+      "t": "tip",
+      "text": "Lưu thường xuyên. Một lần sập chỉ có thể làm bạn mất những gì đã làm kể từ lần lưu cuối."
+    },
+    {
+      "t": "banter",
+      "text": "Mọi bẫy trên trang này đều từng là một bất ngờ với ai đó. Thường là chúng tôi."
+    },
+    {
+      "t": "banter",
+      "text": "Trước khi báo lỗi, hãy chắc chắn rằng đó không phải do con ngỗng."
+    }
+  ]
+}

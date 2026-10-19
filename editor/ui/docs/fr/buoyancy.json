@@ -1,0 +1,49 @@
+{
+  "id": "buoyancy",
+  "group": "world",
+  "order": 15,
+  "title": "Flottabilité",
+  "blurb": "Faire flotter un objet : une boîte que l'eau pousse, une densité, et une coque qui tient la mer à distance.",
+  "blocks": [
+    {"t": "p", "text": "Un objet flottant se balance sur l'eau du monde en cours d'exécution, suit les vagues et s'incline lors d'une rafale. Pour en créer un, ouvrez la fenêtre **Configurer l'import** de l'objet, allez dans **Options d'import** et cochez **Est flottant**. Un onglet **Flottabilité** apparaît. La première fois que vous le cochez, la boîte est dimensionnée d'après le modèle ; la décocher conserve la boîte, si bien que la recocher ne fait pas perdre votre travail."},
+    {"t": "warn", "text": "La vue de l'éditeur n'a pas d'eau vivante sur laquelle les objets pourraient flotter : rien ne se balance pendant que vous éditez. Jugez-le dans l'aperçu de l'onglet Flottabilité et dans le monde compilé."},
+    {"t": "h", "text": "L'onglet, en visite"},
+    {"t": "fig", "id": "buoyancy-tab-map", "caption": "L'onglet Flottabilité. Le grand aperçu montre votre objet dans sa boîte, avec la ligne de flottaison tracée dessus.", "labels": {"alt": "L'onglet Flottabilité : un bateau dans une boîte en pointillés sur une ligne de flottaison, avec les sections Collider boîte, Densité, Masque d'eau et Aperçu à droite", "preview": "votre objet, dans sa boîte", "waterline": "ligne de flottaison · 0,30 m de profondeur", "box": "Collider boîte", "density": "Densité", "floats": "Flotte à ~49 % sous l'eau", "mask": "Masque d'eau", "wind": "Aperçu"}},
+    {"t": "h", "text": "La boîte"},
+    {"t": "p", "text": "L'eau ne pousse pas sur la forme fine de votre modèle. Elle pousse sur une **boîte**, et c'est cette boîte qui flotte. La boîte est donc la chose la plus importante de l'onglet. Les curseurs **Largeur**, **Hauteur** et **Profondeur** la dimensionnent en mètres, et il en va de même en faisant glisser dans l'aperçu : faites glisser un coin ▢ ou une face ● pour l'étirer, et faites glisser dans le vide pour tourner la vue."},
+    {"t": "fig", "id": "buoyancy-box", "caption": "La boîte s'enfonce dans l'eau jusqu'à ce que son poids soit soutenu. Sa profondeur d'immersion vaut hauteur × densité, divisée par la densité de la mer.", "labels": {"alt": "Un bateau dans une boîte en pointillés flottant sur une ligne de flottaison, avec une ligne de densité montrant des matériaux du liège à l'acier face à la densité de l'eau de mer", "sea": "mer", "box": "le collider boîte", "height": "hauteur 1,0 m", "draft": "tirant d'eau 0,29 m", "rule": "tirant d'eau = hauteur × densité ÷ 1,025", "seaD": "mer 1,025", "cork": "Liège", "hull": "Enveloppe", "pine": "Pin", "oak": "Chêne", "ice": "Glace", "sinks": "plus lourd s'enfonce →", "floats": "plus léger flotte plus haut"}},
+    {"t": "tip", "text": "Ajustez la boîte à la partie de l'objet qui flotte vraiment : la coque, pas le mât ni le drapeau. Une boîte haute de même densité s'enfonce davantage, car c'est une plus grosse chose à soutenir."},
+    {"t": "h", "text": "Densité"},
+    {"t": "p", "text": "La densité indique le poids de la boîte pour sa taille, en kilogrammes par litre. L'eau de mer vaut **1,025**. Tout ce qui est plus léger flotte, et **la part immergée** vaut simplement sa densité divisée par celle de la mer : une boîte en Pin (0,50) flotte à peu près à moitié immergée. Tout ce qui est plus lourd coule, et l'onglet le dit en rouge : **Coule — plus lourd que l'eau**."},
+    { "t": "table", "head": ["Préréglage", "Densité", "Comme"], "rows": [
+      ["**Liège**", "0,24", "une bouée ; flotte haut et se balance beaucoup"],
+      ["**Enveloppe**", "0,30", "un bateau : une coque est surtout de l'air"],
+      ["**Pin**", "0,50", "un radeau, une caisse, un canot ; c'est la valeur par défaut"],
+      ["**Chêne**", "0,75", "bois lourd ; reste bas"],
+      ["**Glace**", "0,92", "un iceberg, dont l'essentiel est caché"],
+      ["**Acier**", "7,8", "un bloc qui coule ; il est là pour vous montrer à quoi ressemble « Coule »"]
+    ] },
+    {"t": "p", "text": "Cliquez sur un préréglage, ou utilisez le curseur **Densité** (0,05 à 1,5) pour tout ce qui se trouve entre les deux. La ligne en bas de l'aperçu affiche **ligne de flottaison · N m de profondeur**, soit la profondeur à laquelle la boîte s'enfonce."},
+    {"t": "h", "text": "Masque d'eau : pas de mer dans le bateau"},
+    {"t": "p", "text": "Une coque est ouverte sur le dessus, donc sans aide la mer la traverse et chaque bateau est inondé jusqu'à la ligne de flottaison. Le **Masque d'eau** cache la mer à l'intérieur de la coque. Le masque suit le mouvement : il se balance et s'incline avec le bateau."},
+    {"t": "fig", "id": "water-mask", "caption": "Sans masque, la mer traverse la coque. Avec un masque, l'eau à l'intérieur du contour est cachée, du bas vers le haut.", "labels": {"alt": "Une coque dont l'intérieur est rempli par la mer à gauche, et la même coque où la mer est cachée à l'intérieur par un masque rose à droite", "without": "Sans masque", "with": "Avec un masque", "mask": "la bande rose est le masque", "flooded": "un bateau inondé"}},
+    { "t": "list", "items": [
+      "**Aucun** est la valeur par défaut. Une caisse fermée n'a rien à regarder à l'intérieur, et un masque coûte un peu.",
+      "**Auto** coupe la coque là où l'eau la rencontre, et cache la mer à l'intérieur de ce contour. **Marge** (0 à 1 m) garde le masque un peu à l'intérieur de la coque, pour qu'il ne cache jamais l'eau libre à côté du bateau.",
+      "**Maillage** utilise une partie de votre modèle que vous avez créée pour cela : une boîte qui remplit une cabine ou un pont, par exemple. Nommez-la dans votre outil de modélisation, importez à nouveau, et choisissez-la dans la liste. Cette partie n'est jamais dessinée. L'eau à l'intérieur de son contour est cachée, depuis son point le plus bas vers le haut."
+    ] },
+    {"t": "p", "text": "La forme rose dans l'aperçu est le masque (cachée de nouveau en Vue de la mer). Elle se place au fond du bateau exprès : la mer est cachée au-dessus, si bien que les creux des vagues restent cachés eux aussi."},
+    {"t": "tip", "text": "Le masque est un peu flou sur ses bords, sur environ un demi-mètre. Si une mince bande de mer apparaît le long de l'intérieur de la coque, baissez la **Marge**. Si de l'eau libre juste à côté du bateau disparaît, augmentez-la."},
+    {"t": "h", "text": "Vue de la mer : vérifier le masque"},
+    {"t": "p", "text": "L'aperçu montre normalement tout sous forme de fantômes transparents, ce qui est parfait pour dimensionner une boîte et inutile pour juger un masque. Appuyez sur **Vue de la mer** (dans la section Aperçu) et l'image change pour montrer ce que le monde affichera : la coque devient pleine, la mer devient une surface quadrillée pleine, et la boîte, ses poignées et la bande rose s'effacent. Faites glisser pour tourner autour, et regardez à l'intérieur du bateau."},
+    { "t": "list", "items": [
+      "**Masque activé :** la mer tout autour à l'extérieur, et un plancher de coque sec à l'intérieur.",
+      "**Masque Aucun :** la mer remplit la coque, jusqu'à la ligne de flottaison.",
+      "Une fine couronne de mer entre le masque et la paroi de la coque, c'est la **Marge** à l'œuvre. Si elle paraît trop large, baissez la Marge ; si la mer dépasse la peau de la coque, augmentez-la."
+    ] },
+    {"t": "p", "text": "Appuyez sur **Retour à la boîte** pour modifier de nouveau. Les poignées sont désactivées en Vue de la mer pour que vous n'en saisissiez aucune par accident. **Aperçu avec le vent** fonctionne aussi en Vue de la mer, pour regarder le masque suivre les vagues."},
+    {"t": "h", "text": "Aperçu avec le vent"},
+    {"t": "p", "text": "Appuyez sur **Aperçu avec le vent** et la boîte chevauche une petite mer de substitution dans le volet d'aperçu, le curseur **Vent** (0 à 20 m/s) réglant son agitation. Ce n'est qu'un aperçu pour juger le balancement, et cela ne règle pas le vent de votre monde. La mer du monde fini est ce que chaque objet placé chevauche réellement."},
+    {"t": "banter", "text": "Un bateau qui coule n'est pas un bateau raté. C'est un très lent sous-marin."}
+  ]
+}

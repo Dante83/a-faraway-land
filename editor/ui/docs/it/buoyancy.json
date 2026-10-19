@@ -1,0 +1,49 @@
+{
+  "id": "buoyancy",
+  "group": "world",
+  "order": 15,
+  "title": "Galleggiamento",
+  "blurb": "Fai galleggiare un oggetto: una scatola su cui spinge l'acqua, una densità e uno scafo che tiene fuori il mare.",
+  "blocks": [
+    {"t": "p", "text": "Un oggetto galleggiante ondeggia sull'acqua del mondo in esecuzione, segue le onde e si inclina con una raffica. Per crearne uno, apri la finestra **Configura importazione…** dell'oggetto, vai su **Opzioni di importazione** e spunta **È galleggiante**. Compare una scheda **Galleggiamento**. La prima volta che la spunti, la scatola viene dimensionata sul modello; deselezionando la scatola resta, quindi spuntarla di nuovo non fa perdere il lavoro."},
+    {"t": "warn", "text": "La vista dell'editor non ha acqua viva su cui gli oggetti possano galleggiare, quindi nulla ondeggia mentre modifichi. Giudica nell'anteprima della scheda Galleggiamento e nel mondo compilato."},
+    {"t": "h", "text": "La scheda, un giro"},
+    {"t": "fig", "id": "buoyancy-tab-map", "caption": "La scheda Galleggiamento. L'anteprima grande mostra il tuo oggetto nella sua scatola, con la linea d'acqua disegnata sopra.", "labels": {"alt": "La scheda Galleggiamento: una barca in una scatola tratteggiata su una linea d'acqua, con a destra le sezioni Collider a scatola, Densità, Maschera d'acqua e Anteprima", "preview": "il tuo oggetto, nella sua scatola", "waterline": "linea d'acqua · 0,30 m di profondità", "box": "Collider a scatola", "density": "Densità", "floats": "Galleggia ~49 % sott'acqua", "mask": "Maschera d'acqua", "wind": "Anteprima"}},
+    {"t": "h", "text": "La scatola"},
+    {"t": "p", "text": "L'acqua non spinge sulla forma fine del tuo modello. Spinge su una **scatola**, ed è la scatola che galleggia. Quindi la scatola è la cosa più importante della scheda. I cursori **Larghezza**, **Altezza** e **Profondità** la dimensionano in metri, e lo stesso vale trascinando nell'anteprima: trascina un angolo ▢ o una faccia ● per allungarla, e trascina lo spazio vuoto per ruotare la vista."},
+    {"t": "fig", "id": "buoyancy-box", "caption": "La scatola affonda finché il suo peso non è sostenuto. Quanto sprofonda è altezza per densità, diviso la densità del mare.", "labels": {"alt": "Una barca dentro una scatola tratteggiata che galleggia su una linea d'acqua, con una linea di densità che mostra i materiali dal sughero all'acciaio rispetto alla densità dell'acqua di mare", "sea": "mare", "box": "il collider a scatola", "height": "altezza 1,0 m", "draft": "pescaggio 0,29 m", "rule": "pescaggio = altezza × densità ÷ 1,025", "seaD": "mare 1,025", "cork": "Sughero", "hull": "Scafo", "pine": "Pino", "oak": "Quercia", "ice": "Ghiaccio", "sinks": "più pesante affonda →", "floats": "più leggero galleggia più in alto"}},
+    {"t": "tip", "text": "Adatta la scatola alla parte dell'oggetto che galleggia davvero: lo scafo, non l'albero o la bandiera. Una scatola alta con la stessa densità affonda di più, perché è una cosa più grande da sostenere."},
+    {"t": "h", "text": "Densità"},
+    {"t": "p", "text": "La densità è quanto pesa la scatola per la sua dimensione, in chilogrammi per litro. L'acqua di mare vale **1,025**. Tutto ciò che è più leggero galleggia, e **quanta parte sta sott'acqua** è semplicemente la sua densità divisa per quella del mare: una scatola di Pino (0,50) galleggia sott'acqua per circa metà. Tutto ciò che è più pesante affonda, e la scheda lo dice in rosso: **Affonda — più pesante dell'acqua**."},
+    { "t": "table", "head": ["Preset", "Densità", "Somiglia a"], "rows": [
+      ["**Sughero**", "0,24", "una boa; galleggia alta e ondeggia molto"],
+      ["**Scafo**", "0,30", "una barca: uno scafo è per lo più aria"],
+      ["**Pino**", "0,50", "una zattera, una cassa, un gommone; è il valore predefinito"],
+      ["**Quercia**", "0,75", "legname pesante; sta bassa"],
+      ["**Ghiaccio**", "0,92", "un iceberg, con la maggior parte nascosta"],
+      ["**Acciaio**", "7,8", "un blocco che affonda; c'è per mostrarti com'è fatto Affonda"]
+    ] },
+    {"t": "p", "text": "Clicca un preset, oppure usa il cursore **Densità** (da 0,05 a 1,5) per qualsiasi valore intermedio. La riga in fondo all'anteprima legge **linea d'acqua · N m di profondità**, cioè di quanto la scatola va sott'acqua."},
+    {"t": "h", "text": "Maschera d'acqua: niente mare dentro la barca"},
+    {"t": "p", "text": "Uno scafo è aperto in alto, quindi senza aiuto il mare entrerebbe dritto e ogni barca si allagherebbe fino alla linea d'acqua. La **Maschera d'acqua** nasconde il mare dentro lo scafo. La maschera viaggia con la barca, ondeggiando e inclinandosi insieme a lei."},
+    {"t": "fig", "id": "water-mask", "caption": "Senza maschera il mare si vede attraverso lo scafo. Con una maschera, l'acqua dentro il contorno è nascosta, dal basso verso l'alto.", "labels": {"alt": "Uno scafo con il mare che riempie l'interno a sinistra, e lo stesso scafo con il mare nascosto all'interno da una maschera rosa a destra", "without": "Nessuna maschera", "with": "Con maschera", "mask": "la striscia rosa è la maschera", "flooded": "una barca allagata"}},
+    { "t": "list", "items": [
+      "**Nessuna** è il valore predefinito. Una cassa chiusa non ha niente dentro da guardare, e una maschera costa un po'.",
+      "**Auto** taglia lo scafo dove l'acqua lo incontra, e nasconde il mare dentro quel contorno. **Margine** (da 0 a 1 m) tiene la maschera un po' dentro lo scafo, così non nasconde mai acqua libera accanto alla barca.",
+      "**Mesh** usa una parte del tuo modello che hai creato apposta: una scatola che riempie una cabina o un ponte di coperta, per esempio. Dai un nome a quella parte nel tuo strumento di modellazione, reimporta, e scegliela dalla lista. Quella parte non viene mai disegnata. L'acqua dentro il suo contorno è nascosta, dal suo punto più basso in su."
+    ] },
+    {"t": "p", "text": "La forma rosa nell'anteprima è la maschera (nascosta di nuovo nella Vista sul mare). Sta in fondo alla barca di proposito: il mare è nascosto sopra di essa, quindi anche i cavalloni restano nascosti."},
+    {"t": "tip", "text": "La maschera è un po' sfocata ai bordi, circa mezzo metro. Se una striscia di mare si vede lungo l'interno dello scafo, abbassa il **Margine**. Se acqua libera accanto alla barca scompare, alzalo."},
+    {"t": "h", "text": "Vista sul mare: controllare la maschera"},
+    {"t": "p", "text": "L'anteprima normalmente mostra tutto come fantasmi trasparenti, il che è ottimo per dimensionare una scatola e inutile per giudicare una maschera. Premi **Vista sul mare** (nella sezione Anteprima) e l'immagine cambia in ciò che il mondo mostrerà: lo scafo diventa solido, il mare diventa una superficie solida a griglia, e la scatola, le sue maniglie e la striscia rosa si fanno da parte. Trascina per orbitare e guarda dentro la barca."},
+    { "t": "list", "items": [
+      "**Maschera attiva:** mare tutto intorno all'esterno, e il fondo dello scafo asciutto all'interno.",
+      "**Maschera Nessuna:** il mare riempie lo scafo, fino alla linea d'acqua.",
+      "Un sottile anello di mare tra la maschera e la parete dello scafo è il **Margine** al lavoro. Se sembra troppo largo, abbassa il Margine; se il mare sborda sulla pelle dello scafo, alzalo."
+    ] },
+    {"t": "p", "text": "Premi **Torna alla scatola** per modificare di nuovo. Le maniglie sono disattivate nella Vista sul mare, così non ne afferri una per sbaglio. **Anteprima con vento** funziona anche nella Vista sul mare, così puoi guardare la maschera che ondeggia sulle onde."},
+    {"t": "h", "text": "Anteprima con vento"},
+    {"t": "p", "text": "Premi **Anteprima con vento** e la scatola cavalca un piccolo mare di prova nel riquadro di anteprima, con il cursore **Vento** (da 0 a 20 m/s) che ne regola l'agitazione. È solo un'anteprima per valutare l'ondeggiamento, e non imposta il vento del tuo mondo. Il mare nel mondo finito è quello su cui un oggetto posizionato galleggia davvero."},
+    {"t": "banter", "text": "Una barca che affonda non è una barca fallita. È un sottomarino molto lento."}
+  ]
+}

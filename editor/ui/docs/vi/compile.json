@@ -1,0 +1,118 @@
+{
+  "id": "compile",
+  "group": "output",
+  "order": 20,
+  "title": "Biên dịch Land",
+  "blurb": "Con đường duy nhất từ dự án của bạn đến một thế giới mà bạn có thể trao cho người khác.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**Tệp ▸ Biên dịch Land…** bake mọi thứ cần bake, rồi sao chép một thư mục `dist/` tự đủ. Thư mục đó chỉ là các tệp tĩnh thuần túy: lưu trữ ở bất cứ đâu, hoặc mở riêng nó."
+    },
+    {
+      "t": "fig",
+      "id": "bake-flow",
+      "caption": "Biên dịch bake trước, rồi đóng gói.",
+      "labels": {
+        "alt": "Tác giả, lưu, biên dịch, thư mục dist",
+        "author": "Tác giả",
+        "authorSub": "tạo khối, vẽ, đặt",
+        "save": "Lưu",
+        "saveSub": "Ctrl+S",
+        "compile": "Biên dịch Land",
+        "compileSub": "bake, rồi đóng gói",
+        "tiles": "các ô",
+        "lights": "đèn",
+        "water": "nước",
+        "sound": "âm thanh",
+        "nav": "navmesh",
+        "dist": "dist/  (sẵn sàng lưu trữ)",
+        "note": "Lưu không bao giờ bake."
+      }
+    },
+    {
+      "t": "h",
+      "text": "Những gì nằm trong dist/"
+    },
+    {
+      "t": "list",
+      "items": [
+        "`index.html`: trang vào.",
+        "`map.json` và `lights.json`: thế giới và các đèn của nó.",
+        "Các ô, mô hình và âm thanh: mọi thứ thế giới dùng đến.",
+        "`dist.json`: sổ ghi những gì đã được ghi.",
+        "Ảnh màn hình tải của bạn, nếu bạn đã chọn một ảnh.",
+        "Không có: `layers.json`. Lịch sử chỉnh sửa của bạn vẫn ở trong dự án."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Một bảng tiến trình hiển thị giai đoạn hiện tại, số tệp đã sao chép và phần trăm hoàn thành."
+    },
+    {
+      "t": "h",
+      "text": "Màn hình tải"
+    },
+    {
+      "t": "p",
+      "text": "Một thế giới mất vài giây để xuất hiện. Các ô được tải vào, đường được rải, ánh sáng ổn định, và một nhân vật đổi từ hình thay thế thành chính họ. Không ai cần phải nhìn chuyện đó, nên một thế giới đã biên dịch mở ra trên màn hình tải và chờ phía sau nó."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Nó hiển thị **ảnh tải** của bạn lấp đầy cửa sổ, với tên dự án và một thanh tiến trình mỏng phủ lên. Không có ảnh thì màn hình đen, với tên ở giữa.",
+        "Dưới thanh là dòng chữ cho biết nó đang chờ gì: **Địa hình**, **Đối tượng & đường** hoặc **Chiếu sáng**.",
+        "Khi mọi thứ đã ổn định, thanh biến thành nút **Enter**. Nhấn vào nó hoặc nhấn [[Enter]].",
+        "Vào trong cũng bật âm thanh. Trình duyệt giữ trang im lặng cho đến khi bạn nhấn vào đâu đó, và Enter chính là cú nhấn đó."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Chọn ảnh trong **Tệp ▸ Thuộc tính dự án…**, dưới mục **Màn hình tải**. JPEG, PNG hoặc WebP. Ảnh được cắt để lấp đầy hình dạng bất kỳ của cửa sổ, nên hãy giữ phần thú vị gần giữa."
+    },
+    {
+      "t": "tip",
+      "text": "Nếu việc gì đó mất hơn 30 giây, Enter sẽ mở khóa luôn và màn hình liệt kê những gì vẫn đang tải. Một máy chủ chậm không nên đồng nghĩa với một cánh cửa bị khóa."
+    },
+    {
+      "t": "banter",
+      "text": "Đó là tấm màn trước vở diễn. Phía sau, đội hậu đài đang đóng đinh những con đường và ai đó đang thắp sáng mặt trời."
+    },
+    {
+      "t": "h",
+      "text": "Các cảnh báo bạn có thể thấy"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Một bước bake thất bại hoặc chỉ hoàn thành một phần.** Bản dựng vẫn được giao đi, nhưng thiếu phần đó. Hộp thoại cho biết phần nào.",
+        "**Đường hoặc rãnh đã cũ.** Đất của bạn đã thay đổi kể từ khi đường được lắp. Nhấn **Lưu & biên dịch lại** để sửa.",
+        "**Các tệp không sao chép được.** Kiểm tra danh sách và các bản gốc.",
+        "**Bản dựng không có ánh sáng đã bake.** Bước bake ánh sáng thất bại hoặc không tạo ra gì. Xem bên dưới."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Biên dịch sẽ bake ánh sáng cho bạn, ở chất lượng đặt trong bảng Chiếu sáng. Bản bake mới được tái sử dụng và bản cũ được làm lại, nên mức Cao và Cực cao khiến biên dịch mất vài phút. Nếu bake ánh sáng thất bại, bản dựng được giao đi mà không có nó và hộp thoại hiển thị **Bản dựng này không có ánh sáng đã bake**. Sửa nguyên nhân (console nêu rõ) rồi biên dịch lại."
+    },
+    {
+      "t": "tip",
+      "text": "Biên dịch giải lại nước ở độ phân giải của lần giải gần nhất, nên hãy chắc rằng đó là lần bạn muốn."
+    },
+    {
+      "t": "story",
+      "title": "Pip giao thế giới",
+      "paras": [
+        "Pip, bạn có thể còn nhớ, đã xây một thế giới. Nó có núi, một con sông có ý kiến riêng, một đồng cỏ vo ve và một con ngỗng giữ chức vụ công. Nó sống trong một thư mục, và ở đó nó rất thoải mái.",
+        "“Cậu không thể ở mãi trong thư mục được,” Pip nói. “Mọi người muốn ghé thăm.” Thế giới không hiểu vì sao người ta lại không thể ghé thăm thư mục. Pip giải thích rằng người lạ không có thư mục của bạn, và thế giới im lặng một lúc lâu, vì nó chưa bao giờ nghĩ đến người lạ.",
+        "Thế nên Pip nhấn **Biên dịch Land**. Ánh sáng được bake để thế giới khỏi phải tự tính toán trên đường đi. Âm thanh được đóng gói, đường được rải cố định, và mọi ô được gấp gọn gàng vào `dist/`. Pip cũng chuẩn bị một hộp cơm trưa, dù không ai chắc nó đã đi đâu.",
+        "Mayor cũng nhất quyết đi theo. Pip nói ngỗng không nằm trong bản dựng. Mayor không nói gì, đó là cách ngỗng phản đối, và sau này người ta thấy nó đang ngồi trên một ô bên trong `dist/`. Đó là lý do mọi thế giới, dù được biên dịch cẩn thận đến đâu, cũng được giao kèm đúng một con bọ hình ngỗng.",
+        "Thế giới bước ra internet với màn hình tải đang bật và tên được viết đúng chính tả. Pip vẫy tay. Đâu đó, một người lạ nhấn Enter, và một con sông có ý kiến riêng bắt đầu kể cho họ nghe tất cả về nó."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Biên dịch Land: vì “trên máy tôi vẫn chạy” không phải là một chiến lược lưu trữ."
+    }
+  ]
+}

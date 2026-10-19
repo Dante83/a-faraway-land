@@ -1,0 +1,63 @@
+{
+  "id": "obj-collision",
+  "group": "surface",
+  "order": 42,
+  "title": "Collisione e fisica",
+  "blurb": "Contro cosa sbatte un personaggio che cammina, cosa può scalare, e il piccolo motore che decide.",
+  "blocks": [
+    {"t": "p", "text": "Vedi una roccia. Il gioco deve sapere cos'è una roccia **davvero**, per qualcosa che ha un corpo e non può attraversarla. Un bel modello con 80.000 triangoli è una pessima cosa contro cui sbattere, quindi ogni oggetto porta con sé una seconda forma, segreta, che è quella che fa da ostacolo. È invisibile nel mondo, e la scheda **Collisione** è il posto dove la vedi e la modelli."},
+    {"t": "h", "text": "Il motore di fisica"},
+    {"t": "p", "text": "Il motore è **Rapier**, una libreria di fisica scritta in Rust e compilata in WebAssembly, quindi funziona nel browser. L'editor lo carica la prima volta che serve (circa 1,6 MB, una sola volta). È anche lo stesso motore che usa il tuo mondo finito."},
+    {"t": "p", "text": "Ha un solo compito: **rispondere alle domande**. Il corpo di un personaggio è una capsula (una pillola alta). A ogni istante il personaggio chiede cose come «se faccio un passo qui, sono dentro a qualcosa?» oppure «cosa c'è sotto i miei piedi?», e il motore dice dove spingere il corpo per farlo uscire, o su cosa stare in piedi. Non si simula nulla: gli oggetti non cadono, non rotolano, non vengono spinti né rimbalzano. Una roccia resta una roccia."},
+    {"t": "fig", "id": "physics-pipeline", "caption": "Una domanda passa per due stadi. Il primo è economico e nostro; il secondo è esatto ed è di Rapier.", "labels": {"alt": "Un personaggio fa una domanda, una griglia spaziale trova gli oggetti vicini, Rapier verifica le forme esatte, e la risposta è dove stare in piedi", "ask": "Il personaggio chiede", "ask2": "«Posso andare qui?»", "grid": "Oggetti vicini", "grid2": "una rapida ricerca in griglia", "rapier": "Rapier", "rapier2": "verifica della forma esatta", "answer": "Risposta", "answer2": "stai in piedi o spingi", "ours": "il nostro codice", "theirs": "il motore", "note": "Le forme si creano al momento, vicino al personaggio,", "note2": "e si dimenticano quando nessuno le guarda."}},
+    {"t": "p", "text": "Perché due stadi? Una foresta ha migliaia di alberi, e chiedere al motore informazioni su tutti a ogni istante sarebbe lento. Quindi una semplice griglia di celle sceglie per prima la manciata di oggetti alla portata, e solo quelli vengono passati a Rapier. Per questo puoi avere un bosco di diecimila alberi e attraversarlo ancora con fluidità."},
+    {"t": "p", "text": "Il terreno in sé non è compito di Rapier. Il terreno risponde da solo, e gli oggetti si appoggiano sopra: puoi stare su una roccia posata su una collina."},
+    {"t": "h", "text": "La scheda Collisione, giro turistico"},
+    {"t": "p", "text": "Apri un oggetto con **Configura importazione**, poi premi **Collisione**. L'anteprima grande mostra il modello come un fantasma trasparente, con sopra disegnata la sua forma di collisione. La colonna di destra ha tre sezioni: **Collide**, **Forma** e **Camminata**."},
+    {"t": "fig", "id": "collision-tab-map", "caption": "La scheda Collisione. L'anteprima serve per guardare; la colonna a destra serve per decidere.", "labels": {"alt": "La scheda Collisione: un'anteprima con una forma verde e una rossa a sinistra, e le sezioni Collide, Forma e Camminata a destra", "preview": "il modello, come fantasma", "colours": "verde ti porta · rosso ti ferma", "collides": "Collide", "shape": "Forma", "walking": "Camminata", "gen": "Scatola / Scafo / Pezzi"}},
+    {"t": "p", "text": "I colori sono tutto il linguaggio. Le facce **verdi** sono abbastanza piatte da starci sopra. Le facce **rosse** sono troppo ripide, quindi sono muri. Tutto nell'anteprima segue il cursore **Pendenza di camminata** mentre lo trascini."},
+    {"t": "h", "text": "Collide: sì, no, oppure lo decide la cartella"},
+    {"t": "p", "text": "La prima domanda è se questo oggetto collide **per niente**."},
+    {"t": "fig", "id": "collides-rule", "caption": "Ogni oggetto ha un'impostazione Collide. La maggior parte lascia decidere la cartella.", "labels": {"alt": "L'impostazione Collide può essere Solido, Cartella o Fantasma; Cartella lascia decidere l'etichetta della cartella", "collides": "Collide", "solid": "Solido", "folder": "Cartella · …", "phantom": "Fantasma", "solidr": "urta sempre", "phantomr": "ci passi attraverso", "tag": "l'etichetta della cartella", "t1": "Auto: alberi e rocce sì,", "t2": "erba e cose minuscole no", "t3": "oppure Solido / Fantasma"}},
+    { "t": "table", "head": ["Impostazione", "Cosa fa"], "rows": [
+      ["**Cartella**", "Segue la cartella in cui l'oggetto è archiviato. Clicca la piccola etichetta accanto al nome di una cartella nella libreria per cambiarla. Tutto ciò che sta dentro obbedisce, a meno che non abbia una propria impostazione. Una cartella **Erba** impostata su Fantasma significa che non ci pensi mai più all'erba."],
+      ["**Solido**", "Collide sempre, usando la forma che scegli sotto. Anche l'erba. Anche una margherita, se proprio insisti."],
+      ["**Fantasma**", "Ci passi dritto attraverso. Le sezioni Forma e Camminata diventano grigie, perché non c'è più niente da modellare."]
+    ] },
+    {"t": "p", "text": "Un'etichetta di cartella ha in più una scelta, **Auto**. È la cartella che usa il proprio giudizio: rocce e muri collidono come se stessi, gli alberi collidono come il loro tronco, mentre erba, cespugli e tutto ciò che è minuscolo viene lasciato passare. (Una pianta che ondeggia conta come albero solo se il suo fusto è sottile rispetto alla larghezza; l'erba è fatta solo di chioma, quindi non collide mai.) Su un oggetto, Collide è semplicemente Cartella, Solido o Fantasma; una volta scelto Solido, la sezione Forma qui sotto decide come sia solido **come cosa**."},
+    {"t": "h", "text": "Forma: come collide"},
+    {"t": "fig", "id": "collision-shapes", "caption": "Le quattro forme. Il fantasma è il modello; il colore è la forma che fa da ostacolo.", "labels": {"alt": "Quattro forme di collisione: scafo Auto attorno a una roccia, primitive su una capanna, un palo a tronco su un albero, una mesh a più parti su un arco", "auto": "Auto", "auto2": "uno scafo del modello", "prim": "Primitiva", "prim2": "forme che piazzi tu", "trunk": "Tronco", "trunk2": "un palo, alto quanto l'oggetto", "mesh": "Mesh", "mesh2": "parti create da te"}},
+    { "t": "table", "head": ["Forma", "Cos'è"], "rows": [
+      ["**Auto**", "Il contorno del modello che vedi, avvolto stretto come pellicola, oppure un tronco per un albero che ondeggia. Perfetto per una roccia: ti ferma alla roccia, e puoi salire i suoi lati dolci. Riempie le cavità, quindi un arco diventa un bozzo (vedi Pezzi più sotto)."],
+      ["**Primitiva**", "Un elenco di forme semplici che piazzi tu: **Scatola**, **Piano**, **Cilindro**, **Capsula** o **Sfera**. Ottimo per capanne, recinti e tutto ciò che ha bordi dritti."],
+      ["**Tronco**", "Un palo alto quanto il modello. Trascina la maniglia ● dell'anello nell'anteprima, oppure usa il cursore **Raggio**; **Misura** rimette il raggio misurato. È la scelta giusta per un albero, dove vuoi urtare il tronco e non tutta la chioma."],
+      ["**Mesh**", "Un modello di collisione fatto altrove, con sotto **Sostituisci…** e **Cancella**. Collide come un solido unico senza fessure **per ogni parte**, quindi una forma cava o ad arco richiede più parti. Premi il pulsante Mesh per caricarne una (`.glb`, `.gltf` o `.fbx`)."]
+    ] },
+    {"t": "p", "text": "La riga sotto i pulsanti dice contro cosa urterai davvero, per esempio «3 primitive — 11 di 14 facce percorribili»."},
+    {"t": "h", "text": "Primitive"},
+    { "t": "list", "items": [
+      "Clicca una forma nell'anteprima, o la sua riga nell'elenco, per selezionarla. **+ Aggiungi primitiva** aggiunge una scatola, il menu a tendina su una riga cambia il suo tipo, e × la rimuove.",
+      "Trascina i suoi angoli ▢ e le facce ● per dimensionarla, il ◆ al centro per spostarla, e gli anelli colorati per ruotarla (tieni premuto [[Shift]] per ruotare a passi di 15°). I cursori sotto fanno la stessa cosa con i numeri.",
+      "Un **Piano** è una lastra sottile che collide da entrambi i lati. Inclinane uno come una scala e salirai su di esso come su una rampa, quindi un solo piano è un'intera scala per quanto riguarda i tuoi piedi."
+    ] },
+    {"t": "h", "text": "Genera: lascia che l'editor faccia la prima bozza"},
+    {"t": "p", "text": "Trascinare scatole su un castello non è l'idea di un bel pomeriggio. Scegli un metodo accanto a **Genera** e premilo. Riempie l'elenco delle primitive a partire dal modello; l'elenco che sostituisce scompare, ma tutto ciò che crea può essere modificato, integrato o cancellato."},
+    { "t": "table", "head": ["Metodo", "Cosa ottieni"], "rows": [
+      ["**Scatola**", "Una scatola attorno all'intero modello."],
+      ["**Scafo**", "Una forma unica che lo avvolge, come Auto ma come parte modificabile."],
+      ["**Pezzi**", "Più forme che seguono le cavità. Un arco conserva la sua porta; una ciotola conserva il suo interno. Il cursore **Pezzi** (da 2 a 32) è il numero a cui punta. È un obiettivo, non una promessa: il motore potrebbe darti qualche pezzo in più. Con un modello pesante può richiedere un momento."]
+    ] },
+    {"t": "h", "text": "Camminata: la pendenza"},
+    {"t": "fig", "id": "walk-slope", "caption": "Una faccia più piatta della Pendenza di camminata ti regge. Una più ripida è un muro.", "labels": {"alt": "Una roccia con facce piatte colorate di verde e facce ripide colorate di rosso, accanto a un diagramma degli angoli", "you": "tu", "angle": "Pendenza di camminata", "limit": "più ripida = muro", "carry": "ti regge", "block": "ti ferma", "key": "50° di default, che è anche quello usato dal terreno"}},
+    {"t": "p", "text": "**Pendenza di camminata** è la faccia più ripida su cui puoi stare, da 10° a 89°. Il default è 50°, come il terreno, così una roccia sembra parte della collina. Abbassala e la roccia diventa più difficile da scalare; alzala e potrai arrampicarti come una capra."},
+    {"t": "h", "text": "Cammina sopra: il parere della navmesh"},
+    {"t": "p", "text": "C'è una seconda domanda, separata, che vive nella scheda **Opzioni di importazione**: **Cammina sopra**. La collisione è ciò contro cui il tuo corpo urta **adesso**, mentre cammini. La **navmesh** è la mappa del terreno percorribile che i personaggi usano per pianificare dove possono andare. **Cammina sopra** dice cosa il precalcolo della navmesh può mettere su quella mappa."},
+    { "t": "table", "head": ["Impostazione", "Cosa fa"], "rows": [
+      ["**No**", "Un semplice ostacolo. La navmesh lo aggira e non lo attraversa mai."],
+      ["**Sommità della scatola**", "La parte superiore piatta del suo riquadro di delimitazione conta come terreno (piattaforme, tetti piani, un tavolo)."],
+      ["**Mesh di collisione**", "Ogni faccia rivolta verso l'alto della mesh di collisione caricata conta, quindi i tetti spioventi e le scale sono reali. Questo richiede una mesh di collisione."]
+    ] },
+    {"t": "tip", "text": "Camminare a mano su una roccia richiede solo la scheda Collisione. Cammina sopra conta quando qualcosa **pianifica** il suo percorso attraverso l'oggetto, e quando precalcoli la navmesh."},
+    {"t": "banter", "text": "Il motore di fisica non sa cos'è un albero. Sa che c'è un palo. È molto bravo con i pali."}
+  ]
+}

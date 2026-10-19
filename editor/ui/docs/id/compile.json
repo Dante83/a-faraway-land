@@ -1,0 +1,118 @@
+{
+  "id": "compile",
+  "group": "output",
+  "order": 20,
+  "title": "Kompilasi daratan",
+  "blurb": "Satu-satunya jalan dari proyek Anda ke dunia yang bisa Anda serahkan kepada orang lain.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**Berkas ▸ Kompilasi Daratan…** melakukan bake pada apa pun yang perlu di-bake, lalu menyalin folder `dist/` yang mandiri. Folder itu berisi file statis biasa: hosting di mana saja, atau buka sendiri."
+    },
+    {
+      "t": "fig",
+      "id": "bake-flow",
+      "caption": "Kompilasi melakukan bake dulu, baru mengemas.",
+      "labels": {
+        "alt": "Penulis, simpan, kompilasi, folder dist",
+        "author": "Penulis",
+        "authorSub": "pahat, cat, tempatkan",
+        "save": "Simpan",
+        "saveSub": "Ctrl+S",
+        "compile": "Kompilasi Daratan",
+        "compileSub": "bake, lalu kemas",
+        "tiles": "ubin",
+        "lights": "lampu",
+        "water": "air",
+        "sound": "suara",
+        "nav": "navmesh",
+        "dist": "dist/  (siap di-host)",
+        "note": "Simpan tidak pernah melakukan bake."
+      }
+    },
+    {
+      "t": "h",
+      "text": "Apa yang masuk ke dist/"
+    },
+    {
+      "t": "list",
+      "items": [
+        "`index.html`: halaman masuknya.",
+        "`map.json` dan `lights.json`: dunia dan lampunya.",
+        "Ubin, model, dan audio: semua yang dipakai dunia.",
+        "`dist.json`: catatan tentang apa saja yang ditulis.",
+        "Gambar pemuatan Anda, jika Anda memilih satu.",
+        "Tidak disertakan: `layers.json`. Riwayat suntingan Anda tetap tinggal di proyek."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Indikator kemajuan menampilkan fase saat ini, jumlah file yang sudah disalin, dan persen selesai."
+    },
+    {
+      "t": "h",
+      "text": "Layar pemuatan"
+    },
+    {
+      "t": "p",
+      "text": "Dunia butuh beberapa detik untuk tiba. Ubin mengalir masuk, jalan dibentangkan, cahaya mengendap, dan karakter berubah dari figuran menjadi dirinya sendiri. Tidak ada yang perlu menonton itu, jadi dunia terkompilasi terbuka di layar pemuatan dan menunggu di baliknya."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Ia menampilkan **gambar pemuatan** Anda memenuhi jendela, dengan nama proyek dan bilah kemajuan tipis di atasnya. Tanpa gambar, layarnya hitam dengan nama di tengah.",
+        "Di bawah bilah, ia menyebut apa yang sedang ditunggu: **Medan**, **Objek & jalan**, atau **Pencahayaan**.",
+        "Setelah semuanya mengendap, bilah berubah menjadi tombol **Enter**. Klik atau tekan [[Enter]].",
+        "Masuk juga menyalakan suara. Browser membiarkan halaman hening sampai Anda mengklik sesuatu, dan Enter adalah klik itu."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Pilih gambarnya di **Berkas ▸ Properti Proyek…**, di bawah **Layar pemuatan**. JPEG, PNG, atau WebP. Gambar dipotong agar memenuhi bentuk jendela apa pun, jadi jaga bagian yang menarik tetap di tengah."
+    },
+    {
+      "t": "tip",
+      "text": "Jika sesuatu butuh lebih dari 30 detik, Enter tetap terbuka dan layar menampilkan apa yang masih datang. Server yang lambat tidak seharusnya berarti pintu terkunci."
+    },
+    {
+      "t": "banter",
+      "text": "Ini tirai sebelum pertunjukan. Di baliknya, para pekerja panggung sedang memaku jalan dan seseorang sedang menyalakan matahari."
+    },
+    {
+      "t": "h",
+      "text": "Peringatan yang mungkin muncul"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Bake gagal atau selesai sebagian.** Build tetap dikirim, tetapi bagian itu hilang. Dialog akan menyebut yang mana.",
+        "**Jalan atau pahatan usang.** Daratan Anda berpindah sejak jalan dipasang. Tekan **Simpan & kompilasi lagi** untuk memperbaikinya.",
+        "**File yang tidak bisa disalin.** Periksa daftarnya dan file aslinya.",
+        "**Tidak ada pencahayaan bake di build ini.** Bake pencahayaan gagal atau tidak menghasilkan apa-apa. Lihat di bawah."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Kompilasi melakukan bake pencahayaan untuk Anda, pada kualitas yang diatur di panel Pencahayaan. Bake yang masih baru dipakai ulang dan yang sudah usang dikerjakan ulang, jadi High dan Ultra membuat Kompilasi memakan waktu hitungan menit. Jika bake pencahayaan gagal, build dikirim tanpa itu dan dialog menampilkan **Tidak ada bake pencahayaan dalam build ini**. Perbaiki penyebabnya (konsol akan menyebutkannya), lalu kompilasi lagi."
+    },
+    {
+      "t": "tip",
+      "text": "Kompilasi menyelesaikan ulang air pada resolusi solusi terakhir Anda, jadi pastikan itu yang memang Anda inginkan."
+    },
+    {
+      "t": "story",
+      "title": "Pip mengirim dunianya",
+      "paras": [
+        "Pip, yang mungkin masih Anda ingat, pernah membangun sebuah dunia. Ada gunung, sungai yang punya pendapat, padang rumput yang berdengung, dan satu angsa yang menjabat di kantor publik. Dunia itu tinggal di dalam sebuah folder, dan di sana ia sangat nyaman.",
+        "“Kamu tidak bisa tinggal di dalam folder selamanya,” kata Pip. “Orang-orang ingin berkunjung.” Dunia itu tidak mengerti kenapa orang tidak bisa berkunjung ke dalam folder. Pip menjelaskan bahwa orang asing tidak punya folder Anda, dan dunia pun diam sebentar, karena ia belum pernah memikirkan orang asing.",
+        "Maka Pip menekan **Kompilasi Daratan**. Cahayanya di-bake agar dunia tidak perlu menghitungnya di jalan. Suaranya dikemas, jalannya dibentangkan untuk selamanya, dan setiap ubin dilipat rapi ke dalam `dist/`. Pip juga membawakan bekal makan siang, meski tidak ada yang yakin ke mana bekal itu akhirnya pergi.",
+        "Mayor juga bersikeras ikut. Pip bilang angsa bukan bagian dari build. Mayor tidak berkata apa-apa, yang merupakan cara angsa tidak setuju, dan belakangan ditemukan di dalam `dist/`, sedang duduk di atas sebuah ubin. Itulah sebabnya setiap dunia, serapi apa pun dikompilasi, selalu dikirim dengan tepat satu bug berbentuk angsa.",
+        "Dunia itu keluar ke internet dengan layar pemuatannya menyala dan namanya tertulis dengan benar. Pip melambai. Di suatu tempat, seorang orang asing menekan Enter, dan sungai yang punya pendapat mulai menceritakan semuanya kepada mereka."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Kompilasi daratan: karena \"di komputer saya jalan kok\" bukan strategi hosting."
+    }
+  ]
+}

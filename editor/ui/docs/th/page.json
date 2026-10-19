@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "การใช้โลกของคุณในหน้าเว็บ",
+  "blurb": "Compile ให้โลกเปล่าแก่คุณ นี่คือวิธีเพิ่มท้องฟ้า ทะเล และเสียง และที่ที่จะเก็บชิ้นส่วนเหล่านั้น",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "โฟลเดอร์ `dist/` ที่ Compile สร้างขึ้นเปิดเป็นหน้าเว็บได้อยู่แล้ว: ภูมิประเทศ ออบเจกต์ ถนน และแสงสว่างมีครบ สิ่งที่ยังขาดคือ **ท้องฟ้า** **น้ำ** และ **เสียง** สิ่งเหล่านี้มาจากไลบรารีพี่น้องสามตัว แต่ละตัวเป็นสคริปต์ธรรมดาที่คุณเพิ่มลงในหน้า: **a-starry-sky** (ดวงอาทิตย์ ดวงจันทร์ ดวงดาว เมฆ), **a-restless-ocean** (ทะเล ทะเลสาบ แม่น้ำ และน้ำตก ซึ่งบางที่ยังเรียกว่า a-water) และ **echo-engine** (ทุกสิ่งที่คุณได้ยิน) ทั้งสามตัวเป็นทางเลือกและทำงานแยกจากกัน และทั้งสามรู้วิธีอ่านโลกของ a-faraway-land อยู่แล้ว บ้านของพวกมันคือ [a-starry-sky](https://github.com/Dante83/A-Starry-Sky), [a-water](https://github.com/Dante83/a-water) (a-restless-ocean) และ [echo-engine](https://github.com/Dante83/echo-engine) ส่วน a-faraway-land เองอยู่ที่ [a-faraway-land](https://github.com/Dante83/a-faraway-land)"
+    },
+    {
+      "t": "p",
+      "text": "ใช้ไฟล์ **ที่คอมไพล์แล้ว** จากโฟลเดอร์ `dist/` ของแต่ละไลบรารี คือไฟล์ที่ลงท้ายด้วย `.min.js` ไม่ใช่ซอร์ส เวอร์ชันเป็นส่วนหนึ่งของชื่อไฟล์ ดังนั้นชื่อของคุณอาจต่างจากชื่อในหน้านี้"
+    },
+    {
+      "t": "h",
+      "text": "ไฟล์แต่ละอย่างอยู่ที่ไหน"
+    },
+    {
+      "t": "warn",
+      "text": "**Compile เขียนทับ `dist/index.html` ทุกครั้ง** สิ่งที่คุณเพิ่มลงในไฟล์นี้จะหายไปหลังคอมไพล์ครั้งถัดไป ให้คัดลอกไปเป็นไฟล์ของคุณเอง เช่น `world.html` แล้วแก้ไขสำเนานั้น นอกจากนี้ Compile ยังแทนที่ทุกอย่างใน `lib/` ดังนั้นอย่าเก็บไฟล์ของคุณไว้ในโฟลเดอร์นั้น"
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          Compile เขียนทับไฟล์นี้ทุกครั้ง\n  world.html          สำเนาของคุณ: แก้ไขไฟล์นี้\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   โลก (ของ Compile)\n  lib/                รันไทม์ของ a-land เอง (ของ Compile)\n  vendor/             ของคุณ: Compile ไม่แตะต้องเลย\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js และไฟล์ .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         พื้นผิวโฟมและ caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "Compile เขียนไฟล์ของตัวเองลงใน `dist/` และไม่แตะไฟล์อื่น ดังนั้น `world.html` และ `vendor/` จะอยู่รอดแม้คอมไพล์ใหม่ ให้คัดลอกไฟล์ของแต่ละไลบรารีเข้ามาครั้งเดียว และถ้าจะส่งโลกให้คนอื่น ให้ส่งทั้งโฟลเดอร์ `dist/` รวม `vendor/` ด้วย"
+    },
+    {
+      "t": "h",
+      "text": "หัวของหน้า"
+    },
+    {
+      "t": "p",
+      "text": "ลำดับมีความสำคัญนิดหน่อย: ท้องฟ้าต้องมาก่อนทะเล และ A-Frame มาก่อนทุกอย่าง เพิ่มสคริปต์ของไลบรารีลงใน `<head>` ของสำเนาคุณ ถัดจากสคริปต์ที่ Compile ใส่ไว้แล้ว"
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- ท้องฟ้า ไฟล์ wasm มาหลังจากนี้ -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- น้ำ วางหลังท้องฟ้า เพื่อให้หาท้องฟ้าเจอ -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- ตัว a-land เอง: ทุกแท็ก <script src=\"./lib/...\"> จาก index.html\n     คัดลอกมาตามที่เป็นอยู่ทุกประการ -->\n\n<!-- เสียง -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "ฉาก"
+    },
+    {
+      "t": "p",
+      "text": "ในสำเนาของคุณ ให้ทำการเปลี่ยนแปลงสี่อย่างกับ `<a-scene>`: **ลบ `background` และ `fog` ออก** (ท้องฟ้าวาดบรรยากาศและหมอกของมันเอง การใส่ทั้งสองอย่างจะทำให้เห็นหมอกซ้อนสองชั้น) เพิ่ม**ท้องฟ้า** เพิ่ม**ทะเล** และเพิ่ม **`echo-soundscape`** สำหรับเสียง ส่วนอื่นๆ คงไว้ตามที่ Compile เขียนไว้"
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- ท้องฟ้า แท็กเหล่านี้ต้องเขียนไว้ตรงนี้ ในตัวหน้าเว็บเอง -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- ทะเล ทะเลสาบ แม่น้ำ และน้ำตกที่คุณสร้างไว้ -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- โลก: เก็บบรรทัดภูมิประเทศที่ Compile เขียนไว้ พร้อม lod-bands\n       ตำแหน่งกล้องด้านล่างเป็นเพียงตัวอย่าง เริ่มจากที่ไหนก็ได้ -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "ท้องฟ้า"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**เขียนแท็กท้องฟ้าไว้ในหน้าเอง** แท็กจะถูกอ่านตอนหน้าโหลด ดังนั้นแท็กที่เพิ่มทีหลังด้วย JavaScript จะไม่ถูกอ่าน และท้องฟ้าจะหายไปโดยไม่มีข้อความใดๆ นี่คือวิธีที่พบบ่อยที่สุดที่ทำให้เสียเวลาทั้งบ่าย",
+        "**กำหนดสถานที่และเวลา** ถ้าไม่มี `<sky-location>` ท้องฟ้าจะอยู่เหนือซานฟรานซิสโก ละติจูดเปลี่ยนเส้นโค้งของดวงอาทิตย์และดาวที่คุณเห็น ลองจิจูดและ UTC offset ใช้ปรับนาฬิกาให้ตรง `<sky-date>` คือเวลาท้องถิ่นของสถานที่นั้น `<sky-speed>` คือจำนวนวินาทีที่ผ่านไปต่อหนึ่งวินาทีจริง ดังนั้น 1 คือเวลาจริง และ 100 จะเดินไปหนึ่งวันในราวสิบห้านาที",
+        "**ชี้โฟลเดอร์แอสเซ็ททุกโฟลเดอร์** ท้องฟ้าจะรอรูปทั้งหมดก่อนจะวาดอะไรเลย ถ้า `milky-way-path` หายไป หรือมีชื่อโฟลเดอร์ใดพิมพ์ผิด มันจะไม่วาดเลยสักอย่าง คอนโซลของเบราว์เซอร์จะแสดงข้อผิดพลาด 404",
+        "**อย่าแตะ exposure** a-faraway-land วัดแสงของท้องฟ้าและตั้งค่า exposure ของกล้องเองทุกเฟรม และดวงอาทิตย์ของมันจะหลีกทางทันทีที่ท้องฟ้าเพิ่มดวงอาทิตย์ของตัวเองเข้ามา",
+        "**ต้องใช้การ์ดจอที่แรง** ท้องฟ้าหนักมาก อย่าคาดหวังว่าจะทำงานบนโทรศัพท์"
+      ]
+    },
+    {
+      "t": "h",
+      "text": "ทะเล ทะเลสาบ และแม่น้ำ"
+    },
+    {
+      "t": "p",
+      "text": "แท็กเดียวก็ทำได้: `<a-restless-ocean>` ระบบหาโลกให้เองโดยอัตโนมัติ เพราะการตั้งค่า terrain เป็น `auto` โดยค่าเริ่มต้น มันจะอ่านการ Bake น้ำของคุณและวาด**ทะเล** **ทะเลสาบ** ที่ระดับที่คุณกำหนดไว้ **แม่น้ำ** พร้อมกระแสน้ำและฟอง **น้ำตก** พร้อมละอองหมอก และคลื่นซัดกับทรายเปียกตามแนวชายฝั่ง ถ้าไม่มีแท็กนี้ โลกที่คอมไพล์แล้วจะไม่มีผิวน้ำเลย และ**ออบเจกต์ที่ลอยน้ำได้จะไม่มีอะไรให้ลอยอยู่** เท็กซ์เจอร์ของมันตั้งค่าเริ่มต้นไว้ที่ `./image-dir/a-water-assets/` ดังนั้นบรรทัด `<ocean-assets-dir>` จึงชี้มันไปที่โฟลเดอร์ `vendor/` ของคุณแทน"
+    },
+    {
+      "t": "h",
+      "text": "เสียง"
+    },
+    {
+      "t": "p",
+      "text": "เพิ่มสคริปต์และใส่ `echo-soundscape` ลงในฉาก `src` คือไฟล์ `soundscape.json` ที่ Compile เขียนไว้ข้าง `map.json` มันหาภูมิประเทศเองและตามกล้องในฐานะผู้ฟัง จึงไม่ต้องเชื่อมต่ออะไรเพิ่ม ทุกอย่างที่คุณวางไว้จะมาพร้อมกัน: แหล่งเสียง ชั้นบรรยากาศเสียง เสียงลม และเสียงของน้ำที่เคลื่อนที่"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**เบราว์เซอร์จะเงียบจนกว่าจะมีคนคลิก** ปุ่ม **Enter** บนหน้าจอโหลดคือการคลิกนั้น ดังนั้นโลกจะเริ่มมีเสียงทันทีที่ผู้เข้าชมกด Enter",
+        "`defaultBiome` คือพื้นที่ที่เสียงธรรมชาติกระจายตัวสมมติไว้ในหนึ่งหรือสองวินาทีแรก ก่อนที่พื้นดินใต้คุณจะโหลดเสร็จ ใช้ชื่อพื้นหลักของคุณ เช่น `meadow`",
+        "**ทำงานบนโฮสต์แบบ static ใดก็ได้** สำหรับเส้นทางเสียงที่เร็วที่สุด เซิร์ฟเวอร์สามารถส่งสอง header คือ `Cross-Origin-Opener-Policy: same-origin` และ `Cross-Origin-Embedder-Policy: require-corp` ถ้าไม่มี echo-engine จะถอยไปใช้เส้นทางอื่นเอง และในโลกส่วนใหญ่คุณจะไม่ได้ยินความต่างนั้น"
+      ]
+    },
+    {
+      "t": "h",
+      "text": "ลองใช้"
+    },
+    {
+      "t": "p",
+      "text": "หน้าที่โหลดไฟล์ต้องถูกเสิร์ฟ ไม่ใช่ดับเบิลคลิกเปิด ในโฟลเดอร์ `dist/` เซิร์ฟเวอร์บรรทัดเดียวก็พอ: `python3 -m http.server 8000` แล้วเปิด `http://localhost:8000/world.html`"
+    },
+    {
+      "t": "table",
+      "head": [
+        "ถ้าคุณเห็น",
+        "ให้ดูที่"
+      ],
+      "rows": [
+        [
+          "ท้องฟ้าดำ หรือไม่มีท้องฟ้าเลย",
+          "แท็กท้องฟ้าเขียนอยู่ในหน้า ไม่ได้ถูกเพิ่มด้วยสคริปต์ และทุกโฟลเดอร์แอสเซ็ทมีอยู่จริง คอนโซลจะระบุไฟล์ที่หายไป"
+        ],
+        [
+          "ไม่มีน้ำ",
+          "`a-restless-ocean` ถูกโหลดหลัง A-Frame และน้ำถูกคำนวณแล้ว Compile ทำเรื่องนี้ให้คุณ"
+        ],
+        [
+          "เงียบ",
+          "คุณกด Enter แล้วหรือยัง จากนั้นตรวจว่า `soundscape.json` อยู่ข้าง `map.json`"
+        ],
+        [
+          "`ALand is not defined`",
+          "สำเนาของคุณทำแท็กสคริปต์ `lib/` หายไปจาก `index.html`"
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "สามไลบรารีเดินเข้ามาในหน้าเว็บ ท้องฟ้ามาถึงก่อน ทะเลโผล่มาพร้อมความเปียก และเสียงก็รอเงียบๆ จนกว่าจะมีใครปรบมือ"
+    }
+  ]
+}

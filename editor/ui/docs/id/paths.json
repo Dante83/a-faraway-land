@@ -1,0 +1,57 @@
+{
+  "id": "paths",
+  "group": "surface",
+  "order": 30,
+  "title": "Jalan dan jalur",
+  "blurb": "Klik beberapa titik dan jadilah jalan. Tanahnya diratakan, permukaannya dicat, dan mesh-nya dipasang.",
+  "blocks": [
+    { "t": "h", "text": "Menggambar rute" },
+    { "t": "p", "text": "Pindah ke mode **Jalur** dan pilih {{Road}}**Jalan / Jalur**." },
+    { "t": "steps", "items": [
+      "Klik untuk menaruh titik rute di sepanjang jalan yang Anda inginkan.",
+      "Klik dua kali atau tekan [[Enter]] untuk menyelesaikan. [[Esc]] membatalkan.",
+      "Seret titik untuk membentuk ulang rute.",
+      "[[Shift]]-klik sebuah titik untuk menghapus seluruh rute."
+    ] },
+    { "t": "p", "text": "Sambungkan rute kembali ke dirinya sendiri untuk membuat lingkaran, atau akhiri rute di rute lain untuk membuat persimpangan." },
+    { "t": "h", "text": "Apa yang dilakukan rute terhadap daratan" },
+    { "t": "fig", "id": "road-carve", "caption": "Jalan di lereng memotong sisi yang menanjak dan menimbun sisi yang menurun.",
+      "labels": { "alt": "Penampang jalan yang dipotong ke dalam lereng bukit", "road": "permukaan jalan", "cut": "potongan", "fill": "timbunan", "orig": "tanah asli" } },
+    { "t": "h", "text": "Opsi" },
+    { "t": "table", "head": ["Opsi", "Apa yang dilakukannya"], "rows": [
+      ["**Lebar**", "Seberapa lebar jalannya."],
+      ["**Permukaan**", "**Tekstur** mengecat tanah, **Mesh** memasang jalan 3D, **Keduanya** melakukan keduanya."],
+      ["**Material jalur** dan **Putar Tekstur**", "Tekstur mana yang dicat, dan ke arah mana seratnya berjalan."],
+      ["**Kit**", "Kumpulan potongan mesh yang dipakai untuk jalan. Kit dibangun langsung di opsi alat dari model yang sudah Anda impor, jadi tidak ada file terpisah untuk dibawa. Lihat Objek di bab Permukaan untuk mengimpor model."],
+      ["**Kemiringan Maks**", "Lereng paling curam yang boleh dimiliki rute sebelum diratakan."],
+      ["**Potong ▸ Isi**", "Memiringkan jalan ke arah menggali bukit atau membangun di atasnya."],
+      ["**Tinggi Permukaan**", "Mengangkat permukaan jalan sedikit di atas tanah yang sudah diratakan."],
+      ["**Bahu**", "Seberapa jauh tanah menyamar keluar dari tepi jalan."],
+      ["**Pudar Akhir**", "Melembutkan ujung rute agar menyatu dengan lanskap."],
+      ["**Tenggelam**", "Menekan jalan ke dalam tanah."],
+      ["**Tangga**", "Otomatis mengubah bagian yang terlalu curam menjadi anak tangga. **Naik Langkah** mengatur tinggi tiap anak tangga."],
+      ["**Jembatan**", "Otomatis memasang dek di tempat tanah turun, jika kit punya potongan Jembatan. **Dek Maks** membatasi panjang dek. Mati secara bawaan."],
+      ["**Campur**", "Bagaimana jalan menyatu dengan medan di bawahnya."]
+    ] },
+    { "t": "h", "text": "Tangga" },
+    { "t": "p", "text": "{{Stairs}}**Tangga** menggambar rute dengan cara yang sama, tetapi seluruhnya menjadi satu tangga. Ia mulai dan berakhir di tanah tempat Anda mengklik, dan dipotong ke lereng di antaranya. **Naik Langkah** mengatur tinggi tiap anak tangga. Jalan / Jalur dengan Tangga di Otomatis hanya membuat langkah di tempat tanah terlalu curam. Alat ini membuat langkah untuk semuanya." },
+    { "t": "p", "text": "Di dalam kit, potongan **Tangga** dipasang satu per langkah dan diregangkan agar pas. Kit tanpa potongan Tangga akan memasang potongan Jalannya di atas langkah-langkah itu." },
+    { "t": "h", "text": "Jembatan" },
+    { "t": "p", "text": "{{Bridge}}**Jembatan**: klik satu tepi, lalu tepi lainnya. Tambahkan titik di antaranya jika ingin melengkung. Dek membentang lurus dari tepi ke tepi dan tidak mengubah tanah di bawahnya, sehingga sungai atau ngarai tetap menjadi sungai atau ngarai." },
+    { "t": "list", "items": [
+      "Potongan **Jembatan** meregang agar pas dengan dek. Atur peran potongan ke **awal** atau **akhir** untuk abutmen di tiap tepi.",
+      "Atur peran potongan ke **pilar** dan ia berdiri di bawah dek setiap **Jarak Pilar**, menjulur dari dek ke dalam tanah. Tidak ada pilar di tempat dek hanya sedikit di atas tanah.",
+      "Kit tanpa potongan Jembatan akan memasang potongan Jalannya di atas dek. Jembatan membutuhkan kit: tanpa kit, tidak ada yang bisa diinjak."
+    ] },
+    { "t": "h", "text": "Membangun potongan kit" },
+    { "t": "p", "text": "Kit punya tiga kumpulan potongan: **Jalan**, **Tangga** dan **Jembatan**. Pilih kit di bawah **Kit Mesh**, atau tekan **＋** untuk kit kosong yang baru, lalu pilih kumpulan mana yang sedang Anda sunting dengan sakelar **Bit**. Alat Tangga dan Jembatan membuka kumpulannya sendiri." },
+    { "t": "steps", "items": [
+      "Klik sebuah model di strip objek untuk menambahkannya ke kumpulan saat ini.",
+      "Klik sebuah bit untuk mengganti perannya secara bergilir: **berulang**, **awal**, **akhir**, dan untuk bit Jembatan, **pilar**.",
+      "[[Shift]]-klik sebuah bit untuk mengeluarkannya dari kit."
+    ] },
+    { "t": "tip", "text": "Berubah pikiran? Pilih rutenya dan ganti **Jenis**-nya antara Jalan, Tangga dan Jembatan di panel rute. Tangga menampilkan **Naik Langkah** dan jembatan menampilkan **Jarak Pilar**. Kemiringan Maks, Potong ▸ Isi, serta tangga dan jembatan Otomatis hanya untuk Jalan. Lingkaran selalu berupa Jalan, jadi Jenis disembunyikan pada lingkaran." },
+    { "t": "tip", "text": "Jika jalan terlihat melayang atau tenggelam setelah Anda mengubah medan di dekatnya, editor akan memberi peringatan saat Anda Kompilasi bahwa rute itu sudah usang. Simpan, lalu kompilasi lagi untuk memperbaikinya." },
+    { "t": "banter", "text": "Semua jalan menuju suatu tempat. Jalan Anda menuju ke mana pun Anda mengklik." }
+  ]
+}

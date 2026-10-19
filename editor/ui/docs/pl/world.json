@@ -1,0 +1,104 @@
+{
+  "id": "world",
+  "group": "terrain",
+  "order": 50,
+  "title": "Obszar roboczy Świat",
+  "blurb": "Oddal się do samego końca i maluj kontynenty czarnym i białym pędzlem. Nie tylko wzgórza: także grunt, farbę, dźwięk i maski.",
+  "blocks": [
+    { "t": "h", "text": "Pomysł" },
+    { "t": "p", "text": "Przełącz na **Świat** w pasku menu, a widok 3D zostanie zastąpiony płaską mapą całego twojego świata. Jest stworzony do dużych, szerokich pociągnięć, które z kamery 3D zajęłyby wieki." },
+    { "t": "p", "text": "Nie chodzi tylko o wysokość. Obszar roboczy Świat działa na czterech rodzajach rzeczy, a każdy z nich ma własne narzędzia — te same, które znasz z widoku 3D:" },
+    { "t": "table", "head": ["Malujesz", "Jak to widać na mapie", "Narzędzia"], "rows": [
+      ["Warstwy **terenu**", "Odcienie szarości: **biel to wysoki teren, czerń to niski**.", "Narzędzia rzeźbienia oraz trzy, które działają tylko w Świecie."],
+      ["Warstwy **tekstur**", "Czarno-biało: biel to miejsca, w których namalowano materiał.", "Narzędzia malowania."],
+      ["Podkłady **otoczenia**", "Czarno-biało: biel to miejsca, w których podkład jest słyszalny.", "Narzędzia otoczenia."],
+      ["**Maski**", "Czerwień nad terenem: czerwień przepuszcza warstwy, ciemne ukrywa.", "Narzędzia masek."]
+    ] },
+    { "t": "fig", "id": "workspaces", "caption": "To, co tu namalujesz, staje się prawdziwymi warstwami, gdy wyjdziesz.",
+      "labels": { "alt": "Obszary robocze Teren i Świat", "terrain": "Teren: rzeźb w 3D", "world": "Świat: maluj całą mapę", "push": "przy wyjściu" } },
+    { "t": "h", "text": "Wybór tego, co malować" },
+    { "t": "p", "text": "Prawy panel zmienia się tutaj na listę **Maluj do**. **Warstwa, którą wybierzesz, decyduje, jakie narzędzia pokazuje lewy pasek.** Wybierz warstwę terenu, a dostaniesz narzędzia rzeźbienia. Wybierz warstwę tekstury, a dostaniesz narzędzia malowania. Wybierz podkład otoczenia, a dostaniesz narzędzia otoczenia. Wybierz maskę (są na osobnej liście na dole), a dostaniesz narzędzia masek. Jeśli przyjdziesz z zaznaczonym czymś, czego nie da się malować, za ciebie zostanie wybrana najwyższa warstwa, którą możesz malować." },
+    { "t": "p", "text": "Lista jest **krótsza niż zakładka Warstwy**. Pokazuje tylko warstwy, które są naprawdę namalowaną mapą, oraz foldery, które je zawierają (kliknij strzałkę folderu, aby go otworzyć). Możesz malować do:" },
+    { "t": "list", "items": [
+      "**Ręcznie rzeźbionych warstw terenu**",
+      "**Namalowanych warstw tekstur**",
+      "**Podkładów otoczenia**",
+      "**Masek z biblioteki**"
+    ] },
+    { "t": "p", "text": "A te są pominięte:" },
+    { "t": "table", "head": ["Pominięte", "Dlaczego"], "rows": [
+      ["**Mapa wysokości bazowej**", "To podłoga, na której budujesz, a nie farba. Dodaj warstwę Rzeźbienia nad nią."],
+      ["**Bazowa tekstura**", "Tak samo: to podłoga."],
+      ["Warstwy terenu utworzone przez żywą **warstwę szumu**", "Szum nadpisałby twoje malowanie przy następnym przeliczeniu. Naciśnij **Spłaszcz do zapiekania**, a stanie się zwykłą warstwą, którą możesz malować."],
+      ["Warstwy terenu i tekstur utworzone przez **drogi**", "Są odbudowywane z trasy za każdym razem, gdy trasa się zmienia."],
+      ["Warstwy Obiektów, Dźwięku, Wody, Ścieżek, Oświetlenia i Siatki nawigacyjnej", "Te warstwy stawiają rzeczy, a nie malują, więc nie ma mapy, na której można by malować."]
+    ] },
+    { "t": "tip", "text": "Jeśli brakuje warstwy, której szukasz, to niemal zawsze jeden z tych powodów. Zrób nową warstwę tego rodzaju albo spłaszcz generator, a warstwa się pojawi." },
+    { "t": "h", "text": "Narzędzia" },
+    { "t": "p", "text": "Wszystkie poniższe pędzle i wypełnienia też respektują zaznaczenie, więc możesz trzymać pociągnięcie wewnątrz kształtu." },
+    { "t": "h", "text": "Teren" },
+    { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
+      ["{{Raise}}**Podnieś**, {{Lower}}**Obniż**, {{Smooth}}**Wygładź**, {{Flatten}}**Spłaszcz**, {{Ridge}}**Grzbiet**, {{Erode}}**Erozja**, {{Noise}}**Szum**, {{Stamp}}**Klonuj**", "Te same pędzle co w 3D, działające na mapie. Zobacz rozdział o rzeźbieniu w Terenie."],
+      ["{{HeightBrush}}**Pędzel wysokości**", "Maluje wysokość. Suwak **Wysokość** (z polami zakresu czerni i bieli, w metrach) ustawia, jaka."],
+      ["{{Bucket}}**Wypełnienie wysokości**", "Wypełnia zaznaczenie wartością Wysokości. Bez zaznaczenia wypełnia połączony obszar w granicach **Tolerancji** od miejsca kliknięcia."],
+      ["{{Dropper}}**Pipeta**", "Kliknij mapę, aby pobrać wysokość."]
+    ] },
+    { "t": "h", "text": "Tekstura" },
+    { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
+      ["{{Brush}}**Pędzel**", "Maluje materiał aktywnej warstwy tekstury."],
+      ["{{Bucket}}**Wypełnij**", "Wypełnia zaznaczenie. Bez zaznaczenia wypełnia połączony obszar o podobnym pokryciu. [[Shift]] + kliknięcie zamiast tego opróżnia."],
+      ["{{Eraser}}**Gumka**", "Usuwa materiał."],
+      ["{{Blur}}**Rozmycie**", "Zmiękcza krawędzie namalowanych obszarów."]
+    ] },
+    { "t": "p", "text": "Zobacz rozdział o malowaniu w Powierzchni, aby poznać Rozmiar, Siłę, Przepływ i końcówki pędzli." },
+    { "t": "h", "text": "Otoczenie" },
+    { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
+      ["{{Brush}}**Maluj**", "Maluje tam, gdzie podkład jest słyszalny. [[Shift]] + przeciągnięcie wymazuje."],
+      ["{{Bucket}}**Wypełnij**", "Sprawia, że zaznaczenie (lub połączony obszar) jest słyszalne. [[Shift]] + kliknięcie to czyści."],
+      ["{{Eraser}}**Wymaż**", "Przycina podkład, dzięki czemu możesz wyciąć polanę w lesie dźwięków."]
+    ] },
+    { "t": "p", "text": "To są narzędzia Otoczenia z rozdziału Dźwięk i otoczenie w Świecie, ale na całej mapie. **Wiatr i ocean przychodzą już z całym światem** podczas zapiekania, więc podkładów na nie nie potrzebujesz. Podkłady są na dodatki: pole świerszczy, stado mew nad wybrzeżem, szum całego lasu. Mapa to najszybszy sposób, by je rozłożyć." },
+    { "t": "h", "text": "Maski" },
+    { "t": "table", "head": ["Narzędzie", "Zwykłe", "Z Shift"], "rows": [
+      ["{{Brush}}**Pędzel**", "Maluje na czerwono: warstwy używające tej maski przechodzą.", "Maluje ciemno."],
+      ["{{Bucket}}**Wypełnij**", "Wypełnia na czerwono, wewnątrz zaznaczenia, jeśli jest.", "Wypełnia ciemno."],
+      ["{{Eraser}}**Gumka**", "Maluje ciemno: warstwy są ukryte.", "Maluje na czerwono."]
+    ] },
+    { "t": "p", "text": "Zobacz rozdział Maski w Terenie, aby dowiedzieć się, co maska robi z warstwą." },
+    { "t": "h", "text": "Zaznaczenia" },
+    { "t": "p", "text": "Każdy rodzaj ma narzędzia zaznaczania, a malowanie zostaje w obrębie zaznaczenia." },
+    { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
+      ["{{Marquee}}**Prostokąt**, {{Lasso}}**Lasso**", "Tworzą zaznaczenie."],
+      ["{{Move}}**Przesuń**, {{Rotate}}**Obróć**, {{Scale}}**Skala**", "Przekształcają to, co obejmuje zaznaczenie. Dla terenu grunt, który zostaje po przesunięciu, przyjmuje wysokość wokół swojej krawędzi."]
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + kliknięcie", "Pobiera wysokość pod kursorem (Pędzel wysokości, Wypełnienie wysokości, Spłaszcz)."],
+      ["[[Space]] + przeciągnięcie", "Przesuwa mapę."],
+      ["[[Shift]] + przeciągnięcie (Obróć)", "Przyciąga do kroków co 15°."],
+      ["[[Esc]]", "Czyści zaznaczenie."]
+    ] },
+    { "t": "h", "text": "Jak drobna jest mapa?" },
+    { "t": "p", "text": "Mapa, na której malujesz, to siatka o **4 metrach na komórkę**, do 2048 na 2048 komórek, więc naprawdę ogromny świat dostaje większe komórki. Każdy rodzaj używa tej samej siatki. To widok świata, a nie sam świat. To, co ją wypełnia, zależy od rodzaju:" },
+    { "t": "list", "items": [
+      "**Teren** jest odczytywany z grubszej kopii wysokości, która pozostaje załadowana. Na świecie o długości 4 km to również 4 m na komórkę. Prawdziwy teren jest drobniejszy, a to, czego nie pomalujesz, zachowuje swój drobny detal.",
+      "**Tekstura, otoczenie i maski** są odbudowywane z twoich pociągnięć pędzla, a nie odczytywane z obrazka, więc nie są ograniczone szczegółowością terenu. Tam, gdzie malujesz tutaj, spodziewaj się miękkich krawędzi o szerokości około jednej komórki. Malowanie w widoku 3D jest dokładniejsze."
+    ] },
+    { "t": "p", "text": "Myśl o tym jako o bardzo dużym, miękkim pędzlu do kształtowania i rozplanowania całego świata. Do drobnych rzeczy wróć do widoku 3D." },
+    { "t": "h", "text": "Wyjście z obszaru roboczego" },
+    { "t": "p", "text": "Nic w świecie 3D nie zmienia się, gdy tu malujesz. Gdy przełączysz się z powrotem na Teren, to, co namalowałeś, zostaje zapisane w warstwach — jedna zmiana na każdą dotkniętą warstwę — jako pojedynczy krok cofnięcia. Panel Historia nazywa je **Malowanie świata**." },
+    { "t": "list", "items": [
+      "**Teren** dostaje tylko **różnicę**, którą namalowałeś, wygładzoną tak, by komórki 4 m nigdy nie pokazywały zagnieceń. Drobny detal, którego nie malowałeś, zostaje nietknięty.",
+      "**Tekstura i otoczenie** są zapisywane tylko tam, gdzie faktycznie malowałeś, więc pociągnięcie tutaj nie wymaże farby w części mapy, na którą nie patrzyłeś.",
+      "**Maski** trafiają do własnej historii, z własnym cofaniem, bo maski nie są częścią żadnej pojedynczej warstwy."
+    ] },
+    { "t": "tip", "text": "Wysokości Świata pochodzą z grubszej wersji terenu. Świetne do kształtowania całego lądu, ale nie do drobnych detali. Przełącz z powrotem na Teren, aby to zrobić." },
+    { "t": "story", "title": "Pip, z wielkiej wysokości", "paras": [
+      "Pip, którego być może pamiętasz, miał już dość tworzenia gór jedna po drugiej. „Musi być szybszy sposób”, powiedział Pip, „żeby zrobić wszystkie naraz”. Więc Pip wzbił się wyżej, i wyżej, i jeszcze wyżej, aż cały świat stał się jednym płaskim, szarym prostokątem. Pip poczuł lekki zawrót głowy i ogromną moc.",
+      "Pip zanurzył pędzel w bieli, bo biel, jak Pip się nauczył, oznacza górę. Jedno pociągnięcie później był kontynent. Pip zanurzył pędzel w czerni i kontynent znalazł się obok oceanu. Zajęło to jedenaście sekund. Tam, w prawdziwym świecie, nic się nie ruszyło. „To tylko rysunek”, powiedział Pip z zachwytem, „dopóki nie wyjdę”.",
+      "Burmistrz, gęś, przyszedł pieszo i stanął w komórce. „Ten kwadrat ma cztery metry szerokości”, zauważył Burmistrz, „a ja jestem znacznie mniejszy niż cztery metry”. „Tak”, powiedział Pip. „Stąd jesteś po prostu błędem zaokrąglenia”. Burmistrz uchwalił ustawę przeciwko błędom zaokrągleń. Nie dało się jej egzekwować, bo sama była błędem zaokrąglenia.",
+      "Na mapie Otoczenia Pip pomalował łąkę na biało i został poinformowany przez bardzo cichy szmer, że teraz zawiera świerszcze. Nikt świerszczy nie zapraszał. Były zachwycone. Wiatr i morze pojawiły się same, jak zawsze.",
+      "Gdy Pip wreszcie zszedł na dół, świat po cichu nadrobił zaległości, wszystko naraz, i zapisał „Malowanie świata” w historii, na wypadek gdyby ktoś pytał. Były cztery góry, jedna więcej niż wcześniej i jedna mniej niż planowano. Była herbaciarnia, mniej więcej w dobrym miejscu, czyli gdzieś wewnątrz komórki. „Przesunę ją później”, powiedział Pip. „Najpierw muszę ustalić, dokąd idzie słońce, a potem —”"
+    ] },
+    { "t": "banter", "text": "Stąd, z góry, cały pasmo górskie to jedna mała, pewna siebie plamka." }
+  ]
+}

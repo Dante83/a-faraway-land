@@ -1,0 +1,54 @@
+{
+  "id": "nav",
+  "group": "basics",
+  "order": 20,
+  "title": "Muoversi nel mondo",
+  "blurb": "I mondi sono grandi. Ecco come attraversarne uno senza una camminata lunghissima.",
+  "blocks": [
+    { "t": "h", "text": "Volare con la camera" },
+    { "t": "keys", "rows": [
+      ["[[W]] [[A]] [[S]] [[D]]", "Vola avanti, a sinistra, indietro e a destra."],
+      ["[[Q]] [[E]]", "Giù e su."],
+      ["Trascinamento con il tasto destro del mouse", "Fa ciò che dice la modalità di navigazione attuale: guardare, spostare o zoomare (vedi sotto)."],
+      ["Trascinamento con il tasto centrale del mouse", "Lo stesso, per chi preferisce il tasto centrale."]
+    ] },
+    { "t": "h", "text": "I controlli della vista" },
+    { "t": "p", "text": "Due piccole barre fluttuano sopra la vista 3D. Quella in alto a sinistra controlla come **vedi** il mondo. Quella in basso a destra controlla come ti **muovi** in esso." },
+    { "t": "fig", "id": "viewport-tour", "caption": "Le due barre, come appaiono sopra la vista 3D.",
+      "labels": { "alt": "La striscia in alto a sinistra della vista e il widget di navigazione in basso a destra", "viewMode": "modalità di vista", "snap": "aggancio alla griglia", "camera": "tipo di camera", "fly": "Volo", "pan": "Pan", "zoom": "Zoom", "snapshot": "Istantanea", "fullscreen": "Schermo intero" } },
+    { "t": "h", "text": "Il widget di navigazione (in basso a destra)" },
+    { "t": "p", "text": "Scegline uno dei primi tre. Quello acceso decide cosa fanno il trascinamento con il tasto destro e con il tasto centrale. La barra di stato mostra quello attuale." },
+    { "t": "icons", "items": [
+      { "icon": "Fly", "title": "Volo", "text": "Trascina per guardarti intorno, e usa [[W]] [[A]] [[S]] [[D]] e [[Q]] [[E]] per muoverti. Quello che userai di più." },
+      { "icon": "Pan", "title": "Pan", "text": "Trascina per far scorrere la camera di lato, su e giù, senza girarla." },
+      { "icon": "Zoom", "title": "Zoom", "text": "Trascina per avanzare e indietreggiare lungo la direzione in cui guardi." },
+      { "icon": "Camera", "title": "Istantanea", "text": "Salva su disco un'immagine della vista. Fa un rumore di otturatore, come è giusto che sia." },
+      { "icon": "Fullscreen", "title": "Schermo intero", "text": "Riempie lo schermo con la vista. Premi [[Esc]] per tornare indietro." }
+    ] },
+    { "t": "h", "text": "La striscia in alto (in alto a sinistra)" },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Modalità di vista", "text": "Come viene disegnato il mondo: **Wireframe**, **Solido** (argilla), **Texture**, **Anteprima** (illuminazione e cielo completi), **Ambiente** (letti sonori dipinti) o **Maschere** (la maschera selezionata in rosso). Il menu ha anche due interruttori, **Mostra acqua** e **Mostra maschere**." },
+      { "icon": "Snap", "title": "Aggancia alla griglia", "text": "Scegli un **Passo** (Libero, 0,5, 1, 5 o 10 m) e un **Offset**, e le cose posizionate salteranno sulla griglia. Parte da **Libero**." },
+      { "icon": "Camera", "title": "Camera", "text": "**Prospettica** (con una lunghezza focale, 50 mm all'inizio) oppure **Ortogonale**, piatta e senza prospettiva, utile per allineare le cose." }
+    ] },
+    { "t": "tip", "text": "In Ortogonale, usa Pan e Zoom per posizionare la vista. Resta così finché non torni alla prospettiva." },
+    { "t": "h", "text": "La minimappa" },
+    { "t": "p", "text": "In cima al pannello destro, etichettata **Anteprima**, c'è una mappa dall'alto di tutto il mondo con un punto per la tua camera." },
+    { "t": "fig", "id": "minimap-tour", "caption": "La minimappa, e le tre cose che sa fare.",
+      "labels": { "alt": "L'anteprima della minimappa", "click": "clicca per volare lì", "fold": "ripiega", "toggle": "questo livello o tutti i livelli" } },
+    { "t": "list", "items": [
+      "**Clicca in un punto qualsiasi** e la camera vola lì, mantenendo la sua altezza e la direzione in cui guarda.",
+      "**Clicca la freccia** accanto alla parola Anteprima per ripiegare la mappa, e di nuovo per riaprirla. L'editor ricorda la tua scelta.",
+      "**Livello / Tutti** passa dal mostrare solo il livello selezionato al mostrare tutto."
+    ] },
+    { "t": "icons", "items": [
+      { "icon": "Chev", "title": "La freccia di ripiegamento", "text": "Piccola, ma fa guadagnare molto spazio nel pannello destro quando vuoi più posto per i livelli." }
+    ] },
+    { "t": "h", "text": "Altri dettagli" },
+    { "t": "list", "items": [
+      "**Asse e HUD delle coordinate**: dove si trova il nord, e dove si trova il cursore, in metri."
+    ] },
+    { "t": "tip", "text": "Perso? Clicca sulla minimappa per ritrovarti, oppure vola in alto. Da molto in alto, l'intero mondo sta sullo schermo." },
+    { "t": "banter", "text": "Nessun mondo è troppo grande da attraversare. Alcuni sono solo troppo grandi per attraversarli a piedi, ed è per questo che puoi volare." }
+  ]
+}

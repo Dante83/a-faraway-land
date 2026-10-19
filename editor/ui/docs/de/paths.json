@@ -1,0 +1,57 @@
+{
+  "id": "paths",
+  "group": "surface",
+  "order": 30,
+  "title": "Straßen und Wege",
+  "blurb": "Ein paar Punkte anklicken und du hast eine Straße. Der Boden wird eingeebnet, die Oberfläche bemalt und das Mesh verlegt.",
+  "blocks": [
+    { "t": "h", "text": "Eine Route zeichnen" },
+    { "t": "p", "text": "Wechsle in den Modus **Pfade** und wähle {{Road}}**Straße / Weg**." },
+    { "t": "steps", "items": [
+      "Klicken, um Routenpunkte entlang des Wegs zu setzen, den du nehmen willst.",
+      "Doppelklick oder [[Enter]] zum Abschließen. [[Esc]] bricht ab.",
+      "Einen Punkt ziehen, um die Route zu formen.",
+      "[[Umschalt]]-Klick auf einen Punkt, um die ganze Route zu löschen."
+    ] },
+    { "t": "p", "text": "Verbinde eine Route mit sich selbst für eine Schleife, oder ende sie auf einer anderen Route für eine Kreuzung." },
+    { "t": "h", "text": "Was eine Route mit dem Land macht" },
+    { "t": "fig", "id": "road-carve", "caption": "Eine Straße am Hang schneidet in die Bergseite ein und baut auf der Talseite auf.",
+      "labels": { "alt": "Querschnitt einer Straße, die in einen Hang geschnitten ist", "road": "Straßenoberfläche", "cut": "Abtrag", "fill": "Auftrag", "orig": "ursprünglicher Boden" } },
+    { "t": "h", "text": "Optionen" },
+    { "t": "table", "head": ["Option", "Was sie tut"], "rows": [
+      ["**Breite**", "Wie breit die Straße ist."],
+      ["**Oberfläche**", "**Textur** malt den Boden, **Mesh** legt eine 3D-Straße, **Beide** macht beides."],
+      ["**Pfadmaterial** und **Textur drehen**", "Welche Textur gemalt wird und in welche Richtung ihre Maserung verläuft."],
+      ["**Kit**", "Der Satz von Mesh-Teilen für die Straße. Ein Kit wird direkt in den Werkzeugoptionen aus Modellen gebaut, die du schon importiert hast, es gibt also keine separate Datei zu holen. Siehe Oberfläche, Kapitel Objekte, zum Importieren von Modellen."],
+      ["**Max. Steigung**", "Die steilste Neigung, die die Route haben darf, bevor sie eingeebnet wird."],
+      ["**Abtrag ▸ Auftrag**", "Neigt die Straße dazu, in den Hügel zu graben oder oben auf ihm aufzubauen."],
+      ["**Oberflächenhöhe**", "Hebt die Straßenoberfläche ein wenig über den eingeebneten Boden."],
+      ["**Schulter**", "Wie weit der Boden vom Straßenrand aus ausblendet."],
+      ["**Ausblenden am Ende**", "Bettet die Enden der Route sanft in die Landschaft ein."],
+      ["**Einsinken**", "Drückt die Straße in den Boden."],
+      ["**Treppen**", "Automatisch werden zu steile Abschnitte in Stufen verwandelt. **Stufenanstieg** legt die Höhe der Stufe fest."],
+      ["**Brücken**", "Legt automatisch Brückendecks dort, wo der Boden abfällt, wenn das Kit Brücken-Teile hat. **Max. Deck** begrenzt die Länge des Decks. Standardmäßig aus."],
+      ["**Mischen**", "Wie sich die Straße mit dem Gelände darunter verbindet."]
+    ] },
+    { "t": "h", "text": "Treppen" },
+    { "t": "p", "text": "{{Stairs}}**Treppe** zeichnet eine Route genauso, aber das Ganze wird zu einer einzigen Treppe. Sie beginnt und endet auf dem Boden, wo du geklickt hast, und wird dazwischen in den Hang geschnitten. **Stufenanstieg** legt fest, wie hoch jede Stufe ist. Eine Straße / ein Weg mit Treppen auf Auto stuft nur dort, wo der Boden zu steil wird. Dieses Werkzeug stuft alles." },
+    { "t": "p", "text": "Im Kit werden **Treppen**-Teile pro Stufe verlegt und auf deren Länge gestreckt. Ein Kit ohne Treppen-Teile verlegt stattdessen seine Straßen-Teile auf den Stufen." },
+    { "t": "h", "text": "Brücken" },
+    { "t": "p", "text": "{{Bridge}}**Brücke**: klicke ein Ufer an, dann das andere. Füge dazwischen Punkte hinzu, wenn sie sich krümmen soll. Das Deck verläuft gerade von Ufer zu Ufer und lässt den Boden darunter in Ruhe, sodass der Fluss oder die Schlucht ein Fluss oder eine Schlucht bleibt." },
+    { "t": "list", "items": [
+      "**Brücken**-Teile werden auf die Länge des Decks gestreckt. Setze die Rolle eines Teils auf **Start** oder **Ende**, für ein Widerlager an jedem Ufer.",
+      "Setze die Rolle eines Teils auf **Pfeiler**, und es steht unter dem Deck in jedem Abstand von **Pfeilerabstand**, vom Deck bis hinunter in den Boden. Wo das Deck kaum über dem Boden liegt, kommen keine Pfeiler hin.",
+      "Ein Kit ohne Brücken-Teile verlegt seine Straßen-Teile stattdessen auf dem Deck. Eine Brücke braucht ein Kit: Ohne eines gibt es nichts, worauf man gehen kann."
+    ] },
+    { "t": "h", "text": "Die Teile eines Kits bauen" },
+    { "t": "p", "text": "Ein Kit hat drei Gruppen von Teilen: **Straße**, **Treppe** und **Brücke**. Wähle ein Kit unter **Mesh-Kit**, oder drücke **＋** für ein neues leeres, und wähle dann mit dem Schalter **Bits**, welche Gruppe du bearbeitest. Die Werkzeuge Treppe und Brücke öffnen sich automatisch auf ihrer eigenen Gruppe." },
+    { "t": "steps", "items": [
+      "Klicke ein Modell im Objektstreifen an, um es der aktuellen Gruppe hinzuzufügen.",
+      "Klicke ein Teil an, um seine Rolle durchzuschalten: **wiederholen**, **Start**, **Ende** und bei Brücken-Teilen zusätzlich **Pfeiler**.",
+      "[[Umschalt]]-Klick auf ein Teil, um es aus dem Kit zu nehmen."
+    ] },
+    { "t": "tip", "text": "Doch anders überlegt? Wähle die Route aus und wechsle ihre **Art** zwischen Straße, Treppe und Brücke im Routen-Panel. Treppen zeigen **Stufenanstieg**, Brücken zeigen **Pfeilerabstand**. Max. Steigung, Abtrag ▸ Auftrag sowie die automatischen Treppen und Brücken gibt es nur für Straßen. Eine Schleife ist immer eine Straße, daher ist die Art bei Schleifen ausgeblendet." },
+    { "t": "tip", "text": "Wenn eine Straße zu schweben oder zu versinken scheint, nachdem du das Gelände daneben geändert hast, warnt dich der Editor beim Kompilieren, dass die Route veraltet ist. Speichere, dann kompiliere erneut, um es zu beheben." },
+    { "t": "banter", "text": "Alle Straßen führen irgendwohin. Deine führen dorthin, wo du geklickt hast." }
+  ]
+}

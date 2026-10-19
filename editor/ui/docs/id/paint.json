@@ -1,0 +1,51 @@
+{
+  "id": "paint",
+  "group": "surface",
+  "order": 20,
+  "title": "Melukis",
+  "blurb": "Pilih lapisan tekstur, pilih kuas, dan lukis tanahnya. Tahan Shift untuk menghapus cat.",
+  "blocks": [
+    { "t": "p", "text": "Melukis mengubah **cakupan lapisan aktif**, yaitu peta tempat material lapisan itu tampak. Pilih lapisan tekstur di panel kanan dulu, kalau tidak kamu mungkin dengan penuh kasih melukis salju di lapisan yang salah. Material mana yang dilukis dipilih di lapisan itu. Lihat bab Tekstur dan material." },
+    { "t": "h", "text": "Kuas-kuasnya" },
+    { "t": "table", "head": ["Alat", "Fungsinya"], "rows": [
+      ["{{Brush}}**Kuas**", "Melukis cakupan di bawah kursor."],
+      ["{{Bucket}}**Ember Cat**", "Mengisi lapisan aktif, di dalam seleksi jika kamu punya seleksi."],
+      ["{{Eraser}}**Penghapus**", "Menghapus cakupan."],
+      ["{{Blur}}**Buramkan**", "Melembutkan tepi antara tanah yang dicat dan yang tidak."]
+    ] },
+    { "t": "p", "text": "Kuas, Penghapus dan Buramkan berbagi opsi yang sama." },
+    { "t": "list", "items": [
+      "**Ukuran** adalah radius kuas, dalam meter.",
+      "**Kekuatan** adalah seberapa banyak setiap goresan menaruh cat.",
+      "**Aliran** adalah seberapa banyak setiap titik menambah saat kamu menyeret. Aliran rendah menumpuk perlahan, seperti cat semprot, dan aliran tinggi langsung menaruh cat. (Buramkan tidak punya Aliran.)",
+      "**Ujung kuas** memilih bentuk titik. Lihat di bawah."
+    ] },
+    { "t": "h", "text": "Ujung kuas" },
+    { "t": "p", "text": "Melukis punya kumpulan ujung kuasnya sendiri, terpisah dari ujung untuk memahat. Proyek baru hanya punya satu, **Bulat**, dengan dua penggeser: **Kekerasan** mengatur seberapa lembut tepinya, dan **Kesegian sudut** mendorong lingkaran menuju persegi." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Ujung yang lembut memudar perlahan sampai hilang. Ujung yang keras tetap kuat sampai ke tepinya.", "labels": {"alt": "Penurunan kuas untuk ujung lembut, sedang dan keras", "soft": "Lembut", "medium": "Sedang", "hard": "Keras"} },
+    { "t": "h", "text": "Ujung kuas milikmu sendiri" },
+    { "t": "p", "text": "Tekan tombol impor ({{Import}}) di samping ujung kuas untuk menambahkan gambarmu sendiri: daun, butiran pasir, goresan, seekor naga. Yang terang melukis paling keras dan yang hitam tidak melukis apa pun. Gambar berwarna dibaca dari kecerahannya, dan bagian yang tembus pandang tidak melukis apa pun. Lihat bab Pahat milik Medan untuk lebih lanjut." },
+    { "t": "p", "text": "Ujung gambar bisa **Diputar** sebesar sudut tetap, dan **Jitter rotasi** memutar setiap titik secara acak sejumlah tertentu agar goresan tidak terlihat dicap." },
+    { "t": "p", "text": "Ujung yang kamu impor disimpan bersama proyek pada Simpan berikutnya, jadi goresan yang dibuat dengannya terlihat sama setelah dimuat ulang. Untuk menyingkirkannya, pilih dan tekan {{Trash}}. Goresan yang memakainya akan kembali ke Bulat." },
+    { "t": "h", "text": "Shift melakukan kebalikannya" },
+    { "t": "p", "text": "Tahan [[Shift]] saat melukis dan kuas akan menghapus. Hal yang sama berlaku untuk ember: klik sambil menahan [[Shift]] akan mengosongkan, bukan mengisi." },
+    { "t": "h", "text": "Ember secara rinci" },
+    { "t": "p", "text": "Klik untuk mengisi lapisan aktif, di dalam seleksi jika ada. Ember punya tiga jenis isian, dan opsinya berubah sesuai dengan jenis yang dipilih." },
+    { "t": "table", "head": ["Isian", "Fungsinya"], "rows": [
+      ["**Padat**", "Jumlah yang sama di mana-mana, diatur oleh **Kekuatan**."],
+      ["**Gradasi**", "Memudar di sepanjang garis yang kamu seret dari awal ke akhir. **Bentuk** adalah Linear atau Radial, dan **Mulai** serta **Akhir** adalah jumlahnya di setiap ujung."],
+      ["**Pola**", "Mengisi dengan sebuah pola. **Noise** membuat bercak, dengan **Skala** (dalam meter), **Tutupi** (seberapa banyak yang terisi), **Kelembutan**, dan **Benih** untuk susunan yang berbeda. **Gambar** justru mengubin gambar milikmu sendiri."]
+    ] },
+    { "t": "p", "text": "**Wilayah** menentukan ke mana isian pergi:" },
+    { "t": "list", "items": [
+      "**Semua**: seluruh seleksi, atau seluruh dunia jika tidak ada yang dipilih.",
+      "**Bersebelahan**: hanya area yang terhubung di sekitar klikmu yang berada dalam **Toleransi** dari klik itu.",
+      "**Serupa**: di mana saja dalam Toleransi dari klik, terhubung atau tidak.",
+      "**Sampel** (untuk Bersebelahan dan Serupa): membandingkan cakupan **Lapisan** ini sendiri, atau **Semua**, yaitu apa yang benar-benar kamu lihat, campuran dari setiap lapisan tekstur yang terlihat."
+    ] },
+    { "t": "tip", "text": "Untuk melukis hanya di lereng, atau hanya di atas ketinggian tertentu, jangan lukis dengan tangan. Berikan lapisan itu masker yang melakukannya untukmu." },
+    { "t": "h", "text": "Tetap di dalam garis" },
+    { "t": "p", "text": "Buat seleksi dengan Marquee atau Lasso dulu, dan cat tetap berada di dalamnya. [[Shift]] menambah ke seleksi, [[Ctrl]] mengurangi, dan [[Esc]] menghapusnya. **Pelembutan** melembutkan tepi seleksi, dalam meter, sehingga cat memudar alih-alih berhenti di garis keras." },
+    { "t": "banter", "text": "Bob Ross akan bilang bahwa tidak ada kesalahan, hanya urungan kecil yang menyenangkan." }
+  ]
+}

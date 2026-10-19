@@ -1,0 +1,38 @@
+{
+  "id": "proj",
+  "group": "basics",
+  "order": 30,
+  "title": "Projekte und Speichern",
+  "blurb": "Ein Projekt ist einfach ein Ordner. Hier steht, was darin liegt, und was der Unterschied zwischen Speichern und Kompilieren ist.",
+  "blocks": [
+    { "t": "h", "text": "Die Startseite" },
+    { "t": "p", "text": "Wenn der Editor öffnet, landest du auf der **Startseite**: deine zuletzt verwendeten Projekte, mit Details (zuletzt gespeichert, Weltgröße, Höhenbereich) rechts. **Durchsuchen…** öffnet ein Projekt von überall, **Neues Projekt** legt ein neues an. Mit einem Rechtsklick auf ein Projekt entfernst du es aus der Liste oder zeigst seinen Ordner an." },
+    { "t": "h", "text": "Ein neues Projekt anlegen" },
+    { "t": "list", "items": [
+      "**Name und Ort**: Das Projekt wird zu einem Ordner im Ort deiner Wahl. Der Ordnername ist dein Name in Kleinbuchstaben mit Bindestrichen (**Island Sholes** wird zu `island-sholes`). Der Name selbst bleibt so, wie du ihn eingegeben hast, und du kannst ihn später ändern.",
+      "**Weltbreite und -tiefe**: in Metern, in Schritten zu 256 m, bis zu 65.536 m. **Das lässt sich später nicht ändern.**",
+      "**Höchste und niedrigste mögliche Höhe** sowie eine **Starthöhe** für den flachen Boden, mit dem du beginnst.",
+      "**Meeresspiegel**: wo das Wasser liegt."
+    ] },
+    { "t": "h", "text": "Projekteigenschaften" },
+    { "t": "p", "text": "**Datei ▸ Projekteigenschaften…** erlaubt dir, das Projekt umzubenennen, die Weltgröße abzulesen, den Meeresspiegel zu ändern, den Höhenbereich anzupassen (zwischen -11.000 m und 9.000 m, mindestens 10 m auseinander) und das **Ladebildschirm**-Bild zu wählen, auf dem eine kompilierte Welt öffnet. Die kleine Vorschau zeigt, wie es aussehen wird. **Entfernen** setzt alles auf Schwarz mit dem Projektnamen zurück. Was der Ladebildschirm tut, steht im Kapitel Kompilieren unter Ausgabe." },
+    { "t": "tip", "text": "**Name** ist das, was eine Person sieht: der Browser-Tab, der Ladebildschirm und der Seitentitel einer kompilierten Welt. Das Ändern des Namens verschiebt oder benennt den Ordner nie um, daher funktionieren Links und die Startseite weiterhin. Kompiliere erneut, um einen neuen Namen in einen Build zu bringen." },
+    { "t": "warn", "text": "Das Ändern des Höhenbereichs schreibt jede Höhenkachel neu. Würde der neue Bereich einen Teil deines Geländes abschneiden, warnt dich der Editor vorher und bietet **Abflachen und anwenden** an. Höhen außerhalb des Bereichs werden begrenzt." },
+    { "t": "h", "text": "Speichern ist nicht Kompilieren" },
+    { "t": "fig", "id": "bake-flow", "caption": "Speichern behält deine Arbeit. Kompilieren erstellt die Welt, die du ausliefern kannst.",
+      "labels": { "alt": "Erstellen, speichern, kompilieren, dist-Ordner", "author": "Erstellen", "authorSub": "formen, malen, platzieren", "save": "Speichern", "saveSub": "Strg+S", "compile": "Land kompilieren", "compileSub": "backt, dann packt es", "tiles": "Kacheln", "lights": "Lichter", "water": "Wasser", "sound": "Klang", "nav": "Navmesh", "dist": "dist/  (bereit zum Hosten)", "note": "Speichern backt nie." } },
+    { "t": "list", "items": [
+      "**Speichern** ([[Strg]] [[S]]) schreibt deine Ebenen, Assets und Einstellungen, damit du später weitermachen kannst. Es backt nichts.",
+      "**Land kompilieren** backt die Welt und kopiert einen fertigen, eigenständigen `dist/`-Ordner. Siehe die Kapitel zur Ausgabe."
+    ] },
+    { "t": "h", "text": "Was im Ordner liegt" },
+    { "t": "table", "head": ["Datei", "Was sie ist"], "rows": [
+      ["`<Ordner>.aland`", "Die Hauptdatei des Projekts: sein Name, seine Einstellungen und seine Formatversion."],
+      ["`layers.json`", "Jede deiner Änderungen, in der Reihenfolge, in der du sie gemacht hast. Das ist deine eigentliche Arbeit."],
+      ["`map.json`", "Was die Laufzeit liest, um die Welt zu laden."],
+      ["Kacheln, Modelle, Audio", "Das schwere Binärzeug."]
+    ] },
+    { "t": "tip", "text": "Ein Projekt ist ein schlichter Ordner. Sichern heißt also nur kopieren. Synchronisiere es, zipp es, leg es auf einen USB-Stick." },
+    { "t": "banter", "text": "Speichere oft. Die Gans glaubt nicht an Autospeichern, und die Gans liegt selten falsch." }
+  ]
+}

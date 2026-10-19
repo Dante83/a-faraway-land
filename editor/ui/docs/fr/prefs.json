@@ -1,0 +1,64 @@
+{
+  "id": "prefs",
+  "group": "output",
+  "order": 40,
+  "title": "Préférences",
+  "blurb": "Deux réglages : la langue dans laquelle vous lisez, et les touches que vous pressez.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Ouvrez **Fichier ▸ Préférences…**. La liste de gauche comporte deux sections."
+    },
+    {
+      "t": "h",
+      "text": "Langue"
+    },
+    {
+      "t": "p",
+      "text": "Choisit la langue de l'éditeur et de ce livre, et la mémorise dans ce navigateur. L'éditeur est traduit dans toutes les langues ci-dessous. Le livre est en cours de traduction lui aussi, et tout chapitre pas encore traduit s'affiche en anglais. L'éditeur parle :"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**English** (anglais)",
+        "**Bahasa Indonesia** (indonésien)",
+        "**Deutsch** (allemand)",
+        "**Español** (espagnol)",
+        "**Français**",
+        "**Italiano** (italien)",
+        "**Polski** (polonais)",
+        "**Português** (portugais)",
+        "**Tiếng Việt** (vietnamien)",
+        "**Русский** (russe)",
+        "**اردو** (ourdou)",
+        "**العربية** (arabe)",
+        "**हिन्दी** (hindi)",
+        "**বাংলা** (bengali)",
+        "**ไทย** (thaï)",
+        "**中文** (chinois)",
+        "**日本語** (japonais)",
+        "**한국어** (coréen)"
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Une langue qui n'est traduite qu'en partie fonctionne quand même. Ce qui manque retombe sur l'anglais, une chaîne à la fois."
+    },
+    {
+      "t": "h",
+      "text": "Raccourcis"
+    },
+    {
+      "t": "p",
+      "text": "Une liste de chaque action et de son raccourci, avec une zone de recherche. Cliquez sur un raccourci, puis appuyez sur les nouvelles touches. Si une autre action les utilise déjà, elle les perd, et un avis indique laquelle. **Retour arrière** efface un raccourci, **Échap** annule, la flèche à côté d'un raccourci modifié le remet à sa valeur d'origine, et **Tout réinitialiser** restaure toutes les valeurs par défaut. Vos choix sont mémorisés dans ce navigateur et sont là la prochaine fois que vous ouvrez l'éditeur. Les raccourcis eux-mêmes sont listés dans le chapitre Raccourcis et touches de modification."
+    },
+    {
+      "t": "tip",
+      "text": "Les autres réglages se trouvent là où vous les utilisez : le niveau de la mer et la plage d'altitude sont dans Propriétés du projet, la limite d'annulation est dans la barre d'état, et le thème clair ou sombre est un bouton dans la barre de menus."
+    },
+    {
+      "t": "banter",
+      "text": "Les Préférences forment une toute petite pièce, et chaque touche qui s'y trouve vous appartient pour la réarranger."
+    }
+  ]
+}

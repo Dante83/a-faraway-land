@@ -1,0 +1,53 @@
+{
+  "id": "obj",
+  "group": "surface",
+  "order": 40,
+  "title": "Obiekty",
+  "blurb": "Drzewa, skały, chaty, latarnie. Wczytaj model, potem postaw jeden albo dziesięć tysięcy.",
+  "blocks": [
+    {"t": "p", "text": "Obiekty to modele 3D, które stawiasz na ziemi: drzewa, skały, chaty, latarnie, bardzo poważny ogrodowy krasnal. Każdy model wczytujesz raz do **biblioteki**, mówisz edytorowi, jak ma się zachowywać, a potem stawiasz tyle kopii, ile chcesz. Postawione kopie należą do aktywnej warstwy z grupy **Obiekty**, więc najpierw wybierz warstwę obiektów. Nowy projekt zaczyna się z jedną, o nazwie Rozrzut. Duże tematy mają własne rozdziały: **Materiały obiektów** (jak model wygląda), **Kolizje i fizyka** (w co uderza) oraz **Ustawianie i przesuwanie obiektów** (narzędzia)."},
+    {"t": "h", "text": "Biblioteka obiektów"},
+    {"t": "p", "text": "Otwórz ją przez **Plik ▸ Import ▸ Obiekt…** albo naciśnij przycisk **Biblioteka obiektów** w opcjach dowolnego narzędzia do stawiania. Działa jak biblioteka materiałów: **foldery** i **grupy** po lewej, karty w środku i podgląd po prawej, który możesz przeciągać, by obracać, i przewijać, by przybliżać."},
+    { "t": "list", "items": [
+      "**Import** przyjmuje **GLB** i **glTF**, **FBX** oraz **OBJ**. Plik OBJ nie ma własnych materiałów, więc wybierz jego plik **MTL** i tekstury w tym samym zaznaczeniu. Tekstury mogą być w formacie PNG, JPG, WebP, BMP lub GIF. Modele inne niż glTF są konwertowane i zapisywane jako GLB wewnątrz projektu.",
+      "Każda karta pokazuje liczbę trójkątów, a podgląd podaje rozmiar w metrach, liczbę materiałów oraz to, czy model ma szkielet lub klipy animacji. Wybierz klip i naciśnij odtwarzanie, by go obejrzeć.",
+      "**Dwuklik** na karcie albo przycisk **Konfiguruj import…** otwiera ustawienia obiektu. **Użyj obiektu** wybiera go dla narzędzia, z którego przyszedłeś. Znak ✕ na karcie usuwa ją z biblioteki.",
+      "**Foldery** porządkują bibliotekę. Naciśnij **Folder**, by dodać nowy, i kliknij dwukrotnie, by zmienić jego nazwę. Pole wyszukiwania przeszukuje wszystkie foldery.",
+      "Każdy folder ma domyślną **Kolizję**: **Auto**, **Pełny** albo **Fantom**. Kliknij etykietkę obok nazwy folderu, by ją zmienić. Wszystko w folderze się do niej stosuje, chyba że ustawisz **Koliduje** na samym obiekcie, a obiekty importowane, gdy folder jest otwarty, trafiają do tego folderu. Folder **Trawa** ustawiony na Fantom oznacza, że nigdy więcej nie musisz myśleć o trawie.",
+      "**Grupy** to nazwane zestawy obiektów. Naciśnij **Grupa**, kliknij obiekty, które chcesz, a potem **Utwórz grupę**. Grupa może trafić do palety rozrzutu jako jedna całość, więc jedno pociągnięcie pędzlem posieje cały zagajnik."
+    ] },
+    {"t": "warn", "text": "Tekstur `.tga` nie da się odczytać, a brakująca tekstura wygląda jak czarny model. Jeśli twój model wygląda na nieteksturowany, poszukaj obok folderu z teksturami (paczki z zasobami często mają mapy jako osobne pobieranie) albo zamień mapy na PNG."},
+    {"t": "h", "text": "Konfiguruj import"},
+    {"t": "p", "text": "Ustaw obiekt raz, a każda postawiona kopia go odziedziczy. Są zakładki **Opcje importu**, **Materiały** i **Kolizja**, a zakładka **Wyporność** pojawia się, gdy zaznaczysz **Jest wyporny**. Ten rozdział opisuje Opcje importu; pozostałe zakładki mają własne rozdziały."},
+    { "t": "table", "head": ["Ustawienie", "Co robi"], "rows": [
+      ["**Skala rzeczywista**", "Wybierz wzorzec (Pudełko, Człowiek, Drzewo albo Dom) albo wpisz docelową wysokość, a model zostanie przeskalowany do niej. Dzięki temu przerośnięty import wchodzi w rozsądnych proporcjach."],
+      ["**Kolizja**", "Jedna linia opisująca, w co uderza idąca postać. **Edytuj w Kolizji** otwiera zakładkę Kolizja (zob. Kolizje i fizyka)."],
+      ["**Oś**", "Miejsce, za które obiekt jest trzymany przy stawianiu: Środek, Dół (stopy na ziemi) albo Początek (własny początek modelu)."],
+      ["**Oś pionowa**", "Y albo Z. Zmień, jeśli model leży na plecach. Podgląd aktualizuje się na żywo."],
+      ["**Poziom szczegółowości**", "Pojedynczy LOD rysuje tę samą siatkę z każdej odległości. Własne pozwala dołączyć uproszczone wersje, które przejmują rolę, gdy obiekt kurczy się na ekranie, każda z własnym progiem przełączenia. Auto-generowanie nie jest jeszcze dostępne."],
+      ["**Folder**", "Folder biblioteki, w którym obiekt zostaje zapisany. Domyślna kolizja folderu obowiązuje, gdy Koliduje jest ustawione na Folder."]
+    ] },
+    {"t": "h", "text": "Siedzenie na ziemi"},
+    { "t": "list", "items": [
+      "**Kontakt z gruntem.** Domyślnie obiekt jest sztywny: opiera się na jednym punkcie, więc na zboczu unosi się po stronie w dół zbocza, a zapada po stronie pod górę. Przełącz na **Dopasowuje się do podłoża**, a dolna część siatki wygnie się na prawdziwy teren, zanikając na **Wysokości mieszania**. Używaj tego do trawy, korzeni, gruzu i wszystkiego, czyja podstawa ma zniknąć w ziemi.",
+      "**Zanurz w gruncie** wpycha cały obiekt w dół o kilka centymetrów. Zaznaczanie, siatka nawigacyjna i zapiekanie światła widzą obiekt zanurzony, a nie tylko piksele.",
+      "**Kształtowanie gruntu** pozwala obiektowi zmienić ziemię wokół siebie. **Kopiec** podnosi gładkie wzniesienie (drzewo w swoim korzeniowym podwyższeniu, głaz), a **Podest** wyrównuje płaski grunt (dom, szopa). **Zasięg** to, jak daleko się rozciąga, a **Wzniesienie** albo **Maks. wycięcie / nasyp** to, jak bardzo. To prawdziwe dane terenu, więc woda, erozja i siatka nawigacyjna wszystkie je widzą."
+    ] },
+    {"t": "tip", "text": "Ustaw Kształtowanie gruntu na Brak dla wszystkiego, co rozrzucasz hurtowo. Dziesięć tysięcy drobnych kopców to bardzo dużo edycji terenu."},
+    {"t": "h", "text": "Roślinność, wiatr i przezroczystość"},
+    { "t": "list", "items": [
+      "**Roślinność · wiatr** wygina obiekt na wietrze. O sile decyduje jego wysokość: trawa drży, sadzonka się kołysze, dojrzały pień ledwie się rusza. **Gałęzie poruszają się osobno** znajduje gałęzie i pozwala każdej obracać się wokół własnej osi, więc korona nie porusza się sztywno razem z pniem. **Sztywność** lekko czyni go bardziej miękkim lub sztywniejszym, niż sugeruje jego wysokość, a **Brzmi jak** wybiera, jak wiatr w nim brzmi (iglaste, liściaste, palma, trawa, roślinność, drewno albo cicho).",
+      "**Przezroczystość** określa, jak czytany jest kanał alfa obrazu. **Auto** decyduje na podstawie tekstury. **Wycinanie** traktuje alfę jako kształt (liście, trawa, siatka ogrodzeniowa), więc użyj go, jeśli roślinność importuje się jako pełne prostokąty. **Mieszanie** jest przezroczyste (szkło, dym). **Nieprzezroczysta** ignoruje alfę. Dla wycinania **Próg odcięcia** wyznacza, gdzie przebiega krawędź, a **Krawędzie** wybiera Wygładzone albo Ostre. Działa na żywo, więc możesz patrzeć, jak krawędzie się zmieniają."
+    ] },
+    {"t": "h", "text": "Co z tym robią inne systemy"},
+    {"t": "p", "text": "Te ustawienia mówią innym systemom, jak mają traktować obiekt. (**Chodź po tym**, które informuje siatkę nawigacyjną, znajdziesz w Kolizjach i fizyce, obok innych spraw dotyczących stóp.)"},
+    { "t": "table", "head": ["Ustawienie", "Co robi"], "rows": [
+      ["**Blokuje światło**", "To, co śledzi zapiekanie światła. **Pełny** to nieprzezroczysta bryła (budynki, skały). **Roślinność** przepuszcza światło plamami (drzewa, krzewy). **Brak** ignoruje obiekt (trawa, drobne rekwizyty)."],
+      ["**Brzmi jak**", "Powierzchnia, którą zapiekanie dźwięku traktuje obiekt. Typ powierzchni nadaje mu pochłanianie, rozpraszanie i przepuszczalność tego materiału. **Przezroczysty** usuwa go jako przeszkodę dla dźwięku."],
+      ["**Jest wyporny**", "Dodaje zakładkę **Wyporność** z kolizatorem pudełkowym, gotowymi gęstościami, **maską wody**, która trzyma morze poza kadłubem (zob. Wyporność), oraz podglądem wiatru. Obiekt wyporny unosi się na morzu a-water. Edytor nie ma morza, więc unosi się tylko w zbudowanym świecie."]
+    ] },
+    {"t": "h", "text": "Dzielenie obiektu"},
+    {"t": "p", "text": "Niektóre modele przychodzą jako jedna wielka bryła: cała wioska w jednym pliku. **Podziel na osobne zasoby** rozcina jeden model na wiele. Wybierz **Osobne obiekty (wg bliskości)**, **Wg węzła** albo **Siatka przestrzenna**, a potem naciśnij **Podziel**. Jest wyłączone dla modeli z szkieletem, bo podział zepsułby szkielet. To też przeciwieństwo dołączania LOD-ów, które dodają poziomy szczegółu do jednego obiektu."},
+    {"t": "banter", "text": "Model to obietnica. Biblioteka to miejsce, w którym dowiadujesz się, czy jej dotrzymał."}
+  ]
+}

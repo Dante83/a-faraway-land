@@ -1,0 +1,31 @@
+{
+  "id": "obj-materials",
+  "group": "surface",
+  "order": 41,
+  "title": "Vật liệu đối tượng",
+  "blurb": "Sửa vẻ ngoài của mô hình mà không rời trình chỉnh sửa: đưa cho nó đúng bản đồ, mỗi lần một vật liệu.",
+  "blocks": [
+    {"t": "p", "text": "Đôi khi một mô hình đến nơi trông sai. Xám ở chỗ lẽ ra phải xanh. Đen ở chỗ lẽ ra là bất cứ màu nào khác. Một chiếc lá là một hình chữ nhật đặc. Tab **Vật liệu** là xưởng sửa chữa: bạn mở cửa sổ **Cấu hình nhập** của một đối tượng, nhấn **Vật liệu**, và đưa cho từng phần của mô hình các tệp hình ảnh mà nó nên mang."},
+    {"t": "h", "text": "Ô, không phải mặt"},
+    {"t": "p", "text": "Người làm mô hình đã sắp các mặt của nó thành nhóm từ trước, mỗi nhóm một vật liệu: tường, mái, kính. Những nhóm đó được gọi là **ô**, và tab cho bạn **một thẻ cho mỗi ô**. Bạn không bao giờ vẽ từng mặt riêng lẻ. Sắp xếp lại các mặt nghĩa là dựng lại mô hình, và đó là việc của một chương trình làm mô hình."},
+    {"t": "fig", "id": "material-slots", "caption": "Mái và tường là hai ô, nên chúng có hai thẻ. Mỗi thẻ có cùng bốn khung bản đồ.", "labels": {"alt": "Một túp lều nhỏ có mái và tường là các ô vật liệu riêng biệt, mỗi ô có thẻ bản đồ riêng", "model": "mô hình", "slot1": "Mái", "slot2": "Tường", "albedo": "Albedo", "normal": "Normal", "surface": "Bề mặt", "emissive": "Phát sáng", "faces": "Mặt: Tự động"}},
+    {"t": "p", "text": "Mỗi thẻ hiển thị tên vật liệu, có bao nhiêu tam giác mang nó và các phần nào của mô hình thuộc về nó. Phần xem trước bên trái đứng yên khi bạn làm việc, nên bạn có thể xem mô hình thay đổi khi chọn tệp. Nếu mô hình đi kèm vài bản đồ, chúng đã hiện sẵn trong các khung, được đánh dấu **từ tệp đã nhập**."},
+    {"t": "h", "text": "Bốn bản đồ"},
+    { "t": "table", "head": ["Bản đồ", "Đó là gì"], "rows": [
+      ["**Albedo**", "Màu nền, không có ánh sáng được vẽ sẵn vào. Nếu có độ trong suốt, các phần trong suốt sẽ trở thành hình dạng (lá, các sợi cỏ): đó là cách cut-out hoạt động. Đọc theo sRGB."],
+      ["**Normal**", "Các gờ giả. Nó làm cho một mặt phẳng bắt sáng như thể nó được chạm khắc. Khi đã có bản đồ normal, một công tắc **GL +Y / DX −Y** xuất hiện. Nếu các gờ trông bị ấn vào trong, chỗ lẽ ra phải nhô ra, hãy lật nó (bản đồ làm cho động cơ DirectX cần −Y)."],
+      ["**Bề mặt**", "Một ảnh, ba việc: **R** là chiếu sáng môi trường (phần tối của các kẽ nứt), **G** là độ nhám (từ bóng đến mờ) và **B** là độ kim loại. Các chip nhỏ dưới bản đồ cho biết nên lấy kênh nào từ nó. Trình chỉnh sửa đọc ảnh và tự đặt chúng cho bạn: một ảnh xám đơn sắc được coi là chỉ có độ nhám, một ảnh nhiều màu được coi là cả ba. Nhấp một chip để ghi đè."],
+      ["**Phát sáng**", "Thứ tự phát sáng bằng chính nó: cửa sổ đèn, than hồng, nấm ma thuật."]
+    ] },
+    {"t": "p", "text": "Nhấp một khung để chọn tệp (**PNG, JPG, WebP, BMP hoặc GIF**; `.tga` không đọc được). Nhấp lại để thay thế, và nhấn ✕ để gỡ một bản đồ. Bản đồ hiện ra ngay; không có gì cần áp dụng."},
+    {"t": "p", "text": "Nếu bản đồ Bề mặt không cung cấp một kênh nào, một thanh trượt phẳng sẽ thay thế: **Độ nhám** và **Độ kim loại**, từ 0 đến 1. Nếu bản đồ có cung cấp, thanh trượt tự ẩn đi, vì thanh trượt chỉ nhân với bản đồ bạn vừa chọn và làm nó tối đi. Đó không phải điều ai muốn, nên trình chỉnh sửa giúp bạn khỏi một bí ẩn không cần thiết."},
+    {"t": "tip", "text": "Tệp FBX hoàn toàn không có ô độ nhám, nên một bản đồ độ nhám chỉ có thể được đưa vào đây bằng tay. Nếu tab Tùy chọn nhập nói rằng một số kết cấu không tìm thấy, thì đây là chỗ để trao lại chúng."},
+    {"t": "h", "text": "Mặt: trước, sau, cả hai"},
+    {"t": "p", "text": "Thông thường chỉ mặt ngoài của một mặt được vẽ, điều đó đúng với túp lều đặc nhưng sai với chiếc lá, vì lá là một tấm thẻ phẳng mà bạn có thể nhìn thấy từ cả hai phía. Mỗi thẻ có một công tắc **Mặt**: **Tự động** (trình chỉnh sửa quyết định dựa trên kết cấu), **Chỉ mặt trước** hoặc **Cả hai**. Nếu một nửa cỏ của bạn biến mất tùy theo bạn đứng ở đâu, hãy đặt nó thành **Cả hai**."},
+    {"t": "h", "text": "Mức độ chi tiết"},
+    {"t": "p", "text": "Nếu bạn đã gắn các mô hình thu gọn trong Cấu hình nhập (xem chương Đối tượng), một hàng nút **LOD0, LOD1…** sẽ xuất hiện ở đầu tab. Mỗi cấp là một lưới riêng với vật liệu riêng, và một thẻ thế thân (impostor) có một bức ảnh hoàn toàn khác với mô hình thật. Một cấp bạn chưa chạm tới được đánh dấu **kế thừa**: nó mượn bản đồ của cấp bên dưới, vì LOD0 và LOD1 thường là cùng một cây. Thay đổi đầu tiên của bạn sẽ cấp cho cấp đó một bản sao riêng."},
+    {"t": "h", "text": "Lưu ở đâu"},
+    {"t": "p", "text": "Các bản đồ bạn gán được giữ như những tệp ảnh thông thường bên trong dự án, cạnh đối tượng, và được phủ lên mô hình mỗi lần nó tải. Chúng không được nung vào tệp mô hình, nên tệp gốc của mô hình vẫn nguyên vẹn."},
+    {"t": "banter", "text": "Một mô hình đen không phải là tâm trạng u ám. Đó là một kết cấu chưa bao giờ đến nơi. Đi tìm kết cấu đó đi."}
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "id": "select",
+  "group": "terrain",
+  "order": 30,
+  "title": "Seleksi dan transformasi",
+  "blurb": "Gambar sebuah batas, lalu ambil semua yang ada di dalamnya dan letakkan di tempat lain. Atau cukup cegah kuas Anda keluar dari area.",
+  "blocks": [
+    { "t": "h", "text": "Memilih" },
+    { "t": "list", "items": [
+      "{{Marquee}}**Marquee**: seret sebuah persegi panjang.",
+      "{{Lasso}}**Lasso**: gambar bentuk apa pun secara bebas.",
+      "**Pelembutan** melembutkan tepi seleksi, dan **Haluskan** membulatkan lasso."
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + pilih", "Tambahkan ke seleksi."],
+      ["[[Ctrl]] + pilih", "Kurangi dari seleksi."],
+      ["[[Esc]]", "Hapus seleksi."]
+    ] },
+    { "t": "p", "text": "Kuas dan isian tetap **di dalam** seleksi selama seleksi ada, jadi ia juga berfungsi sebagai stensil." },
+    { "t": "tip", "text": "Jika tidak ada yang dipilih, alat transformasi bekerja pada seluruh lapisan. Seleksi kosong berarti pilih semua." },
+    { "t": "h", "text": "Mentransformasi" },
+    { "t": "table", "head": ["Alat", "Apa fungsinya"], "rows": [
+      ["{{Move}}**Pindahkan**", "Seret untuk membawa apa yang dicakup seleksi. Gunakan **Tangkap** dan **Sumbu** untuk membatasinya."],
+      ["{{Rotate}}**Putar**", "Memutarnya. **Tangkap ke Sudut**, **Langkah Sudut**, dan **Sudut Awal** membuatnya tepat."],
+      ["{{Scale}}**Skala**", "Memperbesar atau memperkecilnya. **Sumbu Skala** dapat membatasinya ke satu arah, seperti tinggi saja."]
+    ] },
+    { "t": "h", "text": "Poros" },
+    { "t": "p", "text": "Putar dan Skala bekerja di sekitar pusat seleksi kecuali Anda memindahkan **poros**. [[Shift]] + klik tanah untuk meletakkan kursor poros berwarna kuning tua, lalu putar atau besarkan di sekitarnya. Atur **Poros** kembali ke Tengah kapan saja." },
+    { "t": "h", "text": "Terbatas lapisan" },
+    { "t": "p", "text": "Sebuah transformasi hanya memengaruhi suntingan **lapisan aktif**, bukan komposit akhir. Pilih lapisan lain dan seleksi yang sama akan memindahkan tumpukan perubahan yang berbeda. Tanah yang ditinggalkan oleh sebuah pemindahan tidak dibiarkan sebagai lubang: ia mengambil ketinggian di sekitar tepinya." },
+    { "t": "h", "text": "Salin, potong, dan tempel" },
+    { "t": "p", "text": "[[Ctrl]] [[C]], [[Ctrl]] [[X]], dan [[Ctrl]] [[V]] bekerja pada seleksi dalam mode Geometri. Ini **tidak** terbatas lapisan seperti Pindahkan, jadi ada baiknya meluangkan satu menit untuk memahaminya:" },
+    { "t": "list", "items": [
+      "**Salin** mengambil gambar tanah **seperti yang Anda lihat**: setiap lapisan dan peta ketinggian dasar, dijumlahkan. Bukan hanya lapisan aktif.",
+      "**Tempel** meletakkan gambar itu di kursor sebagai suntingan baru pada **lapisan aktif**.",
+      "**Potong** adalah salin, lalu tanah digali dari seleksi. Penggaliannya juga dicatat pada **lapisan aktif**."
+    ] },
+    { "t": "p", "text": "Misalkan sebuah bukit berasal dari lapisan Pahat Anda, dan lapisan Noise Anda adalah yang aktif. Salin bukitnya dan Anda mendapat seluruh bukit, bukan hanya tonjolan dari Noise. Tempelkan dan salinannya mendarat di lapisan Noise." },
+    { "t": "warn", "text": "Potongan adalah suntingan pada lapisan aktif, bukan penghapusan dari lapisan yang membangun bukit. Sembunyikan atau hapus lapisan itu dan tanah yang dipotong kembali. Jika Anda hanya ingin membawa suntingan milik satu lapisan, gunakan **Pindahkan** sebagai gantinya. Ia terbatas lapisan." },
+    { "t": "tip", "text": "**Ingin hanya perubahan dari satu lapisan?** Sembunyikan lapisan lain dengan ikon mata ({{EyeOff}}) terlebih dahulu, lalu salin, potong, atau tempel, dan tampilkan lagi setelahnya. Salin dan Potong hanya melihat apa yang tampil, jadi lapisan yang tersembunyi tidak ikut. Ingat bahwa Peta Ketinggian Dasar juga merupakan lapisan." },
+    { "t": "tip", "text": "Dalam mode Lukis, tombol yang sama menyalin dan menempel cakupan cat dari lapisan aktif, dan salinan Geometri membawa cat bersama ketinggiannya. Dengan objek terpilih, dalam mode Objek, tombol-tombol ini menyalin objek." },
+    { "t": "banter", "text": "Memutar sebuah bukit, dalam arti yang paling ketat, adalah tindakan geologi. Anda adalah benua yang sangat tidak sabar." }
+  ]
+}

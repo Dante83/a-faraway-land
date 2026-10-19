@@ -1,0 +1,34 @@
+{
+  "id": "sound",
+  "group": "world",
+  "order": 30,
+  "title": "Dźwięk i otoczenie",
+  "blurb": "Świat, który wygląda uroczo, a brzmi jak nic, to bardzo kosztowna fotografia.",
+  "blocks": [
+    { "t": "h", "text": "Dwa sposoby na hałas" },
+    { "t": "fig", "id": "sound-range", "caption": "Emitery stoją w punkcie i wygasają z odległością. Podkłady wypełniają namalowany obszar równym poziomem: są ciche poza nim i narastają dopiero w miękkiej krawędzi.",
+      "labels": { "alt": "Emiter z pierścieniami zasięgu i namalowany obszar otoczenia z dziurą", "emitter": "Emiter: słyszalny w swoim zasięgu", "bed": "Podkład: słyszalny wewnątrz namalowanego obszaru", "hole": "wymazana polana" } },
+    { "t": "h", "text": "Importowanie dźwięków" },
+    { "t": "p", "text": "Dźwięki żyją w **Bibliotece dźwięków**. Otwórz ją z narzędzi Dźwięku i naciśnij **Importuj…**, aby dodać pliki: **OGG**, **MP3**, **WAV**, **M4A**, **AAC**, **FLAC**, **WebM** albo **Opus**. Możesz dodać kilka naraz. Wszystko, co postawisz, emitery i podkłady, wybiera potem swoje dźwięki z biblioteki." },
+    { "t": "h", "text": "Emitery (tryb Dźwięk)" },
+    { "t": "list", "items": [
+      "{{PointEmit}}**Emiter punktowy**: kliknij, aby postawić. Pierścień pokazuje słyszalny zasięg.",
+      "{{Line}}**Emiter liniowy/spline**: dźwięk wzdłuż ścieżki, na przykład wzdłuż brzegu strumienia. Wybierz Prosty albo Krzywa.",
+      "Oba biorą **Klip**, **Głośność** (od 0 do 200%), **Wyzwalacz** i **Warunek** (pora dnia, pogoda, woda)."
+    ] },
+    { "t": "tip", "text": "Głośność i zasięg należą do **klipu** w Bibliotece dźwięków, a nie do emitera. Jeśli dźwięk jest za cichy albo za daleko niesie, popraw go na klipie." },
+    { "t": "h", "text": "Podkłady otoczenia (tryb Otoczenie)" },
+    { "t": "p", "text": "**Podkład** to warstwa tła dźwiękowego albo muzyki, odtwarzana z wielokrotnie używanej **playlisty**. Narzędzia Otoczenia malują, gdzie jest słyszalny:" },
+    { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
+      ["{{Brush}}**Maluj**", "Maluj, gdzie podkład jest słyszalny. Poza malowaniem jest cichy. Wewnątrz gra równym poziomem, a miękka krawędź pędzla wprowadza go przez kilka metrów. [[Shift]] + przeciągnięcie wymazuje."],
+      ["{{Bucket}}**Wypełnij**", "Spraw, by podkład był słyszalny wszędzie, jak motyw tytułowy. [[Shift]] + kliknięcie czyści go."],
+      ["{{Eraser}}**Wymaż**", "Cofa region. Wymazywanie zawsze wygrywa z malowaniem, więc z podkładu leśnego możesz wyciąć polanę."]
+    ] },
+    { "t": "p", "text": "Podkład **nie ma spadku z odległością**. Nie brzmi z jednego miejsca na świecie: wewnątrz namalowanego obszaru gra stale, blisko twoich uszu, gdziekolwiek stoisz, a poza nim w ogóle nie gra. Dla dźwięku, który niesie się na odległość, na przykład wodospadu, użyj emitera. Wiatr i ocean są już częścią świata, więc podkłady są na wszystko inne: świerszcze na łące, mewy na wybrzeżu, gwar lasu. Playlisty to nazwane zasoby, które możesz używać w wielu podkładach. Zarządzaj nimi w bibliotece Otoczenia, a wybierz jedną w sekcji **Odtwarza** warstwy podkładu." },
+    { "t": "h", "text": "Słuchanie i akustyka" },
+    { "t": "p", "text": "Sekcja **Słuchaj i akustyka** pozwala chodzić po świecie z uszami otwartymi. Bez zapiekania to podgląd tylko z odległością. **Zapiecz akustykę** dodaje efekt terenu i obiektów, które blokują i odbijają dźwięk. Gdy zmienisz ląd, znacznik **zapiekanie nieaktualne** powie ci, że trzeba zapiec ponownie." },
+    { "t": "h", "text": "Głosy wiatru i wody" },
+    { "t": "p", "text": "Wiatr i woda mają własny dźwięk, tworzony na żywo z kształtu terenu i pogody, a nie z gotowych klipów. Przychodzą razem ze światem i nie wymagają konfiguracji. Ich jakość zależy od zapiekania." },
+    { "t": "banter", "text": "Gdzieś ptak śpiewa dla nikogo. Namaluj pod nim podkład i daj mu publiczność." }
+  ]
+}

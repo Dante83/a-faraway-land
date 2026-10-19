@@ -1,0 +1,90 @@
+{
+  "id": "io",
+  "group": "output",
+  "order": 30,
+  "title": "Impor dan ekspor",
+  "blurb": "Semua yang masuk atau keluar, dan bab mana yang menjelaskan caranya.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Setiap jenis benda diimpor di tempat Anda memakainya, dan bab tentangnya memuat rinciannya. Halaman ini adalah petanya."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Apa",
+        "Di mana Anda menemukannya",
+        "Berkas",
+        "Baca tentangnya di"
+      ],
+      "rows": [
+        [
+          "{{Geometry}}**Peta ketinggian**, masuk",
+          "**Berkas ▸ Impor ▸ Peta ketinggian…**",
+          "RAW, R16, PNG, BMP, TIFF, EXR, Second Life RAW",
+          "Impor dan ekspor medan di bab Medan"
+        ],
+        [
+          "{{Geometry}}**Peta ketinggian**, keluar",
+          "**Berkas ▸ Ekspor Peta Ketinggian…**",
+          "PNG, R16, RAW float, TIFF, EXR, Second Life RAW",
+          "Impor dan ekspor medan di bab Medan"
+        ],
+        [
+          "{{Paint}}**Material**",
+          "**Berkas ▸ Impor ▸ Tekstur…**",
+          "Berkas gambar untuk setiap peta (bukan TGA)",
+          "Tekstur dan material di bab Permukaan"
+        ],
+        [
+          "{{Objects}}**Model**",
+          "**Berkas ▸ Impor ▸ Objek…**",
+          "GLB, glTF, FBX, OBJ dengan MTL",
+          "Objek di bab Permukaan"
+        ],
+        [
+          "{{Brush}}**Ujung kuas**",
+          "Tombol {{Import}} di sebelah ujung kuas, di opsi alat",
+          "Gambar skala abu-abu",
+          "Pahatan di bab Medan dan Melukis di bab Permukaan"
+        ],
+        [
+          "{{Sound}}**Suara**",
+          "**Impor…** di Pustaka Suara",
+          "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
+          "Suara dan ambience di bab Dunia"
+        ],
+        [
+          "{{Lighting}}**Cookie cahaya**",
+          "Pustaka cookie",
+          "PNG, JPG, WebP, GIF",
+          "Pencahayaan dan langit di bab Dunia"
+        ],
+        [
+          "{{Road}}**Kit jalan**",
+          "Dibangun di opsi alat dari model yang sudah Anda impor. Tidak ada berkas terpisah.",
+          "Tidak ada",
+          "Jalan dan jalur di bab Permukaan"
+        ],
+        [
+          "{{Bake}}**Dunia yang sudah jadi**",
+          "**Berkas ▸ Kompilasi Daratan…**",
+          "Sebuah folder siap dikirim",
+          "Compile Land di bab Keluaran"
+        ]
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "Editor tidak bisa membaca tekstur TGA: ia dimuat sebagai hitam. Konversikan dulu ke PNG. Beberapa paket aset mengirimkan tekstur sebagai unduhan kedua di folder di sebelah model, jadi periksa di sana jika sebuah model tampak tidak bertekstur."
+    },
+    {
+      "t": "tip",
+      "text": "Model, suara dan cookie semuanya masuk ke **pustaka** dulu, dan Anda memilih dari pustaka saat menempatkannya. Impor sekali itu hanyalah mengisi rak-raknya."
+    },
+    {
+      "t": "banter",
+      "text": "Pustaka itu seperti ruang penitipan mantel untuk berkas Anda. Titipkan sekali, dan ambil salinan sebanyak yang Anda mau."
+    }
+  ]
+}

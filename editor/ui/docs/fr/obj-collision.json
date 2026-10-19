@@ -1,0 +1,63 @@
+{
+  "id": "obj-collision",
+  "group": "surface",
+  "order": 42,
+  "title": "Collisions et physique",
+  "blurb": "Ce qu'un personnage qui marche heurte, ce qu'il peut escalader, et le petit moteur qui décide.",
+  "blocks": [
+    {"t": "p", "text": "Vous voyez un rocher. Le jeu doit savoir ce qu'est un rocher **vraiment**, pour qu'il ait un corps et ne puisse pas être traversé à pied. Un beau modèle de 80 000 triangles est une bien mauvaise chose contre laquelle se cogner, donc chaque objet porte aussi une seconde forme, secrète, qui sert à heurter. Elle est invisible dans le monde, et l'onglet **Collision** est l'endroit où vous la voyez et la façonnez."},
+    {"t": "h", "text": "Le moteur physique"},
+    {"t": "p", "text": "Le moteur est **Rapier**, une bibliothèque de physique écrite en Rust et compilée en WebAssembly, pour tourner dans le navigateur. L'éditeur le charge la première fois qu'il en a besoin (environ 1,6 Mo, une seule fois). C'est aussi le moteur qu'utilise votre monde fini."},
+    {"t": "p", "text": "Il ne fait qu'une chose : **répondre à des questions**. Le corps d'un personnage est une capsule (une pilule haute). À chaque instant, le personnage pose des questions du genre « si je pose le pied ici, suis-je à l'intérieur de quelque chose ? » ou « qu'y a-t-il sous mes pieds ? », et le moteur indique où repousser le corps, ou sur quoi se tenir. Rien n'est simulé : les objets ne tombent pas, ne culbutent pas, ne sont pas bousculés ni ne rebondissent. Un rocher reste un rocher."},
+    {"t": "fig", "id": "physics-pipeline", "caption": "Une question passe par deux étapes. La première est rapide et à nous ; la seconde est exacte et à Rapier.", "labels": {"alt": "Un personnage pose une question, une grille spatiale trouve les objets proches, Rapier teste les formes exactes, et la réponse est l'endroit où se tenir", "ask": "Le personnage demande", "ask2": "« Puis-je aller ici ? »", "grid": "Objets proches", "grid2": "une recherche rapide dans une grille", "rapier": "Rapier", "rapier2": "test de forme exacte", "answer": "Réponse", "answer2": "se tenir ou repousser", "ours": "notre code", "theirs": "le moteur", "note": "Les formes sont créées à la demande, près du personnage,", "note2": "et oubliées dès que personne ne les regarde."}},
+    {"t": "p", "text": "Pourquoi deux étapes ? Une forêt compte des milliers d'arbres, et interroger le moteur sur chacun à chaque instant serait lent. Une grille simple choisit donc d'abord la poignée d'objets à portée, et seuls ceux-là sont confiés à Rapier. C'est pour cela que vous pouvez avoir une forêt de dix mille arbres et tout de même la traverser sans à-coups."},
+    {"t": "p", "text": "Le sol, lui, n'est pas du ressort de Rapier. Le terrain répond pour lui-même, et les objets sont posés par-dessus : vous pouvez vous tenir sur un rocher posé sur une colline."},
+    {"t": "h", "text": "L'onglet Collision, visite guidée"},
+    {"t": "p", "text": "Ouvrez un objet avec **Configurer l'import**, puis appuyez sur **Collision**. Le grand aperçu montre le modèle en fantôme transparent avec sa forme de collision dessinée par-dessus. La colonne de droite a trois sections : **Collisionne**, **Forme** et **Marche**."},
+    {"t": "fig", "id": "collision-tab-map", "caption": "L'onglet Collision. L'aperçu sert à regarder ; la colonne de droite sert à décider.", "labels": {"alt": "L'onglet Collision : un aperçu avec une forme verte et une forme rouge à gauche, et les sections Collisionne, Forme et Marche à droite", "preview": "le modèle, en fantôme", "colours": "vert vous porte · rouge vous arrête", "collides": "Collisionne", "shape": "Forme", "walking": "Marche", "gen": "Boîte / Enveloppe / Pièces"}},
+    {"t": "p", "text": "Les couleurs sont tout le langage. Les faces **vertes** sont assez plates pour qu'on s'y tienne. Les faces **rouges** sont trop raides, donc ce sont des murs. Tout ce qui apparaît dans l'aperçu suit le curseur **Pente de marche** pendant que vous le faites glisser."},
+    {"t": "h", "text": "Collisionne : oui, non, ou demander au dossier"},
+    {"t": "p", "text": "La première question est de savoir si cet objet collisionne **du tout**."},
+    {"t": "fig", "id": "collides-rule", "caption": "Chaque objet a un réglage Collisionne. La plupart laissent leur dossier répondre.", "labels": {"alt": "Le réglage Collisionne peut être Plein, Dossier ou Fantôme ; Dossier s'en remet à l'étiquette du dossier", "collides": "Collisionne", "solid": "Plein", "folder": "Dossier · …", "phantom": "Fantôme", "solidr": "heurte toujours", "phantomr": "se traverse librement", "tag": "l'étiquette du dossier", "t1": "Auto : arbres et rochers oui,", "t2": "herbe et petites choses non", "t3": "ou Plein / Fantôme"}},
+    { "t": "table", "head": ["Réglage", "Ce qu'il fait"], "rows": [
+      ["**Dossier**", "Suit le dossier dans lequel l'objet est rangé. Cliquez sur la petite étiquette à côté du nom d'un dossier dans la bibliothèque pour la modifier. Tout ce qui s'y trouve obéit, sauf s'il a son propre réglage. Un dossier **Herbe** réglé sur Fantôme et vous n'aurez plus jamais à penser à l'herbe."],
+      ["**Plein**", "Collisionne toujours, avec la forme choisie plus bas. Même l'herbe. Même une pâquerette, si vous insistez."],
+      ["**Fantôme**", "On se traverse en ligne droite. Les sections Forme et Marche sont grisées, puisqu'il ne reste rien à façonner."]
+    ] },
+    {"t": "p", "text": "L'étiquette d'un dossier a un choix de plus, **Auto**. C'est le dossier qui juge par lui-même : les rochers et les murs collisionnent comme eux-mêmes, les arbres collisionnent comme leur tronc, et l'herbe, les buissons et tout ce qui est minuscule sont laissés passer. (Une plante qui se balance ne compte comme un arbre que si son tronc est fin par rapport à sa largeur ; l'herbe n'est que couronne, elle ne compte jamais.) Sur un objet, Collisionne vaut seulement Dossier, Plein ou Fantôme ; une fois Plein choisi, la section Forme plus bas décide **sous quelle forme** il est plein."},
+    {"t": "h", "text": "Forme : sous quelle forme il collisionne"},
+    {"t": "fig", "id": "collision-shapes", "caption": "Les quatre formes. Le fantôme est le modèle ; la couleur est la forme qui fait le heurt.", "labels": {"alt": "Quatre formes de collision : enveloppe Auto autour d'un rocher, primitives sur une cabane, poteau de tronc sur un arbre, maillage en plusieurs parties sur une arche", "auto": "Auto", "auto2": "une enveloppe du modèle", "prim": "Primitive", "prim2": "des formes que vous placez", "trunk": "Tronc", "trunk2": "un poteau, aussi haut que lui", "mesh": "Maillage", "mesh2": "vos propres parties"}},
+    { "t": "table", "head": ["Forme", "Ce que c'est"], "rows": [
+      ["**Auto**", "Le contour du modèle que vous voyez, serré comme du film alimentaire, ou un tronc pour un arbre qui se balance. Parfait pour un rocher : il vous arrête au rocher, et vous pouvez monter sur ses flancs doux. Il comble les creux, donc une arche devient une bosse (voir Pièces plus bas)."],
+      ["**Primitive**", "Une liste de formes simples que vous placez vous-même : **Boîte**, **Plan**, **Cylindre**, **Capsule** ou **Sphère**. Idéal pour les cabanes, les clôtures et tout ce qui a des arêtes droites."],
+      ["**Tronc**", "Un poteau aussi haut que le modèle. Faites glisser la poignée ● de l'anneau dans l'aperçu, ou utilisez le curseur **Rayon** ; **Mesurer** remet le rayon mesuré. C'est la bonne réponse pour un arbre, où vous voulez heurter le tronc et non toute la couronne."],
+      ["**Maillage**", "Un modèle de collision fait ailleurs, avec un **Remplacer…** et un **Effacer** dessous. Il collisionne comme un seul solide sans trou **par partie**, donc une forme creuse ou en arche a besoin de plusieurs parties. Choisissez le bouton Maillage pour en téléverser un (`.glb`, `.gltf` ou `.fbx`)."]
+    ] },
+    {"t": "p", "text": "La ligne sous les boutons indique ce contre quoi vous heurterez vraiment, par exemple « 3 primitives — 11 faces sur 14 praticables. »"},
+    {"t": "h", "text": "Primitives"},
+    { "t": "list", "items": [
+      "Cliquez sur une forme dans l'aperçu, ou sur sa ligne dans la liste, pour la sélectionner. **+ Ajouter une primitive** ajoute une boîte, la liste déroulante d'une ligne change son type, et × la supprime.",
+      "Faites glisser ses coins ▢ et ses faces ● pour la dimensionner, le ◆ au milieu pour la déplacer, et les anneaux colorés pour la tourner (maintenez [[Maj]] pour tourner par pas de 15°). Les curseurs dessous font la même chose avec des nombres.",
+      "Un **Plan** est une dalle fine qui collisionne des deux côtés. Inclinez-en un le long d'un escalier et vous montez dessus comme sur une rampe : un seul plan vaut un escalier entier pour vos pieds."
+    ] },
+    {"t": "h", "text": "Générer : laissez l'éditeur faire le premier jet"},
+    {"t": "p", "text": "Poser des boîtes une à une sur un château n'est l'idée de personne d'un bel après-midi. Choisissez une méthode à côté de **Générer** et appuyez dessus. Elle remplit la liste des primitives à partir du modèle ; la liste remplacée disparaît, mais tout ce qu'elle produit peut être modifié, complété ou supprimé."},
+    { "t": "table", "head": ["Méthode", "Ce que vous obtenez"], "rows": [
+      ["**Boîte**", "Une seule boîte autour de tout le modèle."],
+      ["**Enveloppe**", "Une forme enroulée autour, comme Auto mais sous forme de partie modifiable."],
+      ["**Pièces**", "Plusieurs formes qui suivent les creux. Une arche garde son ouverture ; un bol garde son intérieur. Le curseur **Pièces** (de 2 à 32) est le nombre visé. C'est une cible, pas une promesse : le moteur peut vous en donner quelques de plus. Cela peut prendre un moment pour un modèle lourd."]
+    ] },
+    {"t": "h", "text": "Marche : la pente"},
+    {"t": "fig", "id": "walk-slope", "caption": "Une face plus plate que la Pente de marche vous porte. Une face plus raide est un mur.", "labels": {"alt": "Un rocher aux faces plates en vert et aux faces raides en rouge, à côté d'un schéma d'angle", "you": "vous", "angle": "Pente de marche", "limit": "plus raide = mur", "carry": "vous porte", "block": "vous arrête", "key": "50° par défaut, comme le sol"}},
+    {"t": "p", "text": "**Pente de marche** est la face la plus raide sur laquelle vous pouvez vous tenir, de 10° à 89°. La valeur par défaut est 50°, la même que le sol, donc un rocher paraît faire partie de la colline. Baissez-la et le rocher devient plus dur à escalader ; montez-la et vous pouvez le gravir comme une chèvre."},
+    {"t": "h", "text": "Marcher dessus : l'avis du maillage de navigation"},
+    {"t": "p", "text": "Il existe une seconde question, distincte, qui vit dans l'onglet **Options d'import** : **Marcher dessus**. La collision, c'est ce contre quoi votre corps se heurte **maintenant**, en marchant. Le **maillage de navigation** est la carte des sols praticables que les personnages utilisent pour planifier où ils peuvent aller. **Marcher dessus** indique ce que le précalcul du maillage a le droit d'inscrire sur cette carte."},
+    { "t": "table", "head": ["Réglage", "Ce qu'il fait"], "rows": [
+      ["**Non**", "Un simple obstacle. Le maillage le contourne et ne passe jamais par-dessus."],
+      ["**Dessus de boîte**", "Le dessus plat de sa boîte englobante compte comme sol (plateformes, toits plats, une table)."],
+      ["**Maillage de collision**", "Chaque face orientée vers le haut du maillage de collision téléversé compte, donc les toits en pente et les escaliers sont réels. Cela exige un maillage de collision."]
+    ] },
+    {"t": "tip", "text": "Marcher sur un rocher à la main ne demande que l'onglet Collision. Marcher dessus compte quand quelque chose **planifie** sa route à travers l'objet, et quand vous précalculez le maillage de navigation."},
+    {"t": "banter", "text": "Le moteur physique ne sait pas ce qu'est un arbre. Il sait qu'il y a un poteau. Il est très bon avec les poteaux."}
+  ]
+}

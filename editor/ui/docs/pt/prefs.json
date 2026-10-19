@@ -1,0 +1,64 @@
+{
+  "id": "prefs",
+  "group": "output",
+  "order": 40,
+  "title": "Preferências",
+  "blurb": "Dois botões: o idioma em que você lê e as teclas que você pressiona.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Abra **Arquivo ▸ Preferências…**. A lista à esquerda tem duas seções."
+    },
+    {
+      "t": "h",
+      "text": "Idioma"
+    },
+    {
+      "t": "p",
+      "text": "Escolhe o idioma do editor e deste livro, e fica guardado neste navegador. O editor está traduzido para todos os idiomas abaixo. O livro também está sendo traduzido, e qualquer capítulo que ainda não esteja pronto aparece em inglês. O editor fala:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**English** (inglês)",
+        "**Bahasa Indonesia** (indonésio)",
+        "**Deutsch** (alemão)",
+        "**Español** (espanhol)",
+        "**Français** (francês)",
+        "**Italiano** (italiano)",
+        "**Polski** (polonês)",
+        "**Português** (português)",
+        "**Tiếng Việt** (vietnamita)",
+        "**Русский** (russo)",
+        "**اردو** (urdu)",
+        "**العربية** (árabe)",
+        "**हिन्दी** (hindi)",
+        "**বাংলা** (bengali)",
+        "**ไทย** (tailandês)",
+        "**中文** (chinês)",
+        "**日本語** (japonês)",
+        "**한국어** (coreano)"
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Um idioma que está só parcialmente traduzido continua funcionando. O que faltar cai para o inglês, uma string de cada vez."
+    },
+    {
+      "t": "h",
+      "text": "Atalhos"
+    },
+    {
+      "t": "p",
+      "text": "Uma lista de cada ação e seu atalho, com uma caixa de busca. Clique em um atalho e depois pressione as novas teclas. Se outra ação já usa essas teclas, ela as perde, e um aviso diz qual. **Backspace** limpa um atalho, **Esc** cancela, a seta ao lado de um atalho alterado devolve esse atalho ao padrão, e **Redefinir tudo** restaura todos os padrões. Suas escolhas ficam guardadas neste navegador e continuam lá na próxima vez que você abrir o editor. Os próprios atalhos estão listados no capítulo Atalhos e teclas modificadoras."
+    },
+    {
+      "t": "tip",
+      "text": "Outras configurações ficam onde você as usa: o nível do mar e a faixa de elevação estão em Propriedades do projeto, o limite de desfazer fica na barra de status, e o tema claro/escuro é um botão na barra de menus."
+    },
+    {
+      "t": "banter",
+      "text": "Preferências é um cômodo bem pequeno, e cada tecla dele é sua para rearranjar."
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "undo",
+  "group": "basics",
+  "order": 40,
+  "title": "Annulla, ripeti e cronologia",
+  "blurb": "La rete di sicurezza che rende tutto il resto coraggioso.",
+  "blocks": [
+    { "t": "keys", "rows": [
+      ["[[Ctrl]] [[Z]]", "Annulla."],
+      ["[[Ctrl]] [[Shift]] [[Z]] oppure [[Ctrl]] [[Y]]", "Ripeti."]
+    ] },
+    { "t": "p", "text": "Su un Mac, usa [[⌘]] al posto di [[Ctrl]]. I pulsanti {{Undo}}Annulla e {{Redo}}Ripeti nella barra dei menu fanno la stessa cosa." },
+    { "t": "h", "text": "Annulla sa dove sei" },
+    { "t": "p", "text": "Annulla va per prima cosa a ciò a cui stai lavorando in modo più specifico: lo spazio di lavoro Mondo, poi una maschera che stai modificando, poi il livello selezionato, poi la cronologia dell’intero progetto. Quindi se stai dipingendo una maschera, Annulla annulla il tratto sulla maschera, non qualcosa di dieci minuti fa." },
+    { "t": "h", "text": "Pannello Cronologia" },
+    { "t": "p", "text": "Apri {{History}}**Cronologia** dalla barra dei menu per vedere l’elenco delle operazioni. La barra di stato mostra `UNDO n/limit`: cliccalo per cambiare il limite (200 di default)." },
+    { "t": "tip", "text": "Dopo un annullamento che tocca molto terreno, può comparire una sovrapposizione di avanzamento mentre il terreno viene ricostruito. Dagli un momento." },
+    { "t": "banter", "text": "Annullare non è un difetto di carattere. Usalo senza risparmio." },
+    { "t": "banter", "text": "Mayor ha presentato un reclamo formale per le tue ultime quattordici Ctrl+Z. È stato annullato." }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "Мир на своей странице",
+  "blurb": "«Собрать Land» даёт голый мир. Вот как добавить небо, море и звук и где хранить детали.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Папка `dist/`, которую создаёт «Собрать Land», уже открывается как страница: рельеф, объекты, дороги и свет на месте. Чего в ней нет, так это **неба**, **воды** и **звука**. Они приходят из трёх родственных библиотек, каждая — обычный скрипт, который вы добавляете на страницу: **a-starry-sky** (солнце, луна, звёзды, облака), **a-restless-ocean** (море, озёра, реки и водопады; в некоторых местах его ещё называют a-water) и **echo-engine** (всё, что вы слышите). Они необязательны и независимы, и все три умеют читать мир a-faraway-land. Их домашние страницы: [a-starry-sky](https://github.com/Dante83/A-Starry-Sky), [a-water](https://github.com/Dante83/a-water) (это a-restless-ocean) и [echo-engine](https://github.com/Dante83/echo-engine), а сам a-faraway-land находится по адресу [a-faraway-land](https://github.com/Dante83/a-faraway-land)."
+    },
+    {
+      "t": "p",
+      "text": "Используйте **скомпилированные** файлы из папки `dist/` каждой библиотеки, те, что заканчиваются на `.min.js`, а не исходники. Версия входит в имя файла, так что ваши могут отличаться от имён на этой странице."
+    },
+    {
+      "t": "h",
+      "text": "Где что лежит"
+    },
+    {
+      "t": "warn",
+      "text": "**«Собрать Land» перезаписывает `dist/index.html` каждый раз.** Всё, что вы туда добавите, пропадёт после следующей сборки. Скопируйте его в собственный файл, например `world.html`, и правьте копию. Сборка также заменяет всё в `lib/`, поэтому держите свои файлы вне этой папки."
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          Перезаписывается при каждой сборке\n  world.html          ваша копия: правьте её\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   мир (создано сборкой)\n  lib/                среда выполнения a-land (создано сборкой)\n  vendor/             ваше: «Собрать Land» сюда не заходит\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js и файлы .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         текстуры пены и caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "«Собрать Land» записывает свои файлы в `dist/` и не трогает остальные, поэтому `world.html` и `vendor/` переживают пересборку. Скопируйте файлы каждой библиотеки один раз. Если вы публикуете мир, публикуйте всю папку `dist/`, вместе с `vendor/`."
+    },
+    {
+      "t": "h",
+      "text": "Голова страницы"
+    },
+    {
+      "t": "p",
+      "text": "Порядок немного важен: небо раньше моря, а A-Frame раньше всего. Добавьте скрипты библиотек в `<head>` вашей копии, рядом с теми, что «Собрать Land» уже вставил."
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- Небо. Файл wasm идёт после него. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- Вода. После неба, чтобы она могла его найти. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- Сам a-land: каждый тег <script src=\"./lib/...\"> из index.html,\n     скопированный без изменений. -->\n\n<!-- Звук. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "Сцена"
+    },
+    {
+      "t": "p",
+      "text": "В вашей копии внесите четыре изменения в `<a-scene>`: **уберите `background` и `fog`** (небо рисует собственную атмосферу и дымку, а двойной туман выглядит плохо), добавьте **небо**, добавьте **море** и добавьте **`echo-soundscape`** для звука. Всё остальное остаётся таким, каким его записала сборка."
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- Небо. Эти теги должны быть написаны здесь, в самой странице. -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- Море, озёра, реки и водопады, которые вы сделали. -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- Мир: оставьте строку рельефа, которую записала сборка, с её lod-bands.\n       Положение камеры ниже — лишь пример. Начните там, где вам нравится. -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "Небо"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Пишите теги неба прямо в странице.** Их читают во время загрузки, поэтому тег, добавленный позже скриптом, не будет прочитан, и небо молча не появится. Это самый частый способ потерять полдня.",
+        "**Укажите место и время.** Без `<sky-location>` небо стоит над Сан-Франциско. Широта меняет дугу солнца и то, какие звёзды видно; долгота и смещение UTC выставляют часы. `<sky-date>` — местное время в этом месте. `<sky-speed>` — сколько секунд проходит за каждую реальную секунду: 1 — это реальное время, а 100 — день примерно за пятнадцать минут.",
+        "**Укажите каждую папку с ресурсами.** Небо ждёт все свои картинки, прежде чем что-либо нарисовать. Отсутствующий `milky-way-path` или опечатка в любой папке — и небо не рисуется вовсе. Консоль браузера покажет 404.",
+        "**Не трогайте экспозицию.** a-faraway-land сам измеряет свет неба и задаёт экспозицию камеры каждый кадр. А его солнце отступает, как только небо добавляет собственное.",
+        "**Нужна мощная видеокарта.** Небо тяжёлое. Не ждите его на телефоне."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Море, озёра и реки"
+    },
+    {
+      "t": "p",
+      "text": "Достаточно одного тега: `<a-restless-ocean>`. Найти мир он умеет сам, потому что его настройка рельефа по умолчанию `auto`. Он читает вашу запечённую воду и рисует **море**, **озёра** на заданных уровнях, **реки** с течением и пеной, **водопады** с туманом, а также прибой и мокрый песок вдоль берега. Без него собранный мир не рисует никакой поверхности воды, и **плавающим объектам нечего держаться**. Его текстуры по умолчанию лежат в `./image-dir/a-water-assets/`, так что строка `<ocean-assets-dir>` указывает ему на папку `vendor/`."
+    },
+    {
+      "t": "h",
+      "text": "Звук"
+    },
+    {
+      "t": "p",
+      "text": "Добавьте скрипт и поставьте `echo-soundscape` на сцену. Его `src` — это `soundscape.json`, который сборка записала рядом с `map.json`. Он сам находит рельеф и следует за камерой как слушатель, так что больше ничего подключать не нужно. Всё, что вы расставили, приходит вместе с ним: источники звука, фоны атмосферы, ветер и звук движущейся воды."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Браузеры держат страницу тихой, пока кто-нибудь не щёлкнет.** Кнопка **Enter** на экране загрузки и есть этот щелчок, так что мир начинает звучать в тот же миг, как посетитель войдёт.",
+        "`defaultBiome` — это грунт, который звуки природы считают для первой секунды-двух, пока грунт под вами не загрузился. Укажите имя вашего основного грунта, например `meadow`.",
+        "**Работает на любом статическом хостинге.** Для самого быстрого пути звука сервер может отправить два заголовка: `Cross-Origin-Opener-Policy: same-origin` и `Cross-Origin-Embedder-Policy: require-corp`. Без них echo-engine переключится сам, и в большинстве миров вы разницы не услышите."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Пробный запуск"
+    },
+    {
+      "t": "p",
+      "text": "Страница, которая загружает файлы, должна раздаваться сервером, а не открываться двойным щелчком. В папке `dist/` достаточно однострочного сервера: `python3 -m http.server 8000`, затем откройте `http://localhost:8000/world.html`."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Если видите",
+        "Посмотрите на"
+      ],
+      "rows": [
+        [
+          "Чёрное небо или неба нет вовсе",
+          "Теги неба записаны в странице, а не добавлены скриптом, и все папки с ресурсами существуют. Консоль назовёт отсутствующий файл."
+        ],
+        [
+          "Нет воды",
+          "`a-restless-ocean` загружен после A-Frame, и вода была рассчитана. Это делает за вас «Собрать Land»."
+        ],
+        [
+          "Тишина",
+          "Вы нажали Enter? Затем проверьте, что `soundscape.json` лежит рядом с `map.json`."
+        ],
+        [
+          "`ALand is not defined`",
+          "В вашей копии потерялись теги `<script>` из `lib/` в `index.html`."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Три библиотеки заходят на страницу. Небо приходит раньше всех, море появляется мокрым, а звук тихо ждёт, пока кто-нибудь не хлопнет в ладоши."
+    }
+  ]
+}

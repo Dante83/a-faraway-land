@@ -1,0 +1,34 @@
+{
+  "id": "sound",
+  "group": "world",
+  "order": 30,
+  "title": "Âm thanh và âm thanh môi trường",
+  "blurb": "Một thế giới trông đẹp mà không có tiếng động nào thì chỉ là một bức ảnh cầu kỳ.",
+  "blocks": [
+    { "t": "h", "text": "Hai cách tạo tiếng động" },
+    { "t": "fig", "id": "sound-range", "caption": "Nguồn phát nằm tại một điểm và mờ dần theo khoảng cách. Lớp nền lấp đầy một vùng đã vẽ ở mức đều: im lặng bên ngoài, và chỉ mờ dần vào trong trên mép mềm của nó.",
+      "labels": { "alt": "Một nguồn phát với các vòng phạm vi, và một vùng âm thanh môi trường đã vẽ có một lỗ hổng", "emitter": "Nguồn phát: nghe được trong phạm vi của nó", "bed": "Lớp nền: nghe được bên trong vùng đã vẽ", "hole": "khoảng trống đã xóa" } },
+    { "t": "h", "text": "Nhập âm thanh" },
+    { "t": "p", "text": "Âm thanh nằm trong **Thư viện âm thanh**. Mở nó từ các công cụ Âm thanh và nhấn **Nhập…** để thêm tệp: **OGG**, **MP3**, **WAV**, **M4A**, **AAC**, **FLAC**, **WebM** hoặc **Opus**. Bạn có thể thêm nhiều tệp cùng lúc. Mọi thứ bạn đặt, cả nguồn phát lẫn lớp nền, sau đó đều chọn âm thanh của mình từ thư viện." },
+    { "t": "h", "text": "Nguồn phát (chế độ Âm thanh)" },
+    { "t": "list", "items": [
+      "{{PointEmit}}**Nguồn phát điểm**: nhấn để đặt. Một vòng cho thấy phạm vi nghe được của nó.",
+      "{{Line}}**Nguồn phát đường/spline**: âm thanh dọc theo một lối đi, chẳng hạn như bờ suối. Chọn Thẳng hoặc Đường cong.",
+      "Cả hai đều nhận một **Clip**, một **Âm lượng** (0 đến 200%), một **Kích hoạt** và một **Điều kiện** (giờ trong ngày, thời tiết, nước)."
+    ] },
+    { "t": "tip", "text": "Độ to và phạm vi thuộc về **clip** trong Thư viện âm thanh, không thuộc về nguồn phát. Nếu một âm thanh quá nhỏ hoặc truyền đi quá xa, hãy sửa nó ở clip." },
+    { "t": "h", "text": "Lớp nền âm thanh môi trường (chế độ Âm thanh môi trường)" },
+    { "t": "p", "text": "Một **lớp nền** là một lớp âm thanh nền hoặc nhạc được phát từ một **danh sách phát** dùng lại được. Các công cụ Âm thanh môi trường vẽ nơi nó nghe được:" },
+    { "t": "table", "head": ["Công cụ", "Nó làm gì"], "rows": [
+      ["{{Brush}}**Vẽ**", "Vẽ nơi lớp nền nghe được. Bên ngoài nét vẽ nó im lặng. Bên trong nó phát ở mức đều, và mép cọ mềm làm nó mờ dần vào trong vài mét. [[Shift]]-kéo để xóa."],
+      ["{{Bucket}}**Tô**", "Làm lớp nền nghe được ở khắp nơi, như một nhạc nền tiêu đề. [[Shift]]-nhấn để xóa."],
+      ["{{Eraser}}**Tẩy**", "Cắt vùng về lại. Tẩy luôn thắng vẽ, nên bạn có thể khoét một khoảng trống ra khỏi lớp nền rừng."]
+    ] },
+    { "t": "p", "text": "Một lớp nền **không có độ suy giảm theo khoảng cách**. Nó không phát từ một điểm trong thế giới: bên trong vùng đã vẽ nó phát đều đặn gần tai bạn, dù bạn đứng ở đâu, và bên ngoài thì không phát gì cả. Với một âm thanh lan xa theo khoảng cách, chẳng hạn như thác nước, hãy dùng nguồn phát. Gió và đại dương đã có sẵn trong thế giới, nên lớp nền dành cho mọi thứ khác: dế trên đồng cỏ, mòng biển trên bờ, tiếng xì xào của rừng. Danh sách phát là tài sản có tên mà bạn có thể tái sử dụng trên nhiều lớp nền. Dùng Thư viện âm thanh môi trường để quản lý chúng, và mục **Phát** của lớp nền để chọn một danh sách." },
+    { "t": "h", "text": "Lắng nghe và âm học" },
+    { "t": "p", "text": "Mục **Nghe & âm học** cho phép bạn đi bộ qua thế giới với đôi tai mở. Không có bake, đó chỉ là bản xem trước theo khoảng cách. **Bake âm học** thêm hiệu ứng địa hình và vật thể chặn và vọng âm thanh. Khi bạn thay đổi đất, một nhãn **bake đã cũ** sẽ nhắc bạn bake lại." },
+    { "t": "h", "text": "Giọng gió và nước" },
+    { "t": "p", "text": "Gió và nước có âm thanh riêng, được tạo trực tiếp từ hình dạng của đất và thời tiết thay vì từ các clip cố định. Chúng đi kèm với thế giới và không cần thiết lập gì. Chất lượng của chúng theo bake của bạn." },
+    { "t": "banter", "text": "Đâu đó có một con chim đang hót cho không ai nghe. Hãy vẽ một lớp nền lên nó và tặng nó một khán giả." }
+  ]
+}

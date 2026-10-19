@@ -1,0 +1,21 @@
+{
+  "id": "undo",
+  "group": "basics",
+  "order": 40,
+  "title": "Hoàn tác, làm lại và lịch sử",
+  "blurb": "Tấm lưới an toàn khiến mọi thứ khác trở nên táo bạo.",
+  "blocks": [
+    { "t": "keys", "rows": [
+      ["[[Ctrl]] [[Z]]", "Hoàn tác."],
+      ["[[Ctrl]] [[Shift]] [[Z]] hoặc [[Ctrl]] [[Y]]", "Làm lại."]
+    ] },
+    { "t": "p", "text": "Trên Mac, dùng [[⌘]] thay cho [[Ctrl]]. Các nút {{Undo}}Hoàn tác và {{Redo}}Làm lại trên thanh menu cũng làm đúng việc đó." },
+    { "t": "h", "text": "Hoàn tác biết bạn đang ở đâu" },
+    { "t": "p", "text": "Hoàn tác đi đến thứ cụ thể nhất bạn đang làm trước tiên: không gian làm việc Thế giới, rồi một mặt nạ bạn đang chỉnh, rồi lớp đang chọn, rồi lịch sử toàn dự án. Vì vậy nếu bạn đang vẽ một mặt nạ, Hoàn tác sẽ hoàn tác nét vẽ mặt nạ, chứ không phải thứ gì từ mười phút trước." },
+    { "t": "h", "text": "Bảng lịch sử" },
+    { "t": "p", "text": "Mở {{History}}**Lịch sử** từ thanh menu để xem danh sách các thao tác. Thanh trạng thái hiển thị `UNDO n/limit`: nhấp vào đó để đổi giới hạn (mặc định 200)." },
+    { "t": "tip", "text": "Sau một lần hoàn tác làm thay đổi nhiều địa hình, một lớp phủ tiến trình có thể hiện ra khi địa hình được dựng lại. Hãy chờ một lát." },
+    { "t": "banter", "text": "Hoàn tác không phải là khuyết điểm tính cách. Cứ dùng thoải mái đi." },
+    { "t": "banter", "text": "Mayor đã nộp đơn khiếu nại chính thức về mười bốn lần Ctrl+Z gần nhất của bạn. Đơn đã được hoàn tác." }
+  ]
+}

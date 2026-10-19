@@ -1,0 +1,57 @@
+{
+  "id": "paths",
+  "group": "surface",
+  "order": 30,
+  "title": "Drogi i ścieżki",
+  "blurb": "Kliknij kilka punktów i masz drogę. Grunt zostaje wyrównany, powierzchnia pomalowana, a siatka położona.",
+  "blocks": [
+    { "t": "h", "text": "Rysowanie trasy" },
+    { "t": "p", "text": "Przełącz na tryb **Ścieżki** i wybierz {{Road}}**Droga / Szlak**." },
+    { "t": "steps", "items": [
+      "Kliknij, by postawić punkty trasy wzdłuż drogi, którą chcesz przejść.",
+      "Kliknij dwukrotnie lub naciśnij [[Enter]], aby zakończyć. [[Esc]] anuluje.",
+      "Przeciągnij punkt, aby przekształcić trasę.",
+      "[[Shift]]-kliknij punkt, aby usunąć całą trasę."
+    ] },
+    { "t": "p", "text": "Połącz trasę z nią samą, by zrobić pętlę, albo zakończ ją na innej trasie, by zrobić skrzyżowanie." },
+    { "t": "h", "text": "Co trasa robi z terenem" },
+    { "t": "fig", "id": "road-carve", "caption": "Droga na zboczu wcina się w stronę pod górę i buduje nasyp po stronie w dół.",
+      "labels": { "alt": "Przekrój drogi wciętej w zbocze", "road": "powierzchnia drogi", "cut": "wykop", "fill": "nasyp", "orig": "pierwotny grunt" } },
+    { "t": "h", "text": "Opcje" },
+    { "t": "table", "head": ["Opcja", "Co robi"], "rows": [
+      ["**Szerokość**", "Jak szeroka jest droga."],
+      ["**Powierzchnia**", "**Tekstura** maluje grunt, **Siatka** układa trójwymiarową drogę, **Oba** robi jedno i drugie."],
+      ["**Materiał ścieżki** i **Obrót tekstury**", "Która tekstura ma być namalowana i w którą stronę biegnie jej ziarno."],
+      ["**Zestaw**", "Zbiór elementów siatki użytych na drogę. Zestaw buduje się wprost w opcjach narzędzia z modeli, które już zaimportowałeś, więc nie ma osobnego pliku do przynoszenia. Zobacz rozdział Obiekty w Powierzchni, jak importować modele."],
+      ["**Maks. nachylenie**", "Najbardziej strome zbocze, jakie trasa może mieć, zanim zostanie wyrównana."],
+      ["**Wytnij ▸ Wypełnij**", "Skłania drogę ku wcinaniu się w zbocze albo budowaniu na jego szczycie."],
+      ["**Wysokość powierzchni**", "Podnosi powierzchnię drogi nieco ponad wyrównany grunt."],
+      ["**Ramię**", "Jak daleko grunt wtapia się od krawędzi drogi."],
+      ["**Wygaszanie końca**", "Łagodzi końce trasy w krajobraz."],
+      ["**Zapadanie**", "Wciska drogę w grunt."],
+      ["**Schody**", "Auto zamienia zbyt strome odcinki w stopnie. **Wzniesienie stopnia** ustawia wysokość stopnia."],
+      ["**Mosty**", "Auto kładzie pomosty tam, gdzie grunt się urywa, jeśli zestaw ma elementy Mostu. **Maks. pomost** ogranicza długość pomostu. Domyślnie wyłączone."],
+      ["**Mieszanie**", "Jak droga łączy się z terenem pod spodem."]
+    ] },
+    { "t": "h", "text": "Schody" },
+    { "t": "p", "text": "{{Stairs}}**Schody** rysują trasę tak samo, ale całość staje się jednym biegiem stopni. Zaczyna się i kończy na gruncie, w miejscu, gdzie kliknąłeś, a pomiędzy wcina się w zbocze. **Wzniesienie stopnia** ustawia wysokość każdego stopnia. Droga / Szlak z Schodami na Auto stopniuje tylko tam, gdzie grunt jest zbyt stromy. To narzędzie stopniuje wszystko." },
+    { "t": "p", "text": "W zestawie elementy **Schodów** kładzie się po jednym na stopień i rozciąga, by pasowały. Zestaw bez elementów Schodów układa na stopniach swoje elementy Drogi." },
+    { "t": "h", "text": "Mosty" },
+    { "t": "p", "text": "{{Bridge}}**Most**: kliknij jeden brzeg, potem drugi. Dodaj punkty pomiędzy, jeśli chcesz, by łuk się wyginał. Pomost biegnie prosto od brzegu do brzegu i nie rusza gruntu pod spodem, więc rzeka lub wąwóz pozostają rzeką lub wąwozem." },
+    { "t": "list", "items": [
+      "Elementy **Mostu** rozciągają się, by pasować do pomostu. Ustaw rolę elementu na **start** lub **koniec**, by uzyskać przyczółek przy każdym brzegu.",
+      "Ustaw rolę elementu na **filar**, a stanie pod pomostem co **Odstęp filarów**, sięgając od pomostu w dół do gruntu. Filary nie idą tam, gdzie pomost jest ledwo nad ziemią.",
+      "Zestaw bez elementów Mostu układa na pomoście swoje elementy Drogi. Most potrzebuje zestawu: bez niego nie ma po czym chodzić."
+    ] },
+    { "t": "h", "text": "Budowanie elementów zestawu" },
+    { "t": "p", "text": "Zestaw ma trzy zbiory elementów: **Droga**, **Schody** i **Most**. Wybierz zestaw pod **Zestaw siatek** albo naciśnij **＋**, by dodać nowy pusty, a potem wybierz, który zbiór edytujesz, przełącznikiem **Elementy**. Narzędzia Schodów i Mostu otwierają się na swoim własnym zbiorze." },
+    { "t": "steps", "items": [
+      "Kliknij model w pasku obiektów, by dodać go do bieżącego zbioru.",
+      "Kliknij element, by przełączyć jego rolę: **powtarzaj**, **start**, **koniec**, a dla elementów Mostu także **filar**.",
+      "[[Shift]]-kliknij element, by usunąć go z zestawu."
+    ] },
+    { "t": "tip", "text": "Zmieniłeś zdanie? Zaznacz trasę i przełącz jej **Rodzaj** między Drogą, Schodami i Mostem w panelu trasy. Schody pokazują **Wzniesienie stopnia**, a mosty **Odstęp filarów**. Maks. nachylenie, Wytnij ▸ Wypełnij oraz Auto dla schodów i mostów dotyczą tylko Drogi. Pętla to zawsze Droga, więc Rodzaj jest na pętlach ukryty." },
+    { "t": "tip", "text": "Jeśli droga wygląda na unoszącą się lub zapadniętą po tym, jak zmieniłeś teren obok, edytor ostrzeże przy kompilacji, że trasa jest nieaktualna. Zapisz, a potem skompiluj ponownie, by to naprawić." },
+    { "t": "banter", "text": "Wszystkie drogi prowadzą gdzieś. Twoje prowadzą tam, gdzie klikniesz." }
+  ]
+}

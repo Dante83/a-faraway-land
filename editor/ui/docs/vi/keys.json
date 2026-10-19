@@ -1,0 +1,166 @@
+{
+  "id": "keys",
+  "group": "reference",
+  "order": 10,
+  "title": "Phím tắt và phím bổ trợ",
+  "blurb": "Một quy tắc bao quát hầu hết trình chỉnh sửa: Shift làm điều ngược lại. Học điều đó và bạn đã biết một nửa các phím tắt.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Quy tắc Shift"
+    },
+    {
+      "t": "p",
+      "text": "[[Shift]] là **hành động thay thế** cho bất cứ việc gì bạn đang làm. [[Ctrl]] đứng thứ hai, và chỉ dùng ở chỗ Shift đã bị chiếm. [[Alt]] hoạt động ở một vài nơi như một bí danh lặng lẽ của Shift, nhưng một số trình quản lý cửa sổ Linux nuốt các thao tác kéo có Alt, nên đừng dựa vào nó."
+    },
+    {
+      "t": "fig",
+      "id": "modifier-card",
+      "caption": "Shift: cùng một cử chỉ, nghĩa khác.",
+      "labels": {
+        "alt": "Shift làm gì",
+        "head": "= việc khác",
+        "stroke": "nét vẽ",
+        "strokeA": "Kéo một cọ",
+        "strokeB": "Đảo ngược nó: Tăng sẽ đào xuống, Vẽ sẽ tẩy, mặt nạ đỏ thành tối",
+        "click": "nhấp",
+        "clickA": "Nhấp với San phẳng, Nhân bản, Xoay, Tỷ lệ",
+        "clickB": "Chọn một độ cao, đặt một nguồn, đặt một trục xoay",
+        "select": "chọn",
+        "selectA": "Khung chọn, lasso, chọn",
+        "selectB": "Shift thêm, Ctrl bớt",
+        "world": "thế giới",
+        "worldA": "Nhấp vào một tuyến hoặc mốc nước",
+        "worldB": "Xóa nó"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Phím cố định"
+    },
+    {
+      "t": "p",
+      "text": "Các phím này làm việc của chúng ngay giữa lúc bạn đang làm bất cứ việc gì, nên không thể đổi."
+    },
+    {
+      "t": "keys",
+      "rows": [
+        [
+          "[[W]] [[A]] [[S]] [[D]]",
+          "Bay camera."
+        ],
+        [
+          "[[Q]] [[E]]",
+          "Xuống và lên."
+        ],
+        [
+          "[[Esc]]",
+          "Xóa vùng chọn, hủy một lối đi, tuyến hoặc đường kẻ đang vẽ, kết thúc sửa mặt nạ, đóng popover."
+        ],
+        [
+          "[[Enter]] hoặc nhấp đúp",
+          "Kết thúc một lối đi, tuyến hoặc đường âm thanh."
+        ],
+        [
+          "[[Delete]] hoặc [[Backspace]]",
+          "Xóa các đối tượng, âm thanh, đèn hoặc tuyến đã chọn."
+        ],
+        [
+          "[[Space]]",
+          "Kéo khung nhìn, trong không gian làm việc Thế giới."
+        ],
+        [
+          "[[F]]",
+          "Toàn màn hình. Phím này thuộc về công cụ nền bên dưới, nên không thể đổi."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Phím tắt có thể đổi"
+    },
+    {
+      "t": "p",
+      "text": "Danh sách dưới đây được đọc trực tiếp từ trình chỉnh sửa, nên nó hiển thị các gán phím của riêng bạn nếu bạn đã đổi. Phím công cụ là các chữ cái đơn và chỉ hoạt động khi chế độ của công cụ đó đang bật, nên cùng một chữ cái có thể có nghĩa Cọ ở chế độ này và Đặt ở chế độ khác. Chúng không bao giờ kích hoạt khi bạn đang gõ trong một ô hoặc khi một hộp thoại đang mở."
+    },
+    {
+      "t": "hotkeys"
+    },
+    {
+      "t": "p",
+      "text": "Trên Mac, [[⌘]] thay cho [[Ctrl]] và [[⌥]] thay cho [[Alt]]. Các menu hiển thị ký hiệu Mac."
+    },
+    {
+      "t": "h",
+      "text": "Chuột và Shift, theo công cụ"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Nơi",
+        "Shift làm gì"
+      ],
+      "rows": [
+        [
+          "Cọ điêu khắc và cọ vẽ",
+          "Đảo ngược nét."
+        ],
+        [
+          "San phẳng",
+          "Nhấp vào mặt đất để lấy độ cao của nó làm mục tiêu."
+        ],
+        [
+          "Nhân bản",
+          "Nhấp để đặt nguồn, rồi kéo để sao chép từ nó."
+        ],
+        [
+          "Xoay và Tỷ lệ",
+          "Nhấp vào mặt đất để đặt trục xoay. Trong không gian làm việc Thế giới, kéo với Shift để bắt góc xoay theo 15°."
+        ],
+        [
+          "Khung chọn, Lasso, Chọn",
+          "Thêm vào vùng chọn. [[Ctrl]] bớt đi."
+        ],
+        [
+          "Xô tô và Tô âm thanh môi trường",
+          "Xóa thay vì tô."
+        ],
+        [
+          "Lối đi và nước",
+          "Nhấp vào một tuyến để xóa nó. Kéo để xóa sơn hồ hoặc vùng khô."
+        ],
+        [
+          "Mặt nạ: + Tạo",
+          "Trừ bộ sinh đó."
+        ],
+        [
+          "Công cụ độ cao (Thế giới)",
+          "Nhấp vào bản đồ để chọn một độ cao."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Ctrl, phím thứ hai"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Giữ [[Ctrl]] khi kéo các đối tượng sẽ tắt bắt dính cho lần kéo đó.",
+        "[[Ctrl]] bớt đi trong các công cụ chọn, vì Shift đã thêm rồi."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Mọi phím tắt hiển thị trong menu đều hoạt động, và các menu cùng chú giải công cụ hiển thị phím bạn đã gán. Không cái nào kích hoạt khi bạn đang gõ trong một ô."
+    },
+    {
+      "t": "p",
+      "text": "Để đổi một phím, mở Tệp ▸ Tùy chọn… ▸ Phím tắt, nhấp vào phím tắt và nhấn tổ hợp mới. Nếu một hành động khác đang dùng chúng, nó sẽ mất chúng và một thông báo sẽ cho biết là hành động nào. Backspace xóa một phím tắt, Esc hủy, và Đặt lại tất cả khôi phục mặc định. Trình duyệt giữ một vài tổ hợp cho riêng nó (Ctrl W, Ctrl T, Ctrl N, F5 và tương tự), nên những tổ hợp đó sẽ bị từ chối."
+    },
+    {
+      "t": "banter",
+      "text": "Shift là ngôi sao của chương trình. Ctrl đứng chờ ở cánh gà, phòng khi Shift đang bận."
+    }
+  ]
+}

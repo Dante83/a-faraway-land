@@ -1,0 +1,20 @@
+{
+  "title": "Документация",
+  "search": "Поиск по книге",
+  "noMatch": "Нет подходящих глав.",
+  "goose": "Мэр воздерживается от комментариев.",
+  "choose": "Выберите главу слева.",
+  "prev": "Назад",
+  "next": "Далее",
+  "close": "Закрыть",
+  "onThisPage": "На этой странице",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "Основы",
+    "terrain": "Рельеф",
+    "surface": "Поверхность",
+    "world": "Мир",
+    "output": "Вывод",
+    "reference": "Справка"
+  }
+}

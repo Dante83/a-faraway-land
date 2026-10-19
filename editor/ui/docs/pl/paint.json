@@ -1,0 +1,51 @@
+{
+  "id": "paint",
+  "group": "surface",
+  "order": 20,
+  "title": "Malowanie",
+  "blurb": "Wybierz warstwę tekstury, wybierz pędzel i maluj grunt. Przytrzymaj Shift, by zabierać farbę.",
+  "blocks": [
+    { "t": "p", "text": "Malowanie zmienia **pokrycie aktywnej warstwy**, czyli mapę tego, gdzie pokazuje się materiał tej warstwy. Najpierw wybierz warstwę tekstury w prawym panelu, bo inaczej możesz z czułością malować śnieg na niewłaściwej warstwie. Jaki materiał maluje, wybiera się na samej warstwie. Zob. rozdział o teksturach i materiałach." },
+    { "t": "h", "text": "Pędzle" },
+    { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
+      ["{{Brush}}**Pędzel**", "Maluje pokrycie pod kursorem."],
+      ["{{Bucket}}**Wiadro z farbą**", "Wypełnia aktywną warstwę, w zaznaczeniu, jeśli coś zaznaczyłeś."],
+      ["{{Eraser}}**Gumka**", "Usuwa pokrycie."],
+      ["{{Blur}}**Rozmycie**", "Zmiękcza krawędź między pomalowanym a niepomalowanym gruntem."]
+    ] },
+    { "t": "p", "text": "Pędzel, Gumka i Rozmycie mają te same opcje." },
+    { "t": "list", "items": [
+      "**Rozmiar** to promień pędzla w metrach.",
+      "**Siła** to ile farby kładzie każde pociągnięcie.",
+      "**Przepływ** to ile każdy dab dodaje, gdy przeciągasz. Niski przepływ narasta stopniowo, jak farba w sprayu, a wysoki kładzie ją od razu. (Rozmycie nie ma Przepływu.)",
+      "**Końcówka pędzla** wybiera kształt dabu. Zob. niżej."
+    ] },
+    { "t": "h", "text": "Końcówki pędzla" },
+    { "t": "p", "text": "Malowanie ma własny zestaw końcówek pędzla, osobny od tych do rzeźbienia. Świeży projekt ma tylko jedną, **Okrągłą**, z dwoma suwakami: **Twardość** ustawia, jak miękka jest krawędź, a **Kwadratowość** przesuwa koło w stronę kwadratu." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Miękka końcówka powoli zanika do zera. Twarda pozostaje mocna aż do swojej krawędzi.", "labels": {"alt": "Zanikanie pędzla dla miękkiej, średniej i twardej końcówki", "soft": "Miękka", "medium": "Średnia", "hard": "Twarda"} },
+    { "t": "h", "text": "Własne końcówki pędzla" },
+    { "t": "p", "text": "Naciśnij przycisk importu ({{Import}}) obok końcówki pędzla, by dodać własne obrazki: liście, ziarno, zadrapania, smoka. Jasne maluje najmocniej, a czarne nic nie maluje. Kolorowe obrazki są odczytywane według jasności, a przezroczyste części nic nie malują. Zob. rozdział o rzeźbieniu terenu, by dowiedzieć się więcej." },
+    { "t": "p", "text": "Obrazkową końcówkę można **obrócić** o stały kąt, a **Losowe przesunięcie obrotu** obraca każdy dab o losową wartość, żeby pociągnięcie nie wyglądało jak odbite pieczątką." },
+    { "t": "p", "text": "Zaimportowane końcówki zapisują się z projektem przy następnym Zapisie, więc pociągnięcia zrobione nimi wyglądają tak samo po przeładowaniu. Żeby pozbyć się jednej, zaznacz ją i naciśnij {{Trash}}. Pociągnięcia, które jej użyły, wrócą do Okrągłej." },
+    { "t": "h", "text": "Shift działa odwrotnie" },
+    { "t": "p", "text": "Przytrzymaj [[Shift]] podczas malowania, a pędzel zamiast malować będzie wymazywał. To samo dotyczy wiadra: kliknięcie z [[Shift]] opróżnia zamiast wypełniać." },
+    { "t": "h", "text": "Wiadro szczegółowo" },
+    { "t": "p", "text": "Kliknij, by wypełnić aktywną warstwę, w zaznaczeniu, jeśli jest jakieś. Wiadro ma trzy rodzaje wypełnienia, a opcje zmieniają się, by do nich pasować." },
+    { "t": "table", "head": ["Wypełnienie", "Co robi"], "rows": [
+      ["**Pełne**", "Taka sama ilość wszędzie, ustawiona przez **Siłę**."],
+      ["**Gradient**", "Zanika wzdłuż linii, którą przeciągniesz od początku do końca. **Kształt** to Liniowe albo Promieniowe, a **Start** i **Koniec** to ilości na każdym końcu."],
+      ["**Wzór**", "Wypełnia wzorem. **Szum** tworzy plamy, z **Skalą** (w metrach), **Pokryciem** (ile jest wypełnione), **Miękkością** i **Ziarnem** dla innego ułożenia. **Obraz** zamiast tego kafluje twój własny obrazek."]
+    ] },
+    { "t": "p", "text": "**Obszar** decyduje, gdzie trafia wypełnienie:" },
+    { "t": "list", "items": [
+      "**Całość**: całe zaznaczenie, albo cały świat, jeśli nic nie jest zaznaczone.",
+      "**Ciągły**: tylko połączony obszar wokół kliknięcia, który mieści się w **Tolerancji** od niego.",
+      "**Podobne**: wszędzie w granicach Tolerancji od kliknięcia, połączone czy nie.",
+      "**Próbka** (dla Ciągłego i Podobnego): porównuje pokrycie tej **Warstwy** albo **Całości**, czyli tego, co faktycznie widzisz: mieszankę każdej widocznej warstwy tekstury."
+    ] },
+    { "t": "tip", "text": "Jeśli chcesz malować tylko na zboczach albo tylko powyżej pewnej wysokości, nie maluj tego ręcznie. Daj warstwie maskę, która zrobi to za ciebie." },
+    { "t": "h", "text": "Trzymaj się w liniach" },
+    { "t": "p", "text": "Najpierw zrób zaznaczenie narzędziem **Prostokąt** albo **Lasso**, a farba zostanie w jego obrębie. [[Shift]] dodaje do zaznaczenia, [[Ctrl]] odejmuje, a [[Esc]] czyści je. **Rozmycie krawędzi** zmiękcza krawędź zaznaczenia, w metrach, więc farba zanika zamiast urywać się na twardej linii." },
+    { "t": "banter", "text": "Bob Ross powiedziałby, że nie ma błędów, są tylko szczęśliwe małe cofnięcia." }
+  ]
+}

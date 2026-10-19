@@ -1,0 +1,57 @@
+{
+  "id": "masks",
+  "group": "terrain",
+  "order": 60,
+  "title": "Maski",
+  "blurb": "Maska mówi, gdzie coś może się wydarzyć. Czerwień przepuszcza; ciemność mówi nie.",
+  "blocks": [
+    { "t": "h", "text": "Co robi maska" },
+    { "t": "fig", "id": "mask-gate", "caption": "Warstwa razy maska daje tylko tę część, którą chciałeś. Odwróć maskę, a dostaniesz resztę.",
+      "labels": { "alt": "Warstwa pomnożona przez maskę i przez tę samą maskę odwróconą", "layer": "Warstwa", "mask": "Maska", "maskInv": "Maska, odwrócona", "result": "Wynik", "resultInv": "Wynik, odwrócony", "key": "Czerwień = przepuszcza. Ciemność = ukryte." } },
+    { "t": "p", "text": "Maski to wielokrotnego użytku **biblioteka**, w osobnej sekcji na dole listy warstw. Jedną maskę można powiązać z wieloma warstwami i folderami. Edytujesz ją raz, a wszystkie za nią podążają. Warstwy i foldery terenu, tekstur i obiektów mogą być maskowane." },
+    { "t": "p", "text": "**Maska jest czerwona tam, gdzie przepuszcza, i ciemna tam, gdzie nie przepuszcza.** Widzisz to na ziemi, gdy pracujesz nad maską, w trybie widoku **Maski** i w przestrzeni Świat. W miniaturce maski na liście to ta sama mapa w bieli i czerni, a biel to czerwone partie." },
+    { "t": "h", "text": "Budowanie maski" },
+    { "t": "p", "text": "Maska to lista **kroków**. Każdy krok to coś wygenerowanego z świata albo coś, co namalowałeś, a kroki łączą się przez **Dodaj, Sub, Mnoż., Maks., Min.** lub **Ustaw**. Kliknij **+ Generuj**, by otworzyć menu. [[Shift]] + kliknięcie generatora odejmuje go zamiast dodawać." },
+    { "t": "table", "head": ["Generator", "Odczytuje"], "rows": [
+      ["**Szum**", "Wzór z ustalonym ziarnem."],
+      ["**Wysokość**", "Jak wysoko leży ziemia."],
+      ["**Nachylenie**", "Jak stromo jest."],
+      ["**Proporcje**", "W którą stronę jest zwrócona."],
+      ["**Krzywizna**", "Grzbiety kontra zagłębienia."],
+      ["**Nasłonecznienie**", "Ile dostaje słońca. **Wymaga zapiekania.**"],
+      ["**Ekspozycja na wiatr**", "Jak bardzo jest wystawiony na wiatr."],
+      ["**Linia brzegowa**", "Bliskość krawędzi morza. **Wymaga poziomu morza.**"],
+      ["**Pod wodą**", "Czy leży pod morzem. **Wymaga poziomu morza.**"],
+      ["**Wypełnienie pełne**", "Stała wartość."]
+    ] },
+    { "t": "warn", "text": "**Nasłonecznienie wymaga zapiekania.** Nie używa wymyślonego kąta słońca. Oblicza prawdziwe minuty słońca z miejsca i daty, z uwzględnieniem cieni, a robi to zapiekanie. Krok ma własny przycisk **Zapiecz** (i **Ustawienia…** dla miejsca i daty). Dopóki go nie zapieczesz, nie ma prawdziwego słońca do odczytu, więc mu nie ufaj. Jeśli potem przekształcisz ląd, **Zapiecz ponownie**." },
+    { "t": "warn", "text": "**Linia brzegowa i Pod wodą wymagają poziomu morza.** Nie są zapiekane. Mierzą względem poziomu morza ustawionego we **Właściwościach projektu**, a bez poziomu morza maskują wszystko na zewnątrz, więc krok wydaje się nic nie robić. Liczy się tylko morze: jeziora zrobione narzędziami Wody nie są odczytywane." },
+    { "t": "p", "text": "Kroki, które czytają teren, mają minimum i maksimum, rozmycie krawędzi oraz przełącznik odwrócenia. Maski mają też foldery i można je duplikować." },
+    { "t": "tip", "text": "Skała na stromych zboczach, trawa na łagodnych, piasek przy wodzie: to trzy maski i zero ręcznego malowania." },
+    { "t": "h", "text": "Malowanie maski" },
+    { "t": "p", "text": "Żeby zacząć malować maskę, trzeba kilku kroków. Oto one, po kolei:" },
+    { "t": "steps", "items": [
+      "**Zrób maskę.** Szybki sposób: wybierz warstwę albo folder, otwórz sekcję **Maska** w jego właściwościach i wybierz **Nowa maska (czarna)** albo **Nowa maska (biała)**. To tworzy maskę, łączy ją z tą warstwą i od razu przenosi cię do malowania. Czarna zaczyna bez niczego przepuszczonego, więc malujesz na czerwono tam, gdzie chcesz warstwy. Biała zaczyna z wszystkim przepuszczonym, więc malujesz ciemność tam, gdzie chcesz ją ukryć. Wolniejszy sposób: kliknij wiersz **Maski** na dole listy warstw i naciśnij {{Plus}} **Nowa maska**. To też przenosi do malowania, ale maska nie jest jeszcze powiązana z żadną warstwą.",
+      "**Maluj.** Gdy maska jest wybrana, lewa szyna przełącza się na tryb **Maski**, z narzędziami malowania skierowanymi na maskę, a ziemia robi się czerwona tam, gdzie maska przepuszcza.",
+      "**Skończ.** Naciśnij **Gotowe** we właściwościach maski, naciśnij [[Esc]] albo wybierz warstwę.",
+      "**Powiąż ją**, jeśli zrobiłeś ją z biblioteki: wybierz ją w sekcji **Maska** warstwy, która ma z niej korzystać."
+    ] },
+    { "t": "table", "head": ["Narzędzie", "Zwykle", "Z Shift"], "rows": [
+      ["{{Brush}}**Pędzel**", "Maluje na czerwono: warstwy przechodzą.", "Maluje ciemno."],
+      ["{{Eraser}}**Gumka**", "Maluje ciemno: warstwy są ukryte.", "Maluje na czerwono."],
+      ["{{Bucket}}**Wypełnij**", "Wypełnia na czerwono. Ma opcję Gradient.", "Wypełnia ciemno."]
+    ] },
+    { "t": "p", "text": "Dwa przyciski we właściwościach maski warto znać. **Duplikuj** kopiuje całą maskę, kroki i malowanie, i przenosi cię do malowania kopii, co jest szybkim sposobem na wariant bez psucia oryginału. **Gotowe** kończy edycję maski i przywraca narzędzia warstw." },
+    { "t": "tip", "text": "Najbardziej przydatne są maski zbudowane z kroków, a potem pomalowane: niech kroki wykonają szeroką robotę (na przykład skała na stromych zboczach), a potem ręcznie popraw pojedyncze miejsca." },
+    { "t": "h", "text": "Powiązanie" },
+    { "t": "p", "text": "Wybierz warstwę albo folder i użyj sekcji **Maska** w jego właściwościach, by powiązać maskę z biblioteki. Obok maski znajdziesz:" },
+    { "t": "list", "items": [
+      "**Odwróć**: użyj maski w drugą stronę, tylko dla tej warstwy. Czerwień staje się ciemnością, a ciemność czerwienią, więc warstwa pojawia się wszędzie poza miejscami, które maska przepuszcza. Sama maska się nie zmienia i inne warstwy, które z niej korzystają, nie są dotknięte.",
+      "**Ilość**: jak mocno działa maska, od 0% (jakby maski nie było) do 100%.",
+      "**Uczyń unikalnym**: pojawia się, gdy kilka warstw dzieli maskę. Daje tej warstwie własną kopię do zmian.",
+      "**Edytuj**: wybiera maskę, byś mógł ją malować albo zmieniać jej kroki."
+    ] },
+    { "t": "p", "text": "Żeby zobaczyć maskę podczas pracy nad warstwą, która z niej korzysta, włącz **Wyświetlaj maski** w menu widoku okna. Gdy wybierzesz tę warstwę, pojawi się blada czerwona wersja maski, taka, jak warstwa ją stosuje." },
+    { "t": "banter", "text": "Maska to po prostu bardzo uparty szablon. Ma silne zdanie na temat zboczy." }
+  ]
+}

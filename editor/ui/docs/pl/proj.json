@@ -1,0 +1,38 @@
+{
+  "id": "proj",
+  "group": "basics",
+  "order": 30,
+  "title": "Projekty i zapisywanie",
+  "blurb": "Projekt to po prostu folder. Oto, co w nim jest, i różnica między Zapisz a Kompiluj.",
+  "blocks": [
+    { "t": "h", "text": "Ekran Start" },
+    { "t": "p", "text": "Gdy edytor się otwiera, lądujesz na **ekranie Start**: twoje ostatnie projekty, ze szczegółami (ostatni zapis, rozmiar świata, zakres wysokości) po prawej. **Przeglądaj…** otwiera projekt z dowolnego miejsca, **Nowy projekt** tworzy nowy. Kliknij prawym przyciskiem projekt, aby usunąć go z listy albo pokazać jego folder." },
+    { "t": "h", "text": "Tworzenie nowego projektu" },
+    { "t": "list", "items": [
+      "**Nazwa i lokalizacja**: projekt staje się folderem w wybranej lokalizacji. Nazwa folderu to twoja nazwa małymi literami, ze myślnikami (**Island Sholes** tworzy `island-sholes`). Sama nazwa zostaje zapisana tak, jak ją wpisałeś, i możesz ją później zmienić.",
+      "**Szerokość i głębokość świata**: w metrach, co 256 m, do 65 536 m. **Tego nie da się zmienić później.**",
+      "**Najwyższa i najniższa możliwa wysokość** oraz **wysokość startowa** dla płaskiego gruntu, na którym zaczynasz.",
+      "**Poziom morza**: miejsce, w którym stoi woda."
+    ] },
+    { "t": "h", "text": "Właściwości projektu" },
+    { "t": "p", "text": "**Plik ▸ Właściwości projektu…** pozwala zmienić nazwę projektu, odczytać rozmiar świata, zmienić poziom morza, zmienić zakres wysokości (między -11 000 m a 9 000 m, co najmniej 10 m od siebie) i wybrać obraz **Ekranu ładowania**, na którym otwiera się skompilowany świat. Mały podgląd pokazuje, jak to będzie wyglądać. **Usuń** wraca do czerni z nazwą projektu. Co robi ekran ładowania, opisuje rozdział Kompiluj teren w części Wyjście." },
+    { "t": "tip", "text": "**Nazwa** to to, co widzi człowiek: karta przeglądarki, ekran ładowania i tytuł strony skompilowanego świata. Zmiana nazwy nigdy nie przenosi ani nie zmienia nazwy folderu, więc linki i ekran Start dalej działają. Skompiluj ponownie, aby nowa nazwa trafiła do kompilacji." },
+    { "t": "warn", "text": "Zmiana zakresu wysokości przepisuje każdy kafel wysokości. Jeśli nowy zakres odciąłby część terenu, edytor najpierw ostrzeże i zaproponuje **Spłaszcz i zastosuj**. Wysokości spoza zakresu są przycinane." },
+    { "t": "h", "text": "Zapisz to nie Kompiluj" },
+    { "t": "fig", "id": "bake-flow", "caption": "Zapisz zachowuje twoją pracę. Kompiluj tworzy świat, który można wysłać dalej.",
+      "labels": { "alt": "Autor, zapis, kompilacja, folder dist", "author": "Autor", "authorSub": "rzeźbisz, malujesz, rozstawiasz", "save": "Zapisz", "saveSub": "Ctrl+S", "compile": "Kompiluj teren", "compileSub": "zapieka, potem pakuje", "tiles": "kafle", "lights": "światła", "water": "woda", "sound": "dźwięk", "nav": "siatka nawigacyjna", "dist": "dist/  (gotowy do hostowania)", "note": "Zapisz nigdy nie zapieka." } },
+    { "t": "list", "items": [
+      "**Zapisz** ([[Ctrl]] [[S]]) zapisuje twoje warstwy, zasoby i ustawienia, żebyś mógł wrócić. Nic nie zapieka.",
+      "**Kompiluj teren** zapieka świat i kopiuje gotowy, samowystarczalny folder `dist/`. Zobacz rozdziały Wyjścia."
+    ] },
+    { "t": "h", "text": "Co jest w folderze" },
+    { "t": "table", "head": ["Plik", "Co to jest"], "rows": [
+      ["`<folder>.aland`", "Główny plik projektu: jego nazwa, ustawienia i wersja formatu."],
+      ["`layers.json`", "Każda twoja edycja, w kolejności. To jest twoja faktyczna praca."],
+      ["`map.json`", "To, co czyta środowisko uruchomieniowe, żeby wczytać świat."],
+      ["kafle, modele, dźwięk", "Ciężkie dane binarne."]
+    ] },
+    { "t": "tip", "text": "Projekt to zwykły folder, więc kopia zapasowa to po prostu skopiowanie go. Zsynchronizuj go, spakuj do archiwum, wrzuć na pendrive." },
+    { "t": "banter", "text": "Zapisuj często. Gęś nie wierzy w autozapis, a gęś rzadko się myli." }
+  ]
+}

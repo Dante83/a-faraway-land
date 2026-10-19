@@ -1,0 +1,29 @@
+{
+  "id": "obj-placing",
+  "group": "surface",
+  "order": 43,
+  "title": "Stawianie i przesuwanie obiektów",
+  "blurb": "Stawiaj je pojedynczo, rozsypuj tysiącami, a potem poprawiaj ich położenie.",
+  "blocks": [
+    {"t": "p", "text": "Postawione kopie należą do aktywnej warstwy w grupie **Obiekty**, więc najpierw wybierz warstwę Obiektów. Wszystko poniżej używa obiektu, który wybrałeś w bibliotece (zobacz rozdział Obiekty)."},
+    { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
+      ["{{Place}}**Pojedynczo**", "Kliknij, by postawić jeden. Opcje: **Skala**, **Zmienność skali**, **Losowe przechylenie** oraz **Wyrównaj** do świata lub normalnej powierzchni (domyślnie)."],
+      ["{{Scatter}}**Rozrzut**", "Przeciągnij, by rozrzucić wewnątrz pędzla. **Malowanie** to **Wypełnij** (dalej dokłada, gdy stoisz w miejscu) albo **Posyp** (jeden stempel na ruch). **Gęstość** ustawia, jak tłoczno, a **Odstęp** ją nadpisuje, w centymetrach (0 to automat). **Omijaj: Istniejące** wypełnia luki zamiast układać na sobie, a **Tylko pociągnięcie** pozwala dwóm gatunkom przeplatać się. **Zmienność skali**, **Zmienność obrotu** i **Skala grupy** dodają różnorodności."],
+      ["{{Line}}**Linia**", "Przeciągnij prostą trasę. Obiekty układa się wzdłuż niej w **Odstępie** (w metrach) z odrobiną **Rozrzutu**, a **Wyrównaj** do ścieżki lub świata."],
+      ["{{Path}}**Ścieżka**", "Klikaj punkty; podwójne kliknięcie lub [[Enter]] kończy, [[Esc]] anuluje. Te same opcje co Linia."],
+      ["{{Ruler}}**Znacznik skali**", "Zostawia odniesienie rozmiaru (Pudełko, Człowiek lub Drzewo, z wysokością, którą możesz ustawić), byś mógł ocenić skalę. Etykieta może być Wył., W linii albo Unoszący się. Znaczniki nie są postawionymi obiektami. **Wyczyść znaczniki** je usuwa."],
+      ["{{Eraser}}**Wymaż**", "Przeciągnij, by usunąć każdy obiekt pod pędzlem."]
+    ] },
+    {"t": "p", "text": "Rozrzut, Linia i Ścieżka używają **palety**, która należy do aktywnej warstwy Obiektów. Klikaj kafelki, by dodać obiekty lub grupy, a każda pozycja dostaje suwak wagi, którym określasz, jak często się pojawia. Pusta paleta używa obiektu, który wybrałeś. **Skala** mnoży całą paletę."},
+    {"t": "h", "text": "Przesuwanie rzeczy"},
+    { "t": "list", "items": [
+      "{{Select}}**Wybierz obiekt** i {{Marquee}}**Prostokąt** zaznaczają obiekty. [[Shift]] dodaje, [[Ctrl]] odejmuje.",
+      "{{Move}}**Przesuń**, {{Rotate}}**Obróć** i {{Scale}}**Skala** dają gizmo z uchwytami. Skalę można zmieniać wzdłuż jednej osi naraz. Panel przekształceń pozwala wpisać dokładne wartości.",
+      "**Przesuń** można zablokować do osi i działa w przestrzeni **Świat** lub **Lokalnej**.",
+      "Przy Obróć i Skali [[Shift]]-kliknij grunt, by ustawić kursor osi (bursztynowy) tam, skąd chcesz się obracać lub rosnąć.",
+      "**Przyciąganie** jest domyślnie wyłączone. Wybierz **Siatkę** w opcjach Przesuwania, by ustawić **Rozmiar siatki** i **Przesunięcie siatki**, a przytrzymaj [[Ctrl]], by na jedno przeciągnięcie zignorować siatkę. Obrót ma **Przyciągaj do kąta** i **Krok kąta**.",
+      "{{Link}}**Połącz / Rozłącz** łączy kilka zaznaczonych obiektów (także światła i dźwięki) w jeden złożony obiekt. Zaznacz jeden połączony obiekt i naciśnij ponownie, by rozłączyć."
+    ] },
+    {"t": "banter", "text": "Ostrzeżenie: rozrzucenie 40 000 stokrotek jest łatwe. Sprawienie, by wyglądały celowo, to już sztuka."}
+  ]
+}

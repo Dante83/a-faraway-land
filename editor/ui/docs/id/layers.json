@@ -1,0 +1,74 @@
+{
+  "id": "layers",
+  "group": "terrain",
+  "order": 10,
+  "title": "Lapisan",
+  "blurb": "Tidak ada yang di Faraway Land dilukis langsung ke dunia. Semuanya ditumpuk di atasnya, lapis demi lapis, seperti pancake yang sangat ambisius.",
+  "blocks": [
+    { "t": "h", "text": "Daftar lapisan" },
+    { "t": "p", "text": "Panel kanan punya tab **Lapisan**. **Medan** dan **Tekstur** masing-masing punya **folder akar**, ditandai dengan ikonnya sendiri. Folder ini tidak bisa diganti namanya, dihapus, disembunyikan, atau dipindahkan, dan lapisan jenis itu tinggal di dalamnya. Proyek baru dimulai dengan lapisan **Pahat** dan lapisan **Peta Ketinggian Dasar** di Medan." },
+    { "t": "fig", "id": "layer-stack", "caption": "Lapisan digabung dari bawah ke atas. Lapisan yang lebih tinggi mendapat kata terakhir.",
+      "labels": { "alt": "Tumpukan tiga lapisan", "top": "Pahatan puncak bukit", "topMode": "Tambah", "mid": "Lembah sungai", "midMode": "Turunkan saja", "base": "Peta Ketinggian Dasar", "baseMode": "Ganti", "order": "diterapkan terakhir", "first": "diterapkan pertama", "note": "Seret baris untuk mengurutkan ulang." } },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Mata", "text": "Lapisan ditampilkan. Klik untuk menyembunyikannya." },
+      { "icon": "EyeOff", "title": "Mata, dicoret", "text": "Lapisan disembunyikan, seolah-olah tidak ada. Tidak ada yang hilang. Klik untuk memunculkannya kembali." }
+    ] },
+    { "t": "list", "items": [
+      "**Klik dua kali nama** untuk mengganti namanya. Seret baris untuk mengurutkan ulang.",
+      "**Klik sebuah lapisan** dan bilah kiri langsung melompat ke mode yang sesuai.",
+      "**Klik dua kali lapisan tekstur** untuk membuka materialnya."
+    ] },
+    { "t": "h", "text": "Bilah alat" },
+    { "t": "p", "text": "Di atas daftar. Tombol-tombolnya bekerja pada lapisan yang dipilih." },
+    { "t": "icons", "items": [
+      { "icon": "ArrowUp", "title": "Pindah ke atas", "text": "Memindahkan lapisan satu tingkat ke atas, sehingga ia mendapat kata terakhir atas lebih banyak bagian tumpukan." },
+      { "icon": "ArrowDown", "title": "Pindah ke bawah", "text": "Memindahkannya satu tingkat ke bawah." },
+      { "icon": "Folder", "title": "Subgrup baru", "text": "Menambahkan folder di samping lapisan yang dipilih, dengan jenis lapisan yang sama. Seret lapisan ke dalamnya untuk merapikan." },
+      { "icon": "Duplicate", "title": "Duplikat", "text": "Membuat salinan lapisan atau folder yang dipilih." },
+      { "icon": "More", "title": "Lainnya", "text": "Alat tambahan untuk lapisan medan yang dipilih. Khusus Medan. Lihat **Menu ⋯** di bawah." },
+      { "icon": "Plus", "title": "Lapisan baru", "text": "Menambahkan lapisan dari jenis yang sedang Anda kerjakan." }
+    ] },
+    { "t": "p", "text": "Di sebelah kiri bilah alat ada **mode campur** (hanya untuk lapisan medan, lihat di bawah). Di bawahnya, setiap lapisan atau folder yang bukan akar mendapat slider **Opasitas**." },
+    { "t": "h", "text": "Mode campur" },
+    { "t": "p", "text": "Lapisan medan menentukan bagaimana ketinggiannya bertemu dengan apa pun yang ada di bawahnya. Di sini tanah di bawah berupa satu gundukan lebar. Ia bertemu dengan lapisan yang berisi **bukit**, dan dengan lapisan yang berisi **lubang**. Lapisan dilukis hanya di bagian tengah, dan memudar di tepi area yang dilukis." },
+    { "t": "fig", "id": "blend-modes", "caption": "Abu-abu: tanah di bawah. Putus-putus: permukaan lapisan itu sendiri. Aksen: hasilnya.",
+      "labels": { "alt": "Setiap mode campur, diterapkan oleh lapisan bukit dan lapisan lubang", "hillTitle": "Lapisan yang berisi bukit", "pitTitle": "Lapisan yang berisi lubang", "layer": "Lapisan", "add": "Tambah", "replace": "Ganti", "raise": "Naikkan saja", "lower": "Turunkan saja", "key": "Opasitas memudarkan hasilnya kembali ke tanah abu-abu. Hanya area yang dilukis yang terpengaruh." } },
+    { "t": "table", "head": ["Mode", "Apa yang dilakukannya", "Sebuah bukit", "Sebuah lubang"], "rows": [
+      ["**Tambah**", "Menambahkan perubahan ketinggian lapisan ini ke tanah di bawah. Perubahan negatif mengambil ketinggian.", "Membangun", "Menggali"],
+      ["**Ganti**", "Di mana lapisan ini punya sesuatu yang digambar, tanah menjadi permukaan lapisan ini sendiri. Apa yang ada di bawah diganti, tidak ditambahkan.", "Menjadi bukit", "Menjadi lubang"],
+      ["**Naikkan saja**", "Hanya mengangkat tanah, dan hanya di tempat lapisan lebih tinggi daripada yang ada di bawah. Tidak pernah memotong.", "Membangun di tempat yang lebih tinggi", "Diabaikan"],
+      ["**Turunkan saja**", "Hanya memotong tanah, dan hanya di tempat lapisan lebih rendah daripada yang ada di bawah. Tidak pernah mengangkat.", "Diabaikan", "Menggali di tempat yang lebih rendah"]
+    ] },
+    { "t": "h", "text": "Opasitas" },
+    { "t": "p", "text": "Opasitas berkisar dari 0% (lapisan tidak melakukan apa-apa) sampai 100% (lapisan melakukan semua yang dijanjikannya). Arti \"kurang\" bergantung pada jenis lapisan. Jenis yang tidak tercantum di sini punya slider yang diredupkan, karena tidak akan mengubah apa pun." },
+    { "t": "icons", "items": [
+      { "icon": "Geometry", "title": "Lapisan medan", "text": "Mengatur seberapa banyak perubahan ketinggian yang sampai. Pada 50%, **Tambah** membangun setengah bukit. **Ganti** hanya bergerak setengah jalan dari tanah lama ke ketinggian lapisan." },
+      { "icon": "Paint", "title": "Lapisan tekstur", "text": "Mengatur seberapa kuat material tampil di atas tekstur di bawahnya. Pada 50%, tanahnya adalah campuran material ini dan apa pun yang ada di bawahnya." },
+      { "icon": "AreaEmit", "title": "Lapisan ambience", "text": "Mengatur seberapa kuat area yang dilukis dihitung, jadi inilah cara Anda memudarkan suara sebuah bed ke bawah atau sampai hilang. 0% berarti hening." },
+      { "icon": "Folder", "title": "Folder (Medan dan Tekstur)", "text": "Mengatur semua yang ada di dalamnya sekaligus. Lihat **Folder** di bawah." }
+    ] },
+    { "t": "h", "text": "Folder" },
+    { "t": "p", "text": "Folder bisa mengelompokkan lapisan dan punya opasitas serta masker sendiri. Pengaturan **Komposisi**-nya penting:" },
+    { "t": "list", "items": [
+      "**Lewat**: lapisan di dalamnya dicampur satu per satu ke apa pun yang ada di bawah. Folder hanya mengatur skala opasitasnya.",
+      "**Isolasi**: lapisan di dalamnya digabung dulu satu sama lain, dan hasilnya dicampur melalui opasitas dan masker folder."
+    ] },
+    { "t": "tip", "text": "**Bayangkan begini.** **Lewat** itu seperti laci: ia membuat lapisan Anda rapi, tetapi setiap lapisan di dalamnya tetap bekerja pada dunia sendiri-sendiri. **Isolasi** itu seperti mesin fotokopi: folder memampatkan lapisan-lapisannya menjadi satu gambar utuh dulu, dan baru kemudian gambar itu diletakkan di atas dunia." },
+    { "t": "p", "text": "Perbedaannya terlihat dengan dua lapisan **Ganti** di dalam folder pada 50%. Dengan Lewat, tiap lapisan bergerak setengah jalan sendiri-sendiri, sehingga lapisan bawah masih tampak tembus di lapisan atas. Dengan Isolasi, pasangan itu dipadatkan dulu menjadi satu gambar (lapisan atas yang menang), lalu gambar itu bergerak setengah jalan, sekali saja. Isolasi juga yang Anda inginkan untuk memudarkan atau memasker seluruh kelompok seolah-olah satu lapisan." },
+    { "t": "tip", "text": "Folder dengan masker selalu mengisolasi. Panel properti akan menyebutkannya." },
+    { "t": "h", "text": "Menu ⋯" },
+    { "t": "p", "text": "Tombol **⋯** hanya ada di lapisan **Medan**. Tiga item pertama mengubah lapisan yang dipilih, jadi dibuat redup sampai lapisan konten (bukan folder) dipilih. Tiga item terakhir membuat sesuatu yang baru." },
+    { "t": "table", "head": ["Pilihan", "Apa yang dilakukannya"], "rows": [
+      ["**Haluskan…**", "Melembutkan seluruh lapisan yang dipilih. Pilih seberapa jauh pelembutan menyebar dan seberapa banyak yang Anda inginkan."],
+      ["**Naikkan / Turunkan…**", "Memindahkan lapisan yang dipilih ke atas atau ke bawah sejumlah meter, tetapi hanya di tempat ada yang digambar."],
+      ["**Hapus**", "Mengosongkan lapisan yang dipilih. Bisa diurungkan."],
+      ["**Bake erosi…**", "Melapukkan medan dengan simulasi hujan dan batu yang longsor, dan menaruh hasilnya di lapisan baru."],
+      ["**Lapisan noise**", "Menambahkan lapisan medan baru yang dibuat dari noise yang digenerasi, yang bisa terus Anda utak-atik."],
+      ["**Bake pantai…**", "Membentuk pantai dan perairan dangkal di tempat daratan bertemu laut atau danau, dalam lapisan baru."]
+    ] },
+    { "t": "p", "text": "Rinciannya ada di bab Generator noise Medan serta bab Offset, haluskan, dan bake." },
+    { "t": "h", "text": "Urungkan, per lapisan" },
+    { "t": "p", "text": "Setiap lapisan menyimpan riwayat suntingannya sendiri. Selama sebuah lapisan dipilih, [[Ctrl]] [[Z]] mengurungkan suntingan terakhir lapisan itu sebelum menyentuh yang lain." },
+    { "t": "banter", "text": "Lapisan itu janji: Anda selalu bisa mengupas kembali hal terakhir. Buatlah janji itu sering-sering." }
+  ]
+}

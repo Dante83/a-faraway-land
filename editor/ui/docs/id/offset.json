@@ -1,0 +1,63 @@
+{
+  "id": "offset",
+  "group": "terrain",
+  "order": 70,
+  "title": "Offset, haluskan, dan bake",
+  "blurb": "Menu ⋯ di bilah alat Lapisan. Alat tambahan kecil untuk seluruh lapisan sekaligus.",
+  "blocks": [
+    { "t": "p", "text": "Buka menu {{More}} di atas daftar lapisan (hanya ada untuk lapisan Medan). Tiga item pertama mengubah **lapisan yang dipilih**. Tiga item di bawah garis **membuat lapisan baru**." },
+    { "t": "h", "text": "Naikkan / Turunkan…" },
+    { "t": "p", "text": "Memindahkan lapisan yang dipilih ke atas atau ke bawah sejumlah meter, tetapi **hanya di tempat ada yang digambar**. Inilah cara menurunkan peta ketinggian impor yang terlalu tinggi." },
+    { "t": "list", "items": [
+      "**Offset**: berapa meter digeser.",
+      "**Batas potong**: tempat lapisan menggeser tanah kurang dari nilai ini tidak dihitung. Naikkan untuk memangkas tepi kuas yang lembut.",
+      "**Pelembutan**: menyamarkan pergeseran dari tepi gambar, sepanjang jarak ini.",
+      "Impor selalu dihitung utuh."
+    ] },
+    { "t": "p", "text": "Diperbarui langsung saat Anda menyeret. Klik di luar untuk menyimpan perubahan, [[Esc]] untuk membatalkan. Ini satu langkah urung, dan opasitas lapisan tetap mengatur besarnya." },
+    { "t": "h", "text": "Haluskan…" },
+    { "t": "p", "text": "Melembutkan seluruh lapisan yang dipilih, dan menambahkan pelembutan itu sebagai satu suntingan pada lapisan tersebut." },
+    { "t": "list", "items": [
+      "**Resolusi**: 512², 1024², 2048² atau Native. Lebih tinggi lebih lambat, dan mempertahankan lebih banyak detail halus.",
+      "**Lebar (jangkauan)**: seberapa jauh pelembutan menyebar. Ini menghitung lintasan blur, dan tiap lintasan adalah satu sel dari resolusi yang Anda pilih, sehingga **Lebar yang sama menjangkau lebih jauh pada resolusi yang lebih rendah**. Jika belum cukup halus, naikkan Lebar atau turunkan resolusi.",
+      "**Jumlah**: seberapa banyak tanah yang sudah dihaluskan yang Anda inginkan. Pada 100% lapisan menjadi versi halus. Pada 50% hasilnya berada di tengah-tengah antara keduanya."
+    ] },
+    { "t": "h", "text": "Hapus" },
+    { "t": "p", "text": "Mengosongkan lapisan yang dipilih. Bisa diurungkan." },
+    { "t": "h", "text": "Bake erosi…" },
+    { "t": "p", "text": "Melapukkan seluruh medan dengan simulasi hujan dan batu yang longsor, dan menaruh hasilnya di **lapisan baru**. Karena berupa lapisan, Anda bisa memudarkannya, memaskernya ke satu wilayah, atau menyembunyikannya untuk dibandingkan. Ini bukan sama dengan kuas Erosi. Lihat **Dua jenis erosi** di bab Pahatan milik Medan." },
+    { "t": "table", "head": ["Kontrol", "Apa yang dilakukannya"], "rows": [
+      ["**Resolusi**", "Ukuran kisi tempat erosi disimulasikan: 512², 1024², 2048², atau Native. Ini mengubah **tampilannya** sekaligus kecepatannya. Lihat di bawah."],
+      ["**Hujan (intensitas)**", "Seberapa banyak air yang turun. Lebih banyak hujan berarti lebih banyak tetesan, jadi lebih banyak alur."],
+      ["**Kekuatan (potong)**", "Seberapa agresif air memotong dan membawa tanah pergi. Naikkan untuk jurang yang lebih dalam."],
+      ["**Kedalaman saluran**", "Seberapa dalam alur-alurnya."],
+      ["**Potong lembah**", "Lembah besar yang bercabang, dipotong dengan mengarahkan air menuruni lereng, dalam meter. Semakin dalam, semakin banyak sungai yang makin dalam dan lebar saat mengalir. Nol berarti hanya tetesan, tanpa lembah besar."],
+      ["**Sudut talus**", "Kemiringan paling curam yang bisa ditahan batu lepas."],
+      ["**Lintasan termal**", "Berapa kali batu lepas longsor. Lebih banyak lintasan membuat alur-alurnya membulat."],
+      ["**Benih**", "Hujan acak yang berbeda."]
+    ] },
+    { "t": "h", "text": "Resolusi lebih dari sekadar kecepatan" },
+    { "t": "p", "text": "Yang lebih besar memang lebih lambat. Tetapi resolusi juga mengubah **jenis erosi yang Anda dapatkan**, karena potongan setiap tetesan tersebar di jumlah sel kisi yang sama kecilnya. Jadi ukuran sel menentukan seberapa lebar sebuah saluran bisa menjadi:" },
+    { "t": "table", "head": ["Resolusi", "Yang biasanya Anda dapatkan"], "rows": [
+      ["**512² dan 1024²**", "Saluran lebar dan tegas serta lembah yang luas, dengan drainase besar yang sederhana. Ngarai-ngarainya kokoh dan dramatis. Cepat, jadi Anda bisa mencoba banyak hal."],
+      ["**2048²**", "Jalan tengah yang baik: banyak percabangan dan detail. Di sinilah dialog mulai."],
+      ["**Native**", "Potongan paling halus: alur sempit dan rumit dengan banyak anak sungai. Lambat, sering bermenit-menit untuk dunia yang besar."]
+    ] },
+    { "t": "p", "text": "Saluran yang lebih sempit dari satu sel tidak mungkin ada, jadi resolusi rendah tidak akan pernah bisa membuat alur halus. Benih dan pengaturan yang sama bisa menghasilkan ngarai yang tampak cukup berbeda pada resolusi yang berbeda. Itu bukan bug. Itu cara gratis untuk mendapatkan gaya lain." },
+    { "t": "tip", "text": "Coba dulu di **1024²** dan lihat pendapat Anda. Pilih gaya yang Anda suka, lalu naik ke 2048² atau Native untuk bake final jika Anda ingin detail yang lebih halus. Bersiaplah melihat hasil yang sedikit berbeda, bukan sekadar lebih tajam." },
+    { "t": "h", "text": "Lapisan noise" },
+    { "t": "p", "text": "**Lapisan noise** juga ada di menu ini, tetapi ia mendapat bab tersendiri, karena merasa dirinya istimewa. Adil saja, memang iya. Item lain di sini adalah alat sekali pakai. Lapisan noise tetap **hidup**, jadi Anda bisa terus mengubah jenis dan slider-nya. Lihat bab Generator noise Medan." },
+    { "t": "h", "text": "Bake pantai…" },
+    { "t": "p", "text": "Merapikan tepi air, di tempat medan memotong permukaan air, dan menaruh hasilnya di **lapisan baru**. Ia butuh garis air: pilih **Laut** (atur ketinggian laut di Properti Proyek dulu) atau salah satu danau yang sudah Anda tempatkan. Ia punya kontrol Resolusi yang sama seperti yang lain." },
+    { "t": "list", "items": [
+      "**Lebar pantai** dan **Lereng pantai**: pasirnya, dan seberapa curam ia naik.",
+      "**Lebar rak** dan **Kedalaman rak**: perairan dangkal yang menurun ke arah lepas pantai sebelum jatuh.",
+      "**Lumpur dasar laut** dan **Penghalusan lumpur**: seberapa banyak dasar laut dibangun dan dihaluskan.",
+      "**Kelembutan**: seberapa halus semuanya menyatu dengan daratan di sekitarnya.",
+      "**Material pantai**: opsional, mengecat pita pantai dengan material sebagai lapisan tekstur tersendiri."
+    ] },
+    { "t": "p", "text": "Danau dan laut memulai dari preset yang berbeda: danau mendapat tepi yang lebih sempit dan lebih curam daripada pantai laut." },
+    { "t": "tip", "text": "Bake tidak live. Jalankan, lihat, dan gunakan Urungkan jika tidak suka. Benih memberi Anda gulungan baru, dan Bake pantai perlu dijalankan ulang setelah Anda membentuk ulang garis pantai." },
+    { "t": "banter", "text": "Erosi biasanya butuh beberapa juta tahun. Di sini cukup sekitar waktu secangkir teh." }
+  ]
+}

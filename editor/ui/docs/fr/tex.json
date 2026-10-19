@@ -1,0 +1,105 @@
+{
+  "id": "tex",
+  "group": "surface",
+  "order": 10,
+  "title": "Textures et matériaux",
+  "blurb": "Herbe, roche, boue, neige. Un matériau est un ensemble d'images ; un calque de texture décide où il apparaît sur le sol.",
+  "blocks": [
+    { "t": "h", "text": "Matériaux et calques de texture" },
+    { "t": "p", "text": "Deux idées, et il vaut mieux les garder séparées. Un **matériau** est l'aspect d'une surface : un ensemble d'images (couleur, reliefs, brillance) plus quelques réglages. Un **calque de texture** est un lieu : une carte de couverture peinte qui indique où, sur le sol, un matériau apparaît. Les matériaux vivent dans la bibliothèque. Les calques se contentent de pointer vers l'un d'eux." },
+    { "t": "p", "text": "Si cela paraît abstrait : un matériau est un pot de peinture, et un calque est un pochoir. Vous pouvez avoir cent pochoirs pour un seul pot. Vous ne pouvez pas avoir un pochoir qui soit aussi un pot, et l'éditeur refusera même de vous laisser essayer." },
+    { "t": "h", "text": "Calques de texture" },
+    { "t": "p", "text": "Dans le panneau de droite, le groupe **Texture** contient vos calques de texture. Un nouveau projet en commence avec trois : **Roche** sur les pentes raides, **Terre** sur les zones basses, et **Herbe** comme sol de base partout ailleurs. Les deux premiers sont masqués : ils n'apparaissent que là où le masque les laisse passer. Voir le chapitre Masques du Terrain." },
+    { "t": "list", "items": [
+      "**Double-cliquez** sur un calque de texture pour choisir son matériau dans la bibliothèque.",
+      "Les calques se superposent du bas vers le haut : un calque plus haut dans la liste peint par-dessus ceux qui sont en dessous.",
+      "Donnez un **masque** à un calque et son matériau n'apparaît que là où le masque est rouge.",
+      "L'**opacité** d'un calque règle la force avec laquelle son matériau apparaît par-dessus ce qui se trouve en dessous."
+    ] },
+    { "t": "fig", "id": "layer-stack", "caption": "Les calques du haut l'emportent. Le calque de base apparaît partout où rien au-dessus n'a été peint.", "labels": {"alt": "Calques de texture empilés", "top": "Neige", "topMode": "masque : hauts plateaux", "mid": "Roche", "midMode": "masque : pentes raides", "base": "Herbe", "baseMode": "calque de base", "order": "peint en dernier", "first": "peint en premier", "note": "Chaque calque est un matériau + une carte de couverture."} },
+    { "t": "h", "text": "Comment le mélange fonctionne ici" },
+    { "t": "p", "text": "Si vous venez d'un logiciel de retouche d'image, oubliez la transparence. Rien ici n'est une image semi-transparente posée sur une autre. Chaque point du sol garde plutôt une courte recette : « tant d'herbe, tant de terre, une pincée de roche ». Les calques ne mélangent pas des pixels. Ils décident de la recette." },
+    { "t": "list", "items": [
+      "**De haut en bas.** Le calque du dessus prend sa part de chaque point (ce que vous avez peint, multiplié par son opacité et par son masque). Ce qui reste passe au calque du dessous, et ainsi de suite jusqu'en bas. Le calque de base est le sol : il prend tout ce qui reste.",
+      "**Un calque entièrement peint cache tout ce qui se trouve dessous.** Il ne reste plus rien à laisser passer. Les points à moitié peints se partagent.",
+      "**Même matériau, même case.** Deux calques qui utilisent le même matériau additionnent simplement leurs parts.",
+      "**Les matériaux se mélangent, pas les images.** Le sol est dessiné avec le jeu complet de cartes de chaque matériau (couleur, reliefs, brillance), et les résultats sont mélangés selon la recette. Moitié roche, moitié herbe donne une surface intermédiaire réelle, qui s'éclaire correctement, et non un fantôme de roche posé sur de l'herbe.",
+      "**Pas de modes de fusion pour les textures.** Multiplier, écran et compagnie n'existent pas pour les calques de texture. Seuls les calques de terrain ont des modes de fusion.",
+      "**Huit à la fois.** Un projet peut contenir autant de matériaux que vous voulez, mais en un point donné, huit au maximum peuvent se rencontrer. Si d'autres essaient, les plus faibles sont écartés. Personne ne le remarquera jamais."
+    ] },
+    { "t": "h", "text": "Fusion par hauteur" },
+    { "t": "p", "text": "Un simple mélange de deux matériaux ressemble à une bavure. Quand un matériau possède une carte de déplacement, les endroits où deux matériaux se rejoignent sont décidés par leurs hauteurs : les pierres dépassent de la terre, et la terre se dépose dans les fentes entre elles. C'est le réglage **Fusion de hauteur**, activé automatiquement pour tout matériau qui possède une carte de hauteur. Mettez-le à 0 sur un matériau pour retrouver le mélange lisse et simple." },
+    { "t": "tip", "text": "L'opacité d'un calque de texture signifie prendre moins de la zone : un calque à 50 % laisse la moitié de la zone à ce qui se trouve dessous. Le résultat est un mélange des deux matériaux, et non une copie délavée de l'un d'eux." },
+    { "t": "h", "text": "La bibliothèque de matériaux" },
+    { "t": "p", "text": "Il y a trois façons d'y entrer :" },
+    { "t": "list", "items": [
+      "**Double-cliquez sur un calque de texture.** La bibliothèque s'ouvre avec ce calque comme cible. Sélectionnez un matériau et appuyez sur **Affecter au calque**, ou double-cliquez sur la carte.",
+      "**Fichier ▸ Importer ▸ Textures…** ouvre la même bibliothèque, sans cible. Ici, double-cliquez sur une carte pour la modifier, ou appuyez sur **Nouveau** pour ajouter un matériau.",
+      "La tuile **…** au bout d'une bande de matériaux, dans les options de l'outil de peinture ou dans le Matériau de surface de l'outil route, l'ouvre aussi."
+    ] },
+    { "t": "p", "text": "À gauche se trouvent vos **dossiers**. Appuyez sur **Dossier** pour en ajouter un, double-cliquez sur un dossier pour le renommer, et utilisez son ✕ pour le supprimer. **Tous les matériaux** affiche tout. La zone de recherche couvre tous les dossiers à la fois. Au centre, les cartes de matériaux affichent chacune leur répétition et indiquent si elles possèdent une carte de hauteur. À droite, une boule d'aperçu en direct se fait tourner à la souris et zoomer à la molette, avec **Modifier le matériau…** et **Supprimer le matériau…** dessous." },
+    { "t": "warn", "text": "Supprimer un matériau renumérote tous les matériaux qui le suivent, et ces numéros sont écrits dans le sol peint lui-même. Supprimer réécrit donc toutes les données de matériaux du monde, ce qui peut prendre un moment : l'éditeur attend qu'elle soit terminée. C'est le seul bouton de cette fenêtre qui réorganise tout le monde, il vous demande donc de confirmer d'abord. Soyez gentil avec lui, et faites-le exprès." },
+    { "t": "h", "text": "Créer un nouveau matériau" },
+    { "t": "p", "text": "Appuyez sur **Nouveau** dans la bibliothèque. Donnez au matériau un **Nom** (il ne pourra plus être changé ensuite), puis cliquez sur un emplacement ci-dessous pour choisir un fichier image. Seule la carte de couleur est obligatoire. Tout ce que vous laissez vide reçoit une valeur neutre raisonnable." },
+    { "t": "table", "head": ["Emplacement", "Ce qu'il contient"], "rows": [
+      ["**Albédo**", "La couleur de base. **Obligatoire.** Lu en sRGB."],
+      ["**Normale**", "De petites bosses et creux, sous forme de carte de normales dans l'espace tangent. Linéaire."],
+      ["**ORM regroupé**", "Occlusion ambiante, rugosité et métallicité regroupées dans les canaux rouge, vert et bleu d'une seule image. Linéaire."],
+      ["**Déplacement**", "Une carte de hauteur : à quelle altitude se trouve chaque point de la surface. Linéaire. C'est ce qui donne l'aspect de pavés aux pavés."],
+      ["**Émissif**", "Lueur. sRGB. Le noir ne brille pas du tout, et les couleurs vives brillent dans leur propre couleur, de jour comme de nuit, à l'ombre ou non. **Lueur** règle l'intensité, en nits : vide signifie 100, un écran de téléphone quelques centaines, de la lave incandescente quelques milliers. En plein jour, une lueur faible est facile à manquer, comme elle le serait en réalité."]
+    ] },
+    { "t": "p", "text": "L'aperçu de la boule et les petites cases **Cartes**, **VRAM est.** et **Résolution** se mettent à jour à mesure que vous ajoutez des cartes. Les points sous elles indiquent les cartes que possède le matériau." },
+    { "t": "h", "text": "Réglages des normales et de l'ORM" },
+    { "t": "list", "items": [
+      "**GL +Y / DX −Y** se trouve sous l'emplacement Normale. Par défaut, c'est GL. Si vos bosses paraissent retournées, avec des collines là où il devrait y avoir des creux, votre carte de normales vient d'un univers où Y pointe dans l'autre sens. Passez en DX.",
+      "Les pastilles **R▸AO, G▸Rugosité, B▸Métal** sous l'ORM indiquent quel canal de couleur de votre image alimente chaque propriété. L'ordre standard est déjà réglé. Cliquez sur une pastille pour la faire défiler entre R, G et B si votre fichier range les canaux dans un autre ordre."
+    ] },
+    { "t": "h", "text": "Les réglages en haut" },
+    { "t": "table", "head": ["Réglage", "Ce qu'il fait"], "rows": [
+      ["**Répétition**", "Combien de **mètres de sol couvre une copie de l'image**. Trop petit, et votre colline ressemble à un carrelage de salle de bain. Trop grand, et chaque caillou a la taille d'une vache. La valeur par défaut est 4."],
+      ["**Relief**", "La profondeur apparente de la surface, en mètres, quand elle possède une carte de déplacement. La valeur par défaut est 0,15."],
+      ["**Fusion de hauteur**", "La mesure dans laquelle la propre carte de hauteur du matériau décide de ses bords : les pavés qui émergent de la terre, le mortier qui s'enfonce dessous. Laissez vide pour **auto**, ce qui est activé pour un matériau avec carte de hauteur et désactivé pour un autre. Un nombre de 0 à 1 le règle à la main, et 0 force un fondu enchaîné simple."],
+      ["**Dossier**", "Le dossier de la bibliothèque dans lequel le matériau est rangé."]
+    ] },
+    { "t": "h", "text": "Son" },
+    { "t": "p", "text": "Sous les cartes se trouve une section **Son**. Elle est rattachée au matériau, parce que le sol peint sait déjà quel matériau se trouve où : vous n'avez donc jamais à le peindre séparément." },
+    { "t": "list", "items": [
+      "**Son : acoustique de surface.** Choisissez un **Type de surface** (roche, neige, bois, etc.) et les échos se comportent en conséquence : les surfaces molles comme la neige et la mousse les absorbent, les dures les renvoient. Le même type détermine aussi à quoi ressemble le vent qui souffle sur le sol. Cochez les options personnalisées pour régler à la main l'absorption et la transmission par bande (grave, médium, aigu). La **Diffusion** peut être calculée automatiquement à partir de la carte de déplacement."
+    ] },
+    { "t": "h", "text": "Déplacement", "hidden": true },
+    { "t": "p", "text": "Les matériaux portent aussi des valeurs de déplacement (leur adhérence, la profondeur à laquelle un pied s'enfonce, les empreintes). L'éditeur qui les concerne est masqué pour l'instant, jusqu'à ce qu'un personnage qui s'en sert soit prêt.", "hidden": true },
+    { "t": "list", "items": [
+      "**Déplacement : sous les pieds.** Le même type de surface indique aussi comment un corps se déplace dessus. Cochez **Déplacement personnalisé** pour remplacer les valeurs du type. Voir plus bas lesquelles ont un effet."
+    ], "hidden": true },
+    { "t": "p", "text": "Le terrain ne décrit que le sol. Le personnage qui marche dessus décide quoi faire de ces valeurs : certains curseurs sont actifs aujourd'hui, d'autres attendent un personnage qui les utilise.", "hidden": true },
+    { "t": "table", "head": ["Curseur", "État"], "rows": [
+      ["**Adhérence**, **Friction de glissement**", "Actif. Elles façonnent le sol praticable et glissant. Une pente raide devient une glissade une fois qu'elle dépasse l'angle d'adhérence."],
+      ["**Enfoncement du pied**, **L'enfoncement touche le fond à**", "Actif. Un sol mou est plus profond à traverser, et un marécage vous arrête à son fond."],
+      ["**Traînée**", "Active pour les personnages qui l'appliquent. Elle vous ralentit en proportion de votre enfoncement."],
+      ["**Profondeur d'empreinte**, **Récupération d'empreinte**", "Actif. De vraies empreintes sont pressées dans le sol et se referment lentement : la neige les garde une heure, l'herbe se redresse en quelques secondes. Un sol rigide (récupération 0) ne garde jamais d'empreinte. Les empreintes n'apparaissent que là où un personnage les imprime, et seulement près de lui."],
+      ["**Étiquette animation / bruitage**", "Actif. Elle choisit les bruits de pas et la démarche."],
+      ["**Succion**, **Rebond à l'impact**, **Mouille**, **Salit**", "Stockés et transmis au personnage, mais rien ne les utilise encore. Ce sont des crochets pour les personnages qui veulent y réagir."]
+    ], "hidden": true },
+    { "t": "p", "text": "Appuyez sur **Créer** pour ajouter le matériau à la bibliothèque, ou sur **Mettre à jour** pour modifier un matériau existant. Ensuite, vous le choisissez simplement dans la bibliothèque." },
+    { "t": "h", "text": "Les matériaux de départ sont des substituts" },
+    { "t": "p", "text": "Les matériaux fournis avec un nouveau projet sont, pour être poli, une bien triste excuse de textures. Ce sont de minuscules échantillons de 64 par 64 pixels, d'une couleur unie, là seulement pour que le sol ne soit pas invisible le premier jour. Considérez-les comme un échafaudage. Allez en chercher de vrais : il existe des bibliothèques gratuites de matériaux PBR, généreusement sous licence, en ligne (ambientCG et Poly Haven sont de bons points de départ, vérifiez toujours la licence). Chaque téléchargement arrive sous forme d'un jeu de cartes qui correspondent aux emplacements ci-dessus." },
+    { "t": "warn", "text": "Choisissez un style et restez-y. Une roche photoréaliste à côté d'une herbe dessinée à la main, de style cartoon, ressemble à deux jeux différents qui se disputent une même colline. Si vous mélangez matériaux réalistes et stylisés, aucun masque ne vous sauvera." },
+    { "t": "h", "text": "Le coût des textures" },
+    { "t": "p", "text": "Les matériaux ne sont pas gratuits, et la facture arrive à deux endroits : le téléchargement et la carte graphique." },
+    { "t": "list", "items": [
+      "**Stockage et téléchargement.** Chaque carte est conservée dans son propre PNG à sa taille d'origine, dans le dossier `materials` du projet, un dossier par matériau. **Compiler le terrain** les copie toutes dans le build, et le navigateur d'un visiteur télécharge chacune d'elles. Un matériau de 2048 par 2048 avec quatre cartes pèse environ 10 Mo dans notre propre monde de test. Dix de ceux-là et votre visiteur attend 100 Mo de terre.",
+      "**Mémoire sur la carte graphique.** Au chargement, tous vos matériaux sont rangés dans une seule pile partagée de calques, un calque par matériau, et chaque calque a la même taille. Cette taille est fixée par la **plus grande carte de tout le projet**. Les cartes plus petites sont étirées pour correspondre, ce qui coûte de la mémoire sans ajouter le moindre détail.",
+      "**Il n'y a pas de taille par défaut.** L'éditeur ne redimensionne rien pour vous. Ce que vous importez est ce que vous obtenez, et le plus gros import fixe la taille pour tout le monde. La seule limite stricte est 4096 par 4096, qui existe comme un frein du type « vous ne vouliez sûrement pas ça »."
+    ] },
+    { "t": "table", "head": ["Taille de carte", "Mémoire graphique par matériau (approx.)"], "rows": [
+      ["512 × 512", "5 Mo"],
+      ["1024 × 1024", "21 Mo"],
+      ["2048 × 2048", "85 Mo"],
+      ["4096 × 4096", "340 Mo"]
+    ] },
+    { "t": "tip", "text": "Choisissez une seule taille et utilisez-la partout. 1024 est un point de départ confortable, et 2048 est le choix de notre monde de test pour le sol que vous verrez de près. Comme la plus grande carte fixe la taille de toutes les autres, un seul import en 4096 fait discrètement payer tous les autres matériaux. Évitez les cartes dont un matériau n'a pas besoin (une carte émissive sur l'herbe ne coûte que de l'argent : le sol fait un travail supplémentaire pour chaque matériau qui brille). Et rappelez-vous que les échantillons de départ sont eux aussi étirés pour correspondre : remplacez-les avant d'en ajouter beaucoup." },
+    { "t": "warn", "text": "Les images `.tga` peuvent être choisies dans le sélecteur de fichiers, mais elles ne peuvent pas être décodées : elles apparaissent en noir. Convertissez-les d'abord en PNG. Certains packs d'assets livrent leurs cartes dans un second téléchargement (un dossier `Textures` à côté du modèle). Vérifiez s'il existe." },
+    { "t": "tip", "text": "Les tuiles de texture se chargent au fur et à mesure que vous vous en approchez. Si le sol lointain paraît flou pendant une seconde après un long déplacement de caméra, ce sont simplement les tuiles qui arrivent." },
+    { "t": "banter", "text": "Cinquante nuances de vert, c'est un objectif de projet tout à fait respectable." }
+  ]
+}

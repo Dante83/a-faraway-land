@@ -1,0 +1,43 @@
+{
+  "id": "water",
+  "group": "world",
+  "order": 10,
+  "title": "Acqua",
+  "blurb": "Dici dove vuoi che stia l'acqua. La gravità fa il lavoro di ufficio.",
+  "blocks": [
+    {"t": "h", "text": "L'idea: intenti, poi Risolvi"},
+    {"t": "p", "text": "Non disegni i fiumi. Piazzi degli **intenti** (un lago qui, una sorgente là) e poi premi **Risolvi acqua**. Il risolutore calcola l'estensione, il flusso e le cascate. Il livello del mare si imposta in **Proprietà del progetto**."},
+    {"t": "fig", "id": "lake-level", "caption": "Un lago si riempie fino al suo livello. Ciò che non riesce a contenere straripa come fiume.", "labels": {"alt": "Un lago in un bacino con un fiume che ne esce", "level": "livello del lago", "lake": "Lago", "river": "fiume"}},
+    {"t": "h", "text": "Gli strumenti dell'acqua"},
+    { "t": "table", "head": ["Strumento", "Cosa fa"], "rows": [
+      ["{{Lake}}**Lago**", "Clicca per posizionare un lago. **Dove** clicchi sceglie il bacino che riempie; **Livello dell'acqua** decide a quale altezza sta l'acqua, come altezza in metri sulla stessa scala del livello del mare. Trascina il cursore e l'acqua sale e scende in tempo reale. Il livello vince sempre: se il bacino non può contenerlo, il traboccamento scende dai bordi bassi come fiumi. Il marcatore è **blu** quando il lago è contenuto e **ambra** quando trabocca. Clicca su un marcatore per regolarlo, trascinalo per spostarlo, [[Maiusc]]-clic per eliminarlo. Il menu **Impostazioni** (Laghetto calmo, Stagno torbido, Cancella lago) non è ancora collegato: scegliendone una non cambia nulla, quindi puoi ignorarlo."],
+      ["{{Brush}}**Pittura lago**", "Dipingi a mano la forma di un lago, per quando il solo livello non ti dà la forma che vuoi. L'acqua non può uscire dall'area dipinta. Un solo lago dipinto per livello d'acqua: dipingilo per primo, poi posiziona un marcatore **Lago** al suo interno per impostare il livello. Dove il bordo dipinto scende sotto quel livello, i fiumi si riversano fuori. [[Maiusc]]-trascina (o la modalità **Cancella**) per strofinarlo via."],
+      ["{{Spring}}**Sorgente d'acqua**", "Una sorgente o un afflusso che scorre per sempre. **Volume di portata** è il comando principale (circa 20% è un ruscello, 50% un torrente, 100% un fiume da 100 m³/s). Il calcolo lo fa scorrere a valle, lo raccoglie in pozze e segna cascate e rapide. Inoltre: Direzione, Larghezza, Altezza, Profondità, Vita delle particelle, Nebulizza."],
+      ["{{Eraser}}**Zona secca**", "Dipingi dove l'acqua ferma non può stare: sia il mare sia i laghi. Usala per nascondere il mare nelle valli che scendono sotto il livello del mare (vedi sotto), o per prosciugare una baia con una striscia alla sua imboccatura. I fiumi scorrono ancora attraverso di essa. **Nascondi acqua** dipinge, **Ripristina** (o [[Maiusc]]-trascina) rimette l'acqua. **Risolvi acqua** la applica, e il mare si aggiorna in tempo reale."]
+    ] },
+    {"t": "tip", "text": "Non esiste uno strumento per i fiumi, e non ti serve. I fiumi nascono dalle **Sorgenti d'acqua** e dai **Laghi** che traboccano. Risolvi acqua li fa scorrere a valle da soli."},
+    {"t": "h", "text": "Zona secca: la valle sotto il mare"},
+    {"t": "p", "text": "Il mare sta a un unico livello ovunque. Quindi una valle che scende sotto quel livello, anche una lontana nell'entroterra, si riempie d'oceano come se il mare fosse salito su per la collina. È corretto, ma non è ciò che volevi. Dipingi una **Zona secca** sul terreno basso e l'acqua ferma lì viene nascosta."},
+    {"t": "fig", "id": "dry-zone", "caption": "A sinistra: il fondo della valle è sotto il livello del mare, quindi si allaga. A destra: una Zona secca sopra la nasconde; il terreno è intatto.", "labels": {"alt": "Una valle sotto il livello del mare allagata a sinistra, e prosciugata da una zona secca a destra", "without": "Senza Zona secca", "with": "Con una Zona secca", "sea": "livello del mare", "valley": "fondo della valle sotto il livello del mare", "zone": "Zona secca"}},
+    {"t": "p", "text": "Nasconde solo l'acqua ferma: il mare, ma anche i laghi, quindi un marcatore Lago posizionato dentro una Zona secca non si vedrà. L'acqua in movimento la ignora. Un fiume che attraversa una Zona secca la attraversa comunque, così puoi prosciugare una valle e tenere il suo ruscello."},
+    {"t": "h", "text": "Risolvi acqua"},
+    {"t": "p", "text": "Nel pannello Proprietà di un livello d'acqua, **Risolvi acqua** esegue l'idrologia. Il pulsante ⚙ apre le sue impostazioni:"},
+    { "t": "list", "items": [
+      "**Risoluzione del calcolo**: quanto finemente guarda il calcolo. Più alta è, più lenta e più nitida.",
+      "**Larghezza del fiume**: quanto si allarga un fiume per una data portata. La larghezza è il fattore per la radice quadrata della portata.",
+      "**Meandro**: lascia che i canali si allontanino dalla discesa più ripida, così i ruscelli paralleli possono unirsi.",
+      "**Ruscellamento ambientale (pioggia)**: la pioggia cade su ogni chilometro quadrato e alimenta i fiumi anche senza sorgenti posizionate. Impostalo a 0 per avere solo acqua creata da te.",
+      "**Assorbimento del fiume**: quanto in fretta i fiumi si assorbono nel terreno lungo il loro percorso.",
+      "**Laghi automatici nelle depressioni**: lascia che le cavità del terreno si riempiano da sole."
+    ] },
+    {"t": "tip", "text": "Compila terreno ricalcola alla risoluzione dell'ultimo calcolo, quindi definisci le impostazioni prima di compilare."},
+    {"t": "h", "text": "Cose che galleggiano"},
+    {"t": "p", "text": "Barche, boe e anatre molto coraggiose sono trattate nel capitolo Galleggiamento, subito dopo questo."},
+    {"t": "story", "title": "Ode al livello del mare", "paras": [
+      "Sono la linea dove la terra cede,\nlo zero sulla mappa, che ognuno vede.\nI colli alzano la fronte fiera;\nle valli dormono quando scende la sera.",
+      "Se mi alzi, le coste si ritirano piano;\nse mi abbassi, avanzano: è un gioco strano.\nNon mi muovo finché non lo fai;\npoi allago tutto. (Lo so. Ormai lo sai.)",
+      "Fissami una volta, e fallo bene:\nal resto ci penso io, e tutto tiene.\nLe spiagge e le secche sapranno\ndove incontrare il mare: lo sanno."
+    ]},
+    {"t": "banter", "text": "Un lago che trabocca non è un errore. È un fiume che non ti è ancora stato presentato."}
+  ]
+}

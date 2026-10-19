@@ -1,0 +1,142 @@
+{
+  "id": "glossary",
+  "group": "reference",
+  "order": 40,
+  "title": "Glossario",
+  "blurb": "Parole che qui hanno un significato preciso.",
+  "blocks": [
+    {
+      "t": "table",
+      "head": [
+        "Termine",
+        "Significato"
+      ],
+      "rows": [
+        [
+          "**Livello**",
+          "Un'unità di modifica: una scultura, una texture, un insieme di oggetti, una strada. I livelli si impilano, dal basso verso l'alto."
+        ],
+        [
+          "**Famiglia**",
+          "Un gruppo di livelli dello stesso tipo (Terreno, Texture, Oggetti, Suono, Acqua, Percorsi, Illuminazione, Navmesh, Ambiente). Ognuna ha una cartella radice."
+        ],
+        [
+          "**Modalità**",
+          "Ciò che mostra la barra di sinistra. Di solito segue il livello selezionato."
+        ],
+        [
+          "**Spazio di lavoro**",
+          "Terreno (3D) o Mondo (mappa piatta)."
+        ],
+        [
+          "**Modalità di fusione**",
+          "Come un livello di terreno si combina con quelli sotto: Aggiungi, Sostituisci, Solo alza, Solo abbassa."
+        ],
+        [
+          "**Maschera**",
+          "Un'immagine che indica dove qualcosa si applica. Appare rossa dove lascia passare le cose e scura dove le nasconde."
+        ],
+        [
+          "**Cartella / gruppo**",
+          "Un livello che ne contiene altri. Può comporli come un unico elemento (Isola) oppure lasciarli passare."
+        ],
+        [
+          "**Sfumatura**",
+          "Un bordo morbido su una selezione o una maschera."
+        ],
+        [
+          "**Perno**",
+          "Il punto attorno a cui ruota o si scala una trasformazione. Maiusc+clic sul terreno per piazzarlo."
+        ],
+        [
+          "**Aggancia**",
+          "Arrotonda lo spostamento a una griglia o a un angolo. Disattivato di default."
+        ],
+        [
+          "**Materiale**",
+          "Un insieme di mappe di texture (Albedo, Normale, ORM, Emissivo) che dipingi sul terreno."
+        ],
+        [
+          "**ORM**",
+          "Una texture che contiene Occlusione, Rugosità e Metallicità nei suoi canali."
+        ],
+        [
+          "**Dispersione**",
+          "Spruzzare molti oggetti con scala e rotazione casuali."
+        ],
+        [
+          "**Riquadro**",
+          "Un pezzo quadrato del mondo, salvato su disco e caricato in streaming quando serve."
+        ],
+        [
+          "**LOD**",
+          "Livello di dettaglio. Il terreno e gli oggetti lontani usano versioni più grossolane."
+        ],
+        [
+          "**Registro operazioni**",
+          "L'elenco ordinato di ogni modifica che hai fatto. È il tuo progetto."
+        ],
+        [
+          "**Precalcolo**",
+          "Calcolare in anticipo qualcosa di costoso: illuminazione, acqua, erosione, navmesh, suono."
+        ],
+        [
+          "**Compila**",
+          "Precalcolare tutto e impacchettarlo in una cartella dist finita."
+        ],
+        [
+          "**dist**",
+          "La cartella che crea Compila: una build autonoma che puoi ospitare ovunque."
+        ],
+        [
+          "**Illuminazione globale (GI)**",
+          "La luce che rimbalza da superficie a superficie, così una parete illuminata dal sole irradia dolcemente il terreno accanto. Una sorgente GI (\"Sorgente GI\" nella barra) è una superficie che brilla."
+        ],
+        [
+          "**Cookie**",
+          "Un'immagine attraverso cui una luce a faretto proietta il fascio, così il raggio prende la forma di una finestra, di una chioma o di uno stencil. Solo per le luci a faretto."
+        ],
+        [
+          "**Candela (cd)**",
+          "Quanto è luminosa una luce puntiforme o a faretto. Una candela è circa 1 cd e una lampadina domestica circa 100 cd."
+        ],
+        [
+          "**Nit (nt)**",
+          "Quanto è luminosa una superficie che brilla. Le luci d'area e le sorgenti GI lo usano."
+        ],
+        [
+          "**Penombra**",
+          "Il bordo morbido del cono di un faretto. 0% è un bordo netto."
+        ],
+        [
+          "**Emettitore**",
+          "Qualcosa che produce suono da un punto del mondo."
+        ],
+        [
+          "**Letto**",
+          "Un livello di ambiente: un suono o una playlist musicale udibile in una regione dipinta."
+        ],
+        [
+          "**Navmesh**",
+          "La mappa di dove possono camminare i personaggi."
+        ],
+        [
+          "**Insolazione**",
+          "Quanto sole riceve un punto di terreno. Usata dalle maschere."
+        ],
+        [
+          "**Livello del mare**",
+          "L'altezza della superficie dell'oceano."
+        ],
+        [
+          "**Mayor**",
+          "Un'oca. Ricopre una carica. Non è un termine tecnico, ma lo sentirai comunque (vedi Per iniziare)."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Non temere il gergo. Sono solo parole comuni che indossano cappelli molto seri."
+    }
+  ]
+}

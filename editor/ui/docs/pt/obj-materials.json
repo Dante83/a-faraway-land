@@ -1,0 +1,31 @@
+{
+  "id": "obj-materials",
+  "group": "surface",
+  "order": 41,
+  "title": "Materiais de objetos",
+  "blurb": "Conserte a aparência de um modelo sem sair do editor: entregue a ele os mapas certos, um material por vez.",
+  "blocks": [
+    {"t": "p", "text": "Às vezes um modelo chega com aparência errada. Cinza onde deveria ser verde. Preto onde deveria ser qualquer outra cor. Uma folha que é um retângulo sólido. A aba **Materiais** é a oficina de conserto: você abre a janela **Configurar importação** de um objeto, aperta **Materiais** e entrega a cada parte do modelo os arquivos de imagem que ela deveria vestir."},
+    {"t": "h", "text": "Slots, não faces"},
+    {"t": "p", "text": "Quem fez o modelo já separou as faces em grupos, um grupo por material: as paredes, o telhado, o vidro. Esses grupos se chamam **slots**, e a aba oferece **um cartão por slot**. Você nunca pinta faces individuais. Reorganizar as faces significaria refazer o modelo, e isso é trabalho de um programa de modelagem."},
+    {"t": "fig", "id": "material-slots", "caption": "O telhado e as paredes são dois slots, então ganham dois cartões. Cada cartão tem os mesmos quatro suportes de mapa.", "labels": {"alt": "Uma pequena cabana cujo telhado e paredes são slots de material separados, cada um com seu cartão de mapas", "model": "o modelo", "slot1": "Telhado", "slot2": "Paredes", "albedo": "Albedo", "normal": "Normal", "surface": "Superfície", "emissive": "Brilho", "faces": "Faces: Auto"}},
+    {"t": "p", "text": "Cada cartão mostra o nome do material, quantos triângulos o vestem e a quais partes do modelo ele pertence. A pré-visualização à esquerda fica parada enquanto você trabalha, então você pode ver o modelo mudar conforme escolhe os arquivos. Se o modelo trouxe alguns mapas consigo, eles já aparecem nos suportes, marcados como **do arquivo importado**."},
+    {"t": "h", "text": "Os quatro mapas"},
+    { "t": "table", "head": ["Mapa", "O que é"], "rows": [
+      ["**Albedo**", "A cor base, sem iluminação pintada. Se tiver transparência, as partes transparentes viram a forma (folhas, lâminas de grama): é assim que funcionam os recortes. Lido como sRGB."],
+      ["**Normal**", "Falsas saliências. Faz uma face plana captar luz como se tivesse sido esculpida. Assim que um mapa normal entra, aparece uma chave **GL +Y / DX −Y**. Se as saliências parecerem empurradas para dentro quando deveriam sair para fora, inverta (mapas feitos para motores DirectX precisam de −Y)."],
+      ["**Superfície**", "Uma imagem, três funções: **R** é a oclusão ambiente (a escuridão das frestas), **G** é a rugosidade (de brilhante a fosco) e **B** é a metalicidade. Pequenos chips sob o mapa dizem de quais canais tirar cada informação. O editor lê a imagem e os define para você: uma imagem cinza simples é tratada só como rugosidade, uma colorida como as três. Clique em um chip para mudar."],
+      ["**Emissivo**", "O que brilha por conta própria: janelas acesas, brasas, cogumelos mágicos."]
+    ] },
+    {"t": "p", "text": "Clique em um suporte para escolher um arquivo (**PNG, JPG, WebP, BMP ou GIF**; `.tga` não pode ser lido). Clique de novo para substituir, e aperte o ✕ para retirar um mapa. Os mapas aparecem na hora; não há nada para aplicar."},
+    {"t": "p", "text": "Se o mapa de Superfície não fornece um canal, um controle deslizante fixo faz as vezes: **Rugosidade** e **Metalicidade**, de 0 a 1. Se ele fornece, o controle se esconde sozinho, porque ele só multiplicaria o mapa que você acabou de escolher e o deixaria mais escuro. Ninguém quer isso, então o editor poupa você do mistério."},
+    {"t": "tip", "text": "Arquivos FBX não têm slot de rugosidade, então um mapa de rugosidade só pode entrar aqui manualmente. Se a aba Opções de importação disser que algumas texturas não foram encontradas, este é o lugar para devolvê-las."},
+    {"t": "h", "text": "Faces: frente, verso, ambas"},
+    {"t": "p", "text": "Normalmente só o lado de fora de uma face é desenhado, o que é certo para uma cabana sólida e errado para uma folha, que é um cartão plano visível dos dois lados. Cada cartão tem uma chave **Faces**: **Auto** (o editor decide pela textura), **Somente frente** ou **Ambos**. Se metade da sua grama some dependendo de onde você está, mude para **Ambos**."},
+    {"t": "h", "text": "Níveis de detalhe"},
+    {"t": "p", "text": "Se você anexou modelos reduzidos em Configurar importação (veja o capítulo Objetos), uma fileira de botões **LOD0, LOD1…** aparece no topo da aba. Cada nível é uma malha própria, com seus próprios materiais, e um cartão de impostor tem uma imagem completamente diferente do modelo real. Um nível que você não tocou aparece marcado como **herdado**: ele empresta os mapas do nível abaixo, porque LOD0 e LOD1 normalmente são a mesma planta. A primeira mudança que você fizer dá a esse nível uma cópia própria."},
+    {"t": "h", "text": "Onde fica salvo"},
+    {"t": "p", "text": "Os mapas que você atribui são guardados como arquivos de imagem comuns dentro do seu projeto, ao lado do objeto, e são aplicados sobre o modelo toda vez que ele carrega. Não são gravados no arquivo do modelo, então o arquivo original fica intacto."},
+    {"t": "banter", "text": "Um modelo preto não é um clima sombrio. É uma textura que nunca chegou. Vá encontrar a textura."}
+  ]
+}

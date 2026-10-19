@@ -1,0 +1,147 @@
+{
+  "id": "bake",
+  "group": "output",
+  "order": 10,
+  "title": "I precalcoli",
+  "blurb": "Un precalcolo è il motore che fa una lunga somma al posto dei tuoi giocatori. Alcuni li premi tu. Altri li preme Compila per te.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Ci sono due tipi di precalcolo. Alcuni cambiano il tuo mondo in modi che **Compila non rifarà**, quindi li esegui tu, e contano. Il resto **Compila li esegue per te** quando sono superati, quindi li premi solo per regolarli o per vedere prima il risultato."
+    },
+    {
+      "t": "warn",
+      "text": "**Non c'è una voce di menu Precalcola**. Ogni precalcolo è un pulsante nel suo posto."
+    },
+    {
+      "t": "h",
+      "text": "Precalcoli che esegui tu"
+    },
+    {
+      "t": "p",
+      "text": "**Compila non esegue questi.** Se ne salti uno, il mondo ne fa semplicemente a meno, quindi non dimenticarli."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Precalcolo",
+        "Dove",
+        "Cosa fa",
+        "Quando ti serve"
+      ],
+      "rows": [
+        [
+          "**Erosione**",
+          "Menu ⋯ del livello di terreno",
+          "Scava valli come farebbe l'acqua, usando la potenza di flusso. Crea un nuovo livello di terreno.",
+          "Per far sembrare antiche le montagne. Eseguilo di nuovo per cambiarlo."
+        ],
+        [
+          "**Riva**",
+          "Menu ⋯ del livello di terreno",
+          "Modella il terreno dove la terra incontra l'acqua. Crea un nuovo livello di terreno.",
+          "Dopo aver posizionato laghi o mare, o ogni volta che la costa si sposta."
+        ],
+        [
+          "**Insolazione**",
+          "Generatore di maschere",
+          "Calcola quanto sole riceve ogni punto in un anno.",
+          "Ogni volta che una maschera usa un passo Insolazione. **Ri-precalcola** dopo aver rimodellato la terra."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Precalcoli che Compila esegue per te"
+    },
+    {
+      "t": "p",
+      "text": "**Compila terreno** li riesegue quando sono superati, nell'ordine giusto. Premine uno tu per cambiarne le impostazioni, o per vedere cosa ha creato."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Precalcolo",
+        "Dove",
+        "Cosa fa",
+        "Cosa fa Compila",
+        "Premilo tu per…"
+      ],
+      "rows": [
+        [
+          "**Risolvi acqua**",
+          "Livello Acqua",
+          "Ricava laghi, fiumi e cascate dai tuoi intenti.",
+          "Risolve di nuovo alla risoluzione dell'ultima soluzione.",
+          "Vedere e regolare l'acqua, o alzarne la risoluzione."
+        ],
+        [
+          "**Illuminazione**",
+          "Livello Illuminazione",
+          "Sonde e occlusione ambientale per la luce rimbalzata.",
+          "Riusa un precalcolo recente e rifà quello superato, alla qualità impostata nel pannello.",
+          "Vedere l'aspetto precalcolato, o scegliere una qualità."
+        ],
+        [
+          "**Navmesh**",
+          "Livello Navmesh",
+          "Costruisce la mappa percorribile.",
+          "Lo ri-precalcola se il mondo ha una qualche definizione navmesh o un precalcolo precedente.",
+          "Controllare le sovrapposizioni dopo aver dipinto terreno percorribile o bloccato."
+        ],
+        [
+          "**Acustica**",
+          "Ascolto e acustica",
+          "Effetti del terreno e degli oggetti sul suono.",
+          "Lo ri-precalcola se il mondo ha livelli di suono o ambiente.",
+          "Sentire eco e attutimento mentre ascolti."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Compila ricalcola anche alcune cose che non hanno alcun pulsante: il vento, il suono dell'acqua in movimento e le ombre del sole sul terreno. Lì non c'è nulla da fare."
+    },
+    {
+      "t": "h",
+      "text": "Quali precalcoli alimentano le maschere"
+    },
+    {
+      "t": "p",
+      "text": "Una maschera legge il mondo attraverso i suoi passi (vedi il capitolo Maschere). Pochissimi dipendono da un precalcolo:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Insolazione** è l'unico passo di maschera che **ha bisogno del proprio precalcolo**. Finché non premi il suo **Precalcola**, non c'è un vero sole da leggere. Premi **Ri-precalcola** ogni volta che rimodelli la terra.",
+        "**Altezza, Pendenza, Orientamento, Curvatura ed Esposizione al vento** leggono direttamente il terreno così com'è adesso. Nessun precalcolo. Seguono la terra dal vivo, anche la terra che **Erosione**, **Riva** o i canali scavati da **Risolvi acqua** hanno rimodellato.",
+        "**Linea di costa e Sott'acqua** misurano rispetto al **livello del mare** nelle Proprietà del progetto. Nemmeno questi sono un precalcolo.",
+        "**Illuminazione, Navmesh, Acustica e le superfici d'acqua di Risolvi acqua** non vengono letti da nessuna maschera."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Precalcoli superati"
+    },
+    {
+      "t": "p",
+      "text": "La maggior parte dei precalcoli ricorda com'era il mondo quando sono stati eseguiti. Cambia la terra e la riga ti dice che è **superato**. Compila rifà per te quelli della seconda tabella. **Non** rifà **Erosione**, **Riva** o **Insolazione**, quindi se hai rimodellato la terra sotto uno di questi, eseguilo di nuovo tu. Compila terreno avvisa dei precalcoli falliti o solo parzialmente completati."
+    },
+    {
+      "t": "h",
+      "text": "Altezze e l'appiattimento finale"
+    },
+    {
+      "t": "p",
+      "text": "Quando compili, tutti i tuoi livelli vengono appiattiti nelle tessere di altezza finali. Il terreno viene limitato all'intervallo di elevazione del tuo progetto."
+    },
+    {
+      "t": "tip",
+      "text": "Fai i precalcoli economici mentre lavori (l'Illuminazione in Bozza richiede pochi secondi) e tieni quelli costosi per Compila. Se lasci la qualità dell'illuminazione su Ultra, Compila ci metterà i cinque minuti pieni per rispettarla."
+    },
+    {
+      "t": "banter",
+      "text": "Un precalcolo è solo una somma molto paziente. Compila ne fa la maggior parte per te, e gli altri tre fanno il broncio finché non premi il pulsante."
+    }
+  ]
+}

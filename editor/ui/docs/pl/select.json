@@ -1,0 +1,44 @@
+{
+  "id": "select",
+  "group": "terrain",
+  "order": 30,
+  "title": "Zaznaczanie i przekształcenia",
+  "blurb": "Narysuj granicę, potem podnieś wszystko, co w niej jest, i przenieś gdzie indziej. Albo po prostu powstrzymaj pędzel przed ucieczką.",
+  "blocks": [
+    { "t": "h", "text": "Zaznaczanie" },
+    { "t": "list", "items": [
+      "{{Marquee}}**Prostokąt**: przeciągnij prostokąt.",
+      "{{Lasso}}**Lasso**: narysuj dowolny kształt ręcznie.",
+      "**Rozmycie krawędzi** zmiękcza brzeg zaznaczenia, a **Wygładź** zaokrągla lasso."
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + zaznaczanie", "Dodaje do zaznaczenia."],
+      ["[[Ctrl]] + zaznaczanie", "Odejmuje od zaznaczenia."],
+      ["[[Esc]]", "Czyści zaznaczenie."]
+    ] },
+    { "t": "p", "text": "Pędzle i wypełnienia zostają **wewnątrz** zaznaczenia, dopóki takie istnieje, więc działa też jak szablon." },
+    { "t": "tip", "text": "Gdy nic nie jest zaznaczone, narzędzia przekształceń działają na całą warstwę. Pusty wybór oznacza zaznacz wszystko." },
+    { "t": "h", "text": "Przekształcanie" },
+    { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
+      ["{{Move}}**Przesuń**", "Przeciągnij, aby przenieść to, co obejmuje zaznaczenie. Użyj **Przyciągania** i **Osi**, aby to ograniczyć."],
+      ["{{Rotate}}**Obróć**", "Obraca to. **Przyciągaj do kąta**, **Krok kąta** i **Kąt początkowy** ustawiają go dokładnie."],
+      ["{{Scale}}**Skala**", "Powiększa lub pomniejsza. **Osie skali** mogą ograniczyć to do jednego kierunku, na przykład samej wysokości."]
+    ] },
+    { "t": "h", "text": "Oś" },
+    { "t": "p", "text": "Obrót i skala działają wokół środka zaznaczenia, chyba że przesuniesz **oś**. Przytrzymaj [[Shift]] i kliknij ziemię, aby upuścić bursztynowy kursor osi, a potem obracaj lub powiększaj wokół niego. Ustaw **Oś** z powrotem na Środek w dowolnym momencie." },
+    { "t": "h", "text": "Zależne od warstwy" },
+    { "t": "p", "text": "Przekształcenie wpływa tylko na zmiany **aktywnej warstwy**, a nie na końcowy obraz. Wybierz inną warstwę, a to samo zaznaczenie przeniesie inną kupkę zmian. Grunt, który zostaje po przesunięciu, nie jest dziurą: przyjmuje wysokość wokół swojej krawędzi." },
+    { "t": "h", "text": "Kopiuj, wytnij i wklej" },
+    { "t": "p", "text": "[[Ctrl]] [[C]], [[Ctrl]] [[X]] i [[Ctrl]] [[V]] działają na zaznaczeniu w trybie Geometrii. To działanie **nie** jest ograniczone do warstwy tak jak Przesuń, więc warto poświęcić minutę:" },
+    { "t": "list", "items": [
+      "**Kopiuj** robi zdjęcie gruntu **takiego, jaki widzisz**: każdej warstwy i bazowej mapy wysokości, zsumowanych. Nie tylko aktywnej warstwy.",
+      "**Wklej** kładzie to zdjęcie na kursorze jako nowe zmiany na **aktywnej warstwie**.",
+      "**Wytnij** to kopia, po której grunt zostaje wykopany z zaznaczenia. Wykopanie jest zapisywane także na **aktywnej warstwie**."
+    ] },
+    { "t": "p", "text": "Powiedzmy, że wzgórze pochodzi z warstwy Rzeźbienia, a aktywna jest twoja warstwa Szumu. Skopiuj wzgórze, a dostaniesz całe wzgórze, nie tylko garby z Szumu. Wklej je, a kopia wyląduje na warstwie Szumu." },
+    { "t": "warn", "text": "Wycięcie to zmiana na aktywnej warstwie, a nie usunięcie z warstw, które zbudowały wzgórze. Ukryj lub usuń tę warstwę, a wycięty grunt wróci. Jeśli chcesz przenieść tylko własne zmiany jednej warstwy, użyj **Przesuń**. Ono działa zależnie od warstwy." },
+    { "t": "tip", "text": "**Chcesz tylko zmian jednej warstwy?** Najpierw ukryj inne warstwy ich oczkami ({{EyeOff}}), potem kopiuj, wycinaj lub wklejaj, a na koniec je przywróć. Kopiuj i Wytnij widzą tylko to, co jest widoczne, więc ukryte warstwy zostają poza tym. Pamiętaj, że Bazowa mapa wysokości to też warstwa." },
+    { "t": "tip", "text": "W trybie Malowania te same klawisze kopiują i wklejają malowane pokrycie aktywnej warstwy, a kopie w Geometrii niosą ze sobą farbę razem z wysokością. Przy zaznaczonych obiektach, w trybie Obiektów, kopiują obiekty." },
+    { "t": "banter", "text": "Obracanie wzgórza to, ściśle mówiąc, akt geologii. Jesteś bardzo niecierpliwym kontynentem." }
+  ]
+}

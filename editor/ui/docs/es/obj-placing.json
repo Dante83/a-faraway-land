@@ -1,0 +1,29 @@
+{
+  "id": "obj-placing",
+  "group": "surface",
+  "order": 43,
+  "title": "Colocar y mover objetos",
+  "blurb": "Ponlos uno a uno, espárcelos por miles y luego acomódalos en su sitio.",
+  "blocks": [
+    {"t": "p", "text": "Las copias colocadas pertenecen a la capa activa del grupo **Objetos**, así que selecciona primero una capa de Objetos. Todo lo que sigue usa el objeto que elegiste en la biblioteca (mira el capítulo de Objetos)."},
+    { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
+      ["{{Place}}**Único**", "Haz clic para colocar uno. Opciones: **Escala**, **Var. escala**, **Variación de inclinación** y **Alinear** al mundo o a la normal de la superficie (la opción por defecto)."],
+      ["{{Scatter}}**Dispersar**", "Arrastra para dispersar dentro del pincel. **Pintar** puede ser **Relleno** (sigue añadiendo mientras te quedas quieto) o **Rociar** (un toque por movimiento). **Densidad** indica lo apretado que queda, y **Separación** lo sustituye, en centímetros (0 es automático). **Evitar: existentes** rellena los huecos en lugar de apilar, y **Solo trazo** permite que dos especies se intercalen. **Var. escala**, **Var. rotación** y **Escala de grupo** añaden variedad."],
+      ["{{Line}}**Línea**", "Arrastra un tramo recto. Los objetos se colocan a lo largo con **Separación** (en metros) y algo de **Variación**, y **Alinear** al camino o al mundo."],
+      ["{{Path}}**Ruta**", "Haz clic en puntos; doble clic o [[Intro]] termina, [[Esc]] cancela. Mismas opciones que Línea."],
+      ["{{Ruler}}**Escalar marcador**", "Deja una referencia de tamaño (Caja, Humano o Árbol, con una altura que puedes fijar) para juzgar la escala. La etiqueta puede ser Desactivado, En línea o Flotando. Los marcadores no son objetos colocados. **Borrar marcadores** los quita."],
+      ["{{Eraser}}**Borrar**", "Arrastra para eliminar todos los objetos bajo el pincel."]
+    ] },
+    {"t": "p", "text": "Dispersar, Línea y Ruta usan una **paleta**, que pertenece a la capa de Objetos activa. Haz clic en las fichas para añadir objetos o grupos, y cada entrada tiene un deslizador de peso para indicar con qué frecuencia aparece. Una paleta vacía usa el objeto que elegiste. **Escala** multiplica toda la paleta."},
+    {"t": "h", "text": "Mover cosas de sitio"},
+    { "t": "list", "items": [
+      "{{Select}}**Elegir objeto** y {{Marquee}}**Marco** seleccionan objetos. [[Mayús]] añade, [[Ctrl]] resta.",
+      "{{Move}}**Mover**, {{Rotate}}**Rotar** y {{Scale}}**Escala** te dan un gizmo con asas. Escala puede ir a lo largo de un eje a la vez. Un panel de transformación te deja escribir valores exactos.",
+      "**Mover** puede bloquearse a un eje, y funciona en espacio **Mundo** o **Local**.",
+      "Para Rotar y Escalar, haz [[Mayús]] + clic en el suelo para poner el cursor de pivote (ámbar) donde quieras girar o crecer.",
+      "**Ajuste** viene desactivado por defecto. Elige **Cuadrícula** en las opciones de Mover para fijar un **Tamaño de cuadrícula** y un **Desplazamiento de cuadrícula**, y mantén [[Ctrl]] para ignorar la cuadrícula en un solo arrastre. Rotar tiene **Ajustar al ángulo** y un **Paso de ángulo**.",
+      "{{Link}}**Vincular / Desvincular** une varios objetos seleccionados (las luces y los sonidos también) en un solo objeto compuesto. Selecciona un objeto vinculado y pulsa de nuevo para desvincularlo."
+    ] },
+    {"t": "banter", "text": "Aviso: dispersar 40.000 margaritas es fácil. Hacer que parezcan intencionadas es el arte."}
+  ]
+}

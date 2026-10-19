@@ -1,0 +1,51 @@
+{
+  "id": "paint",
+  "group": "surface",
+  "order": 20,
+  "title": "Peinture",
+  "blurb": "Choisissez un calque de texture, choisissez un pinceau, et peignez le sol. Maintenez Maj pour retirer de la peinture.",
+  "blocks": [
+    { "t": "p", "text": "Peindre modifie la **couverture du calque actif**, c'est-à-dire la carte des endroits où apparaît le matériau de ce calque. Sélectionnez d'abord un calque de texture dans le panneau de droite, sinon vous risquez de peindre joyeusement de la neige sur le mauvais calque. Le matériau peint est choisi sur le calque lui-même. Voir le chapitre Textures et matériaux." },
+    { "t": "h", "text": "Les pinceaux" },
+    { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [
+      ["{{Brush}}**Pinceau**", "Peint la couverture sous le curseur."],
+      ["{{Bucket}}**Pot de peinture**", "Remplit le calque actif, dans la sélection si vous en avez une."],
+      ["{{Eraser}}**Gomme**", "Retire la couverture."],
+      ["{{Blur}}**Flou**", "Adoucit la bordure entre le sol peint et le sol non peint."]
+    ] },
+    { "t": "p", "text": "Pinceau, Gomme et Flou partagent les mêmes options." },
+    { "t": "list", "items": [
+      "**Taille** est le rayon du pinceau, en mètres.",
+      "**Intensité** est la quantité que chaque trait dépose.",
+      "**Écoulement** est la quantité que chaque touche ajoute quand vous glissez. Un écoulement faible s'accumule peu à peu, comme une bombe de peinture, et un écoulement élevé dépose tout d'un coup. (Le Flou n'a pas d'Écoulement.)",
+      "**Pointe de pinceau** choisit la forme de la touche. Voir plus bas."
+    ] },
+    { "t": "h", "text": "Pointes de pinceau" },
+    { "t": "p", "text": "La peinture a son propre jeu de pointes, séparé de celles de la sculpture. Un projet neuf n'en a qu'une, **Rond**, avec deux curseurs : **Dureté** règle la douceur du bord, et **Carrure** pousse le cercle vers le carré." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Une pointe douce s'estompe lentement jusqu'à rien. Une pointe dure reste forte jusqu'à son bord.", "labels": {"alt": "Décroissance du pinceau pour des pointes douce, moyenne et dure", "soft": "Doux", "medium": "Moyen", "hard": "Dur"} },
+    { "t": "h", "text": "Vos propres pointes de pinceau" },
+    { "t": "p", "text": "Appuyez sur le bouton d'import ({{Import}}) à côté de la pointe de pinceau pour ajouter vos propres images : feuilles, grain, rayures, un dragon. Le clair peint le plus fort et le noir ne peint rien. Les images en couleur sont lues selon leur luminosité, et les parties transparentes ne peignent rien. Voir le chapitre Sculpture du terrain pour en savoir plus." },
+    { "t": "p", "text": "Une pointe en image peut être **pivotée** d'un angle fixe, et la **Gigue de rotation** tourne chaque touche d'un angle aléatoire, pour qu'un trait ne ressemble pas à un tampon." },
+    { "t": "p", "text": "Les pointes que vous importez sont enregistrées avec le projet à la prochaine sauvegarde, si bien que les traits faits avec elles restent identiques après un rechargement. Pour en supprimer une, sélectionnez-la et appuyez sur {{Trash}}. Les traits qui l'utilisaient reviennent à la pointe Rond." },
+    { "t": "h", "text": "Maj fait le contraire" },
+    { "t": "p", "text": "Maintenez [[Maj]] pendant la peinture et le pinceau efface à la place. Il en va de même pour le pot : [[Maj]]-clic vide au lieu de remplir." },
+    { "t": "h", "text": "Le pot en détail" },
+    { "t": "p", "text": "Cliquez pour remplir le calque actif, dans la sélection s'il y en a une. Le pot a trois types de remplissage, et les options changent en conséquence." },
+    { "t": "table", "head": ["Remplissage", "Ce qu'il fait"], "rows": [
+      ["**Plein**", "La même quantité partout, réglée par l'**Intensité**."],
+      ["**Dégradé**", "S'estompe le long d'une ligne que vous faites glisser du début à la fin. **Forme** est Linéaire ou Radial, et **Début** et **Fin** sont les quantités à chaque extrémité."],
+      ["**Motif**", "Remplit avec un motif. **Bruit** fait des taches, avec **Échelle** (en mètres), **Couverture** (la part remplie), **Douceur**, et une **Graine** pour un autre agencement. **Image** répète à la place une image de votre choix."]
+    ] },
+    { "t": "p", "text": "**Zone** décide où va le remplissage :" },
+    { "t": "list", "items": [
+      "**Tout** : toute la sélection, ou tout le monde s'il n'y a rien de sélectionné.",
+      "**Contigu** : seulement la zone connectée autour de votre clic qui se trouve dans la **Tolérance** de celui-ci.",
+      "**Similaire** : partout où l'on se trouve dans la Tolérance du clic, connecté ou non.",
+      "**Échantillon** (pour Contigu et Similaire) : compare la **Couverture** du **Calque** seulement, ou de **Tous** les calques, c'est-à-dire ce que vous voyez réellement, le mélange de toutes les textures visibles."
+    ] },
+    { "t": "tip", "text": "Pour peindre seulement sur les pentes, ou seulement au-dessus d'une certaine hauteur, ne peignez pas à la main. Donnez au calque un masque qui le fait pour vous." },
+    { "t": "h", "text": "Rester dans les lignes" },
+    { "t": "p", "text": "Faites d'abord une sélection avec le **Rectangle de sélection** ou le **Lasso**, et la peinture reste à l'intérieur. [[Maj]] ajoute à la sélection, [[Ctrl]] la soustrait, et [[Échap]] l'efface. **Adoucissement** adoucit le bord de la sélection, en mètres, pour que la peinture s'estompe au lieu de s'arrêter sur une ligne dure." },
+    { "t": "banter", "text": "Bob Ross dirait qu'il n'y a pas d'erreurs, seulement de petites annulations heureuses." }
+  ]
+}

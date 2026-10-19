@@ -1,0 +1,400 @@
+{
+  "id": "light",
+  "group": "world",
+  "order": 20,
+  "title": "Illuminazione e cielo",
+  "blurb": "Il sole è gratis. Tutto il resto è una lampada che piazzi, una superficie luminosa che precalcoli, e un precalcolo che le fa sembrare sul serio.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Due tipi di oggetti luce"
+    },
+    {
+      "t": "p",
+      "text": "Una **Luce in tempo reale** è una lampada. Illumina il mondo in diretta, mentre ti muovi, e può proiettare ombre. Una **Sorgente GI** è una superficie luminosa. Mentre modifichi non emette alcuna luce (si vede solo il suo segnaposto), e fa qualcosa solo quando **Precalcoli illuminazione**: allora illumina di luce colorata e morbida il terreno e gli oggetti vicini. Le lampade servono per ciò che vedi illuminato in questo momento. Le sorgenti GI servono per il bagliore morbido che una superficie intensa proietta sui vicini: una pozza di lava, una vetrata colorata, un’insegna al neon."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Strumento",
+        "Che cos’è"
+      ],
+      "rows": [
+        [
+          "{{Lighting}}**Luce in tempo reale**",
+          "Una lampada Punto, Faretto o Area con una luminosità, un colore e una portata. Attiva nell’editor e nel mondo finito."
+        ],
+        [
+          "{{GiSource}}**Sorgente GI**",
+          "(“Global illumination source”, sorgente di illuminazione globale.) Una Sfera, un Rettangolo, un Disco o un modello tuo che brilla. Solo per il precalcolo: non mostra nulla finché l’illuminazione non è precalcolata."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Clicca per piazzarne una delle due. Una nuova luce fluttua a 3 m dal suolo. Clicca un segnaposto piazzato per selezionarlo e trascinarlo, e usa gli strumenti Sposta, Ruota e Duplica come per qualsiasi oggetto. {{Link}}**Collega** fissa le luci a un oggetto: seleziona la/e luce/i, poi clicca l’oggetto, e la luce lo segue come una lanterna su un palo."
+    },
+    {
+      "t": "h",
+      "text": "Luce in tempo reale"
+    },
+    {
+      "t": "p",
+      "text": "Ogni luce in tempo reale condivide le stesse impostazioni fisiche. Usano unità reali, quindi un numero significa quello che dice."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Opzione",
+        "Che cosa fa"
+      ],
+      "rows": [
+        [
+          "**Tipo**",
+          "**Punto** illumina in ogni direzione, come una lampadina. **Faretto** illumina in un cono, come una torcia o un riflettore da palcoscenico. **Area** è un pannello luminoso che illumina la superficie davanti a sé, come una finestra o una striscia al neon. Le opzioni qui sotto cambiano di conseguenza."
+        ],
+        [
+          "**Preset**",
+          "Un punto di partenza: compila per te **Intensità** e **Temp**, e dopo puoi ritoccare entrambe. Vedi la tabella qui sotto."
+        ],
+        [
+          "**Intensità**",
+          "Quanto è luminosa. **cd** (candela) per Punto e Faretto: 1 cd è una candela, circa 100 cd una lampadina di casa. Per una luce Area è **nt** (nit), la luminosità della superficie del pannello. Intervallo da 0 a 5000."
+        ],
+        [
+          "**Temp**",
+          "Il colore della luce come temperatura in kelvin. Valori bassi sono caldi e arancioni (2000 K è la luce del fuoco), circa 5200 K è la luce bianca del giorno, valori alti sono freddi e blu (10000 K). Intervallo da 2000 a 10000."
+        ],
+        [
+          "**Tinta**",
+          "Un colore sovrapposto alla temperatura, per quando vuoi una lampada verde o rosa. Il bianco lascia invariata la temperatura."
+        ],
+        [
+          "**Portata**",
+          "Quanto lontano arriva la luce, in metri (da 1 a 200). La luce si attenua da sola con la distanza, e Portata è il punto in cui viene tagliata del tutto. Una Portata più piccola costa meno e impedisce a una lampada intensa di illuminare cose lontane. Le luci Area la ignorano."
+        ],
+        [
+          "**Ombre**",
+          "Se gli oggetti bloccano questa luce. Vedi Ombre, più sotto."
+        ],
+        [
+          "**GI**",
+          "**Statica** o **Dinamica**: se il precalcolo conosce questa luce. Vedi Dove vive ogni luce, più sotto."
+        ],
+        [
+          "**Condizione**",
+          "Gate per ora del giorno, meteo, acqua e vento. Salvate con la luce, ma non ancora applicate. Vedi sotto."
+        ]
+      ]
+    },
+    {
+      "t": "table",
+      "head": [
+        "Preset",
+        "Intensità",
+        "Temp",
+        "Somiglia a"
+      ],
+      "rows": [
+        [
+          "**Candela**",
+          "1 cd",
+          "1850 K",
+          "una singola fiamma"
+        ],
+        [
+          "**Torcia**",
+          "12 cd",
+          "2100 K",
+          "una torcia da parete: arancione e tremolante"
+        ],
+        [
+          "**Lampadina**",
+          "100 cd",
+          "2700 K",
+          "una lampada di casa"
+        ],
+        [
+          "**Lanterna**",
+          "250 cd",
+          "3200 K",
+          "una lanterna da campo o da nave"
+        ],
+        [
+          "**Lampione**",
+          "800 cd",
+          "4000 K",
+          "un marciapiede illuminato"
+        ],
+        [
+          "**Riflettore**",
+          "5000 cd",
+          "5600 K",
+          "uno stadio: duro e bianco"
+        ],
+        [
+          "**Raggio di luna**",
+          "30 cd",
+          "7500 K",
+          "un fascio argenteo e freddo"
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Fari"
+    },
+    {
+      "t": "p",
+      "text": "Un faretto illumina lungo la direzione in cui punta. Trascina la punta del suo segnaposto per mirarlo, oppure selezionalo e usa **Inclinazione di mira** (dritto in basso è −89°, piatto è 0°) insieme allo strumento Ruota per il suo imbardata."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Angolo del cono** è la larghezza totale del fascio, da 1° a 90°. Un cono stretto è il fascio di una torcia, uno largo quello di un riflettore.",
+        "**Penombra** indica quanto è morbido il bordo del cono, come percentuale del cono misurata verso l’interno dal bordo. 0% è un disco di luce netto, 100% sfuma dolcemente dal centro fino al bordo esterno.",
+        "**Cookie** mette un’immagine davanti al fascio. Vedi Cookie, più sotto."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Luci Area"
+    },
+    {
+      "t": "p",
+      "text": "Una luce Area è un pannello piatto luminoso di **Larghezza** × **Altezza** (da 1 a 50 m ciascuna). Illumina ciò che ha davanti e nulla di ciò che ha dietro. **Forma** sceglie **Rettangolo** o **Disco**; **Inclinazione di mira** e lo strumento Ruota lo orientano, e **Rollio** lo fa girare attorno al proprio fronte. Poiché è una superficie reale, la sua luce è morbida: pannelli larghi producono nel precalcolo ombre ampie e dolci."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**In tempo reale, una luce Area non può proiettare ombre.** La sua luce attraversa colline e muri. Una luce Area statica viene quindi precalcolata, e la sua copia in tempo reale eliminata. Il precalcolo traccia ombre morbide vere per essa, ed è proprio questo lo scopo di precalcolarla.",
+        "Un **Disco** appare come un rettangolo nell’anteprima in tempo reale. Il precalcolo sa che è tondo.",
+        "La sua luminosità è in **nit**, non in candele: la luminosità della superficie stessa, quindi un pannello più grande emette più luce a parità di numero."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Ombre"
+    },
+    {
+      "t": "p",
+      "text": "**Ombre** è disattivato di default, perché un’ombra costa molto. **Attive** permette a oggetti e terreno di bloccare quella luce in tempo reale, per le luci Punto e Faretto. **Qualità ombre** è la risoluzione dell’ombra: **Bassa** 512 px, **Media** 1024 px, **Alta** 2048 px. Più alta è più nitida, ma più pesante."
+    },
+    {
+      "t": "warn",
+      "text": "Solo poche lampade sono attive alla volta, per tenere il mondo veloce. Per impostazione predefinita sono accese le 8 luci puntiformi e i 4 faretti più vicini alla telecamera, e di queste solo le 2 più vicine che hanno Ombre attive proiettano davvero un’ombra. Se ti allontani da una lampada si spegne in silenzio; se torni indietro si riaccende. Se l’ombra di una lampada manca, conta le altre lampade con ombra vicine a te."
+    },
+    {
+      "t": "h",
+      "text": "Dove vive ogni luce"
+    },
+    {
+      "t": "p",
+      "text": "Una luce sta nella scena in tempo reale, nel precalcolo, o in entrambi, e mai conteggiata due volte. **GI: Statica / Dinamica** e il tipo di luce decidono quale:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Luce",
+        "In tempo reale",
+        "Precalcolata",
+        "Note"
+      ],
+      "rows": [
+        [
+          "**Punto o Faretto, Statica**",
+          "Sì: luce diretta, con ombre vere",
+          "Solo il suo rimbalzo",
+          "È il default. Il precalcolo aggiunge la luce morbida che pareti e terreno rimandano indietro; la luce diretta ombreggiata resta in tempo reale, quindi nulla viene illuminato due volte."
+        ],
+        [
+          "**Punto o Faretto, Dinamica**",
+          "Sì",
+          "No",
+          "Per luci che si muovono o si accendono e spengono. Nessun rimbalzo."
+        ],
+        [
+          "**Area, Statica**",
+          "Prima del precalcolo",
+          "Tutta, con ombre morbide",
+          "Una volta precalcolata l’illuminazione, il pannello in tempo reale viene eliminato."
+        ],
+        [
+          "**Area, Dinamica**",
+          "Sì",
+          "No",
+          "In tempo reale e senza ombre, quindi attraversa i muri."
+        ],
+        [
+          "**Sorgente GI**",
+          "Mai",
+          "Tutta",
+          "Esiste solo per il precalcolo."
+        ],
+        [
+          "**Qualsiasi luce con una Condizione**",
+          "Vedi sotto",
+          "No",
+          "Il precalcolo la lascia fuori."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Una scena fatta solo di luci puntiformi ha ben poco da precalcolare. La loro luce diretta è già in tempo reale, quindi il precalcolo aggiunge solo il loro tenue rimbalzo. Se vuoi che una lampada illumini una stanza da sola, usa una luce Area o una Sorgente GI."
+    },
+    {
+      "t": "h",
+      "text": "Condizioni"
+    },
+    {
+      "t": "p",
+      "text": "**Condizione** permette di limitare una luce a un’ora del giorno, a un tipo di meteo, a una zona d’acqua o a una velocità del vento. Vengono salvate con la luce, ma nulla le legge ancora: la luce resta accesa qualunque cosa faccia il meteo, e il precalcolo ignora ogni luce che ha una condizione impostata. Lascia le caselle vuote per una luce sempre accesa."
+    },
+    {
+      "t": "h",
+      "text": "Cookie"
+    },
+    {
+      "t": "p",
+      "text": "Un **cookie** è un’immagine attraverso cui passa un faretto, come una finestra, una chioma di foglie o uno stencil spezza un fascio di luce. Si chiama cookie perché le squadre delle luci lo hanno sempre chiamato così. Dove l’immagine è bianca la luce passa. Dove è nera la luce viene bloccata. Ciò che sta nel mezzo è parzialmente attenuato, e un’immagine colorata **tinge** la luce."
+    },
+    {
+      "t": "fig",
+      "id": "spot-cookie",
+      "caption": "Un cookie è un’immagine davanti alla lampada. La luce passa dove è bianca e si ferma dove è nera, così il fascio arriva a terra come la stessa immagine.",
+      "labels": {
+        "alt": "Un cookie a forma di finestra, una vista laterale di un faretto che brilla attraverso di esso, e il disegno di luce lasciato sul terreno",
+        "cookie": "il cookie",
+        "cookieNote": "il bianco lascia passare la luce",
+        "spot": "faretto",
+        "plate": "cookie",
+        "ground": "il terreno",
+        "side": "di lato",
+        "pool": "la luce, dall’alto",
+        "poolNote": "il cono è il cerchio"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Solo per i fari.** Un cookie viene proiettato attraverso il cono del fascio, quindi una luce Punto, che non ha direzione, non ha nulla attraverso cui proiettarlo, e nemmeno una luce Area può farlo. Scegli Tipo: **Faretto** e compare il campo **Cookie**.",
+        "**L’immagine riempie il quadrato del cono.** Viene distesa sulla larghezza del fascio, quindi un’immagine circolare si adatta al cerchio del cono, e un’immagine con un centro luminoso crea un punto luminoso. Per il risultato migliore rendila quadrata. L’area esterna non cambia.",
+        "**Funziona con Ombre disattivate.** La Penombra continua ad ammorbidire il bordo del cono come sempre.",
+        "**Solo in tempo reale.** Il precalcolo tratta il faretto come un semplice cono, quindi un cookie appare nella luce in tempo reale e non nel rimbalzo precalcolato.",
+        "**Buone immagini:** foglie a macchie, vetri di finestra, persiane, un muro crepato, gli anelli di una torcia. Il forte contrasto rende meglio. Mantienila semplice, e scura quanto l’ombra che vuoi."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "I cookie vivono nella loro libreria. Aprila con **Libreria cookie** nelle opzioni del Faretto e **Importa…** i tuoi come **PNG**, **JPG**, **WebP** o **GIF**. Una GIF animata mostra solo il suo primo fotogramma. Elimina un cookie dalla libreria e ogni faretto che lo usava torna a essere luce semplice."
+    },
+    {
+      "t": "h",
+      "text": "Sorgente GI"
+    },
+    {
+      "t": "p",
+      "text": "Una Sorgente GI è una superficie che brilla, solo per il precalcolo. Quando **Precalcoli illuminazione**, la luce esce dalla sua superficie, colpisce il terreno e gli oggetti vicini, e rimbalza ancora. Una luce morbida e colorata si accumula allora sui vicini, ed è gran parte di ciò che fa sembrare una scena illuminata, cosa che una sola lampada non sa fare. Non emette luce in tempo reale, quindi non vedrai il suo bagliore finché il precalcolo non è finito."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Opzione",
+        "Che cosa fa"
+      ],
+      "rows": [
+        [
+          "**Forma**",
+          "**Sfera** brilla in modo uniforme in ogni direzione, come una palla di lava o una lanterna. **Rettangolo** e **Disco** sono pannelli piatti che illuminano il lato verso cui sono rivolti, come una finestra o un’insegna. **Mesh personalizzata** ti permette di scegliere uno dei tuoi oggetti, e **ogni copia piazzata** di esso brilla."
+        ],
+        [
+          "**Colore**",
+          "Il colore del bagliore."
+        ],
+        [
+          "**Emissivo**",
+          "Quanto è luminosa la superficie, in nit (da 0 a 1000). La luminosità moltiplica il colore."
+        ],
+        [
+          "**Rimbalzo GI**",
+          "Quanta della sua luce il precalcolo lascia rimbalzare, come percentuale: 100% è fisico, 200% il doppio, 0% lo spegne del tutto."
+        ],
+        [
+          "**Condizione**",
+          "Come per le lampade: salvata, non applicata, e il precalcolo ignora una sorgente che ne ha una."
+        ]
+      ]
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Dimensionala con lo strumento Scala.** Il raggio di una sfera, o la larghezza e altezza di un pannello, ne è la dimensione. Bagliori più grandi illuminano di più.",
+        "**Orienta un pannello** con Inclinazione di mira, lo strumento Ruota e Rollio. Un pannello illumina solo il lato verso cui è rivolto.",
+        "**La mesh personalizzata** tratta ogni copia piazzata come una sfera luminosa al centro del suo box, con lo stesso raggio della semi-dimensione media del box. È grossolano. Va bene per colore e attenuazione, non per la forma."
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "La Sorgente GI predefinita è una sfera di 1 m a 100 nt. Questo non porta quasi nessuna luce sul terreno a qualche decina di metri, quindi una Sorgente GI appena creata sembra che il precalcolo non abbia fatto nulla. Alza **Emissivo** e rendila **più grande**. Controlla il rapporto nella console del precalcolo, che elenca ogni luce usata e ogni luce lasciata fuori."
+    },
+    {
+      "t": "h",
+      "text": "Il sole"
+    },
+    {
+      "t": "p",
+      "text": "Il pannello Proprietà del livello di illuminazione ha le sezioni **Sole** e **Ombre del sole**. La posizione del sole segue il cielo; qui si regola come appare e come si comportano le sue ombre."
+    },
+    {
+      "t": "h",
+      "text": "Precalcolo dell’illuminazione"
+    },
+    {
+      "t": "p",
+      "text": "**Precalcola illuminazione** riempie il mondo di sonde di luce e dati di occlusione ambientale, così la luce rimbalzata e gli angoli in ombra appaiono corretti. Scegli una qualità:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Qualità",
+        "Tempo",
+        "Da usare per"
+      ],
+      "rows": [
+        [
+          "Bozza",
+          "secondi",
+          "Piazzare e orientare le luci. Terreno grossolano (8 m), pochi raggi."
+        ],
+        [
+          "Media",
+          "circa 40 s",
+          "Il default. Terreno a 4 m, raggi bilanciati."
+        ],
+        [
+          "Alta",
+          "da 2 a 3 min",
+          "Rimbalzo più pulito, penombre più morbide. Terreno a 2 m."
+        ],
+        [
+          "Ultra",
+          "circa 5 min",
+          "Budget di raggi pieno: 3 rimbalzi, 96 raggi per emisfero, 128 campioni d’ombra."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Non devi precalcolare prima di compilare: **Compila terreno** precalcola l’illuminazione da solo, alla qualità che hai scelto, e riutilizza un precalcolo ancora valido. Precalcolalo tu per vedere il risultato, o per regolarlo."
+    },
+    {
+      "t": "tip",
+      "text": "Un punto o un faretto statico resta una luce in tempo reale e lascia anche il suo rimbalzo nel precalcolo. Una luce **Area** statica viene precalcolata del tutto e la sua copia in tempo reale viene eliminata. Vedi **Dove vive ogni luce**, sopra."
+    },
+    {
+      "t": "banter",
+      "text": "Ultra richiede cinque minuti. Tempo più che sufficiente per farti un tè e chiederti se qualcuno noterà il rimbalzo in più. Non lo noterà nessuno. Lo noterai tu."
+    }
+  ]
+}

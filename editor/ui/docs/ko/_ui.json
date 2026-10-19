@@ -1,0 +1,20 @@
+{
+  "title": "문서",
+  "search": "책 검색",
+  "noMatch": "일치하는 챕터가 없어요.",
+  "goose": "Mayor는 의견을 밝히지 않아요.",
+  "choose": "왼쪽에서 챕터를 고르세요.",
+  "prev": "이전",
+  "next": "다음",
+  "close": "닫기",
+  "onThisPage": "이 페이지에서",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "기본",
+    "terrain": "지형",
+    "surface": "표면",
+    "world": "월드",
+    "output": "출력",
+    "reference": "참조"
+  }
+}

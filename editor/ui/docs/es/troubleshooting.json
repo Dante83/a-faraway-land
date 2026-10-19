@@ -1,0 +1,99 @@
+{
+  "id": "troubleshooting",
+  "group": "reference",
+  "order": 30,
+  "title": "Trampas y avisos",
+  "blurb": "Lo que el editor te avisará, y lo que no te avisará hasta que lo consultes aquí primero.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Las alturas están limitadas"
+    },
+    {
+      "t": "warn",
+      "text": "Cada altura vive dentro del rango de elevación que elegiste para el proyecto. Los pinceles, el ruido y los precálculos se recortan en sus límites. Exportar mapa de alturas lo dice claramente: las alturas fuera del rango se recortarán."
+    },
+    {
+      "t": "p",
+      "text": "Cambiar el rango en **Propiedades del proyecto** reescribe cada teselado de altura. Si tu terreno quedara cortado, se te dice cuánto (porcentaje del mapa y cuántos metros) y se te ofrece **Aplanar y aplicar**."
+    },
+    {
+      "t": "h",
+      "text": "El tamaño del mundo es para siempre"
+    },
+    {
+      "t": "p",
+      "text": "El ancho y el fondo se fijan al crear el proyecto y no se pueden cambiar después. Crea un mundo de prueba primero si no estás seguro."
+    },
+    {
+      "t": "h",
+      "text": "Caminos mal colocados"
+    },
+    {
+      "t": "p",
+      "text": "Si un camino se editó después de que cambiara el terreno que hay debajo, su tallado puede quedar desfasado, y la compilación lo dibujaría flotando o hundido. Compilar terreno te avisa con un recuento de caminos desfasados."
+    },
+    {
+      "t": "steps",
+      "items": [
+        "Haz clic en **Guardar y volver a compilar** en el aviso. El editor vuelve a tallar los caminos y los comprueba.",
+        "Si algunos siguen sin llegar a su terreno, los lista con cuánto se desvían y dónde."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Precálculos parciales o fallidos"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Precálculo fallido**: las teselas de la compilación son las que ya están en disco, no nuevas. Se muestra el error.",
+        "**Parcial**: el precálculo terminó con algunas partes fallidas. Las partes fallidas se nombran."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "La iluminación precalculada se queda en memoria"
+    },
+    {
+      "t": "warn",
+      "text": "Una iluminación precalculada vive solo en la memoria del editor hasta que compilas. Precalcula la iluminación y compila en la misma sesión, sin recargar la página, o la compilación dirá Sin iluminación precalculada."
+    },
+    {
+      "t": "p",
+      "text": "La calidad de la iluminación cambia tiempo por belleza: Borrador tarda segundos, Media unos 40 segundos, Alta dos o tres minutos, Ultra unos cinco."
+    },
+    {
+      "t": "h",
+      "text": "Mi modelo importado está negro o sin textura"
+    },
+    {
+      "t": "list",
+      "items": [
+        "El editor no puede decodificar texturas **TGA**. Pasan el selector de archivos pero salen negras. Conviértelas a PNG o JPG.",
+        "Algunos mercados entregan las texturas como una segunda descarga en una carpeta hermana. Búscala.",
+        "Los modelos que hacen referencia a archivos externos (.bin, texturas) que el importador no encuentra no se importarán."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Nada flota en el editor"
+    },
+    {
+      "t": "p",
+      "text": "Los objetos boyantes solo se mecen en el mundo en ejecución, no en el editor, que no tiene una superficie de agua en vivo para ellos."
+    },
+    {
+      "t": "tip",
+      "text": "Guarda a menudo. Un fallo solo puede costarte lo que hiciste desde el último guardado."
+    },
+    {
+      "t": "banter",
+      "text": "Cada trampa de esta página fue alguna vez una sorpresa para alguien. Normalmente, para nosotros."
+    },
+    {
+      "t": "banter",
+      "text": "Antes de reportar un error, confirma que no es culpa del ganso."
+    }
+  ]
+}

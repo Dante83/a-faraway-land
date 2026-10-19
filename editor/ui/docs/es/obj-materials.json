@@ -1,0 +1,31 @@
+{
+  "id": "obj-materials",
+  "group": "surface",
+  "order": 41,
+  "title": "Materiales de objetos",
+  "blurb": "Arregla el aspecto de un modelo sin salir del editor: dale los mapas correctos, un material cada vez.",
+  "blocks": [
+    {"t": "p", "text": "A veces un modelo llega con mala pinta. Gris donde debería ser verde. Negro donde debería ser cualquier cosa. Una hoja que es un rectángulo sólido. La pestaña **Materiales** es el taller de reparación: abres **Configurar importación** del objeto, pulsas **Materiales** y entregas a cada parte del modelo los archivos de imagen que debería llevar puestos."},
+    {"t": "h", "text": "Ranuras, no caras"},
+    {"t": "p", "text": "Quien hizo el modelo ya agrupó sus caras, un grupo por material: las paredes, el tejado, el cristal. Esos grupos se llaman **ranuras**, y la pestaña te da **una tarjeta por ranura**. Nunca pintas caras individuales. Reordenar las caras significaría reconstruir el modelo, y eso es trabajo de un programa de modelado."},
+    {"t": "fig", "id": "material-slots", "caption": "El tejado y las paredes son dos ranuras, así que tienen dos tarjetas. Cada tarjeta tiene los mismos cuatro huecos para mapas.", "labels": {"alt": "Una pequeña cabaña cuyo tejado y paredes son ranuras de material separadas, cada una con su propia tarjeta de mapas", "model": "el modelo", "slot1": "Tejado", "slot2": "Paredes", "albedo": "Albedo", "normal": "Normal", "surface": "Superficie", "emissive": "Resplandor", "faces": "Caras: Automático"}},
+    {"t": "p", "text": "Cada tarjeta muestra el nombre del material, cuántos triángulos lo llevan y a qué partes del modelo pertenece. La vista previa de la izquierda se queda quieta mientras trabajas, así que puedes ver cómo cambia el modelo al elegir archivos. Si el modelo trajo algunos mapas consigo, aparecen ya en los huecos, marcados como **del archivo importado**."},
+    {"t": "h", "text": "Los cuatro mapas"},
+    { "t": "table", "head": ["Mapa", "Qué es"], "rows": [
+      ["**Albedo**", "El color base, sin iluminación pintada. Si tiene transparencia, las partes transparentes se convierten en la forma (hojas, briznas de hierba): así funcionan los recortes. Se lee como sRGB."],
+      ["**Normal**", "Relieve falso. Hace que una cara plana capte la luz como si estuviera tallada. Una vez cargado un mapa normal, aparece un interruptor **GL +Y / DX −Y**. Si los relieves parecen hundidos donde deberían sobresalir, cámbialo (los mapas hechos para motores DirectX necesitan −Y)."],
+      ["**Superficie**", "Una imagen, tres funciones: **R** es la oclusión ambiental (la oscuridad de las grietas), **G** es la rugosidad (de brillante a mate) y **B** es la metalicidad. Unas pequeñas fichas bajo el mapa indican de qué canales tomarlo. El editor lee la imagen y los configura por ti: una imagen gris simple se trata solo como rugosidad, y una en color como los tres. Haz clic en una ficha para cambiarlo."],
+      ["**Resplandor**", "Lo que brilla por sí mismo: ventanas iluminadas, brasas, setas mágicas."]
+    ] },
+    {"t": "p", "text": "Haz clic en un hueco para elegir un archivo (**PNG, JPG, WebP, BMP o GIF**; no se puede leer `.tga`). Haz clic de nuevo para reemplazarlo, y pulsa la ✕ para quitar un mapa. Los mapas aparecen al instante; no hay nada que aplicar."},
+    {"t": "p", "text": "Si el mapa de Superficie no aporta un canal, un deslizador plano hace de sustituto: **Rugosidad** y **Metalicidad**, de 0 a 1. Si sí aporta uno, el deslizador se oculta solo, porque solo multiplicaría el mapa que acabas de elegir y lo oscurecería. Nadie quiere eso, así que el editor te ahorra el misterio."},
+    {"t": "tip", "text": "Los archivos FBX no tienen ninguna ranura de rugosidad, así que un mapa de rugosidad solo puede entrar aquí a mano. Si la pestaña Opciones de importación dice que algunas texturas no se encontraron, este es el lugar para devolvérselas."},
+    {"t": "h", "text": "Caras: delante, detrás, ambas"},
+    {"t": "p", "text": "Normalmente solo se dibuja el exterior de una cara, lo cual es correcto para una cabaña sólida e incorrecto para una hoja, que es una tarjeta plana que se ve desde ambos lados. Cada tarjeta tiene un interruptor **Caras**: **Automático** (el editor decide según la textura), **Solo frontal** o **Ambos**. Si la mitad de tu hierba desaparece según dónde te pongas, ponlo en **Ambos**."},
+    {"t": "h", "text": "Niveles de detalle"},
+    {"t": "p", "text": "Si adjuntaste modelos reducidos en Configurar importación (consulta el capítulo Objetos), aparece una fila de botones **LOD0, LOD1…** arriba de la pestaña. Cada nivel es su propia malla con sus propios materiales, y una tarjeta impostora tiene una imagen completamente distinta del modelo real. Un nivel que no has tocado aparece marcado como **heredado**: toma prestados los mapas del nivel inferior, porque LOD0 y LOD1 suelen ser la misma planta. El primer cambio que hagas da a ese nivel una copia propia."},
+    {"t": "h", "text": "Dónde se guarda"},
+    {"t": "p", "text": "Los mapas que asignas se guardan como archivos de imagen normales dentro de tu proyecto, junto al objeto, y se superponen al modelo cada vez que se carga. No se hornean en el archivo del modelo, así que el archivo original queda intacto."},
+    {"t": "banter", "text": "Un modelo negro no es un estado de ánimo oscuro. Es una textura que nunca llegó. Ve a buscarla."}
+  ]
+}

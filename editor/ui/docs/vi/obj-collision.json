@@ -1,0 +1,63 @@
+{
+  "id": "obj-collision",
+  "group": "surface",
+  "order": 42,
+  "title": "Va chạm và vật lý",
+  "blurb": "Thứ mà nhân vật đi bộ va vào, thứ nó có thể trèo lên, và bộ máy nhỏ quyết định điều đó.",
+  "blocks": [
+    {"t": "p", "text": "Bạn thấy một tảng đá. Trò chơi cần biết tảng đá **là gì**, để một thứ có thân không thể đi xuyên qua nó. Một mô hình đẹp với 80.000 tam giác là thứ rất tệ để va vào, nên mỗi đối tượng còn mang theo một hình dạng thứ hai, bí mật, để làm việc va chạm. Nó vô hình trong thế giới, và tab **Va chạm** là nơi bạn xem và tạo hình cho nó."},
+    {"t": "h", "text": "Bộ máy vật lý"},
+    {"t": "p", "text": "Bộ máy là **Rapier**, một thư viện vật lý viết bằng Rust và biên dịch sang WebAssembly, nên chạy được trên trình duyệt. Editor tải nó lần đầu tiên có việc cần đến (khoảng 1,6 MB, chỉ một lần). Đây cũng chính là bộ máy mà thế giới đã hoàn thành của bạn dùng."},
+    {"t": "p", "text": "Nó chỉ làm một việc: **trả lời câu hỏi**. Thân nhân vật là một viên nang (một viên thuốc dài). Mỗi khoảnh khắc, nhân vật hỏi những điều như “nếu bước tới đây, mình có đang nằm trong vật nào không?” hay “dưới chân mình là gì?”, và bộ máy cho biết cần đẩy thân ra đâu, hoặc nên đứng lên gì. Không có gì được mô phỏng: đối tượng không rơi, không lăn, không bị xô hay nảy. Tảng đá vẫn là tảng đá."},
+    {"t": "fig", "id": "physics-pipeline", "caption": "Một câu hỏi đi qua hai giai đoạn. Giai đoạn đầu rẻ và là của chúng ta; giai đoạn sau chính xác và là của Rapier.", "labels": {"alt": "Nhân vật hỏi, một lưới không gian tìm các vật ở gần, Rapier kiểm tra hình dạng chính xác, và đáp án là nơi để đứng", "ask": "Nhân vật hỏi", "ask2": "“Mình có thể đến đây không?”", "grid": "Các vật ở gần", "grid2": "tra cứu lưới nhanh", "rapier": "Rapier", "rapier2": "kiểm tra hình dạng chính xác", "answer": "Đáp án", "answer2": "đứng hoặc đẩy", "ours": "mã của chúng ta", "theirs": "bộ máy", "note": "Hình dạng được tạo khi cần, gần nhân vật,", "note2": "và được quên đi khi không ai nhìn tới."}},
+    {"t": "p", "text": "Vì sao cần hai giai đoạn? Một khu rừng có hàng nghìn cây, và hỏi bộ máy về tất cả chúng mỗi khoảnh khắc sẽ rất chậm. Vì vậy một lưới ô đơn giản trước hết chọn ra một nắm đối tượng trong tầm với, và chỉ những đối tượng đó được đưa cho Rapier. Nhờ vậy bạn có thể có một khu rừng mười nghìn cây mà vẫn đi qua mượt mà."},
+    {"t": "p", "text": "Bản thân mặt đất không phải việc của Rapier. Địa hình tự trả lời cho chính nó, còn các đối tượng được đặt lên trên: bạn có thể đứng trên một tảng đá nằm trên đồi."},
+    {"t": "h", "text": "Tham quan tab Va chạm"},
+    {"t": "p", "text": "Mở một đối tượng bằng **Cấu hình nhập**, rồi nhấn **Va chạm**. Bản xem trước lớn hiển thị mô hình dạng bóng mờ với hình dạng va chạm vẽ đè lên. Cột bên phải có ba phần: **Va chạm**, **Hình dạng** và **Đi bộ**."},
+    {"t": "fig", "id": "collision-tab-map", "caption": "Tab Va chạm. Bản xem trước để nhìn; cột bên phải để quyết định.", "labels": {"alt": "Tab Va chạm: một bản xem trước với hình xanh và đỏ ở bên trái, và các phần Va chạm, Hình dạng, Đi bộ ở bên phải", "preview": "mô hình, dạng bóng mờ", "colours": "xanh cho đi · đỏ chặn lại", "collides": "Va chạm", "shape": "Hình dạng", "walking": "Đi bộ", "gen": "Hộp / Vỏ / Mảnh"}},
+    {"t": "p", "text": "Màu sắc chính là ngôn ngữ. Mặt **xanh** đủ phẳng để đứng lên. Mặt **đỏ** quá dốc, nên là tường. Mọi thứ trong bản xem trước đều theo thanh **Độ dốc đi bộ** khi bạn kéo nó."},
+    {"t": "h", "text": "Va chạm: có, không, hay để thư mục quyết định"},
+    {"t": "p", "text": "Câu hỏi đầu tiên là đối tượng này có va chạm **hay không**."},
+    {"t": "fig", "id": "collides-rule", "caption": "Mỗi đối tượng có cài đặt Va chạm. Hầu hết đều để thư mục của chúng quyết định.", "labels": {"alt": "Cài đặt Va chạm có thể là Đặc, Thư mục hoặc Ảo; Thư mục để quy tắc theo thẻ của thư mục", "collides": "Va chạm", "solid": "Đặc", "folder": "Thư mục · …", "phantom": "Ảo", "solidr": "luôn va chạm", "phantomr": "đi xuyên thẳng", "tag": "thẻ của thư mục", "t1": "Tự động: cây và đá thì có va chạm,", "t2": "cỏ và vật nhỏ thì không", "t3": "hoặc Đặc / Ảo"}},
+    { "t": "table", "head": ["Cài đặt", "Tác dụng"], "rows": [
+      ["**Thư mục**", "Theo thư mục mà đối tượng được xếp vào. Nhấn vào cái thẻ nhỏ cạnh tên thư mục trong thư viện để đổi. Mọi thứ trong thư mục đều theo, trừ khi nó có cài đặt riêng. Một thư mục **Cỏ** đặt thành Ảo nghĩa là bạn không bao giờ phải nghĩ về cỏ nữa."],
+      ["**Đặc**", "Luôn va chạm, theo hình dạng bạn chọn bên dưới. Kể cả cỏ. Kể cả một bông cúc, nếu bạn cứ muốn."],
+      ["**Ảo**", "Đi xuyên thẳng qua. Các phần Hình dạng và Đi bộ bị làm mờ, vì không còn gì để tạo hình."]
+    ] },
+    {"t": "p", "text": "Thẻ thư mục có thêm một lựa chọn, **Tự động**. Đó là thư mục tự quyết định: đá và tường va chạm như chính chúng, cây va chạm như thân cây, còn cỏ, bụi cây và mọi thứ nhỏ thì được cho đi qua. (Một cây đung đưa chỉ được tính như cây nếu thân nó mảnh so với bề rộng; cỏ toàn là tán, nên nó không bao giờ bị tính.) Trên một đối tượng, Va chạm chỉ là Thư mục, Đặc hoặc Ảo; khi bạn chọn Đặc, phần Hình dạng bên dưới sẽ quyết định nó đặc **như thế nào**."},
+    {"t": "h", "text": "Hình dạng: nó va chạm như thế nào"},
+    {"t": "fig", "id": "collision-shapes", "caption": "Bốn hình dạng. Bóng mờ là mô hình; màu là hình dạng làm việc va chạm.", "labels": {"alt": "Bốn hình dạng va chạm: vỏ tự động quanh một tảng đá, các hình khối trên một túp lều, một cột thân trên cây, và nhiều phần lưới trên một cổng vòm", "auto": "Tự động", "auto2": "một vỏ của mô hình", "prim": "Hình khối", "prim2": "các hình bạn đặt", "trunk": "Thân", "trunk2": "một cột, cao bằng cây", "mesh": "Lưới", "mesh2": "các phần do bạn làm"}},
+    { "t": "table", "head": ["Hình dạng", "Nội dung"], "rows": [
+      ["**Tự động**", "Đường bao của mô hình bạn thấy, bọc sát như màng bọc thực phẩm, hoặc một thân cây cho cây đung đưa. Hoàn hảo cho một tảng đá: nó chặn bạn tại tảng đá, và bạn có thể đi lên các mặt thoai thoải của nó. Nó lấp đầy các chỗ lõm, nên một cổng vòm sẽ thành một cục tròn (xem Mảnh bên dưới)."],
+      ["**Hình khối**", "Một danh sách các hình đơn giản do bạn tự đặt: **Hộp**, **Mặt phẳng**, **Trụ**, **Viên nang** hoặc **Cầu**. Rất hợp cho túp lều, hàng rào và mọi thứ có cạnh thẳng."],
+      ["**Thân**", "Một cột cao bằng mô hình. Kéo tay cầm ● của vòng trong bản xem trước, hoặc dùng thanh trượt **Bán kính**; **Đo** đặt lại bán kính đã đo. Đây là đáp án đúng cho cây, khi bạn muốn va vào thân cây chứ không phải cả tán."],
+      ["**Lưới**", "Một mô hình va chạm bạn làm ở chỗ khác, có nút **Thay thế…** và **Xóa** bên dưới. Nó va chạm như một khối đặc, không có khe hở, **cho từng phần**, nên một hình rỗng hay cong cần nhiều phần. Nhấn nút Lưới để tải lên một tệp (`.glb`, `.gltf` hoặc `.fbx`)."]
+    ] },
+    {"t": "p", "text": "Dòng dưới các nút cho biết bạn thực sự sẽ va vào gì, ví dụ “3 hình khối — 11 trong 14 mặt đi được.”"},
+    {"t": "h", "text": "Hình khối"},
+    {"t": "list", "items": [
+      "Nhấn một hình trong bản xem trước, hoặc hàng của nó trong danh sách, để chọn. **+ Thêm hình khối** thêm một hộp; menu thả xuống trên mỗi hàng đổi loại hình; và × xóa nó.",
+      "Kéo các góc ▢ và mặt ● để đổi kích thước, ◆ ở giữa để di chuyển, và các vòng màu để xoay (giữ [[Shift]] để xoay theo bước 15°). Các thanh trượt bên dưới làm việc tương tự bằng con số.",
+      "Một **Mặt phẳng** là một tấm mỏng va chạm từ cả hai phía. Nghiêng nó lên một cầu thang, và bạn đi lên như đi trên dốc, nên một mặt phẳng là cả một cầu thang đối với đôi chân bạn."
+    ] },
+    {"t": "h", "text": "Tạo: để editor làm bản nháp đầu tiên"},
+    {"t": "p", "text": "Kéo từng hộp lên một lâu đài thì chẳng ai coi đó là một buổi chiều vui vẻ. Chọn một phương pháp bên cạnh **Tạo** rồi nhấn nó. Nó điền danh sách hình khối từ mô hình; danh sách cũ bị thay thế và mất đi, nhưng mọi thứ nó tạo ra đều có thể sửa, thêm vào hoặc xóa."},
+    { "t": "table", "head": ["Phương pháp", "Bạn nhận được"], "rows": [
+      ["**Hộp**", "Một hộp bao quanh toàn bộ mô hình."],
+      ["**Vỏ**", "Một hình bọc quanh nó, giống Tự động nhưng là một phần có thể sửa."],
+      ["**Mảnh**", "Nhiều hình theo các chỗ lõm. Một cổng vòm vẫn giữ được lối đi; một cái bát vẫn giữ được lòng trong. Thanh trượt **Mảnh** (từ 2 đến 32) là số lượng nó nhắm tới. Đó là một mục tiêu, không phải lời hứa: bộ máy có thể cho bạn thêm vài cái. Với mô hình nặng, có thể mất một lúc."]
+    ] },
+    {"t": "h", "text": "Đi bộ: độ dốc"},
+    {"t": "fig", "id": "walk-slope", "caption": "Mặt phẳng hơn Độ dốc đi bộ thì đỡ bạn. Mặt dốc hơn là tường.", "labels": {"alt": "Một tảng đá có các mặt phẳng tô xanh và các mặt dốc tô đỏ, bên cạnh một sơ đồ góc", "you": "bạn", "angle": "Độ dốc đi bộ", "limit": "dốc hơn = tường", "carry": "đỡ bạn", "block": "chặn bạn", "key": "mặc định 50°, cũng là mức mặt đất đang dùng"}},
+    {"t": "p", "text": "**Độ dốc đi bộ** là mặt dốc nhất bạn có thể đứng lên, từ 10° đến 89°. Mặc định là 50°, giống mặt đất, nên tảng đá cảm giác như một phần của ngọn đồi. Hạ nó xuống thì tảng đá khó leo hơn; nâng lên thì bạn có thể trèo nó như một con dê."},
+    {"t": "h", "text": "Đi trên nó: ý kiến của navmesh"},
+    {"t": "p", "text": "Có một câu hỏi thứ hai, riêng biệt, nằm ở tab **Tùy chọn nhập**: **Đi trên nó**. Va chạm là thứ thân bạn va vào **ngay bây giờ**, khi bạn đi. **Navmesh** là bản đồ các mặt đất đi được mà nhân vật dùng để lên kế hoạch đường đi. **Đi trên nó** cho biết bước bake navmesh được phép đặt gì lên bản đồ đó."},
+    { "t": "table", "head": ["Cài đặt", "Tác dụng"], "rows": [
+      ["**Không**", "Một chướng ngại vật thông thường. Navmesh đi vòng quanh nó và không bao giờ đi qua nó."],
+      ["**Đỉnh hộp**", "Mặt phẳng phía trên của hộp bao được tính là mặt đất (bục, mái bằng, một cái bàn)."],
+      ["**Lưới va chạm**", "Mọi mặt hướng lên của lưới va chạm đã tải lên đều được tính, nên mái dốc và cầu thang là thật. Cần có một lưới va chạm."]
+    ] },
+    {"t": "tip", "text": "Đi bộ lên một tảng đá bằng tay chỉ cần tab Va chạm. Đi trên nó quan trọng khi có thứ **lên kế hoạch** đường đi qua đối tượng, và khi bạn bake navmesh."},
+    {"t": "banter", "text": "Bộ máy vật lý không biết cây là gì. Nó biết có một cái cột. Nó rất giỏi về cột."}
+  ]
+}

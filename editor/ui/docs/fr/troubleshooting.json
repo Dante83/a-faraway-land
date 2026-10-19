@@ -1,0 +1,99 @@
+{
+  "id": "troubleshooting",
+  "group": "reference",
+  "order": 30,
+  "title": "Pièges et avertissements",
+  "blurb": "Ce dont l'éditeur vous avertira, et ce dont il ne vous avertira pas, tant que vous n'aurez pas demandé ici d'abord.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Les hauteurs sont bornées"
+    },
+    {
+      "t": "warn",
+      "text": "Chaque hauteur reste dans la plage d'altitude que vous avez choisie pour le projet. Les pinceaux, le bruit et les précalculs sont tous bornés à ses limites. Exporter la carte de hauteur le dit franchement : les hauteurs hors de la plage seront bornées."
+    },
+    {
+      "t": "p",
+      "text": "Changer la plage dans **Propriétés du projet** réécrit toutes les tuiles de hauteur. Si votre sol serait coupé, on vous indique de combien (en pourcentage de la carte et en mètres) et on vous propose **Aplanir et appliquer**."
+    },
+    {
+      "t": "h",
+      "text": "La taille du monde est définitive"
+    },
+    {
+      "t": "p",
+      "text": "La largeur et la profondeur sont fixées à la création du projet et ne peuvent plus être modifiées. Faites d'abord un monde de test si vous n'êtes pas sûr."
+    },
+    {
+      "t": "h",
+      "text": "Des routes mal posées"
+    },
+    {
+      "t": "p",
+      "text": "Si une route a été modifiée après que le sol dessous a changé, son creusement peut être périmé, et le build la dessinerait flottante ou enfoncée. Compiler le terrain vous prévient avec le nombre de routes périmées."
+    },
+    {
+      "t": "steps",
+      "items": [
+        "Cliquez sur **Enregistrer et recompiler** dans l'avertissement. L'éditeur recreuse les routes et les vérifie.",
+        "S'il en reste qui ne touchent pas leur sol, il les liste avec leur écart et leur emplacement."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Précalculs échoués ou partiels"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Échec du précalcul** : les tuiles du build sont celles déjà présentes sur le disque, pas de nouvelles. L'erreur est affichée.",
+        "**Partiel** : le précalcul s'est terminé, mais certaines parties ont échoué. Les parties échouées sont nommées."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "L'éclairage précalculé reste en mémoire"
+    },
+    {
+      "t": "warn",
+      "text": "Un précalcul de l'éclairage ne vit que dans la mémoire de l'éditeur jusqu'à la compilation. Précalculez l'éclairage et compilez dans la même session, sans recharger la page, sinon le build affichera « Aucun éclairage précalculé dans ce build »."
+    },
+    {
+      "t": "p",
+      "text": "La qualité de l'éclairage échange du temps contre de la beauté : Brouillon prend quelques secondes, Moyen environ 40 secondes, Élevé deux à trois minutes, Ultra environ cinq."
+    },
+    {
+      "t": "h",
+      "text": "Mon modèle importé est noir ou sans texture"
+    },
+    {
+      "t": "list",
+      "items": [
+        "L'éditeur ne sait pas décoder les textures **TGA**. Elles passent le sélecteur de fichiers mais apparaissent noires. Convertissez-les en PNG ou en JPG.",
+        "Certaines boutiques livrent les textures dans un second téléchargement, dans un dossier voisin. Cherchez-le.",
+        "Les modèles qui font référence à des fichiers externes (.bin, textures) que l'importeur ne trouve pas échoueront à l'import."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Rien ne flotte dans l'éditeur"
+    },
+    {
+      "t": "p",
+      "text": "Les objets flottants ne se balancent que dans le monde en cours d'exécution, pas dans l'éditeur, qui n'a pas de surface d'eau vivante pour eux."
+    },
+    {
+      "t": "tip",
+      "text": "Sauvegardez souvent. Un plantage ne peut vous coûter que ce que vous avez fait depuis la dernière sauvegarde."
+    },
+    {
+      "t": "banter",
+      "text": "Chaque piège de cette page a un jour été une surprise pour quelqu'un. En général, pour nous."
+    },
+    {
+      "t": "banter",
+      "text": "Avant de signaler un bogue, vérifiez que ce n'est pas l'oie."
+    }
+  ]
+}

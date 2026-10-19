@@ -1,0 +1,104 @@
+{
+  "id": "world",
+  "group": "terrain",
+  "order": 50,
+  "title": "Area di lavoro Mondo",
+  "blurb": "Allontanati fino in fondo e dipingi i continenti con un pennello bianco e nero. Non solo colline: anche terreno, pittura, suoni e maschere.",
+  "blocks": [
+    { "t": "h", "text": "L'idea" },
+    { "t": "p", "text": "Passa a **Mondo** nella barra dei menu e la vista 3D viene sostituita da una mappa piatta di tutto il tuo mondo. È pensata per pennellate ampie e larghe che, dalla telecamera 3D, richiederebbero un'eternità." },
+    { "t": "p", "text": "Non serve solo per l'altezza. L'area Mondo lavora su quattro tipi di elementi, e ciascuno ha i propri strumenti, gli stessi che conosci dalla vista 3D:" },
+    { "t": "table", "head": ["Dipingi", "Come appare sulla mappa", "Strumenti"], "rows": [
+      ["**Livelli** di terreno", "Sfumature di grigio: **il bianco è il terreno alto, il nero è quello basso**.", "Gli strumenti Scolpisci, più tre strumenti solo per Mondo."],
+      ["**Livelli** di texture", "Bianco e nero: il bianco è dove il materiale è dipinto.", "Gli strumenti Dipingi."],
+      ["**Fondi** di ambiente", "Bianco e nero: il bianco è dove il fondo si può sentire.", "Gli strumenti Ambiente."],
+      ["**Maschere**", "Rosso sopra il terreno: il rosso lascia passare i livelli, lo scuro li nasconde.", "Gli strumenti Maschera."]
+    ] },
+    { "t": "fig", "id": "workspaces", "caption": "Ciò che dipingi qui diventa livelli veri quando esci.",
+      "labels": { "alt": "Aree di lavoro Terreno e Mondo", "terrain": "Terreno: scolpisci in 3D", "world": "Mondo: dipingi la mappa intera", "push": "all'uscita" } },
+    { "t": "h", "text": "Scegliere cosa dipingere" },
+    { "t": "p", "text": "Il pannello destro qui diventa un elenco **Dipingi in**. **Il livello che scegli decide quali strumenti mostra la barra a sinistra.** Scegli un livello di terreno e ottieni gli strumenti Scolpisci. Scegli un livello di texture e ottieni gli strumenti Dipingi. Scegli un fondo di ambiente e ottieni gli strumenti Ambiente. Scegli una maschera (sono in un elenco a parte, in fondo) e ottieni gli strumenti Maschera. Se arrivi con qualcosa di non dipingibile selezionato, viene scelto per te il livello superiore che puoi dipingere." },
+    { "t": "p", "text": "L'elenco è **più corto della scheda Livelli**. Mostra solo i livelli che sono davvero una mappa dipinta, e le cartelle che li contengono (clicca la freccia di una cartella per aprirla). Puoi dipingere in:" },
+    { "t": "list", "items": [
+      "**Livelli di terreno scolpiti a mano**",
+      "**Livelli di texture dipinti**",
+      "**Fondi di ambiente**",
+      "**Maschere della libreria**"
+    ] },
+    { "t": "p", "text": "E questi sono esclusi:" },
+    { "t": "table", "head": ["Escluso", "Perché"], "rows": [
+      ["L'**Heightmap Base**", "È il pavimento su cui costruisci, non qualcosa da dipingere. Aggiungi un livello Scolpisci sopra di esso."],
+      ["La **texture base**", "Lo stesso: è il pavimento."],
+      ["I livelli di terreno creati da un **livello Rumore** dal vivo", "Il rumore sovrascriverebbe la tua pittura alla prossima rigenerazione. Premi **Appiattisci per precalcolare** e diventa un livello normale che puoi dipingere."],
+      ["I livelli di terreno e texture creati dalle **strade**", "Vengono ricostruiti dal percorso ogni volta che il percorso cambia."],
+      ["I livelli Oggetti, Suono, Acqua, Percorsi, Illuminazione e Navmesh", "Piazzano cose, non dipingono, quindi non c'è una mappa su cui dipingere."]
+    ] },
+    { "t": "tip", "text": "Se il livello che vuoi manca, è quasi sempre per uno di questi motivi. Crea un livello nuovo di quel tipo, oppure appiattisci il generatore, e comparirà." },
+    { "t": "h", "text": "Strumenti" },
+    { "t": "p", "text": "Tutti i pennelli e i riempimenti qui sotto rispettano anche una selezione, così puoi tenere una pennellata dentro una forma." },
+    { "t": "h", "text": "Terreno" },
+    { "t": "table", "head": ["Strumento", "Cosa fa"], "rows": [
+      ["{{Raise}}**Alza**, {{Lower}}**Abbassa**, {{Smooth}}**Levigatura**, {{Flatten}}**Appiattisci**, {{Ridge}}**Cresta**, {{Erode}}**Erodi**, {{Noise}}**Rumore**, {{Stamp}}**Clona**", "Gli stessi pennelli che usi in 3D, all'opera sulla mappa. Vedi il capitolo Scultura del Terreno."],
+      ["{{HeightBrush}}**Pennello altezza**", "Dipinge un'altezza. Il cursore **Altezza** (con i campi di intervallo bianco e nero, in metri) ne stabilisce il valore."],
+      ["{{Bucket}}**Riempimento altezza**", "Riempie la selezione con il valore Altezza. Senza selezione, riempie l'area connessa entro **Tolleranza** dal punto in cui clicchi."],
+      ["{{Dropper}}**Contagocce**", "Clicca sulla mappa per scegliere un'altezza."]
+    ] },
+    { "t": "h", "text": "Texture" },
+    { "t": "table", "head": ["Strumento", "Cosa fa"], "rows": [
+      ["{{Brush}}**Pennello**", "Dipinge il materiale del livello di texture attivo."],
+      ["{{Bucket}}**Riempi**", "Riempie la selezione. Senza selezione, riempie l'area connessa di copertura simile. [[Maiusc]] + clic svuota invece."],
+      ["{{Eraser}}**Gomma**", "Toglie il materiale."],
+      ["{{Blur}}**Sfocatura**", "Ammorbidisce i bordi delle aree dipinte."]
+    ] },
+    { "t": "p", "text": "Vedi il capitolo Pittura della Superficie per Dimensione, Intensità, Flusso e punte del pennello." },
+    { "t": "h", "text": "Ambiente" },
+    { "t": "table", "head": ["Strumento", "Cosa fa"], "rows": [
+      ["{{Brush}}**Dipingi**", "Dipinge dove il fondo è udibile. [[Maiusc]]-trascina cancella."],
+      ["{{Bucket}}**Riempi**", "Rende udibile la selezione (o un'area connessa). [[Maiusc]] + clic lo cancella."],
+      ["{{Eraser}}**Cancella**", "Ritaglia il fondo, così puoi scavare una radura in una foresta di suoni."]
+    ] },
+    { "t": "p", "text": "Sono gli strumenti Ambiente del capitolo Suono e ambiente di Mondo, sull'intera mappa. **Vento e oceano arrivano già con il mondo** quando precalcoli, quindi non ti servono fondi per quelli. I fondi servono per gli extra: un campo di grilli, uno stormo di gabbiani sulla costa, il chiacchiericcio di un'intera foresta. La mappa è il modo più rapido per disporli." },
+    { "t": "h", "text": "Maschere" },
+    { "t": "table", "head": ["Strumento", "Normale", "Con Maiusc"], "rows": [
+      ["{{Brush}}**Pennello**", "Dipinge di rosso: i livelli che usano questa maschera passano.", "Dipinge di scuro."],
+      ["{{Bucket}}**Riempi**", "Riempie di rosso, dentro la selezione se c'è.", "Riempie di scuro."],
+      ["{{Eraser}}**Gomma**", "Dipinge di scuro: i livelli sono nascosti.", "Dipinge di rosso."]
+    ] },
+    { "t": "p", "text": "Vedi il capitolo Maschere del Terreno per cosa fa una maschera a un livello." },
+    { "t": "h", "text": "Selezioni" },
+    { "t": "p", "text": "Ogni tipo ha gli strumenti di selezione, e la pittura resta dentro la selezione." },
+    { "t": "table", "head": ["Strumento", "Cosa fa"], "rows": [
+      ["{{Marquee}}**Riquadro**, {{Lasso}}**Lazo**", "Creano una selezione."],
+      ["{{Move}}**Sposta**, {{Rotate}}**Ruota**, {{Scale}}**Scala**", "Trasformano ciò che la selezione copre. Per il terreno, il suolo che uno spostamento lascia prende l'altezza attorno al suo bordo."]
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Maiusc]] + clic", "Prende l'altezza sotto il cursore (Pennello altezza, Riempimento altezza, Appiattisci)."],
+      ["[[Spazio]] + trascina", "Sposta la mappa."],
+      ["[[Maiusc]] + trascina (Ruota)", "Aggancia a passi di 15°."],
+      ["[[Esc]]", "Cancella la selezione."]
+    ] },
+    { "t": "h", "text": "Quanto è fine la mappa?" },
+    { "t": "p", "text": "La mappa su cui dipingi è una griglia di **4 metri per cella**, fino a 2048 per 2048 celle, quindi un mondo davvero enorme ha celle più grandi. Ogni tipo usa la stessa griglia. È una vista del mondo, non il mondo stesso. Ciò che la riempie dipende dal tipo:" },
+    { "t": "list", "items": [
+      "**Il terreno** è letto da una copia più grossolana dell'altezza che resta caricata. Su un mondo da 4 km anche lì sono 4 m per cella. Il terreno reale è più fine, e ciò che non dipingi conserva il suo dettaglio fine.",
+      "**Texture, ambiente e maschere** sono ricostruiti dalle tue pennellate, non letti da un'immagine, quindi non sono limitati dal dettaglio del terreno. Dove dipingi qui, aspettati bordi morbidi di circa una cella. Dipingere nella vista 3D è più fine."
+    ] },
+    { "t": "p", "text": "Pensala come un pennello molto grande e morbido per modellare e disporre l'intero mondo. Per le cose piccole, torna alla vista 3D." },
+    { "t": "h", "text": "Uscire dall'area di lavoro" },
+    { "t": "p", "text": "Nulla nel mondo 3D cambia mentre dipingi qui. Quando torni a Terreno, ciò che hai dipinto viene archiviato nei livelli, una modifica per ogni livello toccato, come un unico passo di annullamento. La Cronologia le chiama **Pittura del mondo**." },
+    { "t": "list", "items": [
+      "**Il terreno** riceve solo la **differenza** che hai dipinto, levigata in modo che le celle da 4 m non mostrino mai delle pieghe. Il dettaglio fine che non hai dipinto resta intatto.",
+      "**Texture e ambiente** vengono scritti solo dove hai davvero dipinto, quindi una pennellata qui non può cancellare la pittura su una parte della mappa che non stavi guardando.",
+      "**Le maschere** vanno nella loro cronologia, con il proprio annullamento, perché le maschere non fanno parte di un singolo livello."
+    ] },
+    { "t": "tip", "text": "Le altezze del Mondo vengono da una versione grossolana del terreno. Ottime per modellare l'intera terra, non per i dettagli fini. Torna a Terreno per quelli." },
+    { "t": "story", "title": "Pip, da grande altezza", "paras": [
+      "Pip, che forse ricordi, si era stancato di fare le montagne una alla volta. “Ci dev'essere un modo più rapido”, disse Pip, “di farle tutte.” Così Pip volò su, e su, e ancora su, finché l'intero mondo fu un unico rettangolo grigio piatto. Pip si sentì un po' stordito, e molto potente.",
+      "Pip intinse un pennello nel bianco, perché il bianco, aveva imparato, significa su. Un tratto dopo c'era un continente. Pip intinse il pennello nel nero, e il continente si ritrovò accanto a un oceano. Ci erano voluti undici secondi. Giù nel mondo reale, non si mosse nulla. “È solo un disegno”, disse Pip, deliziato, “finché non me ne vado.”",
+      "Mayor, l'oca, arrivò a piedi, e si fermò in una cella. “Questo quadrato è largo quattro metri”, osservò Mayor, “e io sono considerevolmente più piccola di quattro metri.” “Sì”, disse Pip. “Da quassù sei un errore di arrotondamento.” Mayor approvò una legge contro gli errori di arrotondamento. Non poteva essere fatta rispettare, essendo lei stessa un errore di arrotondamento.",
+      "Sulla mappa dell'ambiente, Pip dipinse di bianco un prato e fu informato, da un rumorino molto piccolo, che ora conteneva dei grilli. Nessuno aveva invitato i grilli. Erano entusiasti. Il vento e il mare erano comparsi da soli, come sempre fanno.",
+      "Quando Pip finalmente scese, il mondo si mise in pari, tutto in una volta, e scrisse “Pittura del mondo” nella cronologia nel caso qualcuno lo chiedesse. C'erano quattro montagne, una in più di prima e una in meno del previsto. C'era una casa da tè, più o meno nel posto giusto, cioè da qualche parte dentro una cella. “La sposterò più tardi”, disse Pip. “Prima devo capire dove va il sole, e poi —”"
+    ] },
+    { "t": "banter", "text": "Da quassù, un'intera catena montuosa è una piccola macchia piena di sicurezza." }
+  ]
+}

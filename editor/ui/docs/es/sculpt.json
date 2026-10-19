@@ -1,0 +1,121 @@
+{
+  "id": "sculpt",
+  "group": "terrain",
+  "order": 20,
+  "title": "Esculpir",
+  "blurb": "El modo Geometría: levanta el suelo, aplástalo y déjalo en otro sitio.",
+  "blocks": [
+    { "t": "h", "text": "Los pinceles" },
+    { "t": "p", "text": "Cada pincel de esculpir pinta en la **capa de terreno activa**, así que elige primero la capa. Nada de lo que haces aquí es permanente: todo son ediciones sobre una capa, y las capas se pueden ocultar, enmascarar, atenuar o borrar." },
+    { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
+      ["{{Raise}}**Elevar**", "Levanta el terreno. Colinas y montículos."],
+      ["{{Lower}}**Descender**", "Lo excava. Zanjas, lechos de río, cráteres."],
+      ["{{Smooth}}**Suavizar**", "Alisa los baches. **Iteraciones** indica con cuánta fuerza."],
+      ["{{Flatten}}**Aplanar**", "Empuja el suelo hacia una altura objetivo. Ver abajo."],
+      ["{{Ridge}}**Cresta**", "Pellizca una cumbre. **Nitidez** indica lo afilada que queda, como un filo de cuchillo."],
+      ["{{Erode}}**Erosionar**", "Hace deslizar hacia abajo el terreno empinado. No es el precálculo de erosión, ver abajo."],
+      ["{{Noise}}**Ruido**", "Añade rugosidad con ruido. Ver abajo."],
+      ["{{Stamp}}**Clonar**", "Copia terreno de un sitio a otro."]
+    ] },
+    { "t": "h", "text": "Opciones del pincel" },
+    { "t": "p", "text": "La mayoría de pinceles comparten los mismos controles." },
+    { "t": "list", "items": [
+      "**Tamaño**: el radio del pincel, en metros.",
+      "**Intensidad**: en Elevar, Descender, Cresta y Ruido, esto son metros por toque, así que es un cambio de altura real.",
+      "**Caudal**: lo rápido que se acumula un trazo mientras arrastras. Un caudal bajo da una subida suave. Un caudal alto llega enseguida.",
+      "**Punta del pincel**: la forma del pincel. Ver abajo."
+    ] },
+    { "t": "h", "text": "Puntas de pincel" },
+    { "t": "p", "text": "La punta decide qué forma deja cada toque. Es el dibujo de la parte inferior de las opciones de la herramienta, y la tira de debajo contiene las puntas que puedes elegir." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Los pinceles suaves se funden con el suelo. Los duros dejan un borde.",
+      "labels": { "alt": "Caída del pincel para pinceles suave, medio y duro", "soft": "Suave", "medium": "Medio", "hard": "Duro" } },
+    { "t": "table", "head": ["Punta", "Qué te da"], "rows": [
+      ["**Redonda**", "El pincel de siempre. **Dureza** indica lo suave que es el borde (el dibujo de arriba). **Cuadratura** empuja el círculo hacia un cuadrado, para taludes, plataformas y cualquier cosa hecha por el hombre."],
+      ["**Salpicadura**, **Acantilado**, **Grieta**", "Puntas hechas a partir de imágenes en lugar de círculos, así que cada toque deja una forma irregular, rota y de aspecto natural. Prueba Grieta para fisuras y Acantilado para caras rocosas."]
+    ] },
+    { "t": "p", "text": "Las puntas hechas con una imagen pueden **rotarse** un ángulo fijo, y **Variación de rotación** gira cada toque una cantidad aleatoria, para que el trazo no parezca estampado." },
+    { "t": "h", "text": "Crea tu propia punta" },
+    { "t": "p", "text": "Pulsa el botón de importar ({{Import}}) junto a la punta del pincel para añadir tus propias imágenes. Usa una imagen en **blanco y negro** (escala de grises): **el blanco empuja con más fuerza, el negro no empuja nada**, y los grises quedan en medio. Una imagen en blanco y negro de rocas, arañazos, escamas o un dragón muy pequeño dejará exactamente esa forma en el suelo." },
+    { "t": "p", "text": "Una punta se lee por su **brillo**: el blanco empuja con más fuerza, el negro no empuja nada, y los colores cuentan como el gris en que se ven. Las partes transparentes de un PNG cuentan como negro. Las puntas importadas se guardan con el proyecto, y {{Trash}} elimina la seleccionada." },
+    { "t": "p", "text": "Las puntas integradas Salpicadura, Acantilado y Grieta parecen estática de colores si abres los archivos. Es a propósito. Esconden una rampa de grises mucho más suave dentro de los tres canales de color, así que sus bordes caen sin escalones visibles. Tus imágenes en escala de grises tienen 256 niveles, que basta para la mayoría de formas." },
+    { "t": "tip", "text": "La pintura tiene su propio conjunto de puntas, separado, porque una buena punta de terreno y una buena punta de textura rara vez son el mismo dibujo." },
+    { "t": "h", "text": "Shift invierte" },
+    { "t": "p", "text": "[[Mayús]] es la acción alternativa. Con un pincel, invierte el trazo: Elevar se convierte en Descender, y al revés. La mayoría de tareas de selección también lo usan." },
+    { "t": "keys", "rows": [
+      ["[[Mayús]] + arrastrar", "Invierte el trazo."],
+      ["[[Mayús]] + clic (Aplanar)", "Toma la altura del suelo bajo el cursor como objetivo."],
+      ["[[Mayús]] + clic (Clonar)", "Define el origen, marcado con una mira azul."]
+    ] },
+    { "t": "h", "text": "{{Flatten}}Aplanar" },
+    { "t": "p", "text": "Aplanar empuja el suelo hacia un objetivo. Dos opciones deciden lo que hace." },
+    { "t": "table", "head": ["Ajuste", "Opciones"], "rows": [
+      ["**Objetivo**: a qué altura aplanar", "**Promedio** es la altura media bajo el pincel, así que nivela la zona alrededor de donde ya está. **Altura** es una altura fija en metros que escribes, o que tomas del suelo con el cuentagotas ({{Dropper}}) o con [[Mayús]] + clic."],
+      ["**Dirección**: qué puede hacer", "**Ambos** empuja el suelo hacia el objetivo desde arriba y desde abajo. **Solo descender** solo corta, así que recorta los picos y nunca rellena. **Solo elevar** solo rellena, así que llena los huecos y nunca corta."]
+    ] },
+    { "t": "p", "text": "Las combinaciones es donde se vuelve útil:" },
+    { "t": "table", "head": ["Quiero...", "Usa"], "rows": [
+      ["Nivelar una plataforma para construir en una pendiente", "**Altura** (tomada del punto que quieres) con **Ambos**. Corte y relleno, en un solo trazo."],
+      ["Cortar un borde o una terraza en una ladera", "**Altura** con **Solo descender**. Recorta la colina hasta el borde y deja intacto todo lo que esté más bajo."],
+      ["Rellenar un hueco o un bache", "**Promedio** con **Solo elevar**."],
+      ["Quitar las cimas de una zona irregular sin hacer agujeros", "**Promedio** con **Solo descender**."],
+      ["Hacer escalones", "Unos cuantos trazos de **Altura** con **Ambos**, eligiendo una altura nueva para cada escalón."]
+    ] },
+    { "t": "h", "text": "{{Stamp}}Clonar" },
+    { "t": "steps", "items": [
+      "[[Mayús]] + clic en el suelo que quieres copiar. Una mira azul lo marca.",
+      "Arrastra hasta donde quieres que aparezca la copia.",
+      "Cambiar de herramienta borra el origen."
+    ] },
+    { "t": "h", "text": "{{Noise}}Ruido" },
+    { "t": "p", "text": "El ruido añade irregularidad: bultos en una ladera, una superficie áspera en una montaña, ese aspecto desigual que nunca tiene el suelo plano. Es siempre el mismo ruido, fijado por la **Semilla**, así que pintar dos veces el mismo sitio se suma con el mismo patrón en lugar de barajarse. Cambia la semilla para otro patrón. [[Mayús]] resta los mismos bultos que añadiría, lo que hace un buen anti-ruido." },
+    { "t": "p", "text": "**Intensidad** es lo altos que llegan los bultos, en metros. Medio metro da una irregularidad suave. Veinte metros dan tierras malas. El terreno se muestrea aproximadamente una vez por metro, así que los bultos de menos de unos pocos metros de ancho no pueden aparecer. La grava, las piedras y las grietas son trabajo de las texturas y del relieve del material, no de la altura." },
+    { "t": "p", "text": "**Frecuencia** fija lo grandes que son los bultos, y **Octavas** fija cuántos tamaños de bulto se apilan unos sobre otros. Estos dos son los que vale la pena entender." },
+    { "t": "table", "head": ["Frecuencia", "Tamaño de los bultos", "Aspecto"], "rows": [
+      ["1 a 4", "unos 60 a 250 m", "Grandes oleajes y colinas largas y perezosas."],
+      ["5 a 12", "unos 20 a 50 m", "Campo ondulado. El valor por defecto es 12."],
+      ["13 a 32", "unos 8 a 20 m", "Suelo irregular y lleno de montículos. Pequeños túmulos y hondonadas."],
+      ["33 a 64", "unos 4 a 8 m", "Lo más fino que puede hacer este pincel: suelo picado y rasposo, con bultos de cerca."]
+    ] },
+    { "t": "table", "head": ["Octavas", "Qué obtienes"], "rows": [
+      ["1", "Bultos suaves y pastosos de un solo tamaño. Parecen formas de nube en arcilla."],
+      ["2 a 3", "Ondulación suave de aspecto natural. Buena para terreno que no debe llamar la atención."],
+      ["4 (el valor por defecto)", "Bultos con bultos más pequeños encima. Es el aspecto de la mayoría de terrenos reales."],
+      ["5 a 8", "Escarpado y envejecido. Cada octava es la mitad de grande que la anterior, así que a partir de 5 más o menos solo añades detalle demasiado pequeño para verse a distancias normales."]
+    ] },
+    { "t": "tip", "text": "El tamaño del bulto mayor lo fija la **Frecuencia**, y el menor, la **Frecuencia y las Octavas juntas**. Elige primero la frecuencia para la forma principal, y luego añade octavas hasta que deje de parecer una masa. Para paisajes enteros, no solo una zona, usa mejor una **capa de ruido**. Mira el capítulo del generador de ruido de Terreno." },
+    { "t": "h", "text": "Dos clases de erosión" },
+    { "t": "p", "text": "Hay dos cosas en el editor con la palabra erosión en su nombre, y se parecen tanto como un jardinero y un glaciar. Si eliges la equivocada, esperarás a un precálculo que no era lo que querías, o verás cómo tu pincel apenas hace nada. Así que:" },
+    { "t": "story", "title": "El jardinero y el glaciar", "paras": [
+      "El **pincel Erosionar** es el jardinero. Vive en tu mano. Te acercas a una pendiente empinada y demasiado confiada, lo agitas, y la roca suelta se desliza ladera abajo y se amontona al pie, porque la gravedad lo ha dicho. No lleva agua ni lluvia. Solo conoce un truco: esto es demasiado empinado, así que se cae. Funciona donde pintas, funciona ahora mismo, y es solo otro trazo de pincel sobre tu capa.",
+      "El **precálculo de erosión** es el glaciar. (O el río, o la lluvia. Más o menos lo mismo.) No le importa dónde estés. Lee el **mundo entero**, deja caer muchísimas gotas de lluvia diminutas, deja que cada una baje rodando cuesta abajo recogiendo tierra y volviéndola a depositar, y luego deja que la roca suelta se deslice por encima. Aparecen barrancos. Los valles se hacen más hondos. Tarda un rato, y cuando termina te entrega una **capa nueva** con el resultado, y vuelve a ser una roca.",
+      "El jardinero ordena. El glaciar decide de qué trata el paisaje. Normalmente quieres las dos cosas, en ese orden: primero precalcula, luego ordena."
+    ] },
+    { "t": "table", "head": ["", "{{Erode}}Pincel Erosionar", "{{More}}Precálculo de erosión"], "rows": [
+      ["**Dónde vive**", "Herramientas de esculpir, barra izquierda.", "El menú ⋯ encima de la lista de capas. Solo capas de terreno."],
+      ["**Qué simula**", "Solo deslizamientos: las pendientes empinadas sueltan roca cuesta abajo. Sin agua.", "Lluvia que baja cuesta abajo cargando tierra y depositándola, más deslizamientos. Puede tallar un valle entero."],
+      ["**Alcance**", "Bajo el pincel.", "Todo el mundo a la vez."],
+      ["**Velocidad**", "Al instante.", "Segundos en resolución baja, minutos en Nativa."],
+      ["**Adónde va el resultado**", "A la capa activa, como trazos normales.", "A una **capa nueva** propia."],
+      ["**Controles**", "**Tamaño**, **Intensidad**, **Sedimento**.", "Un diálogo: **Resolución**, **Lluvia**, **Intensidad**, **Profundidad del canal**, **Tallado de valle**, **Ángulo de talud**, **Pasadas térmicas**, **Semilla**."],
+      ["**Cómo deshacerlo**", "[[Ctrl]] [[Z]], o borrar los trazos.", "Ocultar, borrar o atenuar la capa, o enmascararla solo a la zona que te guste."],
+      ["**Mejor para**", "Suavizar una pendiente nueva y muy nítida. Hacer que un acantilado parezca que lleva mucho tiempo en pie.", "Crear terreno que parece tener historia. Montañas que han visto algo de lluvia."]
+    ] },
+    { "t": "h", "text": "El pincel Erosionar" },
+    { "t": "list", "items": [
+      "**Sedimento**: cuánta parte de lo demasiado empinado se desliza con cada toque. Bajo es un mordisco, alto es un desprendimiento.",
+      "**Intensidad** y **Caudal** deciden cuánto hace cada toque, y con qué rapidez se acumula un trazo.",
+      "[[Mayús]] solo deposita, así que el material se apila sin que se corte nada. Es una buena forma de construir un suave delantal de escombros al pie de un acantilado."
+    ] },
+    { "t": "p", "text": "Solo mueve lo que es más empinado que el ángulo de reposo, así que deja en paz el terreno suave. El terreno suave apenas cambia. Ese es el punto." },
+    { "t": "h", "text": "El precálculo de erosión" },
+    { "t": "p", "text": "Abre el menú {{More}} encima de la lista de capas y elige **Precálculo de erosión…**. La lista completa de ajustes está en el capítulo Desplazamiento, suavizado y precálculos de Terreno. Cuatro cosas merecen la pena antes de pulsar el botón:" },
+    { "t": "list", "items": [
+      "**Amplifica lo que ya hay.** Las gotas de lluvia hacen más dramáticas las colinas y pendientes existentes, pero no pueden inventar un cañón en terreno plano. Para eso, sube **Tallado de valle**, o empieza con algo de relieve (una capa de ruido funciona bien).",
+      "**Más pasadas térmicas suavizan los barrancos.** El deslizamiento rellena las grietas, así que usa una o dos pasadas para barrancos afilados, y más para un aspecto desgastado y redondeado.",
+      "**Una resolución más baja corta con más audacia.** Nativa es la más fina y la más lenta. Una resolución más baja te da canales más profundos y dramáticos en una fracción del tiempo, así que empieza bajo y mira.",
+      "**Es una capa, así que obedece las reglas de capas.** Atenúala con la Opacidad, enmascárala a una parte del mundo, u oculta para comparar."
+    ] },
+    { "t": "tip", "text": "¿Un borde duro? Suavízalo. ¿Una mancha blanda? Cambia a un pincel más duro o a Cresta. ¿Terreno que parece hecho ayer? Precalcula algo de erosión y luego suaviza lo peor con el pincel Erosionar." },
+    { "t": "banter", "text": "Dicen que la primera montaña hecha con este editor fue un accidente. No dejes que eso te frene." }
+  ]
+}

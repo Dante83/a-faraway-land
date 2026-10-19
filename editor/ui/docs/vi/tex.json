@@ -1,0 +1,105 @@
+{
+  "id": "tex",
+  "group": "surface",
+  "order": 10,
+  "title": "Kết cấu và vật liệu",
+  "blurb": "Cỏ, đá, bùn, tuyết. Một vật liệu là một bộ bản đồ hình ảnh; một lớp kết cấu quyết định nó hiện ra ở đâu trên mặt đất.",
+  "blocks": [
+    { "t": "h", "text": "Vật liệu và lớp kết cấu" },
+    { "t": "p", "text": "Có hai ý tưởng, và nên giữ chúng tách bạch. **Vật liệu** là vẻ ngoài của một bề mặt: một bộ hình ảnh (màu sắc, độ gồ ghề, độ bóng) cùng vài thiết lập. **Lớp kết cấu** là một vị trí: một bản đồ phủ được vẽ sẵn, cho biết vật liệu hiện ra ở đâu trên mặt đất. Vật liệu nằm trong thư viện. Lớp chỉ trỏ tới một vật liệu." },
+    { "t": "p", "text": "Nếu nghe còn trừu tượng: vật liệu giống như một hộp sơn, còn lớp là một cái khuôn stencil. Bạn có thể có cả trăm khuôn cho cùng một hộp sơn. Nhưng bạn không thể có một khuôn vừa là hộp sơn, và trình chỉnh sửa sẽ không cho bạn thử." },
+    { "t": "h", "text": "Lớp kết cấu" },
+    { "t": "p", "text": "Trong bảng bên phải, nhóm **Kết cấu** giữ các lớp kết cấu của bạn. Một dự án mới bắt đầu với ba lớp: **Đá** trên sườn dốc, **Đất** trên vùng thấp, và **Cỏ** làm nền sàn ở mọi nơi còn lại. Hai lớp đầu có mặt nạ, nên chúng chỉ hiện ra ở nơi mặt nạ cho phép. Xem chương Mặt nạ của Địa hình." },
+    { "t": "list", "items": [
+      "**Nhấp đúp** một lớp kết cấu để chọn vật liệu của nó từ thư viện.",
+      "Các lớp gộp từ dưới lên, nên lớp ở cao hơn trong danh sách sẽ vẽ đè lên các lớp bên dưới.",
+      "Đặt cho lớp một **mặt nạ** và vật liệu chỉ hiện ra ở nơi mặt nạ có màu đỏ.",
+      "**Độ mờ đục** của lớp quyết định vật liệu của nó lấn át lớp bên dưới mạnh đến mức nào."
+    ] },
+    { "t": "fig", "id": "layer-stack", "caption": "Lớp cao hơn thắng. Lớp nền hiện ra ở mọi nơi mà các lớp trên chưa được vẽ.", "labels": {"alt": "Các lớp kết cấu xếp chồng lên nhau", "top": "Tuyết", "topMode": "mặt nạ: vùng cao", "mid": "Đá", "midMode": "mặt nạ: sườn dốc", "base": "Cỏ", "baseMode": "lớp nền", "order": "vẽ sau cùng", "first": "vẽ đầu tiên", "note": "Mỗi lớp là một vật liệu + một bản đồ phủ."} },
+    { "t": "h", "text": "Cách pha trộn hoạt động ở đây" },
+    { "t": "p", "text": "Nếu bạn đến từ một trình chỉnh sửa ảnh, hãy gạt chuyện trong suốt ra khỏi đầu. Ở đây không có gì là một bức ảnh trong suốt đặt chồng lên một bức ảnh khác. Thay vào đó, mỗi điểm trên mặt đất giữ một công thức ngắn: “chừng này cỏ, chừng này đất, một chút đá”. Các lớp không trộn điểm ảnh. Chúng quyết định công thức." },
+    { "t": "list", "items": [
+      "**Từ trên xuống.** Lớp trên cùng lấy phần của nó ở mỗi điểm (phần bạn đã vẽ, nhân với độ mờ đục, nhân với mặt nạ). Phần còn lại rơi xuống lớp bên dưới, và cứ thế đi xuống. Lớp nền là sàn: nó nhận tất cả những gì còn lại.",
+      "**Một lớp đã vẽ kín sẽ che mọi thứ bên dưới.** Không còn gì để rơi xuống. Những điểm chỉ vẽ một nửa thì chia phần.",
+      "**Cùng vật liệu, cùng một ngăn.** Hai lớp dùng cùng một vật liệu chỉ đơn giản cộng phần của chúng lại với nhau.",
+      "**Vật liệu được pha trộn, không phải ảnh.** Mặt đất được vẽ với toàn bộ bộ bản đồ của mỗi vật liệu (màu sắc, độ gồ ghề, độ bóng) và kết quả được trộn theo công thức. Nửa đá và nửa cỏ là một bề mặt trung gian thật, vẫn được chiếu sáng đúng, chứ không phải bóng ma của đá phủ lên cỏ.",
+      "**Không có chế độ hòa trộn kết cấu.** Multiply, screen và các chế độ khác không tồn tại cho lớp kết cấu. Chỉ lớp địa hình mới có chế độ hòa trộn.",
+      "**Tối đa tám cùng lúc.** Một dự án có thể chứa bao nhiêu vật liệu tùy thích, nhưng tại một điểm bất kỳ chỉ có thể gặp tối đa tám. Nếu nhiều hơn thế cố xuất hiện, những vật liệu yếu nhất sẽ bị loại. Không ai sẽ nhận ra đâu."
+    ] },
+    { "t": "h", "text": "Pha trộn độ cao" },
+    { "t": "p", "text": "Một phép trộn đơn giản giữa hai vật liệu trông như một vệt nhòe. Khi một vật liệu có bản đồ dịch chuyển, chỗ hai vật liệu gặp nhau được quyết định bởi độ cao của chúng: đá nhô lên khỏi đất, và đất lắng vào các kẽ giữa những viên đá. Đây là thiết lập **Pha trộn độ cao**, và nó tự động bật cho mọi vật liệu có bản đồ độ cao. Đặt về 0 trên một vật liệu để quay lại phép trộn mượt thông thường." },
+    { "t": "tip", "text": "Độ mờ đục trên lớp kết cấu nghĩa là lớp đó chiếm ít điểm hơn: lớp ở 50% để lại một nửa điểm cho những gì nằm bên dưới. Kết quả là một phép trộn giữa hai vật liệu, không phải một bản sao mờ của một vật liệu." },
+    { "t": "h", "text": "Thư viện vật liệu" },
+    { "t": "p", "text": "Có ba cách vào:" },
+    { "t": "list", "items": [
+      "**Nhấp đúp một lớp kết cấu.** Thư viện mở ra với lớp đó làm đích. Chọn một vật liệu rồi nhấn **Gán cho lớp**, hoặc nhấp đúp vào thẻ.",
+      "**Tệp ▸ Nhập ▸ Kết cấu…** mở cùng thư viện nhưng không có đích. Ở đây nhấp đúp một thẻ để sửa, hoặc nhấn **Mới** để thêm vật liệu.",
+      "Ô **…** ở cuối dải vật liệu, trong tùy chọn công cụ Vẽ hoặc Vật liệu bề mặt của công cụ đường, cũng mở thư viện này."
+    ] },
+    { "t": "p", "text": "Bên trái là các **thư mục** của bạn. Nhấn **Thư mục** để thêm một thư mục, nhấp đúp một thư mục để đổi tên, và dùng nút ✕ của nó để xóa. **Tất cả vật liệu** hiển thị mọi thứ. Ô tìm kiếm tra cứu trên mọi thư mục cùng lúc. Ở giữa là các thẻ vật liệu, mỗi thẻ hiển thị độ lát và việc nó có bản đồ độ cao hay không. Bên phải là quả cầu xem trước trực tiếp: kéo để xoay, cuộn để phóng to, với **Sửa vật liệu…** và **Xóa vật liệu…** nằm bên dưới." },
+    { "t": "warn", "text": "Xóa một vật liệu sẽ đánh số lại mọi vật liệu đứng sau nó, và những con số đó được ghi ngay trong mặt đất đã vẽ. Vậy nên xóa sẽ viết lại toàn bộ dữ liệu vật liệu của thế giới, và có thể mất một lúc; trình chỉnh sửa sẽ chờ cho đến khi xong. Đây là nút duy nhất trong cửa sổ này sắp xếp lại cả thế giới, nên nó hỏi xác nhận trước. Hãy nhẹ tay với nó, và làm việc này một cách có chủ ý." },
+    { "t": "h", "text": "Tạo một vật liệu mới" },
+    { "t": "p", "text": "Nhấn **Mới** trong thư viện. Đặt cho vật liệu một **Tên** (sau này không đổi được), rồi nhấp một ô bên dưới để chọn tệp ảnh cho nó. Chỉ bản đồ màu là bắt buộc. Những gì bạn bỏ trống sẽ nhận một mặc định trung tính hợp lý." },
+    { "t": "table", "head": ["Ô", "Chứa gì"], "rows": [
+      ["**Albedo**", "Màu nền. **Bắt buộc.** Đọc theo sRGB."],
+      ["**Normal**", "Các gờ và lõm nhỏ, dưới dạng bản đồ không gian tiếp tuyến. Tuyến tính."],
+      ["**ORM đóng gói**", "Chiếu sáng môi trường, độ nhám và độ kim loại được gộp vào các kênh đỏ, lục và lam của một bức ảnh. Tuyến tính."],
+      ["**Dịch chuyển**", "Bản đồ độ cao: mỗi điểm trên bề mặt nằm cao bao nhiêu. Tuyến tính. Chính nó làm cho đá cuội trông như đá cuội."],
+      ["**Phát sáng**", "Ánh sáng tự phát. sRGB. Màu đen không phát sáng chút nào, còn màu sáng phát sáng bằng chính màu của nó, ban đêm hay ban ngày, trong bóng râm hay không. **Phát quang** đặt độ sáng, tính bằng nit: để trống là 100, màn hình điện thoại vài trăm, dung nham đang cháy vài nghìn. Dưới ánh nắng ban ngày, một ánh sáng yếu rất dễ bị bỏ qua, và nó cũng sẽ bị bỏ qua như vậy."]
+    ] },
+    { "t": "p", "text": "Ô xem trước và các hộp nhỏ **Bản đồ**, **VRAM ước tính** và **Độ phân giải** cập nhật khi bạn thêm bản đồ. Các chấm bên dưới cho biết vật liệu có những bản đồ nào." },
+    { "t": "h", "text": "Thiết lập Normal và ORM" },
+    { "t": "list", "items": [
+      "**GL +Y / DX −Y** nằm dưới ô Normal. Mặc định là GL. Nếu các gờ của bạn bị lộn ngược, có đồi ở chỗ lẽ ra phải là lõm, thì bản đồ normal của bạn đến từ một vũ trụ nơi trục Y chỉ theo hướng ngược lại. Hãy chuyển sang DX.",
+      "Các chip **R▸AO, G▸Rough, B▸Metal** dưới ORM cho biết kênh màu nào của bức ảnh cấp cho từng thuộc tính. Thứ tự tiêu chuẩn đã được đặt sẵn. Nhấp một chip để xoay vòng qua R, G và B nếu tệp của bạn đóng gói theo thứ tự khác."
+    ] },
+    { "t": "h", "text": "Các thiết lập phía trên" },
+    { "t": "table", "head": ["Thiết lập", "Tác dụng"], "rows": [
+      ["**Lát**", "Một bản sao của hình ảnh phủ được **bao nhiêu mét đất**. Quá nhỏ thì sườn đồi của bạn trông như sàn phòng tắm. Quá lớn thì mỗi viên sỏi to bằng con bò. Mặc định là 4."],
+      ["**Địa hình nổi**", "Bề mặt trông sâu bao nhiêu, tính bằng mét, khi nó có bản đồ dịch chuyển. Mặc định là 0,15."],
+      ["**Pha trộn độ cao**", "Bản đồ độ cao của chính vật liệu quyết định các cạnh của nó nhiều đến đâu: đá cuội nhô lên khỏi đất, vữa lún xuống dưới. Để trống để chọn **tự động**, tức là bật với vật liệu có bản đồ độ cao và tắt với vật liệu không có. Một số từ 0 đến 1 đặt nó bằng tay, và 0 buộc phải trộn mờ đơn giản."],
+      ["**Thư mục**", "Thư mục nào trong thư viện chứa vật liệu này."]
+    ] },
+    { "t": "h", "text": "Âm thanh" },
+    { "t": "p", "text": "Bên dưới các bản đồ là phần **Âm thanh**. Nó được gắn vào vật liệu vì mặt đất đã vẽ sẵn biết vật liệu nào nằm ở đâu, nên bạn không bao giờ phải vẽ riêng nó." },
+    { "t": "list", "items": [
+      "**Âm thanh: âm học bề mặt.** Chọn một **Loại bề mặt** (đá, tuyết, gỗ và những loại khác) và tiếng vọng sẽ hoạt động tương ứng: các bề mặt mềm như tuyết và rêu hút tiếng vọng, còn bề mặt cứng thì phản xạ nó trở lại. Cùng loại đó cũng quyết định gió thổi trên mặt đất nghe ra sao. Đánh dấu các tùy chọn tùy chỉnh để đặt độ hấp thụ và độ truyền qua cho từng dải (thấp, trung, cao) bằng tay. **Tán xạ** có thể được tự động suy ra từ bản đồ dịch chuyển."
+    ] },
+    { "t": "h", "text": "Chuyển động", "hidden": true },
+    { "t": "p", "text": "Vật liệu cũng mang các con số về chuyển động (độ bám, bàn chân lún sâu đến đâu, dấu chân). Trình chỉnh sửa cho chúng hiện đang bị ẩn, cho đến khi một nhân vật dùng chúng sẵn sàng.", "hidden": true },
+    { "t": "list", "items": [
+      "**Chuyển động: dưới chân.** Cùng loại bề mặt cũng cho biết một cơ thể di chuyển trên nó ra sao. Đánh dấu **Chuyển động tùy chỉnh** để ghi đè các con số của loại. Xem bên dưới để biết con số nào có tác dụng."
+    ], "hidden": true },
+    { "t": "p", "text": "Land chỉ mô tả mặt đất. Nhân vật đi trên đó quyết định sẽ làm gì với các con số, nên một số thanh trượt đã hoạt động hôm nay, còn số khác đang chờ một nhân vật dùng đến chúng.", "hidden": true },
+    { "t": "table", "head": ["Thanh trượt", "Trạng thái"], "rows": [
+      ["**Bám**, **Ma sát trượt**", "Hoạt động. Chúng định hình mặt đất có thể đi được và mặt đất trơn trượt. Một sườn dốc sẽ thành trượt khi vượt qua góc bám."],
+      ["**Lún chân**, **Lún chạm đáy ở**", "Hoạt động. Đất mềm sâu hơn để lội qua, và một đầm lầy sẽ giữ bạn lại ở đáy của nó."],
+      ["**Kéo**", "Hoạt động với nhân vật áp dụng nó. Nó làm bạn chậm lại tương ứng với độ sâu bạn lún xuống."],
+      ["**Độ sâu dấu in**, **Phục hồi dấu in**", "Hoạt động. Dấu chân thật được ép vào mặt đất và từ từ đầy lại: tuyết giữ chúng trong một giờ, cỏ bật lại trong vài giây. Mặt đất cứng (phục hồi 0) không bao giờ in dấu. Dấu chỉ xuất hiện nơi một nhân vật đóng dấu, và chỉ gần nó."],
+      ["**Thẻ hoạt ảnh / âm bước chân**", "Hoạt động. Nó chọn âm thanh bước chân và dáng đi."],
+      ["**Hút**, **Độ nảy khi va chạm**, **Làm ướt**, **Làm bẩn**", "Được lưu và chuyển cho nhân vật, nhưng hiện chưa có gì dùng đến chúng. Chúng là những điểm móc dành cho các nhân vật muốn phản ứng với chúng."]
+    ], "hidden": true },
+    { "t": "p", "text": "Nhấn **Tạo** để thêm vật liệu vào thư viện, hoặc **Cập nhật** khi đang sửa một vật liệu. Từ đó trở đi bạn chỉ cần chọn nó từ thư viện." },
+    { "t": "h", "text": "Các vật liệu khởi đầu chỉ là chỗ giữ chỗ" },
+    { "t": "p", "text": "Những vật liệu mà một dự án mới đi kèm, nói một cách nhẹ nhàng, là một thứ kết cấu đáng thương. Chúng là những ô màu phẳng nhỏ 64 × 64 điểm, chỉ có đó để mặt đất không bị vô hình ngay ngày đầu. Hãy coi chúng như giàn giáo tạm thời. Đi tìm những thứ thật: có nhiều thư viện vật liệu PBR miễn phí, cấp phép rộng rãi trên mạng (ambientCG và Poly Haven là những nơi tốt để bắt đầu, và luôn kiểm tra giấy phép). Mỗi bản tải về đến dưới dạng một bộ bản đồ khớp với các ô ở trên." },
+    { "t": "warn", "text": "Chọn một phong cách và giữ nguyên nó. Một tảng đá chân thực đặt cạnh cỏ vẽ tay kiểu hoạt hình trông như hai trò chơi khác nhau đang cãi nhau trên cùng một sườn đồi. Trộn vật liệu chân thực và cách điệu thì không có mặt nạ nào cứu nổi." },
+    { "t": "h", "text": "Kết cấu tốn bao nhiêu" },
+    { "t": "p", "text": "Vật liệu không miễn phí, và hóa đơn đến ở hai nơi: lúc tải về và trên card đồ họa." },
+    { "t": "list", "items": [
+      "**Lưu trữ và tải về.** Mỗi bản đồ được giữ thành một tệp PNG riêng ở kích thước gốc, trong thư mục `materials` của dự án, mỗi vật liệu một thư mục. **Biên dịch Land** sao chép tất cả vào bản dựng, và trình duyệt của người xem sẽ tải từng tệp một. Một vật liệu 2048 × 2048 với bốn bản đồ xấp xỉ 10 MB trong thế giới thử nghiệm của chúng tôi. Mười vật liệu như vậy và người xem của bạn phải chờ tải 100 MB đất.",
+      "**Bộ nhớ trên card đồ họa.** Khi tải, tất cả vật liệu của bạn được đóng gói thành một chồng lớp dùng chung, mỗi vật liệu một lớp, và mọi lớp đều có cùng kích thước. Kích thước đó do **bản đồ lớn nhất trong toàn bộ dự án** quyết định. Các bản đồ nhỏ hơn bị kéo giãn lên cho khớp, điều này tốn bộ nhớ mà không thêm chi tiết nào.",
+      "**Không có kích thước mặc định.** Trình chỉnh sửa không tự đổi kích thước thứ gì cho bạn. Cái bạn nhập vào là cái bạn nhận được, và bản nhập lớn nhất đặt kích thước cho tất cả mọi người. Giới hạn cứng duy nhất là 4096 × 4096, tồn tại như một cái phanh kiểu “có lẽ bạn không định làm vậy”."
+    ] },
+    { "t": "table", "head": ["Kích thước bản đồ", "Bộ nhớ đồ họa mỗi vật liệu (xấp xỉ)"], "rows": [
+      ["512 × 512", "5 MB"],
+      ["1024 × 1024", "21 MB"],
+      ["2048 × 2048", "85 MB"],
+      ["4096 × 4096", "340 MB"]
+    ] },
+    { "t": "tip", "text": "Chọn một kích thước và dùng nó cho mọi thứ. 1024 là điểm khởi đầu thoải mái, còn 2048 là lựa chọn của thế giới thử nghiệm của chúng tôi cho mặt đất bạn sẽ nhìn gần. Vì bản đồ lớn nhất đặt kích thước cho tất cả, một bản nhập 4096 duy nhất âm thầm bắt mọi vật liệu khác phải trả giá cho nó. Bỏ qua những bản đồ mà vật liệu không cần (bản đồ phát sáng trên cỏ là chi phí thuần túy: mặt đất phải làm thêm việc cho mọi vật liệu có phát sáng), và nhớ rằng các ô khởi đầu cũng bị kéo giãn cho khớp, nên hãy thay chúng trước khi thêm nhiều hơn nữa." },
+    { "t": "warn", "text": "Ảnh `.tga` có thể được chọn trong hộp chọn tệp nhưng không giải mã được, nên chúng hiện ra màu đen. Hãy chuyển sang PNG trước. Một số gói tài sản đi kèm bản đồ dưới dạng tải về thứ hai (một thư mục `Textures` nằm cạnh mô hình). Hãy kiểm tra xem có thư mục đó không." },
+    { "t": "tip", "text": "Các ô kết cấu được tải dần khi bạn tiến lại gần. Nếu mặt đất ở xa trông mờ trong một giây sau một cú nhảy máy ảnh dài, đó chỉ là các ô đang đến nơi." },
+    { "t": "banter", "text": "Năm mươi sắc thái của cỏ là một mục tiêu dự án hoàn toàn đáng kính trọng. Chỉ là màu xanh thôi, không có gì bí ẩn cả." }
+  ]
+}

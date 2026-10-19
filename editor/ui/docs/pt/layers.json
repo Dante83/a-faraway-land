@@ -1,0 +1,74 @@
+{
+  "id": "layers",
+  "group": "terrain",
+  "order": 10,
+  "title": "Camadas",
+  "blurb": "Nada em uma Faraway Land é pintado diretamente sobre o mundo. Tudo é empilhado por cima, camada por camada, como panquecas muito ambiciosas.",
+  "blocks": [
+    { "t": "h", "text": "A lista de camadas" },
+    { "t": "p", "text": "O painel da direita tem uma aba **Camadas**. **Terreno** e **Textura** têm cada uma uma **pasta raiz**, marcada com o próprio ícone. Ela não pode ser renomeada, apagada, ocultada nem movida, e as suas camadas desse tipo ficam dentro dela. Um projeto novo começa com uma camada **Esculpir** e uma camada **Mapa de Altura Base** em Terreno." },
+    { "t": "fig", "id": "layer-stack", "caption": "As camadas se combinam de baixo para cima. As camadas de cima têm a última palavra.",
+      "labels": { "alt": "Uma pilha de três camadas", "top": "Topo da colina (esculpido)", "topMode": "Adicionar", "mid": "Vale do rio", "midMode": "Somente rebaixar", "base": "Mapa de Altura Base", "baseMode": "Substituir", "order": "aplicada por último", "first": "aplicada primeiro", "note": "Arraste as linhas para reordenar." } },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Olho", "text": "A camada está visível. Clique para ocultá-la." },
+      { "icon": "EyeOff", "title": "Olho riscado", "text": "A camada está oculta, como se não existisse. Nada se perde. Clique para trazê-la de volta." }
+    ] },
+    { "t": "list", "items": [
+      "**Clique duas vezes no nome** para renomear. Arraste uma linha para reordená-la.",
+      "**Clique em uma camada** e a barra da esquerda vai para o modo correspondente.",
+      "**Clique duas vezes em uma camada de textura** para abrir o seu material."
+    ] },
+    { "t": "h", "text": "Barra de ferramentas" },
+    { "t": "p", "text": "Acima da lista. Os botões agem sobre a camada selecionada." },
+    { "t": "icons", "items": [
+      { "icon": "ArrowUp", "title": "Mover para cima", "text": "Sobe a camada um lugar, para que ela tenha a última palavra sobre mais partes da pilha." },
+      { "icon": "ArrowDown", "title": "Mover para baixo", "text": "Desce a camada um lugar." },
+      { "icon": "Folder", "title": "Novo subgrupo", "text": "Adiciona uma pasta ao lado da camada selecionada, do mesmo tipo de camada. Arraste camadas para dentro dela para organizar." },
+      { "icon": "Duplicate", "title": "Duplicar", "text": "Faz uma cópia da camada ou pasta selecionada." },
+      { "icon": "More", "title": "Mais", "text": "Ferramentas avançadas para a camada de terreno selecionada. Somente Terreno. Veja **O menu ⋯** abaixo." },
+      { "icon": "Plus", "title": "Nova camada", "text": "Adiciona uma camada do tipo com que você está trabalhando." }
+    ] },
+    { "t": "p", "text": "À esquerda da barra de ferramentas fica o **modo de mesclagem** (somente camadas de terreno, veja abaixo). Logo abaixo dele, qualquer camada ou pasta que não seja raiz ganha um controle deslizante de **Opacidade**." },
+    { "t": "h", "text": "Modos de mesclagem" },
+    { "t": "p", "text": "Uma camada de terreno decide como as suas alturas encontram o que está por baixo. Aqui, o chão de baixo é um grande morro suave. Ele é encontrado por uma camada que contém uma **colina** e por uma camada que contém um **buraco**. A camada é pintada apenas sobre o meio, e esmaece na borda do que foi pintado." },
+    { "t": "fig", "id": "blend-modes", "caption": "Cinza: o chão de baixo. Tracejado: a superfície própria da camada. Destaque: o resultado.",
+      "labels": { "alt": "Cada modo de mesclagem, aplicado por uma camada de colina e por uma camada de buraco", "hillTitle": "Uma camada que contém uma colina", "pitTitle": "Uma camada que contém um buraco", "layer": "A camada", "add": "Adicionar", "replace": "Substituir", "raise": "Somente elevar", "lower": "Somente rebaixar", "key": "A opacidade faz o resultado voltar gradualmente ao chão cinza. Só a área pintada é afetada." } },
+    { "t": "table", "head": ["Modo", "O que faz", "Uma colina", "Um buraco"], "rows": [
+      ["**Adicionar**", "Soma as mudanças de altura desta camada ao chão de baixo. Uma mudança negativa tira altura.", "Constrói", "Escava"],
+      ["**Substituir**", "Onde esta camada tem algo desenhado, o chão passa a ser a superfície própria desta camada. O que estava embaixo é trocado, não somado.", "Vira a colina", "Vira o buraco"],
+      ["**Somente elevar**", "Apenas levanta o chão, e só onde a camada está mais alta do que o que está embaixo. Nunca corta.", "Constrói onde é mais alto", "Ignorado"],
+      ["**Somente rebaixar**", "Apenas corta o chão, e só onde a camada está mais baixa do que o que está embaixo. Nunca levanta.", "Ignorado", "Escava onde é mais baixo"]
+    ] },
+    { "t": "h", "text": "Opacidade" },
+    { "t": "p", "text": "A opacidade vai de 0% (a camada não faz nada) até 100% (a camada faz tudo o que diz). O que “menos” significa depende do tipo da camada. Tipos que não aparecem aqui têm o controle desativado, porque ele não mudaria nada." },
+    { "t": "icons", "items": [
+      { "icon": "Geometry", "title": "Camadas de terreno", "text": "Escalam quanto da mudança de altura é aplicado. Com 50%, **Adicionar** constrói metade da colina. **Substituir** só vai até a metade do caminho entre o chão antigo e a altura da camada." },
+      { "icon": "Paint", "title": "Camadas de textura", "text": "Escalam a força com que o material aparece sobre as texturas de baixo. Com 50%, o chão é uma mistura deste material com o que estava por baixo." },
+      { "icon": "AreaEmit", "title": "Camadas de ambiência", "text": "Escalam o peso da área pintada, então é assim que você faz o som de uma trilha diminuir ou sumir. 0% é silêncio." },
+      { "icon": "Folder", "title": "Pastas (Terreno e Textura)", "text": "Escalam tudo o que há dentro delas de uma vez. Veja **Pastas** abaixo." }
+    ] },
+    { "t": "h", "text": "Pastas" },
+    { "t": "p", "text": "Uma pasta pode agrupar camadas e ter a sua própria opacidade e máscara. A configuração **Composição** é o que importa:" },
+    { "t": "list", "items": [
+      "**Atravessar**: as camadas dentro dela se mesclam uma a uma sobre o que está abaixo. A pasta só escala a opacidade delas.",
+      "**Isolar**: as camadas se combinam entre si primeiro, e o resultado se mescla pela opacidade e pelas máscaras da pasta."
+    ] },
+    { "t": "tip", "text": "**Pense assim.** **Atravessar** é uma gaveta: mantém as suas camadas organizadas, mas cada camada dentro dela continua agindo sobre o mundo por conta própria. **Isolar** é uma copiadora: a pasta achata as suas camadas em uma única imagem pronta primeiro, e só então sobrepõe essa imagem ao mundo." },
+    { "t": "p", "text": "Você vê a diferença com duas camadas **Substituir** dentro de uma pasta, a 50%. Atravessando, cada camada vai até a metade por conta própria, então a de baixo ainda aparece através da de cima. Isolada, o par é achatado em uma única imagem primeiro (a camada de cima vence), e depois essa imagem vai até a metade, uma vez só. Isolar também é o que você quer para esmaecer ou mascarar um grupo inteiro como se fosse uma única camada." },
+    { "t": "tip", "text": "Uma pasta com máscara sempre isola. O painel de propriedades avisa isso." },
+    { "t": "h", "text": "O menu ⋯" },
+    { "t": "p", "text": "O botão **⋯** só existe nas camadas de **Terreno**. As três primeiras alteram a camada selecionada, então ficam desativadas até que uma camada de conteúdo (não uma pasta) seja selecionada. As três últimas criam algo novo." },
+    { "t": "table", "head": ["Opção", "O que faz"], "rows": [
+      ["**Suavizar…**", "Suaviza a camada selecionada inteira. Escolha até onde a suavização se espalha e quanto dela você quer."],
+      ["**Elevar / Rebaixar…**", "Move a camada selecionada para cima ou para baixo por um número de metros, mas somente onde ela tem algo desenhado."],
+      ["**Limpar**", "Esvazia a camada selecionada. Você pode desfazer."],
+      ["**Bake de erosão…**", "Desgasta o terreno com chuva simulada e rocha desmoronando, e coloca o resultado em uma nova camada."],
+      ["**Camada de ruído**", "Adiciona uma nova camada de terreno feita de ruído gerado, que você pode continuar ajustando."],
+      ["**Bake da margem…**", "Modela a praia e os baixios onde a terra encontra o mar ou um lago, em uma nova camada."]
+    ] },
+    { "t": "p", "text": "Os detalhes estão nos capítulos Gerador de ruído do Terreno e Deslocamento, suavização e bakes." },
+    { "t": "h", "text": "Desfazer, por camada" },
+    { "t": "p", "text": "Cada camada guarda o seu próprio histórico de edições. Enquanto uma camada está selecionada, [[Ctrl]] [[Z]] desfaz a última edição dessa camada antes de qualquer outra coisa." },
+    { "t": "banter", "text": "Camadas são uma promessa: você sempre pode tirar a última coisa de volta. Faça essa promessa com frequência." }
+  ]
+}

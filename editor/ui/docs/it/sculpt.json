@@ -1,0 +1,121 @@
+{
+  "id": "sculpt",
+  "group": "terrain",
+  "order": 20,
+  "title": "Scolpire",
+  "blurb": "La modalità Geometria: sollevi il terreno, lo schiacci e lo rimetti da un'altra parte.",
+  "blocks": [
+    { "t": "h", "text": "I pennelli" },
+    { "t": "p", "text": "Ogni pennello di scultura dipinge nel **livello di terreno attivo**, quindi scegli prima il livello. Niente di ciò che fai qui è permanente: sono tutte modifiche su un livello, e i livelli si possono nascondere, mascherare, attenuare o eliminare." },
+    { "t": "table", "head": ["Strumento", "Cosa fa"], "rows": [
+      ["{{Raise}}**Alza**", "Costruisce il terreno verso l'alto. Colline e dossi."],
+      ["{{Lower}}**Abbassa**", "Lo scava verso il basso. Fossi, letti di fiume, crateri."],
+      ["{{Smooth}}**Levigatura**", "Attenua le asperità. **Iterazioni** decide quanto."],
+      ["{{Flatten}}**Appiattisci**", "Tira il terreno verso un'altezza bersaglio. Vedi sotto."],
+      ["{{Ridge}}**Cresta**", "Pizzica una cresta. **Nitidezza** decide quanto è affilata come una lama."],
+      ["{{Erode}}**Erodi**", "Fa franare i pendii ripidi verso valle. Non è il precalcolo dell'erosione, vedi sotto."],
+      ["{{Noise}}**Rumore**", "Rende il terreno scabro con il rumore. Vedi sotto."],
+      ["{{Stamp}}**Clona**", "Copia il terreno da un punto a un altro."]
+    ] },
+    { "t": "h", "text": "Opzioni del pennello" },
+    { "t": "p", "text": "La maggior parte dei pennelli condivide gli stessi comandi." },
+    { "t": "list", "items": [
+      "**Dimensione**: il raggio del pennello, in metri.",
+      "**Intensità**: per Alza, Abbassa, Cresta e Rumore è in metri per tocco, quindi è un vero cambio di altezza.",
+      "**Flusso**: quanto in fretta un tratto si accumula mentre trascini. Un flusso basso dà un accumulo dolce. Un flusso alto ci arriva subito.",
+      "**Punta pennello**: la forma del pennello. Vedi sotto."
+    ] },
+    { "t": "h", "text": "Punte del pennello" },
+    { "t": "p", "text": "La punta decide la forma che ogni tocco lascia. È l'immagine in fondo alle opzioni dello strumento, e la striscia sotto contiene le punte che puoi scegliere." },
+    { "t": "fig", "id": "brush-falloff", "caption": "I pennelli morbidi si fondono con il terreno. Quelli duri lasciano un bordo.",
+      "labels": { "alt": "Caduta del pennello per pennelli morbidi, medi e duri", "soft": "Morbido", "medium": "Medio", "hard": "Duro" } },
+    { "t": "table", "head": ["Punta", "Cosa ti dà"], "rows": [
+      ["**Tondo**", "Il pennello semplice. **Durezza** decide quanto è morbido il bordo (l'immagine sopra). **Squadratura** spinge il cerchio verso un quadrato, per argini, piazzole e tutto ciò che è fatto dall'uomo."],
+      ["**Spruzzo**, **Scogliera**, **Crepa**", "Punte fatte da immagini invece che da cerchi, quindi ogni tocco lascia una forma frastagliata, spezzata, dall'aspetto naturale. Prova Crepa per le fenditure e Scogliera per le pareti rocciose."]
+    ] },
+    { "t": "p", "text": "Le punte fatte da un'immagine si possono **Ruotare** di un angolo fisso, e il **Jitter di rotazione** gira ogni tocco di una quantità casuale, così il tratto non sembra stampato." },
+    { "t": "h", "text": "Crea la tua punta" },
+    { "t": "p", "text": "Premi il pulsante di importazione ({{Import}}) accanto alla punta del pennello per aggiungere le tue immagini. Usa un'immagine **in bianco e nero** (in scala di grigi): **il bianco spinge di più, il nero non spinge affatto**, e i grigi stanno in mezzo. Un'immagine in bianco e nero di rocce, graffi, squame o di un drago molto piccolo lascerà esattamente quella forma nel terreno." },
+    { "t": "p", "text": "Una punta si legge dalla sua **luminosità**: il bianco spinge di più, il nero per niente, e i colori contano come il grigio che sembrano. Le parti trasparenti di un PNG contano come nero. Le punte importate si salvano con il progetto, e {{Trash}} rimuove quella selezionata." },
+    { "t": "p", "text": "Le punte integrate Spruzzo, Scogliera e Crepa, se apri i file, sembrano rumore colorato. È voluto. Nascondono una rampa di grigi molto più liscia dentro i tre canali di colore, così i loro bordi svaniscono senza gradini visibili. Le tue immagini in scala di grigi hanno invece 256 livelli, che bastano per la maggior parte delle forme." },
+    { "t": "tip", "text": "La pittura ha un insieme di punte proprio e separato, perché una buona punta per il terreno e una buona punta per la texture raramente sono la stessa immagine." },
+    { "t": "h", "text": "Maiusc inverte" },
+    { "t": "p", "text": "[[Maiusc]] è l'azione alternativa. Con un pennello inverte il tratto: Alza diventa Abbassa, e viceversa. Anche la maggior parte dei lavori di selezione lo usa." },
+    { "t": "keys", "rows": [
+      ["[[Maiusc]] + trascina", "Inverte il tratto."],
+      ["[[Maiusc]] + clic (Appiattisci)", "Preleva l'altezza del terreno sotto il cursore come bersaglio."],
+      ["[[Maiusc]] + clic (Clona)", "Imposta la sorgente, segnata da un mirino blu."]
+    ] },
+    { "t": "h", "text": "{{Flatten}}Appiattisci" },
+    { "t": "p", "text": "Appiattisci tira il terreno verso un bersaglio. Due scelte decidono cosa fa." },
+    { "t": "table", "head": ["Impostazione", "Scelte"], "rows": [
+      ["**Bersaglio**: a cosa appiattire", "**Media** è l'altezza media sotto il pennello, quindi livella il punto intorno a dove già si trova. **Altezza** è un'altezza fissa in metri che digiti, oppure la scegli dal terreno con il contagocce ({{Dropper}}) o con [[Maiusc]] + clic."],
+      ["**Direzione**: cosa può fare", "**Entrambi** tira il terreno verso il bersaglio sia dall'alto che dal basso. **Solo abbassa** taglia soltanto, quindi spiana le cime e non riempie mai. **Solo alza** riempie soltanto, quindi colma le cavità e non taglia mai."]
+    ] },
+    { "t": "p", "text": "Le combinazioni sono dove diventa utile:" },
+    { "t": "table", "head": ["Voglio...", "Usa"], "rows": [
+      ["Livellare una piazzola su un pendio", "**Altezza** (presa dal punto che vuoi) con **Entrambi**. Taglio e riporto in un solo tratto."],
+      ["Scavare un ciglione o una terrazza in un fianco di collina", "**Altezza** con **Solo abbassa**. Spiana la collina fino al ciglione e lascia in pace tutto ciò che è più basso."],
+      ["Riempire una cavità o una buca", "**Media** con **Solo alza**."],
+      ["Togliere le cime da una zona accidentata senza fare buchi", "**Media** con **Solo abbassa**."],
+      ["Fare dei gradini", "Qualche tratto di **Altezza** con **Entrambi**, scegliendo una nuova altezza per ogni gradino."]
+    ] },
+    { "t": "h", "text": "{{Stamp}}Clona" },
+    { "t": "steps", "items": [
+      "[[Maiusc]] + clic sul terreno che vuoi copiare. Un mirino blu lo segna.",
+      "Trascina dove vuoi che appaia la copia.",
+      "Cambiare strumento cancella la sorgente."
+    ] },
+    { "t": "h", "text": "{{Noise}}Rumore" },
+    { "t": "p", "text": "Il rumore aggiunge asperità: grumi su un fianco di collina, una superficie ruvida su una montagna, quell'aspetto irregolare che il terreno piatto non ha mai. È sempre lo stesso rumore, deciso dal **Seme**, quindi dipingere due volte lo stesso punto somma gli effetti secondo lo stesso schema invece di rimescolarli. Cambia il seme per uno schema diverso. [[Maiusc]] sottrae le stesse asperità che aggiungerebbe, il che fa un discreto anti-rumore." },
+    { "t": "p", "text": "**Intensità** è quanto alte diventano le asperità, in metri. Mezzo metro dà un'irregolarità dolce. Venti metri danno un paesaggio desolato. Il terreno è campionato circa una volta al metro, quindi asperità più piccole di pochi metri di larghezza non possono apparire. Ghiaia, sassolini e crepe sono compito delle texture e del rilievo del materiale stesso, non dell'altezza." },
+    { "t": "p", "text": "**Frequenza** stabilisce quanto grandi sono le asperità, e **Ottave** quante misure di asperità vengono sovrapposte l'una sull'altra. Sono queste due le cose che vale la pena capire." },
+    { "t": "table", "head": ["Frequenza", "Dimensione delle asperità", "Somiglia a"], "rows": [
+      ["da 1 a 4", "circa da 60 a 250 m", "Ampie ondulazioni e colline lunghe e pigre."],
+      ["da 5 a 12", "circa da 20 a 50 m", "Campagna ondulata. Il valore predefinito è 12."],
+      ["da 13 a 32", "circa da 8 a 20 m", "Terreno grumoso e mosso. Piccoli dossi e avvallamenti."],
+      ["da 33 a 64", "circa da 4 a 8 m", "Il più fine che questo pennello sappia fare: terreno scabro e graffiato, bitorzoluto da vicino."]
+    ] },
+    { "t": "table", "head": ["Ottave", "Cosa ottieni"], "rows": [
+      ["1", "Grumi lisci e a chiazze di una sola misura. Sembrano forme di nuvole nell'argilla."],
+      ["da 2 a 3", "Ondulazione morbida e dall'aspetto naturale. Buona per un terreno che non deve attirare l'attenzione."],
+      ["4 (predefinito)", "Asperità con altre asperità sopra. È l'aspetto della maggior parte dei terreni reali."],
+      ["da 5 a 8", "Scosceso e segnato dal tempo. Ogni ottava è la metà della precedente, quindi oltre 5 circa stai soprattutto aggiungendo dettagli troppo piccoli da vedere alle distanze normali."]
+    ] },
+    { "t": "tip", "text": "La dimensione dell'asperità più grande è decisa da **Frequenza**, e quella più piccola da **Frequenza e Ottave insieme**. Scegli prima la frequenza per la forma principale, poi aggiungi ottave finché non smette di sembrare un grumo. Per interi paesaggi, non solo una zona, usa invece un **livello Rumore**. Vedi il capitolo sul generatore di rumore del Terreno." },
+    { "t": "h", "text": "Due tipi di erosione" },
+    { "t": "p", "text": "Nell'editor ci sono due cose con la parola erosione nel nome, e si assomigliano quanto un giardiniere e un ghiacciaio. Se scegli quella sbagliata, aspetterai un precalcolo che non era ciò che volevi, oppure guarderai il pennello fare quasi nulla. Quindi:" },
+    { "t": "story", "title": "Il giardiniere e il ghiacciaio", "paras": [
+      "Il **pennello Erodi** è il giardiniere. Vive nella tua mano. Ti avvicini a un pendio ripido e troppo sicuro di sé, ci passi sopra il pennello, e la roccia sciolta frana a valle e si accumula in fondo, perché la gravità lo ha deciso. Non c'è acqua né pioggia. Conosce un solo trucco: è troppo ripido, quindi cade. Lavora dove dipingi, lavora subito, ed è solo un altro tratto di pennello sul tuo livello.",
+      "Il **precalcolo dell'erosione** è il ghiacciaio. (O il fiume, o la pioggia. Quasi uguale.) Non si preoccupa di dove ti trovi. Legge l'**intero mondo**, lascia cadere una quantità enorme di minuscole gocce di pioggia, lascia che ciascuna scorra a valle raccogliendo terra e depositandola di nuovo, poi lascia franare la roccia sciolta sopra. Compaiono i burroni. Le valli si approfondiscono. Ci vuole un po', e quando ha finito ti consegna un **nuovo livello** con il risultato dentro, poi torna a fare la roccia.",
+      "Il giardiniere sistema. Il ghiacciaio decide di cosa parla il paesaggio. Di solito ti servono entrambi, in quest'ordine: prima il precalcolo, poi la sistemazione."
+    ] },
+    { "t": "table", "head": ["", "{{Erode}}Pennello Erodi", "{{More}}Precalcolo dell'erosione"], "rows": [
+      ["**Dove vive**", "Strumenti di scultura, barra a sinistra.", "Il menu ⋯ sopra l'elenco dei livelli. Solo livelli di terreno."],
+      ["**Cosa simula**", "Solo franamenti: i pendii ripidi scaricano roccia a valle. Nessuna acqua.", "Pioggia che scorre a valle trasportando terra e depositandola, più i franamenti. Può scavare un'intera valle."],
+      ["**Portata**", "Sotto il pennello.", "L'intero mondo in una volta."],
+      ["**Velocità**", "Istantanea.", "Secondi a bassa risoluzione, minuti a Nativa."],
+      ["**Dove va il risultato**", "Nel livello attivo, come normali tratti.", "In un **nuovo livello** tutto suo."],
+      ["**Controlli**", "**Dimensione**, **Intensità**, **Sedimento**.", "Una finestra: **Risoluzione**, **Pioggia**, **Intensità**, **Profondità del canale**, **Scavo della valle**, **Angolo del detrito**, **Passaggi termici**, **Seme**."],
+      ["**Annullarlo**", "[[Ctrl]] [[Z]], oppure cancella i tratti.", "Nascondi, elimina o attenua il livello, oppure mascheralo sulla sola zona che ti piace."],
+      ["**Ideale per**", "Ammorbidire un pendio netto e dall'aspetto fresco. Far sembrare una parete che è lì da un po'.", "Creare un terreno che sembra avere una storia. Montagne che hanno visto un po' di pioggia."]
+    ] },
+    { "t": "h", "text": "Il pennello Erodi" },
+    { "t": "list", "items": [
+      "**Sedimento**: quanta parte della zona troppo ripida frana a ogni tocco. Basso è un morso, alto è una frana.",
+      "**Intensità** e **Flusso** decidono quanto fa ogni tocco, e quanto in fretta si accumula un tratto.",
+      "[[Maiusc]] deposita soltanto, quindi il materiale si accumula senza che nulla venga portato via. È un buon modo per costruire un dolce sbalzo di detriti ai piedi di una scogliera."
+    ] },
+    { "t": "p", "text": "Muove solo ciò che è più ripido dell'angolo di riposo, quindi lascia in pace il terreno dolce. Il terreno dolce cambia appena. È proprio questo lo scopo." },
+    { "t": "h", "text": "Il precalcolo dell'erosione" },
+    { "t": "p", "text": "Apri il menu {{More}} sopra l'elenco dei livelli e scegli **Precalcolo dell'erosione…**. L'elenco completo delle impostazioni è nel capitolo Spostamento, levigatura e precalcoli del Terreno. Quattro cose sono utili da sapere prima di premere il pulsante:" },
+    { "t": "list", "items": [
+      "**Amplifica ciò che c'è.** Le gocce di pioggia rendono più drammatiche le colline e i pendii esistenti, ma non possono inventare un canyon su un terreno piatto. Per quello, alza **Scavo della valle**, oppure parti da un po' di rilievo (un livello Rumore funziona bene).",
+      "**Più passaggi termici lisciano i burroni.** Il franamento riempie le fessure, quindi usa uno o due passaggi per burroni netti, e di più per un aspetto consumato e arrotondato.",
+      "**Una risoluzione più bassa incide più a fondo.** Nativa è la più fine e la più lenta. Una risoluzione più bassa ti dà canali più profondi e drammatici in una frazione del tempo, quindi inizia bassa e guarda.",
+      "**È un livello, quindi obbedisce alle regole dei livelli.** Attenuala con Opacità, mascherala su una parte del mondo, oppure nascondila per confrontare."
+    ] },
+    { "t": "tip", "text": "Bloccato con un bordo duro? Levigalo. Bloccato con un grumo molliccio? Passa a un pennello più duro o a Cresta. Bloccato con un terreno che sembra fatto ieri? Precalcola un po' di erosione, poi sistema il peggio con il pennello Erodi." },
+    { "t": "banter", "text": "Si dice che la prima montagna fatta con questo editor sia venuta per sbaglio. Non lasciare che questo ti fermi." }
+  ]
+}

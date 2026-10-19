@@ -1,0 +1,20 @@
+{
+  "title": "Documentazione",
+  "search": "Cerca nel libro",
+  "noMatch": "Nessun capitolo corrisponde.",
+  "goose": "Mayor non commenta.",
+  "choose": "Scegli un capitolo a sinistra.",
+  "prev": "Precedente",
+  "next": "Successivo",
+  "close": "Chiudi",
+  "onThisPage": "In questa pagina",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "Basi",
+    "terrain": "Terreno",
+    "surface": "Superficie",
+    "world": "Mondo",
+    "output": "Uscita",
+    "reference": "Riferimento"
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "id": "nav",
+  "group": "basics",
+  "order": 20,
+  "title": "Bergerak di sekitar",
+  "blurb": "Dunia itu besar. Berikut cara menyeberanginya tanpa berjalan terlalu jauh.",
+  "blocks": [
+    { "t": "h", "text": "Menerbangkan kamera" },
+    { "t": "keys", "rows": [
+      ["[[W]] [[A]] [[S]] [[D]]", "Terbang maju, kiri, mundur, dan kanan."],
+      ["[[Q]] [[E]]", "Turun dan naik."],
+      ["Seret klik kanan", "Melakukan apa pun yang dikatakan mode navigasi saat ini: melihat, menggeser, atau memperbesar (lihat di bawah)."],
+      ["Seret tombol tengah", "Hal yang sama, untuk Anda yang lebih suka tombol tengah mouse."]
+    ] },
+    { "t": "h", "text": "Kontrol area pandang" },
+    { "t": "p", "text": "Dua bilah kecil melayang di atas tampilan 3D. Yang di kiri atas mengatur cara Anda **melihat** dunia. Yang di kanan bawah mengatur cara Anda **bergerak** melewatinya." },
+    { "t": "fig", "id": "viewport-tour", "caption": "Dua bilah, seperti tampil di atas area pandang.",
+      "labels": { "alt": "Strip kiri atas area pandang dan widget navigasi kanan bawah", "viewMode": "mode tampilan", "snap": "tangkap kisi", "camera": "jenis kamera", "fly": "Fly", "pan": "Pan", "zoom": "Zoom", "snapshot": "Snapshot", "fullscreen": "Fullscreen" } },
+    { "t": "h", "text": "Widget navigasi (kanan bawah)" },
+    { "t": "p", "text": "Pilih salah satu dari tiga yang pertama. Yang menyala menentukan apa yang dilakukan seret klik kanan dan seret tombol tengah. Bilah status menunjukkan mode yang sedang aktif." },
+    { "t": "icons", "items": [
+      { "icon": "Fly", "title": "Fly", "text": "Seret untuk melihat sekeliling, dan gunakan [[W]] [[A]] [[S]] [[D]] dan [[Q]] [[E]] untuk bergerak. Yang paling sering Anda pakai." },
+      { "icon": "Pan", "title": "Pan", "text": "Seret untuk menggeser kamera ke samping dan naik-turun, tanpa berbelok." },
+      { "icon": "Zoom", "title": "Zoom", "text": "Seret untuk mendorong kamera maju dan mundur sepanjang arah pandang Anda." },
+      { "icon": "Camera", "title": "Snapshot", "text": "Menyimpan gambar area pandang ke disk. Ia berbunyi jepretan, tentu saja." },
+      { "icon": "Fullscreen", "title": "Fullscreen", "text": "Memenuhi layar dengan area pandang. Tekan [[Esc]] untuk kembali." }
+    ] },
+    { "t": "h", "text": "Strip atas (kiri atas)" },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Mode tampilan", "text": "Cara dunia digambar: **Kerangka kawat**, **Padat** (tanah liat), **Tekstur**, **Pratinjau** (pencahayaan dan langit penuh), **Ambience** (lapisan suara yang dicat) atau **Masker** (masker yang dipilih, dalam merah). Menu juga punya dua sakelar, **Tampilkan air** dan **Tampilkan masker**." },
+      { "icon": "Snap", "title": "Tangkap ke kisi", "text": "Pilih **Langkah** (Bebas, 0.5, 1, 5, atau 10 m) dan **Offset**, dan benda yang ditempatkan akan melompat ke kisi. Mulainya di **Bebas**." },
+      { "icon": "Camera", "title": "Kamera", "text": "**Perspective** (dengan panjang fokus, mulai dari 50 mm) atau **Ortho**, datar tanpa perspektif, berguna untuk menyejajarkan benda." }
+    ] },
+    { "t": "tip", "text": "Dalam Ortho, gunakan Pan dan Zoom untuk mengatur tampilan. Ia tetap di tempatnya sampai Anda kembali ke perspektif." },
+    { "t": "h", "text": "Peta kecil" },
+    { "t": "p", "text": "Di bagian atas panel kanan, berlabel **Pratinjau**, ada peta dari atas seluruh dunia dengan titik untuk kamera Anda." },
+    { "t": "fig", "id": "minimap-tour", "caption": "Peta kecil, dan tiga hal yang bisa dilakukannya.",
+      "labels": { "alt": "Pratinjau peta kecil", "click": "klik untuk terbang ke sana", "fold": "lipat", "toggle": "lapisan ini atau semua lapisan" } },
+    { "t": "list", "items": [
+      "**Klik di mana saja di atasnya** dan kamera terbang ke sana, dengan mempertahankan ketinggian dan arah pandangnya.",
+      "**Klik panah** di sebelah kata Pratinjau untuk melipat peta, dan sekali lagi untuk memunculkannya. Editor mengingat pilihan Anda.",
+      "**Lapisan / Semua** beralih antara menampilkan hanya lapisan yang dipilih dan menampilkan semuanya."
+    ] },
+    { "t": "icons", "items": [
+      { "icon": "Chev", "title": "Panah lipat", "text": "Kecil, tetapi menghemat banyak ruang di panel kanan saat Anda ingin lebih banyak tempat untuk lapisan." }
+    ] },
+    { "t": "h", "text": "Hal-hal lainnya" },
+    { "t": "list", "items": [
+      "**Gizmo sumbu dan HUD koordinat**: ke mana utara, dan di mana kursor berada, dalam meter."
+    ] },
+    { "t": "tip", "text": "Tersesat? Klik peta kecil untuk menemukan diri Anda, atau terbang saja ke atas. Dari ketinggian, seluruh dunia muat di layar." },
+    { "t": "banter", "text": "Tidak ada dunia yang terlalu besar untuk diseberangi. Hanya saja, sebagian terlalu besar untuk dijelajahi dengan berjalan kaki, makanya Anda bisa terbang." }
+  ]
+}

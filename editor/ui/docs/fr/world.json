@@ -1,0 +1,104 @@
+{
+  "id": "world",
+  "group": "terrain",
+  "order": 50,
+  "title": "L'espace de travail Monde",
+  "blurb": "Zoomez tout en arrière et peignez des continents avec un pinceau noir et blanc. Pas seulement des collines : le sol, la peinture, le son et les masques aussi.",
+  "blocks": [
+    { "t": "h", "text": "L'idée" },
+    { "t": "p", "text": "Passez sur **Monde** dans la barre de menus et la vue 3D est remplacée par une carte plate de tout votre monde. Elle est faite pour les grands coups de pinceau larges, qui prendraient une éternité depuis une caméra 3D." },
+    { "t": "p", "text": "Elle ne sert pas qu'à la hauteur. L'espace de travail Monde agit sur quatre sortes de choses, et chacune a ses propres outils, les mêmes que vous connaissez dans la vue 3D :" },
+    { "t": "table", "head": ["Vous peignez", "Comment cela s'affiche sur la carte", "Outils"], "rows": [
+      ["Calques de **terrain**", "Des nuances de gris : **le blanc est le haut, le noir est le bas**.", "Les outils Sculpter, plus trois outils réservés au Monde."],
+      ["Calques de **texture**", "Noir et blanc : le blanc est là où le matériau est peint.", "Les outils Peindre."],
+      ["Nappes **d'ambiance**", "Noir et blanc : le blanc est là où la nappe s'entend.", "Les outils Ambiance."],
+      ["**Masques**", "Rouge par-dessus le terrain : le rouge laisse passer les calques, le sombre les cache.", "Les outils Masque."]
+    ] },
+    { "t": "fig", "id": "workspaces", "caption": "Ce que vous peignez ici devient de vrais calques quand vous partez.",
+      "labels": { "alt": "Espaces de travail Terrain et Monde", "terrain": "Terrain : sculpter en 3D", "world": "Monde : peindre toute la carte", "push": "au départ" } },
+    { "t": "h", "text": "Choisir ce qu'on peint" },
+    { "t": "p", "text": "Ici, le panneau de droite devient une liste **Peindre dans**. **Le calque que vous choisissez décide des outils que le rail gauche affiche.** Choisissez un calque de terrain et vous obtenez les outils Sculpter. Choisissez un calque de texture et vous obtenez les outils Peindre. Choisissez une nappe d'ambiance et vous obtenez les outils Ambiance. Choisissez un masque (ils sont dans une liste à part, en bas) et vous obtenez les outils Masque. Si vous arrivez avec quelque chose de non peignable sélectionné, le premier calque peignable du haut est choisi pour vous." },
+    { "t": "p", "text": "La liste est **plus courte que l'onglet Calques**. Elle ne montre que les calques qui sont vraiment une carte peinte, et les dossiers qui les contiennent (cliquez sur la flèche d'un dossier pour l'ouvrir). Vous pouvez peindre dans :" },
+    { "t": "list", "items": [
+      "**Les calques de terrain sculptés à la main**",
+      "**Les calques de texture peints**",
+      "**Les nappes d'ambiance**",
+      "**Les masques de la bibliothèque**"
+    ] },
+    { "t": "p", "text": "Et ceux-ci sont exclus :" },
+    { "t": "table", "head": ["Exclu", "Pourquoi"], "rows": [
+      ["La **carte d'altitude de base**", "C'est le sol sur lequel vous bâtissez, pas une peinture. Ajoutez un calque Sculpter au-dessus."],
+      ["La **texture de base**", "Pareil : c'est le sol."],
+      ["Les calques de terrain créés par un **calque de bruit** en direct", "Le bruit écraserait votre peinture à sa prochaine régénération. Appuyez sur **Aplanir pour précalculer** et il devient un calque ordinaire que vous pouvez peindre."],
+      ["Les calques de terrain et de texture créés par les **routes**", "Ils sont reconstruits à partir du tracé chaque fois que le tracé change."],
+      ["Les calques Objets, Son, Eau, Tracés, Éclairage et Maillage de navigation", "Ils placent des choses, ils ne peignent pas, donc il n'y a pas de carte où peindre."]
+    ] },
+    { "t": "tip", "text": "Si le calque que vous voulez manque, c'est presque toujours pour l'une de ces raisons. Créez un nouveau calque de ce type, ou aplatissez le générateur, et il apparaît." },
+    { "t": "h", "text": "Outils" },
+    { "t": "p", "text": "Tous les pinceaux et remplissages ci-dessous respectent aussi une sélection, vous pouvez donc garder un trait à l'intérieur d'une forme." },
+    { "t": "h", "text": "Terrain" },
+    { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [
+      ["{{Raise}}**Relever**, {{Lower}}**Abaisser**, {{Smooth}}**Lisser**, {{Flatten}}**Aplanir**, {{Ridge}}**Crête**, {{Erode}}**Éroder**, {{Noise}}**Bruit**, {{Stamp}}**Cloner**", "Les mêmes pinceaux qu'en 3D, appliqués à la carte. Voir le chapitre Sculpture du Terrain."],
+      ["{{HeightBrush}}**Pinceau de hauteur**", "Peint une hauteur. Le curseur **Hauteur** (avec des champs de plage noir et blanc, en mètres) règle laquelle."],
+      ["{{Bucket}}**Remplissage de hauteur**", "Remplit la sélection avec la valeur de Hauteur. Sans sélection, il remplit la zone connexe dans la **Tolérance** de l'endroit où vous cliquez."],
+      ["{{Dropper}}**Pipette**", "Cliquez sur la carte pour choisir une hauteur."]
+    ] },
+    { "t": "h", "text": "Texture" },
+    { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [
+      ["{{Brush}}**Pinceau**", "Peint le matériau du calque de texture actif."],
+      ["{{Bucket}}**Remplir**", "Remplit la sélection. Sans sélection, il remplit la zone connexe de couverture semblable. [[Maj]] + clic vide au lieu de remplir."],
+      ["{{Eraser}}**Gomme**", "Retire le matériau."],
+      ["{{Blur}}**Flou**", "Adoucit les bords des zones peintes."]
+    ] },
+    { "t": "p", "text": "Voir le chapitre Peinture de la Surface pour la Taille, l'Intensité, l'Écoulement et les pointes de pinceau." },
+    { "t": "h", "text": "Ambiance" },
+    { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [
+      ["{{Brush}}**Peindre**", "Peint là où la nappe s'entend. [[Maj]] + glisser efface."],
+      ["{{Bucket}}**Remplir**", "Rend la sélection (ou une zone connexe) audible. [[Maj]] + clic l'efface."],
+      ["{{Eraser}}**Effacer**", "Retranche de la nappe, pour que vous puissiez creuser une clairière dans une forêt de sons."]
+    ] },
+    { "t": "p", "text": "Ce sont les outils Ambiance du chapitre Son et ambiance du Monde, appliqués à toute la carte. **Le vent et l'océan viennent déjà avec le monde** lors du précalcul, vous n'avez donc pas besoin de nappe pour eux. Les nappes servent aux extras : un champ de grillons, une volée de mouettes au-dessus de la côte, le bruissement de toute une forêt. La carte est le moyen le plus rapide d'en poser." },
+    { "t": "h", "text": "Masques" },
+    { "t": "table", "head": ["Outil", "Normal", "Avec Maj"], "rows": [
+      ["{{Brush}}**Pinceau**", "Peint en rouge : les calques qui utilisent ce masque passent.", "Peint en sombre."],
+      ["{{Bucket}}**Remplir**", "Remplit en rouge, à l'intérieur de la sélection s'il y en a une.", "Remplit en sombre."],
+      ["{{Eraser}}**Gomme**", "Peint en sombre : les calques sont cachés.", "Peint en rouge."]
+    ] },
+    { "t": "p", "text": "Voir le chapitre Masques du Terrain pour ce qu'un masque fait à un calque." },
+    { "t": "h", "text": "Sélections" },
+    { "t": "p", "text": "Chaque type a les outils de sélection, et la peinture reste dans la sélection." },
+    { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [
+      ["{{Marquee}}**Rectangle de sélection**, {{Lasso}}**Lasso**", "Font une sélection."],
+      ["{{Move}}**Déplacer**, {{Rotate}}**Pivoter**, {{Scale}}**Échelle**", "Transforment ce que couvre la sélection. Pour le terrain, le sol laissé par un déplacement prend la hauteur de son bord."]
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Maj]] + clic", "Prend la hauteur sous le curseur (Pinceau de hauteur, Remplissage de hauteur, Aplanir)."],
+      ["[[Espace]] + glisser", "Déplace la carte en panoramique."],
+      ["[[Maj]] + glisser (Pivoter)", "S'aligne par pas de 15°."],
+      ["[[Échap]]", "Efface la sélection."]
+    ] },
+    { "t": "h", "text": "Quelle est la finesse de la carte ?" },
+    { "t": "p", "text": "La carte où vous peignez est une grille de **4 mètres par cellule**, jusqu'à 2048 par 2048 cellules, donc un monde vraiment immense a des cellules plus grosses. Chaque type utilise la même grille. C'est une vue du monde, pas le monde lui-même. Ce qui la remplit dépend du type :" },
+    { "t": "list", "items": [
+      "**Le terrain** est lu depuis une copie plus grossière de la hauteur, qui reste chargée. Sur un monde de 4 km, cela fait aussi 4 m par cellule. Le vrai terrain est plus fin, et ce que vous ne peignez pas garde son détail fin.",
+      "**Texture, ambiance et masques** sont reconstruits à partir de vos propres coups de pinceau, et non lus dans une image ; ils ne sont donc pas limités par le détail du terrain. Là où vous peignez ici, attendez-vous à des bords doux d'environ une cellule de large. Peindre dans la vue 3D est plus fin."
+    ] },
+    { "t": "p", "text": "Voyez-la comme un très grand pinceau doux, pour façonner et disposer le monde entier. Pour les petits détails, revenez à la vue 3D." },
+    { "t": "h", "text": "Quitter l'espace de travail" },
+    { "t": "p", "text": "Rien dans le monde 3D ne change pendant que vous peignez ici. Quand vous repassez sur Terrain, ce que vous avez peint est rangé dans les calques, une modification par calque touché, en une seule étape d'annulation. Le panneau Historique l'appelle **Peinture du monde**." },
+    { "t": "list", "items": [
+      "**Le terrain** ne reçoit que la **différence** que vous avez peinte, lissée pour que les cellules de 4 m ne laissent jamais de plis. Le détail fin que vous n'avez pas peint est laissé tel quel.",
+      "**Texture et ambiance** ne sont écrites qu'à l'endroit où vous avez réellement peint, donc un trait ici ne peut pas effacer la peinture d'une partie de la carte que vous ne regardiez pas.",
+      "**Les masques** ont leur propre historique, avec leur propre annulation, car les masques ne font partie d'aucun calque en particulier."
+    ] },
+    { "t": "tip", "text": "Les hauteurs du Monde viennent d'une version grossière du terrain. Parfait pour façonner tout le pays, pas pour les petits détails. Repassez sur Terrain pour cela." },
+    { "t": "story", "title": "Pip, du haut d'une grande hauteur", "paras": [
+      "Pip, que vous vous souvenez peut-être, en avait assez de faire les montagnes une par une. « Il doit bien y avoir un moyen plus rapide, dit Pip, de les faire toutes. » Alors Pip s'envola, et monta, et monta, jusqu'à ce que le monde entier ne soit plus qu'un seul grand rectangle gris et plat. Pip eut un petit vertige, et un grand sentiment de puissance.",
+      "Pip trempa un pinceau dans le blanc, car le blanc, Pip l'avait appris, veut dire en haut. Un coup plus tard, il y avait un continent. Pip trempa le pinceau dans le noir, et le continent se retrouva à côté d'un océan. Ça avait pris onze secondes. En bas, dans le vrai monde, rien ne bougea du tout. « Ce n'est qu'un dessin, dit Pip, ravi, tant que je ne suis pas parti. »",
+      "Mayor, l'oie, arriva à pied, et se tint dans une cellule. « Ce carré fait quatre mètres de large, observa Mayor, et je suis nettement plus petite que quatre mètres. — Oui, dit Pip. D'ici, vous n'êtes qu'une erreur d'arrondi. » Mayor fit voter une loi contre les erreurs d'arrondi. Elle ne pouvait pas être appliquée, car elle-même était une erreur d'arrondi.",
+      "Sur la carte d'Ambiance, Pip peignit une prairie en blanc et apprit, par un tout petit bruit, qu'elle contenait maintenant des grillons. Personne ne les avait invités. Ils étaient ravis. Le vent et la mer étaient apparus tout seuls, comme ils le font toujours.",
+      "Quand Pip redescendit enfin, le monde rattrapa son retard d'un seul coup, et écrivit « Peinture du monde » dans l'historique, au cas où quelqu'un poserait la question. Il y avait quatre montagnes, une de plus qu'avant et une de moins que prévu. Il y avait un salon de thé, à peu près au bon endroit, c'est-à-dire quelque part à l'intérieur d'une cellule. « Je le décalerai plus tard, dit Pip. D'abord je dois trouver où va le soleil, et ensuite je —»"
+    ] },
+    { "t": "banter", "text": "Vu d'ici, toute une chaîne de montagnes n'est qu'une petite tache, très sûre d'elle." }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "id": "layers",
+  "group": "terrain",
+  "order": 10,
+  "title": "Calques",
+  "blurb": "Rien dans A Faraway Land n'est peint directement sur le monde. Tout est empilé, calque par calque, comme des crêpes très ambitieuses.",
+  "blocks": [
+    { "t": "h", "text": "La liste des calques" },
+    { "t": "p", "text": "Le panneau de droite a un onglet **Calques**. **Terrain** et **Texture** ont chacun un **dossier racine**, repéré par sa propre icône. Il ne peut être ni renommé, ni supprimé, ni masqué, ni déplacé, et vos calques de ce type vivent à l'intérieur. Un nouveau projet commence avec un calque **Sculpter** et un calque **Carte d'altitude de base** dans Terrain." },
+    { "t": "fig", "id": "layer-stack", "caption": "Les calques se combinent du bas vers le haut. Les calques du dessus ont le dernier mot.",
+      "labels": { "alt": "Une pile de trois calques", "top": "Sommet sculpté", "topMode": "Ajouter", "mid": "Vallée fluviale", "midMode": "Abaisser uniquement", "base": "Carte d'altitude de base", "baseMode": "Remplacer", "order": "appliqué en dernier", "first": "appliqué en premier", "note": "Glissez les lignes pour les réordonner." } },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Œil", "text": "Le calque est visible. Cliquez pour le masquer." },
+      { "icon": "EyeOff", "title": "Œil barré", "text": "Le calque est masqué, comme s'il n'existait pas. Rien n'est perdu. Cliquez pour le rétablir." }
+    ] },
+    { "t": "list", "items": [
+      "**Double-cliquez sur un nom** pour le renommer. Glissez une ligne pour la réordonner.",
+      "**Cliquez sur un calque** et la barre de gauche passe au mode correspondant.",
+      "**Double-cliquez sur un calque de texture** pour ouvrir son matériau."
+    ] },
+    { "t": "h", "text": "Barre d'outils" },
+    { "t": "p", "text": "Au-dessus de la liste. Les boutons agissent sur le calque sélectionné." },
+    { "t": "icons", "items": [
+      { "icon": "ArrowUp", "title": "Monter", "text": "Fait monter le calque d'une place, pour qu'il ait le dernier mot sur davantage de la pile." },
+      { "icon": "ArrowDown", "title": "Descendre", "text": "Fait descendre le calque d'une place." },
+      { "icon": "Folder", "title": "Nouveau sous-groupe", "text": "Ajoute un dossier à côté du calque sélectionné, du même type de calque. Glissez-y des calques pour tout ranger." },
+      { "icon": "Duplicate", "title": "Dupliquer", "text": "Crée une copie du calque ou du dossier sélectionné." },
+      { "icon": "More", "title": "Plus", "text": "Outils avancés pour le calque de terrain sélectionné. Terrain uniquement. Voir **Le menu ⋯** plus bas." },
+      { "icon": "Plus", "title": "Nouveau calque", "text": "Ajoute un calque du type avec lequel vous travaillez." }
+    ] },
+    { "t": "p", "text": "À gauche de la barre d'outils se trouve le **mode de mélange** (calques de terrain uniquement, voir plus bas). Dessous, tout calque ou dossier qui n'est pas une racine reçoit un curseur **Opacité**." },
+    { "t": "h", "text": "Modes de mélange" },
+    { "t": "p", "text": "Un calque de terrain décide comment ses hauteurs rejoignent ce qui se trouve dessous. Ici, le sol du dessous est une grande bosse. Il rencontre un calque qui contient une **colline**, et un calque qui contient une **fosse**. Le calque est peint seulement au milieu, et s'estompe au bord de la zone peinte." },
+    { "t": "fig", "id": "blend-modes", "caption": "Gris : le sol du dessous. Pointillés : la surface propre du calque. Couleur d'accent : le résultat.",
+      "labels": { "alt": "Chaque mode de mélange, appliqué par un calque de colline et par un calque de fosse", "hillTitle": "Un calque qui contient une colline", "pitTitle": "Un calque qui contient une fosse", "layer": "Le calque", "add": "Ajouter", "replace": "Remplacer", "raise": "Relever uniquement", "lower": "Abaisser uniquement", "key": "L'opacité ramène le résultat vers le sol gris. Seule la zone peinte est affectée." } },
+    { "t": "table", "head": ["Mode", "Ce qu'il fait", "Une colline", "Une fosse"], "rows": [
+      ["**Ajouter**", "Ajoute les changements de hauteur de ce calque au sol du dessous. Un changement négatif retire de la hauteur.", "Construit", "Creuse"],
+      ["**Remplacer**", "Là où ce calque a quelque chose de dessiné, le sol devient la propre surface de ce calque. Ce qui était dessous est remplacé, pas ajouté.", "Devient la colline", "Devient la fosse"],
+      ["**Relever uniquement**", "Ne fait que soulever le sol, et seulement là où le calque est plus haut que ce qui est dessous. Il ne coupe jamais.", "Construit là où c'est plus haut", "Ignoré"],
+      ["**Abaisser uniquement**", "Ne fait que couper le sol, et seulement là où le calque est plus bas que ce qui est dessous. Il ne soulève jamais.", "Ignoré", "Creuse là où c'est plus bas"]
+    ] },
+    { "t": "h", "text": "Opacité" },
+    { "t": "p", "text": "L'opacité va de 0 % (le calque ne fait rien) à 100 % (le calque fait tout ce qu'il annonce). Ce que « moins » veut dire dépend du type de calque. Les types qui ne sont pas listés ici ont leur curseur grisé, car il ne changerait rien." },
+    { "t": "icons", "items": [
+      { "icon": "Geometry", "title": "Calques de terrain", "text": "Règlent la part de changement de hauteur qui s'applique. À 50 %, **Ajouter** construit la moitié de la colline. **Remplacer** ne va qu'à mi-chemin entre l'ancien sol et la hauteur du calque." },
+      { "icon": "Paint", "title": "Calques de texture", "text": "Règlent la force avec laquelle le matériau apparaît sur les textures dessous. À 50 %, le sol est un mélange de ce matériau et de ce qui était là avant." },
+      { "icon": "AreaEmit", "title": "Calques d'ambiance", "text": "Règlent le poids de la zone peinte, c'est donc ainsi que vous atténuez ou coupez le son d'un fond sonore. 0 % correspond au silence." },
+      { "icon": "Folder", "title": "Dossiers (Terrain et Texture)", "text": "Règlent d'un coup tout ce qu'ils contiennent. Voir **Dossiers** plus bas." }
+    ] },
+    { "t": "h", "text": "Dossiers" },
+    { "t": "p", "text": "Un dossier peut regrouper des calques et avoir sa propre opacité et son propre masque. Son réglage **Composition** compte :" },
+    { "t": "list", "items": [
+      "**Traverser** : les calques à l'intérieur se mélangent un par un avec ce qui est dessous. Le dossier ne fait que régler leur opacité.",
+      "**Isoler** : les calques se combinent d'abord entre eux, et le résultat se mélange par l'opacité et les masques du dossier."
+    ] },
+    { "t": "tip", "text": "**Imaginez-le ainsi.** **Traverser** est un tiroir : il range vos calques, mais chaque calque agit toujours seul sur le monde. **Isoler** est une photocopieuse : le dossier écrase d'abord ses calques en une seule image achevée, et ce n'est qu'ensuite qu'il pose cette image sur le monde." },
+    { "t": "p", "text": "La différence se voit avec deux calques **Remplacer** dans un dossier à 50 %. En traversant, chaque calque va à mi-chemin de son côté, si bien que le calque du bas se voit encore à travers celui du dessus. Isolés, les deux sont écrasés en une seule image (le calque du dessus l'emporte), puis cette image va à mi-chemin, une seule fois. Isoler est aussi ce qu'il faut pour estomper ou masquer tout un groupe comme s'il s'agissait d'un seul calque." },
+    { "t": "tip", "text": "Un dossier avec un masque isole toujours. Le panneau des propriétés l'indique." },
+    { "t": "h", "text": "Le menu ⋯" },
+    { "t": "p", "text": "Le bouton **⋯** n'existe que pour les calques **Terrain**. Les trois premières options modifient le calque sélectionné, elles sont donc grisées tant qu'aucun calque de contenu (pas un dossier) n'est sélectionné. Les trois dernières créent quelque chose de nouveau." },
+    { "t": "table", "head": ["Option", "Ce qu'elle fait"], "rows": [
+      ["**Lisser…**", "Adoucit tout le calque sélectionné. Choisissez jusqu'où le lissage s'étend et quelle part vous en voulez."],
+      ["**Relever / Abaisser…**", "Déplace le calque sélectionné vers le haut ou vers le bas d'un nombre de mètres, mais seulement là où il a quelque chose de dessiné."],
+      ["**Effacer**", "Vide le calque sélectionné. Vous pouvez l'annuler."],
+      ["**Précalcul de l'érosion…**", "Fait vieillir le terrain par une pluie et un éboulement de roche simulés, et place le résultat dans un nouveau calque."],
+      ["**Calque de bruit**", "Ajoute un nouveau calque de terrain fait de bruit généré, que vous pouvez continuer à ajuster."],
+      ["**Précalcul du rivage…**", "Façonne la plage et les hauts-fonds là où la terre rencontre la mer ou un lac, dans un nouveau calque."]
+    ] },
+    { "t": "p", "text": "Les détails se trouvent dans les chapitres Bruit du terrain, Décalage, lissage et précalculs." },
+    { "t": "h", "text": "Annuler, calque par calque" },
+    { "t": "p", "text": "Chaque calque garde son propre historique de modifications. Tant qu'un calque est sélectionné, [[Ctrl]] [[Z]] annule la dernière modification de ce calque avant de toucher à quoi que ce soit d'autre." },
+    { "t": "banter", "text": "Un calque, c'est une promesse : on peut toujours décoller la dernière couche. Promettez-le souvent, c'est gratuit." }
+  ]
+}

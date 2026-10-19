@@ -1,0 +1,147 @@
+{
+  "id": "bake",
+  "group": "output",
+  "order": 10,
+  "title": "Bake-bake",
+  "blurb": "Bake adalah editor yang menghitung hitungan panjang supaya pemain Anda tidak perlu. Sebagian Anda tekan sendiri. Sebagian ditekan Kompilasi untuk Anda.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Ada dua jenis bake. Beberapa mengubah dunia Anda dengan cara yang **tidak akan diulang oleh Kompilasi**, jadi Anda menjalankannya sendiri, dan itu penting. Sisanya **dijalankan Kompilasi untuk Anda** saat sudah tidak mutakhir, jadi Anda hanya menekannya untuk menyetelnya atau untuk melihat hasilnya lebih dulu."
+    },
+    {
+      "t": "warn",
+      "text": "**Tidak ada item menu Bake**. Setiap bake adalah tombol di tempatnya sendiri."
+    },
+    {
+      "t": "h",
+      "text": "Bake yang Anda jalankan sendiri"
+    },
+    {
+      "t": "p",
+      "text": "**Kompilasi tidak menjalankan ini.** Jika Anda melewatkan satu, dunia tanpa bake itu begitu saja, jadi jangan lupakan."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Bake",
+        "Lokasi",
+        "Apa yang dilakukannya",
+        "Kapan Anda membutuhkannya"
+      ],
+      "rows": [
+        [
+          "**Erosi**",
+          "Menu ⋯ lapisan Medan",
+          "Memahat lembah seperti yang dilakukan air, memakai stream power. Ini membuat lapisan medan baru.",
+          "Untuk membuat gunung tampak tua. Jalankan lagi untuk mengubahnya."
+        ],
+        [
+          "**Pantai**",
+          "Menu ⋯ lapisan Medan",
+          "Membentuk tanah tempat daratan bertemu air. Ini membuat lapisan medan baru.",
+          "Setelah menaruh danau atau laut, atau setiap kali garis pantai berpindah."
+        ],
+        [
+          "**Insolasi**",
+          "Generator masker",
+          "Menghitung berapa banyak matahari yang didapat setiap titik dalam setahun.",
+          "Setiap kali sebuah masker memakai langkah Insolasi. **Bake ulang** setelah Anda membentuk ulang daratan."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bake yang dijalankan Kompilasi untuk Anda"
+    },
+    {
+      "t": "p",
+      "text": "**Kompilasi Daratan** menjalankan ulang ini saat sudah tidak mutakhir, dengan urutan yang benar. Tekan salah satunya sendiri untuk mengubah pengaturannya, atau untuk melihat apa yang dibuatnya."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Bake",
+        "Lokasi",
+        "Apa yang dilakukannya",
+        "Apa yang dilakukan Kompilasi",
+        "Tekan sendiri untuk…"
+      ],
+      "rows": [
+        [
+          "**Selesaikan Air**",
+          "Lapisan Air",
+          "Menurunkan danau, sungai dan air terjun dari niat Anda.",
+          "Menyelesaikan ulang pada resolusi solusi terakhir Anda.",
+          "Melihat dan menyetel air, atau menaikkan resolusinya."
+        ],
+        [
+          "**Pencahayaan**",
+          "Lapisan Pencahayaan",
+          "Probe dan oklusi ambien untuk cahaya yang memantul.",
+          "Memakai ulang bake yang masih segar dan membuat ulang yang sudah usang, pada kualitas yang diatur di panel.",
+          "Melihat tampilan hasil bake, atau memilih kualitas."
+        ],
+        [
+          "**Navmesh**",
+          "Lapisan Navmesh",
+          "Membangun peta yang bisa dilalui.",
+          "Mem-bake ulang jika dunia punya pengaturan navmesh atau bake sebelumnya.",
+          "Memeriksa lapisan overlay setelah melukis tanah yang bisa dilalui atau diblokir."
+        ],
+        [
+          "**Akustik**",
+          "Dengarkan & akustik",
+          "Efek medan dan objek terhadap suara.",
+          "Mem-bake ulang jika dunia punya lapisan suara atau ambience.",
+          "Mendengar gema dan peredaman saat Anda mendengarkan."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Kompilasi juga menurunkan ulang beberapa hal yang tidak punya tombol sama sekali: angin, suara air yang mengalir, dan bayangan matahari di tanah. Tidak ada yang perlu Anda lakukan di sana."
+    },
+    {
+      "t": "h",
+      "text": "Bake mana yang memberi makan masker"
+    },
+    {
+      "t": "p",
+      "text": "Sebuah masker membaca dunia lewat langkah-langkahnya (lihat bab Masker). Sangat sedikit yang bergantung pada bake:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Insolasi** adalah satu-satunya langkah masker yang **butuh bake sendiri**. Sebelum Anda menekan **Bake**-nya, tidak ada matahari sungguhan untuk dibaca. Tekan **Bake ulang** setiap kali Anda membentuk ulang daratan.",
+        "**Ketinggian, Lereng, Aspek, Kelengkungan dan Paparan angin** membaca tanah secara langsung, seperti keadaannya sekarang. Tidak perlu bake. Mereka mengikuti daratan secara langsung, termasuk daratan yang sudah dibentuk ulang oleh **Erosi**, **Pantai**, atau saluran yang dipahat **Selesaikan Air**.",
+        "**Garis pantai dan Di bawah air** diukur terhadap **permukaan laut** di Properti Proyek. Itu juga bukan bake.",
+        "**Pencahayaan, Navmesh, Akustik dan permukaan air Selesaikan Air** tidak dibaca oleh masker mana pun."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bake yang sudah usang"
+    },
+    {
+      "t": "p",
+      "text": "Sebagian besar bake mengingat bagaimana dunia terlihat saat ia dijalankan. Ubah daratannya dan barisnya akan memberi tahu bahwa bake itu **usang**. Kompilasi menjalankan ulang yang usang di tabel kedua untuk Anda. Ia **tidak** menjalankan ulang **Erosi**, **Pantai** atau **Insolasi**, jadi jika Anda membentuk ulang daratan di bawah salah satunya, jalankan sendiri. Kompilasi Daratan memberi peringatan tentang bake yang gagal atau baru selesai sebagian."
+    },
+    {
+      "t": "h",
+      "text": "Ketinggian dan perataan akhir"
+    },
+    {
+      "t": "p",
+      "text": "Saat Anda mengompilasi, semua lapisan Anda diratakan menjadi ubin ketinggian akhir. Medan dibatasi pada rentang elevasi proyek Anda."
+    },
+    {
+      "t": "tip",
+      "text": "Kerjakan bake yang murah sambil Anda bekerja (Pencahayaan Draf hanya beberapa detik) dan simpan yang mahal untuk Kompilasi. Jika Anda membiarkan kualitas pencahayaan di Ultra, Kompilasi akan memakan lima menit penuh untuk memenuhinya."
+    },
+    {
+      "t": "banter",
+      "text": "Bake hanyalah hitungan yang sangat sabar. Kompilasi mengerjakan sebagian besarnya untuk Anda, dan tiga lainnya merajuk sampai Anda menekan tombolnya."
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "id": "obj-placing",
+  "group": "surface",
+  "order": 43,
+  "title": "Đặt và di chuyển đối tượng",
+  "blurb": "Đặt từng cái một, rải chúng theo hàng nghìn, rồi chỉnh chúng vào đúng vị trí.",
+  "blocks": [
+    {"t": "p", "text": "Các bản sao được đặt thuộc về lớp đang hoạt động trong nhóm **Đối tượng**, nên hãy chọn một lớp Đối tượng trước. Mọi thứ bên dưới đều dùng đối tượng bạn đã chọn trong thư viện (xem chương Đối tượng)."},
+    { "t": "table", "head": ["Công cụ", "Tác dụng"], "rows": [
+      ["{{Place}}**Đơn**", "Nhấn để đặt một cái. Tùy chọn: **Tỷ lệ**, **Biến thiên tỷ lệ**, **Nhiễu nghiêng**, và **Căn chỉnh** theo thế giới hoặc theo pháp tuyến bề mặt (mặc định)."],
+      ["{{Scatter}}**Rải**", "Kéo để rải trong cọ. **Vẽ** là **Tô** (tiếp tục thêm khi bạn giữ yên) hoặc **Rắc** (một lần chấm cho mỗi lần di chuyển). **Mật độ** đặt độ dày đặc, và **Khoảng cách** ghi đè nó, tính bằng centimet (0 là tự động). **Tránh: Đã có** lấp các khoảng trống thay vì chồng lên nhau, và **Chỉ nét** cho phép hai loài xen kẽ nhau. **Biến thiên tỷ lệ**, **Biến thiên xoay** và **Tỷ lệ nhóm** thêm sự đa dạng."],
+      ["{{Line}}**Đường**", "Kéo một đoạn thẳng. Các đối tượng được xếp dọc theo nó với **Khoảng cách** (tính bằng mét) và một chút **Nhiễu ngẫu nhiên**, và **Căn chỉnh** theo lối đi hoặc theo thế giới."],
+      ["{{Path}}**Lối đi**", "Nhấn các điểm; nhấp đúp hoặc nhấn [[Enter]] để kết thúc, [[Esc]] để hủy. Các tùy chọn giống như Đường."],
+      ["{{Ruler}}**Điểm đánh dấu tỷ lệ**", "Để lại một mốc kích thước (Hộp, Người hoặc Cây, với chiều cao bạn có thể đặt) để bạn đánh giá tỷ lệ. Nhãn có thể là Tắt, Nội tuyến hoặc Lơ lửng. Điểm đánh dấu không phải là đối tượng đã đặt. **Xóa điểm đánh dấu** sẽ gỡ chúng."],
+      ["{{Eraser}}**Xóa**", "Kéo để xóa mọi đối tượng dưới cọ."]
+    ] },
+    {"t": "p", "text": "Rải, Đường và Lối đi dùng một **bảng mẫu**, thuộc về lớp Đối tượng đang hoạt động. Nhấn các ô để thêm đối tượng hoặc nhóm, và mỗi mục có một thanh trượt trọng số để bạn chọn tần suất nó xuất hiện. Một bảng mẫu trống sẽ dùng đối tượng bạn đã chọn. **Tỷ lệ** nhân toàn bộ bảng mẫu."},
+    { "t": "h", "text": "Di chuyển mọi thứ" },
+    { "t": "list", "items": [
+      "{{Select}}**Chọn đối tượng** và {{Marquee}}**Khung chọn** để chọn đối tượng. [[Shift]] thêm vào, [[Ctrl]] bớt đi.",
+      "{{Move}}**Di chuyển**, {{Rotate}}**Xoay** và {{Scale}}**Tỷ lệ** cho bạn một gizmo với các tay nắm. Tỷ lệ có thể theo từng trục một. Một bảng biến đổi cho phép bạn gõ các giá trị chính xác.",
+      "**Di chuyển** có thể khóa vào một trục, và hoạt động trong không gian **Thế giới** hoặc **Cục bộ**.",
+      "Với Xoay và Tỷ lệ, [[Shift]] + nhấn mặt đất để đặt con trỏ trục xoay (hổ phách) tại nơi bạn muốn xoay hoặc phóng to từ đó.",
+      "**Bắt dính** mặc định là Tắt. Chọn **Lưới** trong tùy chọn Di chuyển để đặt **Kích thước lưới** và **Lệch lưới**, và giữ [[Ctrl]] để bỏ qua lưới cho một lần kéo. Xoay có **Bắt dính theo góc** và **Bước góc**.",
+      "{{Link}}**Liên kết / Hủy liên kết** gộp nhiều đối tượng đã chọn (cả đèn và âm thanh) thành một đối tượng ghép. Chọn một đối tượng đã liên kết và nhấn lại để hủy liên kết."
+    ] },
+    {"t": "banter", "text": "Cảnh báo: rải 40.000 bông cúc dại thì dễ. Làm cho chúng trông có chủ ý mới là nghệ thuật."}
+  ]
+}

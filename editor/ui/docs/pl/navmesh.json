@@ -1,0 +1,132 @@
+{
+  "id": "navmesh",
+  "group": "world",
+  "order": 40,
+  "title": "Siatka nawigacyjna",
+  "blurb": "Gdzie człowiek naprawdę może chodzić? Siatka nawigacyjna wie, a ty możesz się z nią kłócić.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**Siatka nawigacyjna** to mapa gruntu, po którym mogą chodzić postacie. Powstaje z terenu, twoich dróg i obiektów, a potem poprawiasz ją ręcznie trzema narzędziami malowania."
+    },
+    {
+      "t": "warn",
+      "text": "A Faraway Land **nie ma systemu awatarów ani postaci**. Nic tu nie chodzi samo. Siatka nawigacyjna to mapa dla postaci, którą **ty** przyniesiesz albo zbudujesz: odpowiada na pytanie „czy mogę tu stanąć i jak ślisko jest?”, a twoja postać decyduje, co z tym zrobić. Jeśli tworzysz świat tylko do oglądania, możesz pominąć ten rozdział."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Narzędzie",
+        "Co robi"
+      ],
+      "rows": [
+        [
+          "{{Walk}}**Malowanie przechodniości**",
+          "Wymusza, by obszar był przechodni."
+        ],
+        [
+          "{{Block}}**Malowanie blokowe**",
+          "Wymusza, by obszar był zamknięty, jak linia płotu, którego nie zamodelowałeś."
+        ],
+        [
+          "{{Footprint}}**Malowanie zapadania**",
+          "Oznacza grunt jako zapadający się, na przykład błoto lub śnieg. Ustaw **Głębokość zapadania**."
+        ],
+        [
+          "{{Pin}}**Punkt startu**",
+          "Stawia punkty startu. Przełącza etykiety na widoczne lub ukryte."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Narzędzia malowania dzielą Rozmiar, Siłę i Pędzel. Przytrzymaj [[Shift]], aby zrobić odwrotność."
+    },
+    {
+      "t": "h",
+      "text": "Obiekty chodzą same"
+    },
+    {
+      "t": "p",
+      "text": "Nie malujesz wokół obiektów. Każdy obiekt niesie własny kształt kolizji, a silnik fizyki odpowiada za niego: postać zatrzymuje się przy ścianie, wchodzi na łagodny bok skały i stoi na dachu. Siatka nawigacyjna obejmuje **grunt**, a obiekty zostawia fizyce. Jak je kształtować, opisuje rozdział **Kolizja i fizyka**."
+    },
+    {
+      "t": "h",
+      "text": "Zapiecz ją"
+    },
+    {
+      "t": "p",
+      "text": "We właściwościach warstwy Siatka nawigacyjna przycisk **Zapiecz siatkę nawigacyjną** buduje siatkę. Zwykle nie musisz go wciskać: **Kompiluj teren** zapiecze ją za ciebie, jeśli świat ma jakiekolwiek dane siatki nawigacyjnej. Wciśnij go sam, aby obejrzeć nakładki pokazujące, co siatka postanowiła. Jeśli potem zmienisz teren, wiersz pokaże, że zapiekanie jest nieaktualne."
+    },
+    {
+      "t": "tip",
+      "text": "Drogi i mosty są przechodnie na swojej powierzchni, a nie na gruncie pod nimi. Jeśli ktoś wydaje się iść pod drogą, zapiecz ponownie po poprawieniu drogi."
+    },
+    {
+      "t": "h",
+      "text": "Pytanie siatki nawigacyjnej (dla zaawansowanych)"
+    },
+    {
+      "t": "p",
+      "text": "Ta część jest dla osób piszących własny kontroler postaci. Świat odpowiada na pytania o punkt przez swój komponent **land-terrain**, gdy już się wczyta. Najważniejsze jest `getGroundAt`: podajesz, gdzie jesteś, i opcjonalnie wysokość stóp."
+    },
+    {
+      "t": "code",
+      "text": "const land = document.querySelector('[land-terrain]');\nconst api = land.components['land-terrain'].api;\n\n// Gdzie stoję? fromY to moje stopy, więc most nad moją głową jest ignorowany.\nconst g = api.getGroundAt(x, z, { fromY: feetY });\nif (g) {\n  feetY = g.y;                        // wysokość gruntu tutaj\n  if (g.zone === 3) { /* ZABLOKOWANE: odmów kroku */ }\n  const speed = walkSpeed * g.traction;   // 0 do 1: jak dobrze buty trzymają\n}\n\n// Zagubiony albo upuszczony w złym miejscu? Znajdź najbliższe miejsce, na którym można stanąć.\nconst safe = api.nearestSafePoint(x, z, { maxRadiusM: 30 });   // { x, y, z } albo null\n\n// Gdzie ten świat chce, żebym zaczął?\nconst start = api.getSpawnPoint();    // albo getSpawnPoint('id')"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Dostajesz",
+        "Znaczenie"
+      ],
+      "rows": [
+        [
+          "`y`, `normal`",
+          "Wysokość i kierunek, w którym grunt jest zwrócony."
+        ],
+        [
+          "`zone`",
+          "`0` chodzenie, `1` brodzenie, `2` pływanie, `3` zablokowane, `4` głębokie zapadanie."
+        ],
+        [
+          "`traction`",
+          "Jak dobrze stopy trzymają, od 0 do 1. Błoto i lód są niskie."
+        ],
+        [
+          "`slide`, `slideKind`",
+          "Czy i w którą stronę grunt pcha cię w dół: `none`, `slide`, `tumble` albo `fall`."
+        ],
+        [
+          "`sinkM`",
+          "Jak głęboko grzęźniesz, w metrach."
+        ],
+        [
+          "`animTag`",
+          "Rodzaj gruntu, do wyboru odgłosu kroku albo animacji."
+        ],
+        [
+          "`surfaceId`",
+          "`'terrain'` albo obiekt lub droga, na której stoisz."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Jest też `getNavmeshAt(x, z)`, które odczytuje tylko grunt, oraz `resolveBody(x, z, { radius, fromY, height })`, które wypycha ciało z obiektów wokół i zwraca, gdzie stanąć. Każda z tych funkcji zwraca `null`, gdy nie ma nic do powiedzenia, więc sprawdź wynik przed użyciem. Jeśli świat nigdy nie został zapieczony, odpowiedzi są wyliczane na żywo."
+    },
+    {
+      "t": "story",
+      "title": "Oda do siatki nawigacyjnej",
+      "paras": [
+        "O siatko cicha, mapo dróg,\nty wiesz, gdzie łąka, a gdzie zdradliwy próg.\nKlif rzekł: „Dziękuję, nie”, i zamknął bramy,\na błoto? Wolno. Tak. To też znamy.",
+        "Malujesz płot, którego nie ma wcale,\ni bagno dla pozoru — wiesz to doskonale.\nNikt cię nie chwali, nie zna twojej męki,\naż ktoś w bagno wpadnie — wtedy: „Och, dzięki!”",
+        "Więc zdrowie tobie, cichy i niewidoczny,\npod butem każdego bohatera, stale czujny.\nLiczysz sumy, by nie tkwić w korzeniu,\nchoć nikt nie wie, i pracujesz w cieniu."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Siatka nawigacyjna pomnika nigdy nie dostanie. Dostaje coś lepszego: nikt jej nawet nie zauważa, i o to właśnie chodzi."
+    }
+  ]
+}

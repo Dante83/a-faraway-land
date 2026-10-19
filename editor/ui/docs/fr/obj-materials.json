@@ -1,0 +1,31 @@
+{
+  "id": "obj-materials",
+  "group": "surface",
+  "order": 41,
+  "title": "Matériaux d'objets",
+  "blurb": "Corrigez l'apparence d'un modèle sans quitter l'éditeur : donnez-lui les bonnes cartes, un matériau à la fois.",
+  "blocks": [
+    {"t": "p", "text": "Il arrive qu'un modèle arrive avec un aspect incorrect. Gris là où il devrait être vert. Noir là où il devrait être autre chose. Une feuille qui est un rectangle plein. L'onglet **Matériaux** est l'atelier de réparation : vous ouvrez la fenêtre **Configurer l'import** d'un objet, appuyez sur **Matériaux**, et donnez à chaque partie du modèle les fichiers image qu'elle doit porter."},
+    {"t": "h", "text": "Emplacements, pas faces"},
+    {"t": "p", "text": "La personne qui a fait le modèle a déjà réparti ses faces en groupes, un groupe par matériau : les murs, le toit, le verre. Ces groupes s'appellent des **emplacements**, et l'onglet vous donne **une carte par emplacement**. Vous ne peignez jamais des faces individuelles. Reclasser les faces reviendrait à reconstruire le modèle, et c'est le travail d'un logiciel de modélisation."},
+    {"t": "fig", "id": "material-slots", "caption": "Le toit et les murs sont deux emplacements, donc ils ont deux cartes. Chaque carte possède les mêmes quatre emplacements de cartes.", "labels": {"alt": "Une petite hutte dont le toit et les murs sont des emplacements de matériau séparés, chacun avec sa propre carte de cartes", "model": "le modèle", "slot1": "Toit", "slot2": "Murs", "albedo": "Albédo", "normal": "Normale", "surface": "Surface", "emissive": "Lueur", "faces": "Faces : Auto"}},
+    {"t": "p", "text": "Chaque carte affiche le nom du matériau, le nombre de triangles qui le portent et les parties du modèle auxquelles il appartient. L'aperçu à gauche reste en place pendant que vous travaillez, si bien que vous voyez le modèle changer à mesure que vous choisissez des fichiers. Si le modèle est arrivé avec certaines cartes, elles apparaissent déjà dans les emplacements, marquées **du fichier importé**."},
+    {"t": "h", "text": "Les quatre cartes"},
+    { "t": "table", "head": ["Carte", "Ce que c'est"], "rows": [
+      ["**Albédo**", "La couleur de base, sans éclairage peint. Si elle possède de la transparence, les parties transparentes deviennent la forme (feuilles, brins d'herbe) : c'est ainsi que fonctionnent les découpes. Lu en sRGB."],
+      ["**Normale**", "Fausses bosses. Elle fait capter la lumière à une face plane comme si elle était sculptée. Une fois une carte de normales en place, un bouton **GL +Y / DX −Y** apparaît. Si les bosses paraissent enfoncées là où elles devraient ressortir, inversez-le (les cartes faites pour des moteurs DirectX ont besoin de −Y)."],
+      ["**Surface**", "Une image, trois rôles : **R** est l'occlusion ambiante (l'ombre des creux), **G** est la rugosité (du brillant au mat) et **B** est la métallicité. De petites pastilles sous la carte indiquent quels canaux en tirer. L'éditeur lit l'image et les règle pour vous : une image grise unie est traitée comme la seule rugosité, une image colorée comme les trois. Cliquez sur une pastille pour la remplacer."],
+      ["**Émissif**", "Ce qui brille de lui-même : fenêtres éclairées, braises, champignons magiques."]
+    ] },
+    {"t": "p", "text": "Cliquez sur un emplacement pour choisir un fichier (**PNG, JPG, WebP, BMP ou GIF**; le `.tga` ne peut pas être lu). Cliquez à nouveau pour le remplacer, et appuyez sur le ✕ pour retirer une carte. Les cartes apparaissent aussitôt : il n'y a rien à appliquer."},
+    {"t": "p", "text": "Si la carte Surface ne fournit pas un canal, un curseur plat le remplace : **Rugosité** et **Métallicité**, de 0 à 1. Si elle en fournit un, le curseur se cache lui-même, car le curseur ne ferait que multiplier la carte que vous venez de choisir, et la rendrait plus sombre. Personne ne veut cela, donc l'éditeur vous épargne ce mystère."},
+    {"t": "tip", "text": "Les fichiers FBX n'ont aucun emplacement de rugosité, si bien qu'une carte de rugosité ne peut arriver ici qu'à la main. Si l'onglet Options d'import indique que certaines textures n'ont pas été trouvées, c'est ici qu'il faut les rendre."},
+    {"t": "h", "text": "Faces : avant, arrière, les deux"},
+    {"t": "p", "text": "Normalement, seule l'extérieur d'une face est dessiné, ce qui est juste pour une hutte pleine et faux pour une feuille, qui est une carte plane visible des deux côtés. Chaque carte possède un réglage **Faces** : **Auto** (l'éditeur décide d'après la texture), **Face avant seulement** ou **Les deux**. Si la moitié de votre herbe disparaît selon l'endroit où vous vous tenez, réglez-le sur **Les deux**."},
+    {"t": "h", "text": "Niveaux de détail"},
+    {"t": "p", "text": "Si vous avez attaché des modèles allégés dans Configurer l'import (voir le chapitre Objets), une rangée de boutons **LOD0, LOD1…** apparaît en haut de l'onglet. Chaque niveau est son propre maillage avec ses propres matériaux, et une carte-impostor a une image complètement différente du modèle réel. Un niveau que vous n'avez pas touché est marqué **hérité** : il emprunte les cartes du niveau inférieur, car LOD0 et LOD1 sont normalement la même plante. Le premier changement que vous faites donne à ce niveau sa propre copie."},
+    {"t": "h", "text": "Où c'est enregistré"},
+    {"t": "p", "text": "Les cartes que vous affectez sont conservées sous forme de fichiers image ordinaires à l'intérieur de votre projet, à côté de l'objet, et sont posées sur le modèle à chaque chargement. Elles ne sont pas intégrées au fichier du modèle, donc le fichier d'origine du modèle reste intact."},
+    {"t": "banter", "text": "Un modèle noir n'est pas une humeur sombre. C'est une texture qui n'est jamais arrivée. Allez la retrouver."}
+  ]
+}

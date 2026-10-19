@@ -5,6 +5,7 @@
 
 import React from "react";
 import { I } from "../icons.jsx";
+import { t as UT } from "../i18n.js";   // figures that draw the editor itself use the editor's own translations
 
 const W = 480;
 
@@ -15,8 +16,67 @@ function Fig({ h = 240, children, title }) {
     </svg>
   );
 }
-const T = ({ x, y, children, anchor = "start", cls = "fg-t" }) =>
-  <text x={x} y={y} textAnchor={anchor} className={cls}>{children}</text>;
+/* Text that fits. Every word in a figure comes from a translation, and a translation is rarely as
+   short as the English the box was drawn around, so T measures its text (canvas, same font) and
+   wraps it onto lines within `w` (default: what is left of the figure on that side of the anchor),
+   shrinking a single word that is still too wide. `wrapText` / `cardH` are shared with the figures
+   that size boxes around their text. */
+const _cv = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
+function measure(s, px = 11, weight = 400) {
+  if (!_cv) return s.length * px * 0.55;
+  _cv.font = `${weight} ${px}px Geist, system-ui, sans-serif`;
+  return _cv.measureText(s).width;
+}
+function wrapText(s, w, px = 11, weight = 400) {
+  if (!/\s/.test(s) && Array.from(s).length <= 16) return [s];   // a short unbroken label is one word: shrink it, never split it
+  const words = /\s/.test(s) ? s.split(/\s+/) : Array.from(s);   // no spaces (Chinese, Japanese): break anywhere
+  const glue = /\s/.test(s) ? " " : "";
+  const lines = []; let cur = "";
+  for (const word of words) {
+    const t = cur ? cur + glue + word : word;
+    if (cur && measure(t, px, weight) > w) { lines.push(cur); cur = word; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+const styleOf = (cls) => ({ px: cls.includes("fg-big") ? 22 : 11, weight: cls.includes("fg-b") ? 500 : 400 });
+const LH = 13;
+const T = ({ x, y, children, anchor = "start", cls = "fg-t", w, lines: pre, size, nowrap }) => {
+  if (typeof children !== "string" || !children) return <text x={x} y={y} textAnchor={anchor} className={cls}>{children}</text>;
+  const { px: px0, weight } = styleOf(cls);
+  const px = size || px0;
+  const room = anchor === "start" ? W - 2 - x : anchor === "end" ? x - 2 : 2 * Math.min(x - 2, W - 2 - x);
+  const max = Math.max(24, Math.min(w ?? Infinity, room));
+  const lines = pre || (nowrap ? [children] : wrapText(children, max, px, weight));
+  const widest = Math.max(...lines.map((l) => measure(l, px, weight)));
+  const scale = widest > max ? max / widest : 1;
+  return (
+    <text x={x} y={y} textAnchor={anchor} className={cls} style={scale < 1 || size ? { fontSize: px * scale } : undefined}>
+      {lines.map((l, i) => <tspan key={i} x={x} dy={i ? LH : 0}>{l}</tspan>)}
+    </text>
+  );
+};
+/* A card whose height follows its text: items = [{ text, cls }], stacked and centred. */
+const CARD_PAD = 10, ITEM_GAP = 3;
+function cardLines(items, w) {
+  return items.map((it) => { const { px, weight } = styleOf(it.cls); return { ...it, lines: wrapText(it.text, w - 12, px, weight) }; });
+}
+function cardH(items, w) {
+  return 2 * CARD_PAD + cardLines(items, w).reduce((h, it, i) => h + it.lines.length * LH + (i ? ITEM_GAP : 0), 0) - 3;
+}
+function Card({ x, y, w, h, hot, items, left }) {
+  let ty = y + CARD_PAD + 8;
+  return (
+    <g>
+      <rect x={x} y={y} width={w} height={h} rx="5" className={hot ? "fg-box fg-hot" : "fg-box"} />
+      {cardLines(items, w).map((it, i) => {
+        if (i) ty += ITEM_GAP;
+        const top = ty; ty += it.lines.length * LH;
+        return <T key={i} x={left ? x + 8 : x + w / 2} y={top} anchor={left ? "start" : "middle"} cls={it.cls} w={w - 12} lines={it.lines}>{it.text}</T>;
+      })}
+    </g>
+  );
+}
 const L = (labels, k) => (labels && labels[k] != null) ? labels[k] : `⟦${k}⟧`;
 
 /* ---- the whole window, labelled ---- */
@@ -31,7 +91,7 @@ function PanelsMap({ labels }) {
       <T x="50" y="46" anchor="middle" cls="fg-t fg-b">{L(labels, "rail")}</T>
       {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <rect key={i} x={12 + (i % 4) * 20} y={60 + Math.floor(i / 4) * 20} width="16" height="16" rx="2" className="fg-chip" />)}
       <rect x="12" y="110" width="76" height="6" rx="3" className="fg-chip" /><rect x="12" y="124" width="60" height="6" rx="3" className="fg-chip" />
-      <T x="50" y="150" anchor="middle">{L(labels, "options")}</T>
+      <T x="50" y="150" anchor="middle" w={84}>{L(labels, "options")}</T>
       <rect x="96" y="26" width="236" height="214" className="fg-view" />
       <path d="M96 190 Q 150 120 200 160 T 332 140 V240 H96Z" className="fg-land" />
       <T x="214" y="46" anchor="middle" cls="fg-t fg-b">{L(labels, "viewport")}</T>
@@ -193,28 +253,30 @@ function MaskGate({ labels }) {
 
 /* ---- Save / Bake / Compile ---- */
 function BakeFlow({ labels }) {
-  const box = (x, y, w, k, sub, strong) => (
-    <g key={k}>
-      <rect x={x} y={y} width={w} height="58" rx="5" className={strong ? "fg-box fg-hot" : "fg-box"} />
-      <T x={x + w / 2} y={y + 24} anchor="middle" cls="fg-t fg-b">{L(labels, k)}</T>
-      <T x={x + w / 2} y={y + 42} anchor="middle" cls="fg-t fg-faintt">{L(labels, sub)}</T>
-    </g>
-  );
+  const B = "fg-t fg-b", F = "fg-t fg-faintt";
+  const cards = [[10, 100, "author", "authorSub"], [140, 100, "save", "saveSub"], [270, 200, "compile", "compileSub", true]]
+    .map(([x, w, k, sub, hot]) => ({ x, w, hot, items: [{ text: L(labels, k), cls: B }, { text: L(labels, sub), cls: F }] }));
+  const H = Math.max(58, ...cards.map((c) => cardH(c.items, c.w)));
+  const top = 20, mid = top + H / 2;
+  // the five outputs are pills sized to their words, centred under Compile and kept inside the figure
+  const kinds = ["tiles", "lights", "water", "sound", "nav"].map((k) => ({ k, w: Math.ceil(measure(L(labels, k))) + 18 }));
+  const gap = 6, total = kinds.reduce((n, c) => n + c.w, 0) + gap * (kinds.length - 1);
+  const x0 = Math.max(10, Math.min(370 - total / 2, 470 - total));
+  const chipY = top + H + 30, distY = chipY + 26 + 22;
+  let cx = x0;
   return (
-    <Fig h={200} title={L(labels, "alt")}>
-      {box(10, 20, 100, "author", "authorSub")}
-      {box(140, 20, 100, "save", "saveSub")}
-      <path d="M110 49 H138 M240 49 H268" className="fg-line fg-arrow" />
-      {box(270, 20, 200, "compile", "compileSub", true)}
-      <path d="M370 78 V102" className="fg-line fg-arrow" />
-      {["tiles", "lights", "water", "sound", "nav"].map((k, i) => (
-        <g key={k}><rect x={150 + i * 64} y="104" width="58" height="26" rx="13" className="fg-chip" />
-          <T x={179 + i * 64} y="121" anchor="middle">{L(labels, k)}</T></g>
-      ))}
-      <path d="M370 134 V152" className="fg-line fg-arrow" />
-      <rect x="270" y="154" width="200" height="34" rx="5" className="fg-box" />
-      <T x="370" y="176" anchor="middle" cls="fg-t fg-b">{L(labels, "dist")}</T>
-      <T x="10" y="150" cls="fg-t fg-faintt">{L(labels, "note")}</T>
+    <Fig h={distY + 34 + 30} title={L(labels, "alt")}>
+      {cards.map((c, i) => <Card key={i} x={c.x} y={top} w={c.w} h={H} hot={c.hot} items={c.items} />)}
+      <path d={`M110 ${mid} H138 M240 ${mid} H268`} className="fg-line fg-arrow" />
+      <path d={`M370 ${top + H + 2} V${chipY - 4}`} className="fg-line fg-arrow" />
+      {kinds.map((c) => { const x = cx; cx += c.w + gap; return (
+        <g key={c.k}><rect x={x} y={chipY} width={c.w} height="26" rx="13" className="fg-chip" />
+          <T x={x + c.w / 2} y={chipY + 17} anchor="middle" w={c.w}>{L(labels, c.k)}</T></g>
+      ); })}
+      <path d={`M370 ${chipY + 30} V${distY - 2}`} className="fg-line fg-arrow" />
+      <rect x="270" y={distY} width="200" height="34" rx="5" className="fg-box" />
+      <T x="370" y={distY + 22} anchor="middle" cls="fg-t fg-b" w={188}>{L(labels, "dist")}</T>
+      <T x="10" y={chipY + 17} cls="fg-t fg-faintt" w={Math.max(90, x0 - 22)}>{L(labels, "note")}</T>
     </Fig>
   );
 }
@@ -339,7 +401,7 @@ const Ic = ({ name, x, y, s = 1 }) => {
 };
 
 function ViewportTour({ labels }) {
-  const pills = [["Eye", "Preview", 22, 86, "viewMode"], ["Snap", "Snap: Free", 116, 96, "snap"], ["Camera", "Persp \u00b7 50mm", 220, 108, "camera"]];
+  const pills = [["Eye", UT("Preview"), 22, 86, "viewMode"], ["Snap", UT("Snap:") + " " + UT("Free"), 116, 96, "snap"], ["Camera", UT("Persp · {mm}mm", { mm: 50 }), 220, 108, "camera"]];
   const btns = [["Fly", "fly"], ["Pan", "pan"], ["Zoom", "zoom"], null, ["Camera", "snapshot"], ["Fullscreen", "fullscreen"]];
   let y = 54; const rows = [];
   btns.forEach((b, i) => {
@@ -361,7 +423,7 @@ function ViewportTour({ labels }) {
         <g key={k}>
           <rect x={x} y="16" width={w} height="24" rx="4" className="fg-box" />
           <Ic name={ic} x={x + 7} y={20} />
-          <T x={x + 28} y={32} cls="fg-t fg-b">{txt}</T>
+          <T x={x + 28} y={32} cls="fg-t fg-b" w={w - 32} nowrap>{txt}</T>
           <T x={x + w / 2} y={54} anchor="middle">{L(labels, k)}</T>
         </g>
       ))}
@@ -375,16 +437,16 @@ function MiniMapTour({ labels }) {
   return (
     <Fig h={200} title={L(labels, "alt")}>
       <rect x="130" y="6" width="220" height="188" rx="4" className="fg-panel" />
-      <T x="142" y="26" cls="fg-t fg-faintt">PREVIEW</T>
+      <T x="142" y="26" cls="fg-t fg-faintt" w={180}>{UT("Preview").toUpperCase()}</T>
       <Ic name="Chev" x={328} y={17} />
       <rect x="140" y="34" width="200" height="124" rx="3" className="fg-view" />
       <path d="M140 140 Q 190 80 235 112 T 340 90 V158 H140Z" className="fg-land" />
       <circle cx="270" cy="104" r="5" className="fg-dot" />
       <path d="M270 104 L 286 84 M270 104 L 294 96" className="fg-line fg-accent" />
       <rect x="244" y="166" width="46" height="20" rx="3" className="fg-box fg-hot" />
-      <T x="267" y="180" anchor="middle" cls="fg-t fg-b">Layer</T>
+      <T x="267" y="180" anchor="middle" cls="fg-t fg-b" w={42} nowrap>{UT("Layer")}</T>
       <rect x="294" y="166" width="40" height="20" rx="3" className="fg-box" />
-      <T x="314" y="180" anchor="middle">All</T>
+      <T x="314" y="180" anchor="middle" w={36} nowrap>{UT("All")}</T>
       <path d="M122 96 H262" className="fg-line fg-arrow fg-dash" />
       <T x="118" y="92" anchor="end">{L(labels, "click")}</T>
       <path d="M358 22 H334" className="fg-line fg-arrow fg-dash" />
@@ -440,17 +502,17 @@ function HeightmapTiles({ labels }) {
       <rect x="118" y="118" width="92" height="92" rx="3" className="fg-ring fg-dash" />
       <path d="M114 14 V214 M14 114 H214" className="fg-line fg-faint fg-dash" />
       <T x="114" y="234" anchor="middle" cls="fg-t fg-b">{L(labels, "world")}</T>
-      <T x="164" y="168" anchor="middle" cls="fg-t fg-faintt">{L(labels, "empty")}</T>
+      <T x="164" y="168" anchor="middle" cls="fg-t fg-faintt" w={84}>{L(labels, "empty")}</T>
       {tile(262, 52, 76, 22, "drag", true)}
       <path d="M262 126 Q 238 156 216 160" className="fg-line fg-arrow fg-dash" />
-      <T x="300" y="150" anchor="middle" cls="fg-t fg-b">{L(labels, "drag")}</T>
+      <T x="300" y="150" anchor="middle" cls="fg-t fg-b" w={110}>{L(labels, "drag")}</T>
       <g>
         <rect x="372" y="62" width="40" height="40" rx="3" className="fg-box" />
         <T x="392" y="87" anchor="middle" cls="fg-t fg-b">A</T>
         <rect x="430" y="62" width="40" height="40" rx="3" className="fg-box" />
         <T x="450" y="87" anchor="middle" cls="fg-t fg-b">B</T>
         <path d="M414 74 H428 M414 90 H428" className="fg-line fg-arrow" />
-        <T x="421" y="128" anchor="middle" cls="fg-t fg-dimt">{L(labels, "swap")}</T>
+        <T x="421" y="128" anchor="middle" cls="fg-t fg-dimt" w={104}>{L(labels, "swap")}</T>
       </g>
       <T x="240" y="256" anchor="middle" cls="fg-t fg-faintt">{L(labels, "key")}</T>
     </Fig>
@@ -459,25 +521,20 @@ function HeightmapTiles({ labels }) {
 
 /* ---- the engine: who answers "can I stand here?" ---- */
 function PhysicsPipeline({ labels }) {
-  const box = (x, y, w, key, hot) => (
-    <g key={key}>
-      <rect x={x} y={y} width={w} height="54" rx="5" className={hot ? "fg-box fg-hot" : "fg-box"} />
-      <T x={x + w / 2} y={y + 24} anchor="middle" cls="fg-t fg-b">{L(labels, key)}</T>
-      <T x={x + w / 2} y={y + 40} anchor="middle" cls="fg-t fg-faintt">{L(labels, key + "2")}</T>
-    </g>
-  );
+  const B = "fg-t fg-b", F = "fg-t fg-faintt";
+  const cards = [[8, 104, "ask"], [136, 104, "grid"], [264, 104, "rapier", true], [392, 80, "answer"]]
+    .map(([x, w, k, hot]) => ({ x, w, hot, k, items: [{ text: L(labels, k), cls: B }, { text: L(labels, k + "2"), cls: F }] }));
+  const H = Math.max(54, ...cards.map((c) => cardH(c.items, c.w)));
+  const top = 30, mid = top + H / 2, rule = top + H + 28;
   return (
-    <Fig h={150} title={L(labels, "alt")}>
-      {box(8, 30, 104, "ask")}
-      {box(136, 30, 104, "grid")}
-      {box(264, 30, 104, "rapier", true)}
-      {box(392, 30, 80, "answer")}
-      <path d="M112 57 H134 M240 57 H262 M368 57 H390" className="fg-line fg-arrow" />
-      <T x="188" y="22" anchor="middle" cls="fg-t fg-faintt">{L(labels, "ours")}</T>
-      <T x="316" y="22" anchor="middle" cls="fg-t fg-faintt">{L(labels, "theirs")}</T>
-      <path d="M8 100 H472" className="fg-line fg-faint fg-dash" />
-      <T x="240" y="124" anchor="middle" cls="fg-t fg-dimt">{L(labels, "note")}</T>
-      <T x="240" y="142" anchor="middle" cls="fg-t fg-faintt">{L(labels, "note2")}</T>
+    <Fig h={rule + 60} title={L(labels, "alt")}>
+      {cards.map((c) => <Card key={c.k} x={c.x} y={top} w={c.w} h={H} hot={c.hot} items={c.items} />)}
+      <path d={`M112 ${mid} H134 M240 ${mid} H262 M368 ${mid} H390`} className="fg-line fg-arrow" />
+      <T x="188" y="22" anchor="middle" cls="fg-t fg-faintt" w={120}>{L(labels, "ours")}</T>
+      <T x="316" y="22" anchor="middle" cls="fg-t fg-faintt" w={120}>{L(labels, "theirs")}</T>
+      <path d={`M8 ${rule} H472`} className="fg-line fg-faint fg-dash" />
+      <T x="240" y={rule + 24} anchor="middle" cls="fg-t fg-dimt" w={440}>{L(labels, "note")}</T>
+      <T x="240" y={rule + 24 + 18} anchor="middle" cls="fg-t fg-faintt" w={440}>{L(labels, "note2")}</T>
     </Fig>
   );
 }
@@ -567,11 +624,11 @@ function CollidesRule({ labels }) {
       <T x="346" y="41" cls="fg-t">{L(labels, "solidr")}</T>
       <T x="346" y="177" cls="fg-t">{L(labels, "phantomr")}</T>
       <path d="M290 105 H312" className="fg-line fg-arrow" />
-      <rect x="314" y="64" width="158" height="82" rx="5" className="fg-box" />
-      <T x="322" y="82" cls="fg-t fg-b">{L(labels, "tag")}</T>
-      <T x="322" y="102" cls="fg-t fg-dimt">{L(labels, "t1")}</T>
-      <T x="322" y="119" cls="fg-t fg-dimt">{L(labels, "t2")}</T>
-      <T x="322" y="136" cls="fg-t fg-dimt">{L(labels, "t3")}</T>
+      {(() => {
+        const items = [{ text: L(labels, "tag"), cls: "fg-t fg-b" }, ...["t1", "t2", "t3"].map((k) => ({ text: L(labels, k), cls: "fg-t fg-dimt" }))];
+        const h = Math.max(82, cardH(items, 158));
+        return <Card x={314} y={105 - h / 2} w={158} h={h} items={items} left />;
+      })()}
     </Fig>
   );
 }
@@ -583,7 +640,7 @@ function CollisionTabMap({ labels }) {
       <rect x="4" y="4" width="472" height="242" rx="4" className="fg-win" />
       <rect x="4" y="4" width="472" height="22" className="fg-bar" />
       {["Import options", "Materials", "Collision"].map((n, i) =>
-        <g key={n}><rect x={12 + i * 86} y="7" width="80" height="16" rx="3" className={i === 2 ? "fg-box fg-hot" : "fg-box"} /><T x={52 + i * 86} y="19" anchor="middle" cls="fg-t">{n}</T></g>)}
+        <g key={n}><rect x={12 + i * 86} y="7" width="80" height="16" rx="3" className={i === 2 ? "fg-box fg-hot" : "fg-box"} /><T x={52 + i * 86} y="19" anchor="middle" cls="fg-t" size={10} w={74} nowrap>{UT(n)}</T></g>)}
       <rect x="12" y="34" width="288" height="204" rx="4" className="fg-view" />
       <path d="M36 200 L52 140 L100 112 L152 126 L172 200Z" className="fg-ghost" />
       <path d="M52 140 L100 112 L152 126" className="fg-carry" />
@@ -600,9 +657,9 @@ function CollisionTabMap({ labels }) {
             ? <rect x="318" y={y + 24} width="140" height="5" rx="2.5" className="fg-chip" />
             : <g>{Array.from({ length: n }, (_, i) => {
                 const x = 318 + i * (k === "shape" ? 35 : 47), w = k === "shape" ? 32 : 44;
-                const name = (k === "shape" ? ["Auto", "Prim.", "Trunk", "Mesh"] : ["Folder", "Solid", "Phantom"])[i];
+                const name = UT((k === "shape" ? ["Auto", "Primitive", "Trunk", "Mesh"] : ["Folder", "Solid", "Phantom"])[i]);
                 return <g key={i}><rect x={x} y={y + 22} width={w} height="12" rx="3" className={i === 0 ? "fg-box fg-hot" : "fg-box"} />
-                  <text x={x + w / 2} y={y + 31} textAnchor="middle" className="fg-t" style={{ fontSize: 8 }}>{name}</text></g>;
+                  <T x={x + w / 2} y={y + 31} anchor="middle" cls="fg-t" size={8} w={w - 2} nowrap>{name}</T></g>;
               })}</g>}
         </g>
       ))}
@@ -618,15 +675,15 @@ function CollisionTabMap({ labels }) {
 function MaterialSlots({ labels }) {
   const row = (y, key, hot) => (
     <g key={key}>
-      <rect x="290" y={y} width="182" height="86" rx="5" className={hot ? "fg-box fg-hot" : "fg-box"} />
+      <rect x="290" y={y} width="182" height="100" rx="5" className={hot ? "fg-box fg-hot" : "fg-box"} />
       <T x="298" y={y + 16} cls="fg-t fg-b">{L(labels, key)}</T>
       {["albedo", "normal", "surface", "emissive"].map((m, i) => (
         <g key={m}>
           <rect x={298 + i * 43} y={y + 26} width="38" height="26" rx="3" className="fg-chip" />
-          <T x={317 + i * 43} y={y + 62} anchor="middle" cls="fg-t fg-faintt" >{L(labels, m)}</T>
+          <T x={Math.min(Math.max(317 + i * 43, 296 + measure(L(labels, m)) / 2), 466 - measure(L(labels, m)) / 2)} y={y + 64 + (i % 2) * 13} anchor="middle" cls="fg-t fg-faintt" w={80}>{L(labels, m)}</T>
         </g>
       ))}
-      <T x="298" y={y + 80} cls="fg-t fg-dimt">{L(labels, "faces")}</T>
+      <T x="298" y={y + 94} cls="fg-t fg-dimt" w={168}>{L(labels, "faces")}</T>
     </g>
   );
   return (
@@ -785,14 +842,14 @@ function BuoyancyTabMap({ labels }) {
   const bar = (x, y, w) => <rect x={x} y={y} width={w} height="5" rx="2.5" className="fg-chip" />;
   const chips = (y, names, hot) => names.map((n, i) => (
     <g key={n}><rect x={318 + i * 36} y={y} width="33" height="12" rx="3" className={i === hot ? "fg-box fg-hot" : "fg-box"} />
-      <text x={318 + i * 36 + 16.5} y={y + 9} textAnchor="middle" className="fg-t" style={{ fontSize: 8 }}>{n}</text></g>));
+      <T x={318 + i * 36 + 16.5} y={y + 9} anchor="middle" cls="fg-t" size={8} w={31} nowrap>{UT(n)}</T></g>));
   return (
     <Fig h={262} title={L(labels, "alt")}>
       <rect x="4" y="4" width="472" height="254" rx="4" className="fg-win" />
       <rect x="4" y="4" width="472" height="22" className="fg-bar" />
       {[["Import options", 86], ["Materials", 62], ["Collision", 60], ["Buoyancy", 62]].map(([n, w], i, a) => {
         const x = 12 + a.slice(0, i).reduce((t, [, v]) => t + v + 6, 0);
-        return <g key={n}><rect x={x} y="7" width={w} height="16" rx="3" className={i === 3 ? "fg-box fg-hot" : "fg-box"} /><T x={x + w / 2} y="19" anchor="middle" cls="fg-t" >{n}</T></g>;
+        return <g key={n}><rect x={x} y="7" width={w} height="16" rx="3" className={i === 3 ? "fg-box fg-hot" : "fg-box"} /><T x={x + w / 2} y="19" anchor="middle" cls="fg-t" size={10} w={w - 6} nowrap>{UT(n)}</T></g>;
       })}
       <rect x="12" y="34" width="288" height="216" rx="4" className="fg-view" />
       <path d="M12 150 H300 V250 H12Z" className="fg-water" />

@@ -1,0 +1,121 @@
+{
+  "id": "sculpt",
+  "group": "terrain",
+  "order": 20,
+  "title": "Modellieren",
+  "blurb": "Der Geometrie-Modus: Hebe den Boden auf, drücke ihn zusammen und setze ihn anderswo wieder ab.",
+  "blocks": [
+    { "t": "h", "text": "Die Pinsel" },
+    { "t": "p", "text": "Jeder Modellierpinsel malt in die **aktive Geländeebene**, wähle also zuerst die Ebene aus. Nichts, was du hier tust, ist endgültig: Es sind alles Änderungen auf einer Ebene, und Ebenen lassen sich ausblenden, maskieren, ausfaden oder löschen." },
+    { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
+      ["{{Raise}}**Anheben**", "Baut den Boden auf. Hügel und Erhebungen."],
+      ["{{Lower}}**Absenken**", "Gräbt ihn aus. Gräben, Flussbetten, Krater."],
+      ["{{Smooth}}**Glätten**", "Entschärft Unebenheiten. **Iterationen** legen fest, wie stark."],
+      ["{{Flatten}}**Abflachen**", "Zieht den Boden auf eine Zielhöhe. Siehe unten."],
+      ["{{Ridge}}**Grat**", "Zieht einen Kamm zusammen. **Schärfe** legt fest, wie messerscharf er wird."],
+      ["{{Erode}}**Erodieren**", "Lässt steile Hänge bergab rutschen. Nicht die Erosion-Einbacken-Funktion, siehe unten."],
+      ["{{Noise}}**Rauschen**", "Macht den Boden mit Rauschen rauer. Siehe unten."],
+      ["{{Stamp}}**Klonen**", "Kopiert Gelände von einer Stelle an eine andere."]
+    ] },
+    { "t": "h", "text": "Pinseloptionen" },
+    { "t": "p", "text": "Die meisten Pinsel teilen sich dieselben Regler." },
+    { "t": "list", "items": [
+      "**Größe**: der Pinselradius, in Metern.",
+      "**Stärke**: bei Anheben, Absenken, Grat und Rauschen sind das Meter pro Tupfer, also eine echte Höhenänderung.",
+      "**Fluss**: wie schnell ein Strich beim Ziehen aufgebaut wird. Niedriger Fluss ergibt einen sanften Aufbau. Hoher Fluss kommt schnell ans Ziel.",
+      "**Pinselspitze**: die Form des Pinsels. Siehe unten."
+    ] },
+    { "t": "h", "text": "Pinselspitzen" },
+    { "t": "p", "text": "Die Spitze bestimmt, welche Form jeder Tupfer hinterlässt. Sie ist das Bild unten in den Werkzeugoptionen, und der Streifen darunter enthält die Spitzen, unter denen du wählen kannst." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Weichere Pinsel verschmelzen mit dem Boden. Härtere hinterlassen eine Kante.",
+      "labels": { "alt": "Pinselabfall für weiche, mittlere und harte Pinsel", "soft": "Weich", "medium": "Mittel", "hard": "Hart" } },
+    { "t": "table", "head": ["Spitze", "Was du bekommst"], "rows": [
+      ["**Rund**", "Der schlichte Pinsel. **Härte** legt fest, wie weich die Kante ist (das Bild oben). **Eckigkeit** drückt den Kreis zu einem Quadrat, für Böschungen, Plattformen und alles, was vom Menschen gemacht wurde."],
+      ["**Spritzer**, **Klippe**, **Riss**", "Spitzen aus Bildern statt Kreisen, sodass jeder Tupfer eine zerfranste, gebrochene, natürlich wirkende Form hinterlässt. Probiere Riss für Spalten und Klippe für felsige Wände."]
+    ] },
+    { "t": "p", "text": "Spitzen aus einem Bild lassen sich um einen festen Winkel **drehen**, und **Rotationsjitter** dreht jeden Tupfer um einen zufälligen Betrag, damit ein Strich nicht wie gestempelt aussieht." },
+    { "t": "h", "text": "Eigene Spitze machen" },
+    { "t": "p", "text": "Drücke die Importschaltfläche ({{Import}}) neben der Pinselspitze, um eigene Bilder hinzuzufügen. Verwende ein **Schwarzweißbild** (Graustufen): **Weiß drückt am stärksten, Schwarz drückt gar nicht**, und Graustufen liegen dazwischen. Ein Schwarzweißbild von Felsen, Kratzern, Schuppen oder einem sehr kleinen Drachen hinterlässt genau diese Form im Boden." },
+    { "t": "p", "text": "Eine Spitze wird nach ihrer **Helligkeit** gelesen: Weiß drückt am stärksten, Schwarz überhaupt nicht, und Farben zählen als das Grau, nach dem sie aussehen. Durchsichtige Stellen eines PNG zählen als Schwarz. Importierte Spitzen werden mit dem Projekt gespeichert, und {{Trash}} entfernt die gewählte." },
+    { "t": "p", "text": "Die eingebauten Spitzen Spritzer, Klippe und Riss sehen wie farbiges Rauschen aus, wenn du die Dateien öffnest. Das ist Absicht. Sie verbergen im Inneren der drei Farbkanäle eine deutlich glattere Graurampe, sodass ihre Kanten ohne sichtbare Stufen abfallen. Deine eigenen Graustufenbilder haben dagegen 256 Stufen, was für die meisten Formen reicht." },
+    { "t": "tip", "text": "Malen hat seinen eigenen, getrennten Satz an Spitzen, weil eine gute Geländespitze und eine gute Texturspitze selten dasselbe Bild sind." },
+    { "t": "h", "text": "Umschalt kehrt es um" },
+    { "t": "p", "text": "[[Shift]] ist die Alternativaktion. Mit einem Pinsel kehrt sie den Strich um: Anheben wird zu Absenken und umgekehrt. Die meisten Auswahlaufgaben nutzen sie ebenfalls." },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + Ziehen", "Kehrt den Strich um."],
+      ["[[Shift]] + Klick (Abflachen)", "Übernimmt die Bodenhöhe unter dem Cursor als Ziel."],
+      ["[[Shift]] + Klick (Klonen)", "Legt die Quelle fest, markiert durch ein blaues Fadenkreuz."]
+    ] },
+    { "t": "h", "text": "{{Flatten}}Abflachen" },
+    { "t": "p", "text": "Abflachen zieht den Boden auf ein Ziel. Zwei Einstellungen entscheiden, was es tut." },
+    { "t": "table", "head": ["Einstellung", "Auswahl"], "rows": [
+      ["**Ziel**: wohin abgeflacht wird", "**Durchschnitt** ist die mittlere Höhe unter dem Pinsel, es glättet die Stelle also um ihre jetzige Lage herum. **Höhe** ist eine feste Höhe in Metern, die du eintippst oder mit der Pipette ({{Dropper}}) bzw. per [[Shift]] + Klick vom Boden aufnimmst."],
+      ["**Richtung**: was es tun darf", "**Beide** zieht den Boden von oben und von unten auf das Ziel. **Nur absenken** schneidet nur, es kappt Gipfel und füllt nie auf. **Nur anheben** füllt nur, es füllt Mulden und schneidet nie."]
+    ] },
+    { "t": "p", "text": "Die Kombinationen sind dort nützlich, wo es spannend wird:" },
+    { "t": "table", "head": ["Ich möchte ...", "Verwende"], "rows": [
+      ["eine Gebäudeplattform an einem Hang einebnen", "**Höhe** (von der gewünschten Stelle aufgenommen) mit **Beide**. Abtrag und Auftrag in einem Strich."],
+      ["einen Absatz oder eine Terrasse in einen Hang schneiden", "**Höhe** mit **Nur absenken**. Es kappt den Hügel bis zur Kante und lässt alles Tiefere in Ruhe."],
+      ["eine Mulde oder ein Schlagloch füllen", "**Durchschnitt** mit **Nur anheben**."],
+      ["die Spitzen einer holprigen Stelle abnehmen, ohne Löcher zu machen", "**Durchschnitt** mit **Nur absenken**."],
+      ["Stufen anlegen", "Ein paar Striche **Höhe** mit **Beide**, für jede Stufe eine neue Höhe gewählt."]
+    ] },
+    { "t": "h", "text": "{{Stamp}}Klonen" },
+    { "t": "steps", "items": [
+      "[[Shift]] + Klick auf den Boden, den du kopieren willst. Ein blaues Fadenkreuz markiert ihn.",
+      "Ziehe dorthin, wo die Kopie erscheinen soll.",
+      "Ein Werkzeugwechsel leert die Quelle."
+    ] },
+    { "t": "h", "text": "{{Noise}}Rauschen" },
+    { "t": "p", "text": "Rauschen fügt Unebenheit hinzu: Buckel an einem Hang, eine raue Oberfläche auf einem Berg, die ungleichmäßige Anmutung, die flaches Land nie hat. Es ist jedes Mal dasselbe Rauschen, festgelegt durch den **Seed**. Wenn du dieselbe Stelle zweimal bemalst, addiert sich das im selben Muster, statt neu gewürfelt zu werden. Ändere den Seed für ein anderes Muster. [[Shift]] zieht genau die Buckel wieder ab, die es hinzufügen würde, was eine ordentliche Gegenspur zum Rauschen ergibt." },
+    { "t": "p", "text": "**Stärke** bestimmt, wie hoch die Buckel werden, in Metern. Ein halber Meter ergibt eine sanfte Unebenheit. Zwanzig Meter ergeben Ödland. Das Gelände wird etwa einmal pro Meter abgetastet, daher können Buckel, die kleiner als ein paar Meter im Durchmesser sind, nicht erscheinen. Kies, Steine und Risse sind Aufgabe der Materialtexturen und ihres eigenen Reliefs, nicht der Höhe." },
+    { "t": "p", "text": "**Frequenz** legt fest, wie groß die Buckel sind, und **Oktaven** legt fest, wie viele Größen von Buckeln übereinandergelegt werden. Diese beiden lohnt es sich zu verstehen." },
+    { "t": "table", "head": ["Frequenz", "Größe der Buckel", "Sieht aus wie"], "rows": [
+      ["1 bis 4", "etwa 60 bis 250 m", "Breite Wellen und lange, träge Hügel."],
+      ["5 bis 12", "etwa 20 bis 50 m", "Hügelige Landschaft. Der Standard ist 12."],
+      ["13 bis 32", "etwa 8 bis 20 m", "Holpriger, buckeliger Boden. Kleine Hügel und Mulden."],
+      ["33 bis 64", "etwa 4 bis 8 m", "Das Feinste, was dieser Pinsel kann: zerklüfteter, zerkratzt wirkender Boden, aus der Nähe betrachtet holprig."]
+    ] },
+    { "t": "table", "head": ["Oktaven", "Was du bekommst"], "rows": [
+      ["1", "Glatte, klumpige Wölbungen einer einzigen Größe. Sieht aus wie Wolkenformen in Ton."],
+      ["2 bis 3", "Weiche, natürlich wirkende Wellung. Gut für Boden, der nicht auffallen soll."],
+      ["4 (der Standard)", "Buckel mit kleineren Buckeln darauf. Das ist der Look der meisten echten Böden."],
+      ["5 bis 8", "Zerklüftet und verwittert. Jede Oktave ist halb so groß wie die vorige, daher fügst du ab etwa 5 hauptsächlich Details hinzu, die aus üblicher Entfernung zu klein zum Sehen sind."]
+    ] },
+    { "t": "tip", "text": "Die Größe des größten Buckels wird durch **Frequenz** festgelegt, der kleinste durch **Frequenz und Oktaven zusammen**. Wähle zuerst die Frequenz für die Hauptform und füge dann Oktaven hinzu, bis es nicht mehr wie ein Klumpen aussieht. Für ganze Landschaften, nicht nur eine grobe Stelle, nimm stattdessen eine **Rauschebene**. Siehe das Kapitel zum Rauschgenerator des Geländes." },
+    { "t": "h", "text": "Zwei Arten von Erosion" },
+    { "t": "p", "text": "Im Editor gibt es zwei Dinge mit Erosion im Namen, und sie ähneln einander ungefähr so sehr wie ein Gärtner und ein Gletscher. Wählst du das falsche, wartest du entweder auf ein Einbacken, das nicht das war, was du wolltest, oder du siehst zu, wie dein Pinsel so gut wie nichts tut. Deshalb:" },
+    { "t": "story", "title": "Der Gärtner und der Gletscher", "paras": [
+      "Der **Erodierpinsel** ist der Gärtner. Er lebt in deiner Hand. Du gehst zu einem steilen, überselbstbewussten Hang, schwenkst ihn herum, und lockeres Gestein rutscht den Hügel hinunter und türmt sich unten auf, weil die Schwerkraft es so wollte. Darin steckt kein Wasser und kein Regen. Er beherrscht nur einen Trick: Das ist zu steil, also fällt es um. Er wirkt dort, wo du malst, er wirkt sofort, und er ist einfach ein weiterer Pinselstrich auf deiner Ebene.",
+      "Die **Erosion-Einbacken-Funktion** ist der Gletscher. (Oder der Fluss, oder der Regen. Das kommt annähernd hin.) Es kümmert sie nicht, wo du stehst. Sie liest die **ganze Welt**, lässt Unmengen winziger Regentropfen darauf fallen, lässt jeden davon bergab laufen, wobei er Erde aufnimmt und wieder ablegt, und lässt dann das lose Gestein obendrauf abrutschen. Schluchten entstehen. Täler vertiefen sich. Es dauert eine Weile, und wenn es fertig ist, überreicht es dir eine **brandneue Ebene** mit dem Ergebnis darin und wird danach wieder zum Felsen.",
+      "Der Gärtner räumt auf. Der Gletscher entscheidet, worum es in der Landschaft **eigentlich** geht. Meist willst du beides, und zwar in dieser Reihenfolge: zuerst einbacken, danach aufräumen."
+    ] },
+    { "t": "table", "head": ["", "{{Erode}}Erodierpinsel", "{{More}}Erosion einbacken"], "rows": [
+      ["**Wo es lebt**", "Modellierwerkzeuge, linke Leiste.", "Das ⋯-Menü über der Ebenenliste. Nur Geländeebenen."],
+      ["**Was es simuliert**", "Nur Abrutschen: steile Hänge verlieren Gestein bergab. Kein Wasser.", "Regen, der bergab läuft, Erde mitnimmt und wieder absetzt, plus Abrutschen. Er kann ein ganzes Tal ausschneiden."],
+      ["**Reichweite**", "Unter dem Pinsel.", "Die ganze Welt auf einmal."],
+      ["**Geschwindigkeit**", "Sofort.", "Sekunden bei niedriger Auflösung, Minuten bei Nativ."],
+      ["**Wohin das Ergebnis geht**", "In die aktive Ebene als gewöhnliche Striche.", "In eine **neue Ebene** für sich."],
+      ["**Steuerung**", "**Größe**, **Stärke**, **Sediment**.", "Ein Dialog: **Auflösung**, **Regen**, **Stärke**, **Kanaltiefe**, **Talschnitt**, **Schuttwinkel**, **Thermische Durchgänge**, **Seed**."],
+      ["**Rückgängig machen**", "[[Ctrl]] [[Z]] oder die Striche löschen.", "Die Ebene ausblenden, löschen oder ausfaden oder sie nur auf den Bereich maskieren, den du magst."],
+      ["**Am besten für**", "Das Weichzeichnen eines scharfen, frisch wirkenden Hangs. Einer Klippe den Anschein geben, sie stehe schon eine Weile.", "Gelände erzeugen, das eine Geschichte zu haben scheint. Berge, die schon etwas Regen gesehen haben."]
+    ] },
+    { "t": "h", "text": "Der Erodierpinsel" },
+    { "t": "list", "items": [
+      "**Sediment**: wie viel des zu steilen Teils bei jedem Tupfer abrutscht. Niedrig ist ein Knabbern, hoch ist ein Erdrutsch.",
+      "**Stärke** und **Fluss** bestimmen, wie viel jeder Tupfer bewirkt und wie schnell ein Strich aufgebaut wird.",
+      "[[Shift]] lagert nur ab, sodass sich Material türmt, ohne dass etwas abgetragen wird. Damit lässt sich gut eine sanfte Geröllschürze am Fuß einer Klippe aufbauen."
+    ] },
+    { "t": "p", "text": "Er bewegt nur Dinge, die steiler sind als der Schuttwinkel, daher lässt er sanftes Gelände in Ruhe. Sanftes Gelände ändert sich kaum. Genau das ist der Sinn." },
+    { "t": "h", "text": "Die Erosion-Einbacken-Funktion" },
+    { "t": "p", "text": "Öffne das Menü {{More}} über der Ebenenliste und wähle **Erosion einbacken…**. Die vollständige Liste der Einstellungen steht im Kapitel des Geländes zu Versatz, Glätten und Einbacken. Vier Dinge lohnt es sich zu wissen, bevor du den Knopf drückst:" },
+    { "t": "list", "items": [
+      "**Sie verstärkt, was schon da ist.** Regentropfen machen bestehende Hügel und Hänge dramatischer, können aber auf ebenem Boden keine Schlucht erfinden. Dafür erhöhst du den **Talschnitt** oder beginnst mit etwas Relief (eine Rauschebene funktioniert gut).",
+      "**Mehr thermische Durchgänge glätten die Rinnen.** Das Abrutschen füllt Spalten auf, verwende also ein oder zwei Durchgänge für scharfe Rinnen und mehr für einen abgenutzten, abgerundeten Look.",
+      "**Niedrigere Auflösung schneidet kühner.** Nativ ist die feinste und langsamste Variante. Eine niedrigere Auflösung ergibt tiefere, dramatischere Kanäle in einem Bruchteil der Zeit, also fang niedrig an und schau dir das Ergebnis an.",
+      "**Es ist eine Ebene, also gelten für sie die Ebenenregeln.** Blende sie mit der Deckkraft aus, maskiere sie auf einen Teil der Welt oder blende sie aus, um zu vergleichen."
+    ] },
+    { "t": "tip", "text": "Eine harte Kante stört? Glätte sie. Ein matschiger Klumpen? Wechsle zu einem härteren Pinsel oder zu Grat. Gelände, das aussieht, als sei es gestern entstanden? Lass etwas Erosion einbacken und räume dann das Schlimmste mit dem Erodierpinsel auf." },
+    { "t": "banter", "text": "Gerüchten zufolge war der erste Berg, den dieser Editor je gemacht hat, ein Versehen. Lass dich davon nicht abhalten." }
+  ]
+}

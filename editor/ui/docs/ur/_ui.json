@@ -1,0 +1,20 @@
+{
+  "title": "دستاویزات",
+  "search": "کتاب میں تلاش کریں",
+  "noMatch": "کوئی باب مطابقت نہیں رکھتا۔",
+  "goose": "میئر ہنس نے تبصرہ کرنے سے انکار کر دیا۔",
+  "choose": "بائیں جانب سے کوئی باب چنیں۔",
+  "prev": "پچھلا",
+  "next": "اگلا",
+  "close": "بند کریں",
+  "onThisPage": "اس صفحے پر",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "بنیادی",
+    "terrain": "زمین",
+    "surface": "سطح",
+    "world": "دنیا",
+    "output": "آؤٹ پٹ",
+    "reference": "حوالہ"
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "id": "compile",
+  "group": "output",
+  "order": 20,
+  "title": "Compila il terreno",
+  "blurb": "L'unica strada dal tuo progetto a un mondo che puoi consegnare a qualcun altro.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**File ▸ Compila terreno…** cuoce tutto ciò che va cotto, poi copia una cartella `dist/` autosufficiente. Quella cartella è fatta di semplici file statici: ospitala ovunque, oppure aprila da sola."
+    },
+    {
+      "t": "fig",
+      "id": "bake-flow",
+      "caption": "Compila cuoce prima, poi impacchetta.",
+      "labels": {
+        "alt": "Crea, salva, compila, cartella dist",
+        "author": "Crea",
+        "authorSub": "scolpisci, dipingi, posiziona",
+        "save": "Salva",
+        "saveSub": "Ctrl+S",
+        "compile": "Compila terreno",
+        "compileSub": "cuoce, poi impacchetta",
+        "tiles": "tile",
+        "lights": "luci",
+        "water": "acqua",
+        "sound": "suono",
+        "nav": "navmesh",
+        "dist": "dist/  (pronta per l'hosting)",
+        "note": "Salva non cuoce mai."
+      }
+    },
+    {
+      "t": "h",
+      "text": "Cosa finisce in dist/"
+    },
+    {
+      "t": "list",
+      "items": [
+        "`index.html`: la pagina d'ingresso.",
+        "`map.json` e `lights.json`: il mondo e le sue luci.",
+        "Tile, modelli e audio: tutto ciò che il mondo usa.",
+        "`dist.json`: un registro di ciò che è stato scritto.",
+        "La tua immagine di caricamento, se ne hai scelta una.",
+        "Non incluso: `layers.json`. La cronologia delle modifiche resta nel progetto."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Un indicatore di avanzamento mostra la fase attuale, i file copiati e la percentuale completata."
+    },
+    {
+      "t": "h",
+      "text": "La schermata di caricamento"
+    },
+    {
+      "t": "p",
+      "text": "Un mondo impiega qualche secondo ad arrivare. I tile vengono trasmessi, le strade vengono posate, la luce si assesta, un personaggio passa da segnaposto a se stesso. Nessuno deve guardare tutto ciò, quindi un mondo compilato si apre su una schermata di caricamento e aspetta dietro di essa."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Mostra la tua **immagine di caricamento** a riempire la finestra, con il nome del progetto e una sottile barra di avanzamento sopra. Senza immagine è nera, con il nome al centro.",
+        "Sotto la barra dice cosa sta aspettando: **Terreno**, **Oggetti e strade** o **Illuminazione**.",
+        "Quando tutto si è assestato, la barra diventa un pulsante **Invio**. Cliccalo o premi [[Enter]].",
+        "Entrare avvia anche il suono. I browser tengono muta una pagina finché non clicchi qualcosa, e Invio è quel clic."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Scegli l'immagine in **File ▸ Proprietà del progetto…**, sotto **Schermata di caricamento**. JPEG, PNG o WebP. Viene ritagliata per riempire la forma della finestra, quindi tieni la parte interessante vicino al centro."
+    },
+    {
+      "t": "tip",
+      "text": "Se qualcosa richiede più di 30 secondi, Invio si sblocca comunque e la schermata elenca ciò che sta ancora arrivando. Un server lento non deve significare una porta chiusa a chiave."
+    },
+    {
+      "t": "banter",
+      "text": "È il sipario prima dello spettacolo. Dietro, i macchinisti martellano le strade e qualcuno accende il sole."
+    },
+    {
+      "t": "h",
+      "text": "Avvisi che potresti vedere"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Una cottura è fallita o si è conclusa a metà.** La build viene comunque spedita, ma con quel pezzo mancante. La finestra dice quale.",
+        "**Strade o scavi obsoleti.** Il tuo terreno si è spostato dopo che le strade erano state posate. Premi **Salva e compila di nuovo** per sistemare.",
+        "**File che non è stato possibile copiare.** Controlla l'elenco e gli originali.",
+        "**Nessuna illuminazione precalcolata in questa build.** La cottura dell'illuminazione è fallita o non ha prodotto nulla. Vedi sotto."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Compila precalcola l'illuminazione per te, alla qualità impostata nel pannello Illuminazione. Una cottura recente viene riutilizzata e una obsoleta viene rifatta, quindi Alta e Ultra fanno durare Compila minuti. Se la cottura dell'illuminazione fallisce, la build viene spedita senza e la finestra dice **Nessuna illuminazione precalcolata in questa build**. Risolvi la causa (la console la indica) e compila di nuovo."
+    },
+    {
+      "t": "tip",
+      "text": "Compila ricalcola l'acqua alla risoluzione dell'ultima soluzione, quindi assicurati che fosse quella che volevi."
+    },
+    {
+      "t": "story",
+      "title": "Pip spedisce il mondo",
+      "paras": [
+        "Pip, che forse ricordi, aveva costruito un mondo. Aveva montagne, un fiume con le sue opinioni, un prato che ronzava e un'oca in carica pubblica. Viveva in una cartella, e lì stava molto comodo.",
+        "«Non puoi restare nella cartella per sempre», disse Pip. «La gente vuole visitare.» Il mondo non capiva perché la gente non potesse visitare la cartella. Pip spiegò che gli estranei non hanno la tua cartella, e il mondo rimase in silenzio per un po', perché non aveva mai pensato agli estranei.",
+        "Così Pip premette **Compila terreno**. La luce fu cotta, così il mondo non doveva calcolarla in viaggio. I suoni furono impacchettati, le strade posate per sempre, e ogni tile piegata con cura dentro `dist/`. Pip preparò anche un pranzo al sacco, anche se nessuno sa bene dove sia finito.",
+        "Mayor insistette per venire. Pip disse che le oche non facevano parte della build. Mayor non disse nulla, che per un'oca è un modo di dissentire, e fu ritrovata più tardi dentro `dist/`, seduta su una tile. Ecco perché ogni mondo, per quanto accuratamente compilato, spedisce con esattamente un bug a forma d'oca.",
+        "Il mondo uscì su internet con la sua schermata di caricamento accesa e il suo nome scritto correttamente. Pip salutò. Da qualche parte, uno sconosciuto premette Invio, e un fiume con le sue opinioni cominciò a raccontargli tutto."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Compila terreno: perché «sul mio computer funziona» non è una strategia di hosting."
+    }
+  ]
+}

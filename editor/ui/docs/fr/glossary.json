@@ -1,0 +1,142 @@
+{
+  "id": "glossary",
+  "group": "reference",
+  "order": 40,
+  "title": "Glossaire",
+  "blurb": "Des mots qui veulent dire quelque chose de précis par ici.",
+  "blocks": [
+    {
+      "t": "table",
+      "head": [
+        "Terme",
+        "Signification"
+      ],
+      "rows": [
+        [
+          "**Calque**",
+          "Une unité de modification : un sculpt, une texture, un ensemble d'objets, une route. Les calques s'empilent, du bas vers le haut."
+        ],
+        [
+          "**Famille**",
+          "Un ensemble de calques du même genre (Terrain, Texture, Objets, Son, Eau, Chemins, Éclairage, Navmesh, Ambiance). Chacune a un dossier racine."
+        ],
+        [
+          "**Mode**",
+          "Ce que montre la barre de gauche. Il suit en général le calque sélectionné."
+        ],
+        [
+          "**Espace de travail**",
+          "Terrain (3D) ou Monde (carte plate)."
+        ],
+        [
+          "**Mode de fusion**",
+          "La façon dont un calque de terrain se combine avec ceux du dessous : Ajouter, Remplacer, Relever uniquement, Abaisser uniquement."
+        ],
+        [
+          "**Masque**",
+          "Une image qui indique où quelque chose s'applique. Elle est rouge là où elle laisse passer, et sombre là où elle cache."
+        ],
+        [
+          "**Dossier / groupe**",
+          "Un calque qui en contient d'autres. Il peut les composer en un seul (Isoler) ou les laisser passer."
+        ],
+        [
+          "**Adoucissement**",
+          "Un bord doux sur une sélection ou un masque."
+        ],
+        [
+          "**Pivot**",
+          "Le point autour duquel tourne une rotation ou une mise à l'échelle. Maj-clic sur le sol pour le placer."
+        ],
+        [
+          "**Accrocher**",
+          "Arrondit le déplacement à une grille ou à un angle. Désactivé par défaut."
+        ],
+        [
+          "**Matériau**",
+          "Un ensemble de cartes de texture (Albédo, Normale, ORM, Émissif) que vous peignez sur le sol."
+        ],
+        [
+          "**ORM**",
+          "Une seule texture qui contient l'Occlusion, la Rugosité et le Métal dans ses canaux."
+        ],
+        [
+          "**Disperser**",
+          "Répandre de nombreux objets à l'échelle et à la rotation aléatoires."
+        ],
+        [
+          "**Tuile**",
+          "Un carré du monde stocké sur le disque, chargé au fur et à mesure des besoins."
+        ],
+        [
+          "**LOD**",
+          "Niveau de détail. Le sol et les objets lointains utilisent des versions plus grossières."
+        ],
+        [
+          "**Journal des opérations**",
+          "La liste ordonnée de chaque modification que vous avez faite. C'est votre projet."
+        ],
+        [
+          "**Précalcul**",
+          "Calculer à l'avance quelque chose de coûteux : éclairage, eau, érosion, navmesh, son."
+        ],
+        [
+          "**Compiler**",
+          "Précalculer tout et l'empaqueter dans un dossier dist fini."
+        ],
+        [
+          "**dist**",
+          "Le dossier que produit Compiler : un build autonome que vous pouvez héberger n'importe où."
+        ],
+        [
+          "**Illumination globale (GI)**",
+          "La lumière qui rebondit de surface en surface, si bien qu'un mur ensoleillé éclaire doucement le sol à côté. Une source d'illumination globale (« Source GI » dans la barre) est une surface qui brille."
+        ],
+        [
+          "**Cookie**",
+          "Une image à travers laquelle un projecteur fait passer son faisceau, pour qu'il prenne la forme d'une fenêtre, d'une canopée ou d'un pochoir. Projecteurs uniquement."
+        ],
+        [
+          "**Candela (cd)**",
+          "La luminosité d'une lumière ponctuelle ou d'un projecteur. Une bougie fait environ 1 cd, une ampoule domestique environ 100 cd."
+        ],
+        [
+          "**Nit (nt)**",
+          "La luminosité d'une surface lumineuse. Les lumières de surface et les sources GI l'utilisent."
+        ],
+        [
+          "**Pénombre**",
+          "Le bord doux du cône d'un projecteur. 0 % est un bord net."
+        ],
+        [
+          "**Émetteur**",
+          "Quelque chose qui produit du son depuis un endroit du monde."
+        ],
+        [
+          "**Fond sonore**",
+          "Un calque d'ambiance : une liste de sons ou de musique entendue sur une zone peinte."
+        ],
+        [
+          "**Navmesh**",
+          "La carte des endroits où les personnages peuvent marcher."
+        ],
+        [
+          "**Insolation**",
+          "La quantité de soleil que reçoit un coin de sol. Utilisée par les masques."
+        ],
+        [
+          "**Niveau de la mer**",
+          "La hauteur de la surface de l'océan."
+        ],
+        [
+          "**Mayor**",
+          "Une oie. Elle occupe une fonction officielle. Pas un terme technique, mais vous l'entendrez quand même (voir Pour bien commencer)."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Pas de panique devant le jargon. Ce ne sont que des mots ordinaires qui portent de très sérieux chapeaux."
+    }
+  ]
+}

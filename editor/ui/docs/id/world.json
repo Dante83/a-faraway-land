@@ -1,0 +1,104 @@
+{
+  "id": "world",
+  "group": "terrain",
+  "order": 50,
+  "title": "Ruang kerja Dunia",
+  "blurb": "Perkecil sampai ke ujung dan lukis benua dengan kuas hitam dan putih. Bukan hanya bukit: tanah, lukisan, suara, dan masker juga.",
+  "blocks": [
+    { "t": "h", "text": "Gagasannya" },
+    { "t": "p", "text": "Pilih **Dunia** di bilah menu dan tampilan 3D akan diganti dengan peta datar seluruh dunia Anda. Ruang kerja ini dibuat untuk sapuan besar dan lebar yang akan memakan waktu lama dari kamera 3D." },
+    { "t": "p", "text": "Tidak hanya untuk ketinggian. Ruang kerja Dunia mengerjakan empat jenis hal, dan masing-masing punya alatnya sendiri, yaitu alat yang sama dengan yang sudah Anda kenal dari tampilan 3D:" },
+    { "t": "table", "head": ["Yang Anda lukis", "Tampilannya di peta", "Alat"], "rows": [
+      ["Lapisan **Medan**", "Nuansa abu-abu: **putih adalah dataran tinggi, hitam adalah dataran rendah**.", "Alat Pahat, plus tiga alat khusus Dunia."],
+      ["Lapisan **Tekstur**", "Hitam dan putih: putih adalah tempat material dilukis.", "Alat Lukis."],
+      ["**Bed** Ambience", "Hitam dan putih: putih adalah tempat bed bisa terdengar.", "Alat Ambience."],
+      ["**Masker**", "Merah di atas medan: merah membiarkan lapisan lewat, gelap menyembunyikannya.", "Alat Masker."]
+    ] },
+    { "t": "fig", "id": "workspaces", "caption": "Apa yang Anda lukis di sini menjadi lapisan sungguhan saat Anda keluar.",
+      "labels": { "alt": "Ruang kerja Medan dan Dunia", "terrain": "Medan: pahat dalam 3D", "world": "Dunia: lukis seluruh peta", "push": "saat keluar" } },
+    { "t": "h", "text": "Memilih apa yang dilukis" },
+    { "t": "p", "text": "Panel kanan di sini berubah menjadi daftar **Lukis ke**. **Lapisan yang Anda pilih menentukan alat apa yang ditampilkan bilah kiri.** Pilih lapisan medan dan Anda mendapat alat Pahat. Pilih lapisan tekstur dan Anda mendapat alat Lukis. Pilih bed ambience dan Anda mendapat alat Ambience. Pilih masker (ada dalam daftar tersendiri di bagian bawah) dan Anda mendapat alat Masker. Jika Anda datang dengan sesuatu yang tidak bisa dilukis terpilih, lapisan teratas yang bisa dilukis akan dipilihkan untuk Anda." },
+    { "t": "p", "text": "Daftarnya **lebih pendek daripada tab Lapisan**. Hanya menampilkan lapisan yang benar-benar berupa peta lukisan, serta folder yang menampungnya (klik panah folder untuk membukanya). Anda bisa melukis ke dalam:" },
+    { "t": "list", "items": [
+      "**Lapisan medan yang dipahat dengan tangan**",
+      "**Lapisan tekstur yang dilukis**",
+      "**Bed ambience**",
+      "**Masker pustaka**"
+    ] },
+    { "t": "p", "text": "Dan ini tidak disertakan:" },
+    { "t": "table", "head": ["Tidak disertakan", "Alasannya"], "rows": [
+      ["**Peta Ketinggian Dasar**", "Itu adalah lantai tempat Anda membangun, bukan yang dilukis. Tambahkan lapisan Pahat di atasnya."],
+      ["**Tekstur dasar**", "Sama saja: itu lantainya."],
+      ["Lapisan medan yang dibuat oleh **lapisan Noise** aktif", "Noise akan menimpa lukisan Anda saat ia dibuat ulang berikutnya. Tekan **Ratakan untuk bake** dan ia menjadi lapisan biasa yang bisa Anda lukis."],
+      ["Lapisan medan dan tekstur yang dibuat oleh **jalan**", "Lapisan itu dibangun ulang dari rute setiap kali rute berubah."],
+      ["Lapisan Objek, Suara, Air, Jalur, Pencahayaan dan Navmesh", "Lapisan itu menempatkan benda, bukan melukis, jadi tidak ada peta untuk dilukis."]
+    ] },
+    { "t": "tip", "text": "Jika lapisan yang Anda inginkan hilang, hampir selalu salah satu alasan ini. Buat lapisan baru dari jenis itu, atau ratakan generatornya, dan lapisan itu akan muncul." },
+    { "t": "h", "text": "Alat" },
+    { "t": "p", "text": "Semua kuas dan isian di bawah juga menghormati seleksi, sehingga Anda bisa menjaga sapuan tetap di dalam sebuah bentuk." },
+    { "t": "h", "text": "Medan" },
+    { "t": "table", "head": ["Alat", "Fungsinya"], "rows": [
+      ["{{Raise}}**Naikkan**, {{Lower}}**Turunkan**, {{Smooth}}**Haluskan**, {{Flatten}}**Ratakan**, {{Ridge}}**Punggung**, {{Erode}}**Erosi**, {{Noise}}**Noise**, {{Stamp}}**Kloning**", "Kuas yang sama seperti di 3D, dijalankan di peta. Lihat bab Pahat Medan."],
+      ["{{HeightBrush}}**Kuas Ketinggian**", "Melukis ketinggian. Penggeser **Tinggi** (dengan kolom rentang hitam dan putih, dalam meter) menentukan nilainya."],
+      ["{{Bucket}}**Isi Ketinggian**", "Mengisi seleksi dengan nilai Tinggi. Tanpa seleksi, ia mengisi area yang terhubung dalam **Toleransi** dari tempat Anda mengklik."],
+      ["{{Dropper}}**Pipet**", "Klik peta untuk mengambil ketinggian."]
+    ] },
+    { "t": "h", "text": "Tekstur" },
+    { "t": "table", "head": ["Alat", "Fungsinya"], "rows": [
+      ["{{Brush}}**Kuas**", "Melukis material pada lapisan tekstur yang aktif."],
+      ["{{Bucket}}**Isi**", "Mengisi seleksi. Tanpa seleksi, ia mengisi area yang tertutup material serupa. [[Shift]] + klik mengosongkannya."],
+      ["{{Eraser}}**Penghapus**", "Menghilangkan material."],
+      ["{{Blur}}**Buramkan**", "Melembutkan tepi area yang sudah dilukis."]
+    ] },
+    { "t": "p", "text": "Lihat bab Melukis Permukaan untuk Ukuran, Kekuatan, Alur dan ujung kuas." },
+    { "t": "h", "text": "Ambience" },
+    { "t": "table", "head": ["Alat", "Fungsinya"], "rows": [
+      ["{{Brush}}**Lukis**", "Melukis di tempat bed bisa terdengar. [[Shift]]-seret untuk menghapus."],
+      ["{{Bucket}}**Isi**", "Membuat seleksi (atau area yang terhubung) bisa terdengar. [[Shift]] + klik untuk menghapusnya."],
+      ["{{Eraser}}**Hapus**", "Memotong bed kembali, sehingga Anda bisa memahat ruang terbuka di tengah hutan suara."]
+    ] },
+    { "t": "p", "text": "Ini adalah alat Ambience dari bab Suara dan ambience di World, pada seluruh peta. **Angin dan laut sudah disertakan di dunia** saat Anda melakukan bake, jadi Anda tidak perlu bed untuk keduanya. Bed adalah untuk tambahan: ladang jangkrik, kawanan burung camar di pantai, atau riuh seluruh hutan. Peta adalah cara tercepat untuk menaruh semua itu." },
+    { "t": "h", "text": "Masker" },
+    { "t": "table", "head": ["Alat", "Biasa", "Dengan Shift"], "rows": [
+      ["{{Brush}}**Kuas**", "Melukis merah: lapisan yang memakai masker ini akan lewat.", "Melukis gelap."],
+      ["{{Bucket}}**Isi**", "Mengisi merah, di dalam seleksi jika ada.", "Mengisi gelap."],
+      ["{{Eraser}}**Penghapus**", "Melukis gelap: lapisan disembunyikan.", "Melukis merah."]
+    ] },
+    { "t": "p", "text": "Lihat bab Masker Medan untuk apa yang dilakukan masker pada sebuah lapisan." },
+    { "t": "h", "text": "Seleksi" },
+    { "t": "p", "text": "Setiap jenis punya alat seleksi, dan melukis tetap di dalam seleksi." },
+    { "t": "table", "head": ["Alat", "Fungsinya"], "rows": [
+      ["{{Marquee}}**Marquee**, {{Lasso}}**Lasso**", "Membuat seleksi."],
+      ["{{Move}}**Pindahkan**, {{Rotate}}**Putar**, {{Scale}}**Skala**", "Mengubah apa yang dicakup seleksi. Untuk medan, tanah yang ditinggalkan oleh pemindahan mengambil ketinggian di sekeliling tepinya."]
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + klik", "Mengambil ketinggian di bawah kursor (Kuas Ketinggian, Isi Ketinggian, Ratakan)."],
+      ["[[Space]] + seret", "Menggeser peta."],
+      ["[[Shift]] + seret (Putar)", "Menangkap ke langkah 15°."],
+      ["[[Esc]]", "Menghapus seleksi."]
+    ] },
+    { "t": "h", "text": "Seberapa halus petanya?" },
+    { "t": "p", "text": "Peta yang Anda lukis adalah kisi **4 meter per sel**, hingga 2048 kali 2048 sel, jadi dunia yang benar-benar besar mendapat sel yang lebih besar. Setiap jenis memakai kisi yang sama. Ini adalah tampilan dari dunia, bukan dunia itu sendiri. Yang mengisinya bergantung pada jenisnya:" },
+    { "t": "list", "items": [
+      "**Medan** dibaca dari salinan ketinggian yang lebih kasar dan tetap dimuat. Pada dunia 4 km, itu juga 4 m per sel. Medan sungguhannya lebih halus, dan apa pun yang tidak Anda lukis tetap menyimpan detail halusnya.",
+      "**Tekstur, ambience dan masker** dibangun ulang dari sapuan kuas Anda sendiri, bukan dibaca dari gambar, jadi tidak dibatasi oleh detail medan. Di tempat Anda melukis di sini, harapkan tepi lembut sekitar satu sel lebarnya. Melukis di tampilan 3D lebih halus."
+    ] },
+    { "t": "p", "text": "Anggap ini sebagai kuas yang sangat besar dan lembut untuk membentuk dan menata seluruh dunia. Untuk hal-hal kecil, kembalilah ke tampilan 3D." },
+    { "t": "h", "text": "Keluar dari ruang kerja" },
+    { "t": "p", "text": "Tidak ada yang di dunia 3D berubah saat Anda melukis di sini. Saat Anda kembali ke Medan, apa yang Anda lukis dimasukkan ke lapisan, satu perubahan per lapisan yang Anda sentuh, sebagai satu langkah urung. Panel Riwayat menyebutnya **Lukis dunia**." },
+    { "t": "list", "items": [
+      "**Medan** hanya mendapat **selisih** yang Anda lukis, dihaluskan agar sel 4 m tidak pernah terlihat sebagai lipatan. Detail halus yang tidak Anda lukis tidak diubah.",
+      "**Tekstur dan ambience** hanya ditulis di tempat Anda benar-benar melukis, sehingga sapuan di sini tidak bisa menghapus lukisan pada bagian peta yang tidak sedang Anda lihat.",
+      "**Masker** masuk ke riwayatnya sendiri, dengan urung sendiri, karena masker bukan bagian dari satu lapisan saja."
+    ] },
+    { "t": "tip", "text": "Ketinggian Dunia berasal dari versi medan yang kasar. Bagus untuk membentuk seluruh daratan, tidak untuk detail halus. Kembali ke Medan untuk itu." },
+    { "t": "story", "title": "Pip, dari ketinggian", "paras": [
+      "Pip, yang mungkin masih Anda ingat, sudah bosan membuat gunung satu per satu. “Pasti ada cara yang lebih cepat,” kata Pip, “untuk membuat semuanya sekaligus.” Maka Pip terbang naik, dan naik, dan terus naik, sampai seluruh dunia menjadi satu persegi abu-abu yang datar. Pip sedikit pusing, dan sangat berkuasa.",
+      "Pip mencelupkan kuas ke warna putih, karena putih, Pip sudah belajar, berarti naik. Satu sapuan kemudian ada sebuah benua. Pip mencelupkan kuas ke hitam, dan benua itu mendapati dirinya bersebelahan dengan lautan. Prosesnya memakan sebelas detik. Di dunia nyata, tak ada yang bergerak sama sekali. “Ini cuma gambar,” kata Pip, senang, “sampai aku pergi.”",
+      "Mayor si angsa datang dengan berjalan kaki, lalu berdiri di dalam sel. “Persegi ini lebarnya empat meter,” Mayor berkomentar, “dan saya jauh lebih kecil dari empat meter.” “Ya,” kata Pip. “Dari atas sini, Anda cuma pembulatan.” Mayor mengesahkan undang-undang melawan pembulatan. Undang-undang itu tidak bisa ditegakkan, karena Mayor sendiri adalah sebuah pembulatan.",
+      "Di peta Ambience, Pip melukis sebuah padang rumput putih dan diberi tahu, oleh sebuah bunyi kecil sekali, bahwa padang itu sekarang berisi jangkrik. Tidak ada yang mengundang jangkrik-jangkrik itu. Mereka sangat gembira. Angin dan laut muncul dengan sendirinya, seperti biasa.",
+      "Ketika Pip akhirnya turun kembali, dunia perlahan menyusul, sekaligus, dan menulis “Lukis dunia” di riwayat, untuk jaga-jaga jika ada yang bertanya. Ada empat gunung, satu lebih banyak dari sebelumnya dan satu lebih sedikit dari yang direncanakan. Ada sebuah kedai teh, kurang lebih di tempat yang benar, yaitu di suatu tempat di dalam sebuah sel. “Nanti akan saya geser,” kata Pip. “Tapi pertama saya harus cari tahu ke mana perginya matahari, lalu —”"
+    ] },
+    { "t": "banter", "text": "Dari atas sini, seluruh pegunungan hanyalah satu bintik kecil yang percaya diri." }
+  ]
+}

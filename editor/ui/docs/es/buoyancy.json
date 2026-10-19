@@ -1,0 +1,49 @@
+{
+  "id": "buoyancy",
+  "group": "world",
+  "order": 15,
+  "title": "Flotabilidad",
+  "blurb": "Haz que un objeto flote: una caja que el agua empuje, una densidad y un casco que mantenga el mar fuera.",
+  "blocks": [
+    {"t": "p", "text": "Un objeto flotante se mece sobre el agua del mundo en marcha, sigue las olas y se escora con una ráfaga. Para hacer uno, abre la ventana **Configurar importación** del objeto, ve a **Opciones de importación** y marca **Es flotante**. Aparece una pestaña **Flotabilidad**. La primera vez que la marcas, la caja se dimensiona a partir del modelo; desmarcarla conserva la caja, así que volver a marcarla no pierde tu trabajo."},
+    {"t": "warn", "text": "El visor del editor no tiene agua en vivo para que los objetos floten, así que nada se mece mientras editas. Juzga el resultado en la vista previa de la pestaña Flotabilidad y en el mundo compilado."},
+    {"t": "h", "text": "La pestaña, recorrido"},
+    {"t": "fig", "id": "buoyancy-tab-map", "caption": "La pestaña Flotabilidad. La vista previa grande muestra tu objeto dentro de su caja, con la línea de flotación dibujada.", "labels": {"alt": "La pestaña Flotabilidad: un barco en una caja de trazos sobre una línea de flotación, con las secciones Caja de colisión, Densidad, Máscara de agua y Vista previa a la derecha", "preview": "tu objeto, dentro de su caja", "waterline": "línea de flotación · 0,30 m bajo el agua", "box": "Caja de colisión", "density": "Densidad", "floats": "Flota ~49 % bajo el agua", "mask": "Máscara de agua", "wind": "Vista previa"}},
+    {"t": "h", "text": "La caja"},
+    {"t": "p", "text": "El agua no empuja sobre la forma fina de tu modelo. Empuja sobre una **caja**, y esa caja es lo que flota. Así que la caja es lo más importante de la pestaña. Los controles deslizantes **Ancho**, **Alto** y **Profundidad** la dimensionan en metros, y también lo hace arrastrar en la vista previa: arrastra una esquina ▢ o una cara ● para estirarla, y arrastra el espacio vacío para girar la vista."},
+    {"t": "fig", "id": "buoyancy-box", "caption": "La caja se hunde en el agua hasta que su peso queda sostenido. Lo hondo que se hunde es alto por densidad, dividido entre la densidad del mar.", "labels": {"alt": "Un barco dentro de una caja de trazos flotando sobre una línea de flotación, con una línea de densidad que muestra materiales desde el corcho hasta el acero frente a la densidad del agua de mar", "sea": "mar", "box": "la caja de colisión", "height": "alto 1,0 m", "draft": "calado 0,29 m", "rule": "calado = alto × densidad ÷ 1,025", "seaD": "mar 1,025", "cork": "Corcho", "hull": "Casco", "pine": "Pino", "oak": "Roble", "ice": "Hielo", "sinks": "más pesado se hunde →", "floats": "más ligero flota más alto"}},
+    {"t": "tip", "text": "Ajusta la caja a la parte del objeto que de verdad flota: el casco, no el mástil ni la bandera. Una caja alta con la misma densidad se hunde más, porque es una cosa más grande que sostener."},
+    {"t": "h", "text": "Densidad"},
+    {"t": "p", "text": "La densidad es lo pesada que es la caja para su tamaño, en kilogramos por litro. El agua de mar es **1,025**. Todo lo que sea más ligero flota, y **cuánto queda bajo el agua** es simplemente su densidad dividida entre la del mar: una caja de Pino (0,50) flota más o menos a la mitad. Lo que sea más pesado se hunde, y la pestaña lo dice en rojo: **Se hunde, más pesado que el agua**."},
+    { "t": "table", "head": ["Preajuste", "Densidad", "Parecido a"], "rows": [
+      ["**Corcho**", "0,24", "una boya; flota alta y se mece mucho"],
+      ["**Casco**", "0,30", "un bote: un casco es sobre todo aire"],
+      ["**Pino**", "0,50", "una balsa, un cajón, un bote de remos; es el valor por defecto"],
+      ["**Roble**", "0,75", "madera pesada; se queda bajo"],
+      ["**Hielo**", "0,92", "un iceberg, con la mayor parte oculta"],
+      ["**Acero**", "7,8", "un pedrusco que se hunde; está ahí para enseñarte cómo es Se hunde"]
+    ] },
+    {"t": "p", "text": "Pulsa un preajuste, o usa el control deslizante **Densidad** (de 0,05 a 1,5) para cualquier valor intermedio. La línea al pie de la vista previa dice **línea de flotación · N m bajo el agua**, que es lo que la caja se hunde."},
+    {"t": "h", "text": "Máscara de agua: nada de mar dentro del barco"},
+    {"t": "p", "text": "Un casco está abierto por arriba, así que sin ayuda el mar atraviesa directamente y cada barco se inunda hasta la línea de flotación. La **Máscara de agua** oculta el mar dentro del casco. La máscara viaja con el barco, meciéndose e inclinándose con él."},
+    {"t": "fig", "id": "water-mask", "caption": "Sin máscara, el mar se ve a través del casco. Con una, el agua dentro del contorno queda oculta, desde abajo hacia arriba.", "labels": {"alt": "Un casco con el mar llenando su interior a la izquierda, y el mismo casco con el mar oculto dentro por una máscara rosa a la derecha", "without": "Sin máscara", "with": "Con máscara", "mask": "la franja rosa es la máscara", "flooded": "un barco inundado"}},
+    { "t": "list", "items": [
+      "**Ninguna** es el valor por defecto. Un cajón cerrado no tiene nada dentro que mirar, y una máscara cuesta un poco.",
+      "**Automático** corta el casco donde el agua lo encuentra, y oculta el mar dentro de ese contorno. **Margen** (de 0 a 1 m) mantiene la máscara un poco dentro del casco para que nunca oculte agua abierta junto al barco.",
+      "**Malla** usa una parte de tu modelo que hiciste para eso: una caja que llena una cabina o una cubierta de pozo, por ejemplo. Dale nombre en tu herramienta de modelado, importa de nuevo y elígela de la lista. Esa parte nunca se dibuja. El agua dentro de su contorno queda oculta, desde su punto más bajo hacia arriba."
+    ] },
+    {"t": "p", "text": "La forma rosa de la vista previa es la máscara (vuelve a ocultarse en la Vista del mar). Está en la parte inferior del barco a propósito: el mar queda oculto por encima, así que los valles de las olas también quedan ocultos."},
+    {"t": "tip", "text": "La máscara tiene los bordes un poco borrosos, unos medio metro. Si asoma una franja de mar por dentro del casco, baja el **Margen**. Si falta agua abierta justo al lado del barco, súbelo."},
+    {"t": "h", "text": "Vista del mar: comprobar la máscara"},
+    {"t": "p", "text": "La vista previa normalmente muestra todo como fantasmas transparentes, lo que es genial para dimensionar una caja e inútil para juzgar una máscara. Pulsa **Vista del mar** (en la sección Vista previa) y la imagen cambia a lo que mostrará el mundo: el casco se vuelve sólido, el mar se convierte en una superficie sólida con rejilla, y la caja, sus asas y la franja rosa se apartan. Arrastra para orbitar y mira hacia dentro del barco."},
+    { "t": "list", "items": [
+      "**Máscara activa:** mar por todo el exterior, y un suelo de casco seco por dentro.",
+      "**Máscara ninguna:** el mar llena el casco, hasta la línea de flotación.",
+      "Un anillo fino de mar entre la máscara y la pared del casco es el **Margen** en acción. Si parece demasiado ancho, baja el Margen; si el mar asoma por encima de la piel del casco, súbelo."
+    ] },
+    {"t": "p", "text": "Pulsa **Volver a la caja** para editar de nuevo. Las asas están desactivadas en la Vista del mar para que no agarres una sin querer. **Vista previa con viento** también funciona en la Vista del mar, así que puedes ver cómo la máscara viaja sobre las olas."},
+    {"t": "h", "text": "Vista previa con viento"},
+    {"t": "p", "text": "Pulsa **Vista previa con viento** y la caja se mece sobre un mar de mentira pequeño en el panel de vista previa, con el control deslizante **Viento** (de 0 a 20 m/s) fijando lo agitado que está. Es solo una vista previa para juzgar el balanceo, y no cambia el viento de tu mundo. El mar del mundo terminado es lo que un objeto colocado realmente cabalga."},
+    {"t": "banter", "text": "Un barco que se hunde no es un barco fallido. Es un submarino muy lento."}
+  ]
+}

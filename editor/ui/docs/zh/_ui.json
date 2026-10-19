@@ -1,0 +1,20 @@
+{
+  "title": "文档",
+  "search": "搜索本书",
+  "noMatch": "没有匹配的章节。",
+  "goose": "鹅市长拒绝置评。",
+  "choose": "请在左侧选择一个章节。",
+  "prev": "上一页",
+  "next": "下一页",
+  "close": "关闭",
+  "onThisPage": "本页内容",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "基础",
+    "terrain": "地形",
+    "surface": "表面",
+    "world": "世界",
+    "output": "输出",
+    "reference": "参考"
+  }
+}

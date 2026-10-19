@@ -1,0 +1,20 @@
+{
+  "title": "Documentación",
+  "search": "Buscar en el libro",
+  "noMatch": "Ningún capítulo coincide.",
+  "goose": "El alcalde no hace declaraciones.",
+  "choose": "Elige un capítulo a la izquierda.",
+  "prev": "Anterior",
+  "next": "Siguiente",
+  "close": "Cerrar",
+  "onThisPage": "En esta página",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "Básico",
+    "terrain": "Terreno",
+    "surface": "Superficie",
+    "world": "Mundo",
+    "output": "Salida",
+    "reference": "Referencia"
+  }
+}

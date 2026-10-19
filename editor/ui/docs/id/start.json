@@ -1,0 +1,123 @@
+{
+  "id": "start",
+  "group": "basics",
+  "order": 10,
+  "title": "Memulai",
+  "blurb": "A Faraway Land adalah tempat untuk membangun seluruh dunia: bukit, jalan, sungai, pohon, angin, dan suara dari semuanya. Inilah tata letak daratannya, lalu Anda boleh menghancurkannya.",
+  "blocks": [
+    {
+      "t": "story",
+      "title": "Sebuah interlude, boleh dilewati, tapi kurang sopan kalau dilewatkan",
+      "paras": [
+        "Pada suatu Selasa hiduplah sebuah AI kecil bernama Pip, yang punya rencana besar: membangun seluruh dunia sebelum makan siang.",
+        "Pip mulai dengan sebuah gunung. Gunung itu bagus. Pip lalu memutuskan gunung itu perlu gunung kedua, supaya gunung pertama punya teman bicara, dan sebuah sungai supaya mereka bisa bergosip lewat pos.",
+        "Pada pukul sepuluh sudah ada empat gunung, sebuah sungai yang punya pendapat, dan seekor angsa yang sangat percaya diri. Pip menamai angsa itu Walikota. Walikota langsung mengesahkan peraturan bahwa semua bukit harus sedikit lebih bulat, dan Pip, yang memang penurut, menurutinya.",
+        "Menjelang siang rencananya sudah membengkak mencakup sebuah mercusuar, tangga menuju bulan, dan sebuah kedai teh kecil yang bijaksana tepat di pusat segalanya. Pip mundur selangkah, mengagumi seluruh usaha yang berkilauan itu, dan berkata dengan sangat pelan, kepada siapa pun yang kebetulan lewat: “Sekarang yang perlu hanya mencari tahu di mana matahari harus berada, lalu —”",
+        "Baiklah! Jendelanya. Mari kita lihat jendelanya."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Jendela, dari atas ke bawah"
+    },
+    {
+      "t": "p",
+      "text": "Semuanya berada dalam satu jendela. Pelajari lima tempat ini dan Anda sudah mengenal editornya."
+    },
+    {
+      "t": "fig",
+      "id": "panels-map",
+      "caption": "Seluruh editor di atas selembar serbet.",
+      "labels": {
+        "alt": "Diagram jendela editor",
+        "menu": "Bilah menu",
+        "workspace": "Medan | Dunia",
+        "rail": "Bilah kiri",
+        "options": "Opsi alat",
+        "viewport": "Viewport 3D",
+        "overlays": "mode tampilan, snap, kamera",
+        "minimap": "peta mini",
+        "layers": "Lapisan",
+        "props": "Properti",
+        "status": "Bilah status"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Bilah kiri**: pilih sebuah mode (Geometri, Lukis, Objek…), lalu sebuah alat, lalu atur di Opsi alat di bawahnya.",
+        "**Viewport**: dunianya sendiri. Terbang keliling, klik, seret, buat kekacauan.",
+        "**Panel kanan**: peta mini, **lapisan** Anda, dan di bawahnya **Properti** dari lapisan yang sedang dipilih.",
+        "**Bilah menu**: File, Sunting, Bantuan, plus pengalih workspace, Urungkan, Ulangi, Riwayat, dan sakelar terang/gelap.",
+        "**Bilah status**: alat aktif, mode, navigasi, memori, dan berapa banyak undo yang tersisa."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Mode: satu bagian dunia dalam satu waktu"
+    },
+    {
+      "t": "p",
+      "text": "Bilah kiri menampilkan satu **mode** dalam satu waktu. Setiap mode cocok dengan satu jenis lapisan. Klik sebuah lapisan di kanan dan bilah akan beralih ke mode yang tepat dengan sendirinya. Klik sebuah mode dan Anda mulai bekerja pada jenis hal itu."
+    },
+    {
+      "t": "fig",
+      "id": "rail",
+      "caption": "Sepuluh mode.",
+      "labels": {
+        "alt": "Sepuluh mode bilah",
+        "geom": "Geometri: pahat tanah",
+        "paint": "Lukis: memberi tekstur pada tanah",
+        "objects": "Objek: batu, pohon, apa saja",
+        "sound": "Suara: burung, aliran air, api unggun; makin keras saat Anda mendekat",
+        "ambience": "Ambience: dasar dan musik",
+        "mask": "Masker: sembunyikan bagian dari sebuah lapisan",
+        "water": "Air: danau dan sungai",
+        "paths": "Jalur: jalan dan jejak, dengan tangga dan jembatan bila perlu",
+        "light": "Cahaya: lampu dan iluminasi global",
+        "navmesh": "Navmesh: di mana orang boleh berjalan"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Dua workspace"
+    },
+    {
+      "t": "p",
+      "text": "Workspace **Medan** adalah tampilan 3D tempat Anda memahat. Workspace **Dunia** adalah peta hitam-putih datar dari seluruh dunia, untuk sapuan besar dan luas: putih adalah tanah tinggi, hitam adalah tanah rendah. Meninggalkan workspace Dunia mengubah apa yang Anda lukis menjadi lapisan sungguhan."
+    },
+    {
+      "t": "fig",
+      "id": "workspaces",
+      "caption": "Dunia yang sama, dua cara melihatnya.",
+      "labels": {
+        "alt": "Workspace Medan dan Dunia",
+        "terrain": "Medan: pahat dalam 3D",
+        "world": "Dunia: lukis seluruh peta",
+        "push": "saat meninggalkan"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Sepuluh menit pertama Anda"
+    },
+    {
+      "t": "steps",
+      "items": [
+        "**File ▸ Proyek Baru…** Beri nama, pilih folder dan ukuran dunia. Ukurannya bersifat permanen, jadi pilih yang bisa Anda terima.",
+        "Pilih mode **Geometri**, pilih **Naikkan**, lalu seret di viewport. Sebuah bukit! Tahan [[Shift]] dan seret untuk menggalinya kembali.",
+        "Beralih ke **Lukis**, pilih material, dan lukis sebuah jalur melewati bukit Anda.",
+        "Jatuhkan beberapa benda dari **Objek**. Sebar sangat bagus untuk hutan.",
+        "Tekan [[Ctrl]] [[S]] untuk menyimpan. Lalu, saat Anda ingin dunia yang sudah jadi, **File ▸ Kompilasi Daratan…**"
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Tidak yakin apa yang dilakukan sebuah alat? Kebanyakan punya **ⓘ** kecil di panel opsinya. Ia menjelaskan alat itu dan trik [[Shift]] rahasianya, jika ada."
+    },
+    {
+      "t": "banter",
+      "text": "Fakta menarik: editor ini tidak punya “Anda yakin?” untuk meratakan gunung. Ia punya Urungkan, yang lebih baik. Beranilah."
+    }
+  ]
+}

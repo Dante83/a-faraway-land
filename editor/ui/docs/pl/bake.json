@@ -1,0 +1,147 @@
+{
+  "id": "bake",
+  "group": "output",
+  "order": 10,
+  "title": "Zapiekania",
+  "blurb": "Zapiekanie to edytor wykonujący długie obliczenia, żeby twoi gracze nie musieli. Niektóre naciskasz sam. Przy innych naciska je za ciebie Kompiluj teren.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Są dwa rodzaje zapiekania. Kilka zmienia świat w sposób, którego **Kompiluj teren nie powtórzy**, więc uruchamiasz je sam i mają one znaczenie. Reszta jest uruchamiana przez **Kompiluj teren**, gdy jest nieaktualna, więc naciskasz je tylko po to, by je dostroić albo najpierw zobaczyć wynik."
+    },
+    {
+      "t": "warn",
+      "text": "**Nie ma pozycji menu Zapiekanie**. Każde zapiekanie to przycisk w swoim miejscu."
+    },
+    {
+      "t": "h",
+      "text": "Zapiekania, które uruchamiasz sam"
+    },
+    {
+      "t": "p",
+      "text": "**Kompiluj teren ich nie uruchamia.** Pominięcie jednego sprawi, że świat po prostu go nie będzie miał, więc o nich nie zapominaj."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Zapiekanie",
+        "Gdzie",
+        "Co robi",
+        "Kiedy jest potrzebne"
+      ],
+      "rows": [
+        [
+          "**Erozja**",
+          "Menu ⋯ warstwy terenu",
+          "Wycina doliny tak, jak zrobiłaby to woda, korzystając z mocy strumienia. Tworzy nową warstwę terenu.",
+          "Aby góry wyglądały na stare. Uruchom ponownie, aby zmienić efekt."
+        ],
+        [
+          "**Brzeg**",
+          "Menu ⋯ warstwy terenu",
+          "Kształtuje ziemię tam, gdzie ląd spotyka wodę. Tworzy nową warstwę terenu.",
+          "Po postawieniu jezior lub morza albo gdy linia brzegowa się przesunie."
+        ],
+        [
+          "**Nasłonecznienie**",
+          "Generator masek",
+          "Oblicza, ile słońca dostaje każde miejsce w ciągu roku.",
+          "Gdy maska używa kroku Nasłonecznienie. **Zapiecz ponownie** po przekształceniu terenu."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Zapiekania, które Kompiluj teren uruchamia za ciebie"
+    },
+    {
+      "t": "p",
+      "text": "**Kompiluj teren** uruchamia je ponownie, gdy są nieaktualne, we właściwej kolejności. Naciśnij jedno samodzielnie, aby zmienić jego ustawienia albo zobaczyć, co wytworzyło."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Zapiekanie",
+        "Gdzie",
+        "Co robi",
+        "Co robi Kompiluj teren",
+        "Naciśnij je samodzielnie, aby…"
+      ],
+      "rows": [
+        [
+          "**Rozwiąż wodę**",
+          "Warstwa wody",
+          "Wyprowadza jeziora, rzeki i wodospady z twoich zamiarów.",
+          "Rozwiązuje ponownie w rozdzielczości ostatniego rozwiązania.",
+          "Zobaczyć i dostroić wodę albo podnieść jej rozdzielczość."
+        ],
+        [
+          "**Oświetlenie**",
+          "Warstwa oświetlenia",
+          "Sondy i okluzja otoczenia dla odbitego światła.",
+          "Używa ponownie świeżego zapiekania, a nieaktualne przelicza, z jakością ustawioną w panelu.",
+          "Podejrzeć zapieczony wygląd albo wybrać jakość."
+        ],
+        [
+          "**Siatka nawigacyjna**",
+          "Warstwa siatki nawigacyjnej",
+          "Buduje mapę przejezdną.",
+          "Zapieka ją ponownie, jeśli świat ma jakiekolwiek zmiany w siatce nawigacyjnej lub wcześniejsze zapiekanie.",
+          "Sprawdzić nakładki po malowaniu terenu przejezdnego lub zablokowanego."
+        ],
+        [
+          "**Akustyka**",
+          "Słuchaj i akustyka",
+          "Efekty terenu i obiektów na dźwięk.",
+          "Zapieka ją ponownie, jeśli świat ma warstwy dźwięku lub otoczenia.",
+          "Usłyszeć echo i tłumienie podczas słuchania."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Kompiluj teren wylicza też kilka rzeczy, które nie mają żadnego przycisku: wiatr, dźwięk płynącej wody i cienie słońca na ziemi. Tu nie masz nic do roboty."
+    },
+    {
+      "t": "h",
+      "text": "Które zapiekania zasilają maski"
+    },
+    {
+      "t": "p",
+      "text": "Maska czyta świat przez swoje kroki (zobacz rozdział Maski). Bardzo niewiele z nich zależy od zapiekania:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Nasłonecznienie** to jedyny krok maski, który **potrzebuje własnego zapiekania**. Dopóki nie naciśniesz jego **Zapiecz**, nie ma prawdziwego słońca do odczytu. Naciskaj **Zapiecz ponownie** za każdym razem, gdy przekształcisz teren.",
+        "**Wysokość, Nachylenie, Proporcje, Krzywizna i Ekspozycja na wiatr** czytają teren bezpośrednio, takim, jaki jest teraz. Bez zapiekania. Podążają za terenem na żywo, także za terenem, który **Erozja**, **Brzeg** albo kanały wyżłobione przez **Rozwiąż wodę** przekształciły.",
+        "**Linia brzegowa i Pod wodą** mierzą względem **poziomu morza** we Właściwościach projektu. Też nie zapiekanie.",
+        "**Oświetlenie, Siatka nawigacyjna, Akustyka i powierzchnie wody z Rozwiąż wodę** nie są odczytywane przez żadną maskę."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Nieaktualne zapiekania"
+    },
+    {
+      "t": "p",
+      "text": "Większość zapiekań pamięta, jak wyglądał świat, gdy działały. Zmień teren, a wiersz pokaże, że zapiekanie jest **nieaktualne**. Kompiluj teren przelicza za ciebie nieaktualne z drugiej tabeli. **Nie** przelicza **Erozji**, **Brzegu** ani **Nasłonecznienia**, więc jeśli przekształciłeś teren pod którymś z nich, uruchom je ponownie sam. Kompiluj teren ostrzega o zapiekaniach, które się nie powiodły albo są tylko częściowo wykonane."
+    },
+    {
+      "t": "h",
+      "text": "Wysokości i końcowe spłaszczenie"
+    },
+    {
+      "t": "p",
+      "text": "Gdy kompilujesz, wszystkie warstwy są spłaszczane do końcowych kafelków wysokości. Teren jest przycinany do zakresu wysokości twojego projektu."
+    },
+    {
+      "t": "tip",
+      "text": "Tanie zapiekania rób podczas pracy (Szkic oświetlenia zajmuje kilka sekund), a drogie zostaw na Kompiluj teren. Jeśli zostawisz jakość oświetlenia na Ultra, Kompiluj teren zajmie pełne pięć minut, żeby ją uszanować."
+    },
+    {
+      "t": "banter",
+      "text": "Zapiekanie to tylko bardzo cierpliwe liczenie. Kompiluj teren robi większość za ciebie, a pozostałe trzy dąsają się, dopóki nie naciśniesz przycisku."
+    }
+  ]
+}

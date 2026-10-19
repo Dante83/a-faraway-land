@@ -1,0 +1,54 @@
+{
+  "id": "panels",
+  "group": "reference",
+  "order": 20,
+  "title": "Bảng và menu",
+  "blurb": "Chuyến tham quan có hướng dẫn qua từng góc, theo đúng thứ tự.",
+  "blocks": [
+    { "t": "fig", "id": "panels-map", "caption": "Mọi thứ nằm ở đâu.",
+      "labels": { "alt": "Sơ đồ cửa sổ trình chỉnh sửa", "menu": "Thanh menu", "workspace": "Địa hình | Thế giới", "rail": "Thanh bên trái", "options": "Tùy chọn công cụ", "viewport": "Khung nhìn 3D", "overlays": "chế độ xem, bắt dính, camera", "minimap": "bản đồ nhỏ", "layers": "Lớp", "props": "Thuộc tính", "status": "Thanh trạng thái" } },
+    { "t": "h", "text": "Thanh menu" },
+    { "t": "list", "items": [
+      "**Tệp**: Dự án mới, Mở, Mở gần đây, Lưu, Thuộc tính dự án, Nhập (Kết cấu, Bản đồ độ cao, Đối tượng), Xuất bản đồ độ cao, Biên dịch Land, Tùy chọn.",
+      "**Sửa**: Hoàn tác, Làm lại, Cắt, Sao chép, Dán.",
+      "**Trợ giúp**: cuốn sách này, và Giới thiệu.",
+      "Bên phải: **nút chuyển không gian** (Địa hình hoặc Thế giới), {{Undo}}Hoàn tác, {{Redo}}Làm lại, {{History}}**Lịch sử**, và nút chuyển giao diện sáng/tối."
+    ] },
+    { "t": "h", "text": "Thanh bên trái" },
+    { "t": "p", "text": "Tiêu đề chế độ, rồi các mục công cụ (gấp lại được), rồi **Tùy chọn công cụ** cho công cụ bạn đã chọn, rồi một bảng kiểm tra nhỏ cho các chế độ cần nó (đối tượng, âm thanh, đèn, tuyến). Kéo cạnh để đổi kích thước." },
+    { "t": "h", "text": "Lớp phủ khung nhìn" },
+    { "t": "list", "items": [
+      "**Dải trên**: Chế độ xem, Bắt dính vào lưới, Camera.",
+      "**Widget điều hướng**: {{Fly}}Bay, {{Pan}}Di chuyển khung, {{Zoom}}Thu phóng, {{Camera}}ảnh chụp, {{Fullscreen}}toàn màn hình.",
+      "**Huy hiệu**: WORLD, HEIGHT và TRIS cho bạn biết về thế giới và cảnh.",
+      "**Hình trục và HUD tọa độ**."
+    ] },
+    { "t": "h", "text": "Bảng bên phải" },
+    { "t": "p", "text": "Từ trên xuống: **bản đồ nhỏ**, các tab **Lớp** và **Tài nguyên**, một thanh công cụ, danh sách lớp, và khung **Thuộc tính**." },
+    { "t": "h", "text": "Thanh công cụ lớp" },
+    { "t": "list", "items": [
+      "**Pha trộn** (lớp địa hình): Thêm, Thay thế, Chỉ nâng, Chỉ hạ.",
+      "{{ArrowUp}}**Chuyển lên**, {{ArrowDown}}**Chuyển xuống**, {{Folder}}**Thư mục con mới**, {{Duplicate}}**Nhân đôi**, {{Plus}}**Lớp mới**.",
+      "Thanh **Độ mờ đục** cho mọi lớp không phải gốc.",
+      "{{More}}**Thao tác lớp** (chỉ địa hình): Làm mượt, Nâng / Hạ, Xóa, Bake xói mòn, Lớp nhiễu, Bake bờ."
+    ] },
+    { "t": "p", "text": "Trong danh sách: nhấn con mắt ({{Eye}}) để ẩn, mũi tên để thu gọn, nhấp đúp tên để đổi tên, kéo để sắp xếp lại. Nhấp đúp một lớp kết cấu để mở vật liệu của nó. Mục **Mặt nạ** nằm ở cuối danh sách." },
+    { "t": "h", "text": "Khung thuộc tính" },
+    { "t": "p", "text": "Các mục gấp được cho lớp đang chọn. Nước có một hàng giải; Chiếu sáng có bake và Mặt trời; Navmesh có bake riêng; Lối đi có Khớp đường; Thư mục có Ghép. Kéo đường chia để đổi kích thước, nhấp đúp để đặt lại." },
+    { "t": "h", "text": "Thanh trạng thái" },
+    { "t": "p", "text": "Công cụ, chế độ, điều hướng, bộ nhớ và bộ đếm hoàn tác. Nhấn bộ đếm hoàn tác để đổi giới hạn." },
+    { "t": "h", "text": "Lịch sử" },
+    { "t": "p", "text": "Nút {{History}}**Lịch sử** trên thanh menu mở danh sách thao tác." },
+    { "t": "h", "text": "Các hộp thoại bạn sẽ gặp" },
+    { "t": "table", "head": ["Hộp thoại", "Dùng để"], "rows": [
+      ["Nhập", "Đưa vào các kết cấu vật liệu (Albedo, Normal, ORM, Emissive)."],
+      ["Trình duyệt tài nguyên", "Chọn đối tượng, âm thanh và cookie đèn; Thư viện âm thanh môi trường cho nền và danh sách phát."],
+      ["Nhập / Xuất địa hình", "Bản đồ độ cao vào và ra."],
+      ["Xói mòn, Làm mượt, Bờ, Độ chiếu sáng", "Các công cụ bake địa hình."],
+      ["Biên dịch Land", "Dựng thế giới hoàn chỉnh."],
+      ["Thuộc tính dự án và Tùy chọn", "Cài đặt thế giới và ngôn ngữ."],
+      ["Giới hạn hoàn tác", "Số bước giữ lại."]
+    ] },
+    { "t": "banter", "text": "Nếu một bảng đang ẩn, nó không mất đâu. Nó chỉ ngại. Nhấn chế độ sở hữu nó." }
+  ]
+}

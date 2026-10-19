@@ -1,0 +1,53 @@
+{
+  "id": "obj",
+  "group": "surface",
+  "order": 40,
+  "title": "Objetos",
+  "blurb": "Árvores, pedras, cabanas, postes de luz. Traga um modelo, depois coloque um, ou dez mil.",
+  "blocks": [
+    {"t": "p", "text": "Objetos são os modelos 3D que ficam sobre o chão: árvores, pedras, cabanas, postes de luz, um anão de jardim muito sério. Você traz cada modelo para a **biblioteca** uma vez, diz ao editor como ele deve se comportar e depois coloca quantas cópias quiser. As cópias colocadas pertencem à camada ativa do grupo **Objetos**, então selecione uma camada de Objetos primeiro. Um projeto novo começa com uma, chamada Espalhar. Os assuntos maiores têm capítulos próprios: **Materiais de objetos** (como um modelo parece), **Colisão e física** (no que ele esbarra) e **Colocar e mover objetos** (as ferramentas)."},
+    {"t": "h", "text": "A biblioteca de objetos"},
+    {"t": "p", "text": "Abra-a com **Arquivo ▸ Importar ▸ Objeto…**, ou pressione o botão **Biblioteca de objetos** nas opções de qualquer ferramenta de posicionamento. Funciona como a biblioteca de materiais: **pastas** e **grupos** à esquerda, cartões no meio e uma prévia à direita, que você pode arrastar para girar e rolar para dar zoom."},
+    { "t": "list", "items": [
+      "**Importar** aceita **GLB** e **glTF**, **FBX** e **OBJ**. Um OBJ não traz materiais próprios, então escolha o arquivo **MTL** e as texturas na mesma seleção. As texturas podem ser PNG, JPG, WebP, BMP ou GIF. Modelos que não são glTF são convertidos e guardados como GLB dentro do seu projeto.",
+      "Cada cartão mostra a contagem de triângulos, e a prévia lista o tamanho em metros, quantos materiais ele tem e se tem esqueleto ou animações. Escolha uma animação e pressione play para vê-la.",
+      "**Clique duplo** em um cartão, ou pressione **Configurar importação…**, para preparar o objeto. **Usar objeto** escolhe o objeto para a ferramenta de onde você veio. O ✕ de um cartão o exclui da biblioteca.",
+      "**Pastas** organizam a biblioteca. Pressione **Pasta** para criar uma e clique duplo em uma para renomeá-la. A caixa de busca procura em todas as pastas.",
+      "Cada pasta tem um padrão de **Colisão**: **Auto**, **Sólido** ou **Fantasma**. Clique na etiqueta ao lado do nome da pasta para mudá-lo. Tudo na pasta segue esse padrão, a menos que você defina **Colide** no próprio objeto, e os objetos que você importar com uma pasta aberta vão para ela. Uma pasta **Grama** definida como Fantasma significa que você nunca mais precisa pensar em grama.",
+      "**Grupos** são conjuntos nomeados de objetos. Pressione **Grupo**, clique nos objetos que quer e depois em **Criar grupo**. Um grupo pode entrar em uma paleta de espalhamento como uma unidade só, então uma pincelada pode salpicar um bosque inteiro."
+    ] },
+    {"t": "warn", "text": "Texturas `.tga` não podem ser decodificadas, e uma textura faltando aparece como um modelo preto. Se o seu modelo parece sem textura, procure uma pasta de texturas irmã (os pacotes de ativos costumam trazer os mapas em um segundo download) ou converta os mapas para PNG."},
+    {"t": "h", "text": "Configurar importação"},
+    {"t": "p", "text": "Prepare um objeto uma vez e cada cópia que você colocar herda a configuração. Há abas para **Opções de importação**, **Materiais** e **Colisão**, e uma aba **Flutuabilidade** aparece se você marcar **É flutuante**. Este capítulo cobre as Opções de importação; as outras abas têm capítulos próprios."},
+    { "t": "table", "head": ["Configuração", "O que faz"], "rows": [
+      ["**Escala do mundo real**", "Escolha uma referência (Caixa, Humano, Árvore ou Casa) ou digite uma altura-alvo, e o modelo é redimensionado para combinar. É assim que uma importação enorme entra com tamanho sensato."],
+      ["**Colisão**", "Uma linha dizendo no que um personagem andando esbarra. **Editar em Colisão ›** abre a aba Colisão (veja Colisão e física)."],
+      ["**Pivô**", "Onde o objeto é segurado quando você o posiciona: Centro, Base (pés no chão) ou Origem (a própria origem do modelo)."],
+      ["**Eixo para cima**", "Y ou Z. Troque se o modelo estiver deitado de costas. A prévia atualiza ao vivo."],
+      ["**Nível de detalhe**", "LOD único desenha a mesma malha em todas as distâncias. Personalizado permite anexar versões reduzidas que assumem quando o objeto encolhe na tela, cada uma com sua própria distância de troca. Gerar automaticamente ainda não está disponível."],
+      ["**Pasta**", "Em qual pasta da biblioteca ele é arquivado. O padrão de Colisão da pasta vale quando Colide está em Pasta."]
+    ] },
+    {"t": "h", "text": "Assentado no chão"},
+    { "t": "list", "items": [
+      "**Contato com o chão.** Por padrão, um objeto é rígido: ele cai de um único ponto, então numa encosta flutua do lado de baixo e afunda do lado de cima. Mude para **Ajusta-se ao terreno** e a base da malha se curva sobre o terreno real, desvanecendo ao longo da **Mescla de altura**. Use para grama, raízes, entulho e qualquer coisa cuja base deva sumir no chão.",
+      "**Afundar no chão** empurra o objeto inteiro para baixo por alguns centímetros. A seleção, a navmesh e o bake de luz enxergam o objeto afundado, não só os pixels.",
+      "**Moldagem do chão** permite que um objeto mude a terra ao redor. **Montículo** eleva uma elevação suave (uma árvore na sua plataforma de raízes, um rochedo) e **Plataforma** nivela o chão (uma casa, um galpão). **Alcance** é até onde ele se espalha, e **Elevação** ou **Máx. corte / aterro** é quanto. São dados reais do terreno, então água, erosão e a navmesh enxergam tudo."
+    ] },
+    {"t": "tip", "text": "Deixe a Moldagem do chão em Nenhum para qualquer coisa que você espalhe em massa. Dez mil montículinhos são muitas edições de terreno."},
+    {"t": "h", "text": "Folhagem, vento e transparência"},
+    { "t": "list", "items": [
+      "**Folhagem · vento** faz o objeto balançar com o vento. O quanto depende da altura dele: a grama treme, uma muda balança, um tronco maduro quase não se mexe. **Galhos se movem separadamente** encontra os galhos e deixa cada um girar em seu próprio pivô, para que a copa não acompanhe rigidamente o tronco. **Rigidez** empurra o objeto para mais macio ou mais rígido do que sua altura sugere, e **Soa como** escolhe o som que o vento tem nele (coníferas, folhosas, palmeira, grama, folhagem, madeira ou silencioso).",
+      "**Transparência** diz como o alfa da imagem é lido. **Auto** decide pela textura. **Recorte** trata o alfa como uma forma (folhas, grama, alambrado), então use-o se a folhagem entrar como retângulos sólidos. **Mesclar** é translúcido (vidro, fumaça). **Opaco** ignora o alfa. Para recortes, **Corte** define onde cai a borda e **Arestas** escolhe Suavizadas ou Rígidas. Isso se aplica ao vivo, então você pode ver as bordas mudarem."
+    ] },
+    {"t": "h", "text": "O que os outros sistemas fazem dele"},
+    {"t": "p", "text": "Essas configurações dizem aos outros sistemas como tratar o objeto. (**Andar sobre ele**, que avisa a navmesh, está em Colisão e física, junto das outras coisas sobre pés.)"},
+    { "t": "table", "head": ["Configuração", "O que faz"], "rows": [
+      ["**Bloqueia luz**", "O que o bake de luz traça. **Sólido** é uma caixa opaca (edifícios, pedras). **Folhagem** deixa a luz pontilhar através (árvores, arbustos). **Nenhum** o ignora (grama, adereços pequenos)."],
+      ["**Soa como**", "A superfície que o bake de som trata nele. Um tipo de superfície lhe dá a absorção, a dispersão e a transmissão daquele material. **Transparente** o remove como obstáculo para o som."],
+      ["**É flutuante**", "Adiciona a aba **Flutuabilidade**, com um colisor de caixa, predefinições de densidade, uma **Máscara de água** que mantém o mar fora de um casco (veja Flutuabilidade) e uma prévia de vento. Um objeto flutuante boia no mar do a-water. O editor não tem mar, então ele só flutua num mundo compilado."]
+    ] },
+    {"t": "h", "text": "Dividindo um objeto"},
+    {"t": "p", "text": "Alguns modelos chegam como um bloco grande: uma vila inteira num único arquivo. **Dividir em ativos separados** separa um modelo em muitos. Escolha **Objetos separados (por proximidade)**, **Por nó** ou **Grade espacial** e pressione **Dividir**. Fica desativado para modelos com esqueleto, porque dividir quebraria o esqueleto. É também o oposto de anexar LODs, que adicionam níveis de detalhe a um único objeto."},
+    {"t": "banter", "text": "Um modelo é uma promessa. A biblioteca é onde você descobre se ele a cumpriu."}
+  ]
+}

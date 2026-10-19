@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "ワールドをページで使う",
+  "blurb": "Compile は、装飾のない素のワールドを作ります。ここでは、空、海、サウンドの追加方法と、それぞれの部品の置き場所を説明します。",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Compile が作る `dist/` フォルダーは、すでにページとして開けます。地形、オブジェクト、道路、ライトはすべて揃っています。ただ、**空**、**水**、**サウンド** はありません。これらは3つの兄弟ライブラリから来ます。どれも、ページに追加するだけのふつうのスクリプトです。**a-starry-sky**（太陽、月、星、雲）、**a-restless-ocean**（海、湖、川、滝。一部では今も a-water と呼ばれています）、**echo-engine**（聞こえるものすべて）。どれも任意で、互いに独立しています。3つとも a-faraway-land のワールドを読めます。ホームページは [a-starry-sky](https://github.com/Dante83/A-Starry-Sky)、[a-water](https://github.com/Dante83/a-water)（a-restless-ocean）、[echo-engine](https://github.com/Dante83/echo-engine) で、a-faraway-land 本体は [a-faraway-land](https://github.com/Dante83/a-faraway-land) にあります。"
+    },
+    {
+      "t": "p",
+      "text": "各ライブラリ自身の `dist/` フォルダーにある **コンパイル済み** のファイルを使ってください。拡張子が `.min.js` のものです。ソースは使いません。バージョンはファイル名に含まれるので、このページに書かれた名前とあなたのファイル名は違うかもしれません。"
+    },
+    {
+      "t": "h",
+      "text": "置き場所"
+    },
+    {
+      "t": "warn",
+      "text": "**Compile は毎回 `dist/index.html` を書き直します。** そこに追加したものは、次の Compile で消えます。`world.html` などの自分用ファイルにコピーして、そのコピーを編集してください。Compile は `lib/` フォルダーの中身も毎回置き換えるので、自分のファイルはこのフォルダーに置かないでください。"
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          Compile が毎回書き直します\n  world.html          あなたのコピー: こちらを編集します\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   ワールド（Compile が作成）\n  lib/                a-land 自身のランタイム（Compile が作成）\n  vendor/             あなたのもの: Compile は触りません\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, それと .wasm ファイル\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         泡のテクスチャと caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "Compile は `dist/` に自分のファイルを書き込み、それ以外には手を付けません。そのため、`world.html` と `vendor/` は再コンパイル後も残ります。各ライブラリのファイルは一度コピーしておけば十分です。ワールドを配布するときは、`vendor/` を含む `dist/` フォルダー全体を渡してください。"
+    },
+    {
+      "t": "h",
+      "text": "ページの head"
+    },
+    {
+      "t": "p",
+      "text": "順番が少しだけ大事です。空は海より前に、A-Frame は何よりも前に置きます。ライブラリのスクリプトは、Compile がすでに入れてある行の近くで、コピーの `<head>` に追加してください。"
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- 空。wasm ファイルはその後に来ます。 -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- 水。空の後に置くので、空を見つけられます。 -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land 自身: index.html にあるすべての <script src=\"./lib/...\"> タグを、そのままコピーします。 -->\n\n<!-- サウンド。 -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "シーン"
+    },
+    {
+      "t": "p",
+      "text": "コピーの `<a-scene>` に4つの変更を加えます。**`background` と `fog` を削除**します（空が独自の大気とかすみを描くので、両方あるとフォグが二重にかかって見えます）。**空**、**海**を追加します。そして、サウンド用の **`echo-soundscape`** を追加します。それ以外は Compile が書いたままにしてください。"
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- 空。これらのタグはページ自体に書く必要があります。 -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- 作った海、湖、川、滝。 -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- ワールド: Compile が書いた terrain の行と lod-bands はそのまま残してください。\n       下のカメラ位置は例です。好きな場所から始めてください。 -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "空"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**空のタグはページ自体に書いてください。** これらはページの読み込み中に読まれます。JavaScript で後から追加したタグは読まれず、空が表示されないまま、静かに失敗します。これは、午後まるごと失う最もよくある原因です。",
+        "**場所と時刻を設定してください。** `<sky-location>` がないと、空はサンフランシスコの上に置かれます。緯度は太陽の弧と見える星を変え、経度と UTC オフセットは時計を合わせます。`<sky-date>` は、その場所での現地時刻です。`<sky-speed>` は、現実の1秒に何秒分が進むかです。1 なら実時間、100 なら約15分で1日が過ぎます。",
+        "**アセットのフォルダーはすべて指定してください。** 空は、すべての画像が揃うまで何も描きません。`milky-way-path` が欠けていたり、どれか1つのフォルダー名を間違えたりすると、空は一切描かれません。ブラウザーのコンソールに 404 が表示されます。",
+        "**露出（exposure）には触らないでください。** a-faraway-land が空の光を測り、毎フレーム、カメラの露出を自分で設定します。さらに、空が独自の太陽を追加した瞬間に、ワールドの太陽は身を引きます。",
+        "**強力なグラフィックスカードが必要です。** 空はとても重いので、スマートフォンでは期待しないでください。"
+      ]
+    },
+    {
+      "t": "h",
+      "text": "海、湖、川"
+    },
+    {
+      "t": "p",
+      "text": "タグは1つだけ、`<a-restless-ocean>` です。ワールドの検索は自動です。地形の設定が既定で `auto` だからです。このタグは水のベイクを読み込み、**海**、設定された高さの **湖**、流れと泡のある **川**、霧のある **滝**、そして海岸に沿った波しぶきと濡れた砂を描きます。このタグがないと、コンパイル済みのワールドには水面が描かれず、**浮く設定のオブジェクトが浮かべる水がなくなります**。テクスチャの既定の場所は `./image-dir/a-water-assets/` なので、`<ocean-assets-dir>` の行で `vendor/` フォルダーを指定してください。"
+    },
+    {
+      "t": "h",
+      "text": "サウンド"
+    },
+    {
+      "t": "p",
+      "text": "スクリプトを追加し、シーンに `echo-soundscape` を付けます。その `src` は、`map.json` の隣に Compile が書いた `soundscape.json` です。地形は自分で見つけ、カメラを聴取者として追いかけるので、ほかに配線する必要はありません。配置したものはすべて一緒に届きます。発生源、環境音のベッド、風、流れる水の音です。"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**ブラウザーは、誰かがクリックするまでページを静かにしています。** ローディング画面の **Enter** ボタンがそのクリックになるので、訪問者が Enter を押した瞬間にワールドの音が鳴り始めます。",
+        "`defaultBiome` は、近くの地面がまだ読み込まれていない最初の1〜2秒の間、自然音が前提とする地面です。メインの地面の名前、たとえば `meadow` を使ってください。",
+        "**どの静的ホストでも動きます。** もっとも速いサウンドの経路にするには、サーバーが2つのヘッダーを送れると効果的です。`Cross-Origin-Opener-Policy: same-origin` と `Cross-Origin-Embedder-Policy: require-corp` です。なければ echo-engine は自動で代替の経路に切り替わり、ほとんどのワールドではその違いは聞き分けられません。"
+      ]
+    },
+    {
+      "t": "h",
+      "text": "動かしてみる"
+    },
+    {
+      "t": "p",
+      "text": "ファイルを読み込むページは、ダブルクリックではなく配信する必要があります。`dist/` フォルダーで、1行のサーバーで十分です。`python3 -m http.server 8000` を実行してから、`http://localhost:8000/world.html` を開いてください。"
+    },
+    {
+      "t": "table",
+      "head": [
+        "見えるもの",
+        "確認する場所"
+      ],
+      "rows": [
+        [
+          "真っ黒な空、または空が一切ない",
+          "空のタグがページ内に書かれていて、スクリプトで追加されていないこと、そしてアセットのフォルダーがすべて存在することを確認してください。コンソールに、見つからないファイルの名前が出ます。"
+        ],
+        [
+          "水がない",
+          "`a-restless-ocean` が A-Frame の後に読み込まれていること、そして水が解決（solve）済みであることを確認してください。Compile が自動で行います。"
+        ],
+        [
+          "無音",
+          "Enter を押したかどうか確認してください。押していれば、`soundscape.json` が `map.json` の隣にあるか確認してください。"
+        ],
+        [
+          "`ALand is not defined`",
+          "コピーから `index.html` の `lib/` のスクリプトタグが抜けています。"
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "3つのライブラリがページに入ってきました。空は早くから来ていて、海は濡れた状態で現れ、サウンドは誰かが手を叩くまで静かに待っています。"
+    }
+  ]
+}

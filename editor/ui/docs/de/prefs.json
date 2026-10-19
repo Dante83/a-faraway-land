@@ -1,0 +1,64 @@
+{
+  "id": "prefs",
+  "group": "output",
+  "order": 40,
+  "title": "Einstellungen",
+  "blurb": "Zwei Stellschrauben: die Sprache, in der du liest, und die Tasten, die du drückst.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Öffne **Datei ▸ Einstellungen…**. Die linke Liste hat zwei Abschnitte."
+    },
+    {
+      "t": "h",
+      "text": "Sprache"
+    },
+    {
+      "t": "p",
+      "text": "Legt die Sprache des Editors und dieses Buchs fest und wird in diesem Browser gespeichert. Der Editor ist in jede der unten genannten Sprachen übersetzt. Auch das Buch wird gerade übersetzt, und jedes Kapitel, das noch nicht so weit ist, erscheint auf Englisch. Der Editor spricht:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**English** (Englisch)",
+        "**Bahasa Indonesia** (Indonesisch)",
+        "**Deutsch**",
+        "**Español** (Spanisch)",
+        "**Français** (Französisch)",
+        "**Italiano** (Italienisch)",
+        "**Polski** (Polnisch)",
+        "**Português** (Portugiesisch)",
+        "**Tiếng Việt** (Vietnamesisch)",
+        "**Русский** (Russisch)",
+        "**اردو** (Urdu)",
+        "**العربية** (Arabisch)",
+        "**हिन्दी** (Hindi)",
+        "**বাংলা** (Bengalisch)",
+        "**ไทย** (Thai)",
+        "**中文** (Chinesisch)",
+        "**日本語** (Japanisch)",
+        "**한국어** (Koreanisch)"
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Eine nur teilweise übersetzte Sprache funktioniert trotzdem. Was fehlt, fällt Zeile für Zeile auf Englisch zurück."
+    },
+    {
+      "t": "h",
+      "text": "Tastenkürzel"
+    },
+    {
+      "t": "p",
+      "text": "Eine Liste jeder Aktion und ihres Kürzels, mit einem Suchfeld. Klicke auf ein Kürzel und drücke dann die neuen Tasten. Belegt eine andere Aktion dieselben Tasten, verliert sie sie, und ein Hinweis sagt, welche. **Rücktaste** löscht ein Kürzel, **Esc** bricht ab, der Pfeil neben einem geänderten Kürzel setzt genau dieses zurück, und **Alle zurücksetzen** stellt jeden Standard wieder her. Deine Auswahl wird in diesem Browser gespeichert und ist beim nächsten Öffnen des Editors wieder da. Die Kürzel selbst stehen im Kapitel Tastenkürzel und Zusatztasten."
+    },
+    {
+      "t": "tip",
+      "text": "Andere Einstellungen liegen dort, wo du sie brauchst: Meeresspiegel und Höhenbereich stehen in den Projekteigenschaften, das Rückgängig-Limit steht in der Statusleiste, und das helle/dunkle Design ist eine Schaltfläche in der Menüleiste."
+    },
+    {
+      "t": "banter",
+      "text": "Die Einstellungen sind ein sehr kleiner Raum, und jede Taste darin darfst du nach Belieben umordnen."
+    }
+  ]
+}

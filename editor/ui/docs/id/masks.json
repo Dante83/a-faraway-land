@@ -1,0 +1,57 @@
+{
+  "id": "masks",
+  "group": "terrain",
+  "order": 60,
+  "title": "Masker",
+  "blurb": "Masker menentukan di mana sesuatu boleh terjadi. Merah membiarkannya lewat; gelap berarti tidak.",
+  "blocks": [
+    { "t": "h", "text": "Apa yang dilakukan masker" },
+    { "t": "fig", "id": "mask-gate", "caption": "Lapisan dikalikan masker menghasilkan hanya bagian yang Anda inginkan. Balikkan masker dan Anda mendapat semua yang lainnya.",
+      "labels": { "alt": "Sebuah lapisan dikalikan masker, dan masker yang sama dibalik", "layer": "Lapisan", "mask": "Masker", "maskInv": "Masker, dibalik", "result": "Hasil", "resultInv": "Hasil, dibalik", "key": "Merah = lewat. Gelap = tersembunyi." } },
+    { "t": "p", "text": "Masker adalah **pustaka** yang bisa dipakai ulang, di bagian tersendiri di bawah daftar lapisan. Satu masker bisa ditautkan ke banyak lapisan dan folder. Sunting sekali dan semuanya ikut berubah. Lapisan dan folder terrain, tekstur, dan objek semuanya bisa diberi masker." },
+    { "t": "p", "text": "**Masker berwarna merah di tempat ia membiarkan sesuatu lewat dan gelap di tempat ia tidak.** Anda melihatnya di tanah saat mengerjakan masker, dalam mode tampilan **Masker**, dan di ruang kerja Dunia. Pada thumbnail kecil masker di daftar, peta yang sama tampil dalam hitam dan putih, dengan bagian merah menjadi putih." },
+    { "t": "h", "text": "Membangun masker" },
+    { "t": "p", "text": "Masker adalah daftar **langkah**. Setiap langkah berupa sesuatu yang dibuat dari dunia atau sesuatu yang Anda lukis, dan langkah-langkah digabungkan dengan **Tambah, Sub, Kali, Maks, Min** atau **Atur**. Klik **+ Buat** untuk menunya. [[Shift]] + klik sebuah generator untuk mengurangkannya sebagai gantinya." },
+    { "t": "table", "head": ["Generator", "Membaca"], "rows": [
+      ["**Noise**", "Pola yang diberi seed."],
+      ["**Tinggi**", "Seberapa tinggi tanahnya."],
+      ["**Lereng**", "Seberapa curam."],
+      ["**Aspek**", "Ke arah mana ia menghadap."],
+      ["**Kelengkungan**", "Punggungan dibanding cekungan."],
+      ["**Insolasi**", "Seberapa banyak matahari yang diterimanya. **Perlu bake.**"],
+      ["**Paparan angin**", "Seberapa terbuka ia terhadap angin."],
+      ["**Garis pantai**", "Kedekatan dengan tepi laut. **Perlu permukaan laut.**"],
+      ["**Di bawah air**", "Apakah berada di bawah laut. **Perlu permukaan laut.**"],
+      ["**Isi padat**", "Nilai konstan."]
+    ] },
+    { "t": "warn", "text": "**Insolasi perlu bake.** Ia tidak memakai sudut matahari rekaan. Ia menghitung menit sinar matahari sungguhan dari suatu tempat dan tanggal, lengkap dengan bayangan, dan itu dihitung oleh sebuah bake. Langkah ini punya tombol **Bake** sendiri (dan **Pengaturan…** untuk tempat serta tanggal). Sampai Anda membakenya, tidak ada matahari sungguhan untuk dibaca, jadi jangan dipercaya. Jika Anda membentuk ulang daratan setelahnya, **Bake ulang**." },
+    { "t": "warn", "text": "**Garis pantai dan Di bawah air perlu permukaan laut.** Keduanya tidak dibake. Mereka mengukur terhadap permukaan laut yang Anda atur di **Properti Proyek**, dan tanpa permukaan laut mereka menyembunyikan semuanya, sehingga langkahnya tampak tidak melakukan apa-apa. Hanya laut yang dihitung; danau yang dibuat dengan alat Air tidak dibaca." },
+    { "t": "p", "text": "Langkah yang membaca terrain punya min dan maks, feather, dan sakelar balik. Masker juga punya folder dan bisa diduplikasi." },
+    { "t": "tip", "text": "Batu di lereng curam, rumput di lereng landai, pasir di dekat air: itu tiga masker dan tanpa melukis dengan tangan." },
+    { "t": "h", "text": "Melukis masker" },
+    { "t": "p", "text": "Melukis masker butuh beberapa langkah untuk memulai. Berikut urutannya:" },
+    { "t": "steps", "items": [
+      "**Buat maskernya.** Cara cepatnya: pilih lapisan atau folder, buka bagian **Masker** pada propertinya, dan pilih **Masker baru (hitam)** atau **Masker baru (putih)**. Itu akan membuat masker, menautkannya ke lapisan ini, dan langsung membawa Anda ke mode melukis. Hitam dimulai dengan tidak ada yang lewat, jadi Anda melukis merah di tempat Anda ingin lapisan itu. Putih dimulai dengan semuanya lewat, jadi Anda melukis gelap di tempat Anda ingin menyembunyikannya. Cara yang lebih lambat: klik baris **Masker** di bagian bawah daftar lapisan dan tekan {{Plus}} **Masker baru**. Itu juga langsung membawa Anda ke mode melukis, tetapi belum ditautkan ke lapisan mana pun.",
+      "**Lukis.** Setelah masker dipilih, panel kiri berganti ke mode **Masker**, dengan alat Lukis mengarah ke masker, dan tanah berubah merah di tempat masker membiarkan sesuatu lewat.",
+      "**Selesai.** Tekan **Selesai** di properti masker, atau tekan [[Esc]], atau pilih sebuah lapisan.",
+      "**Tautkan,** jika Anda membuatnya dari pustaka: pilih di bagian **Masker** milik lapisan yang seharusnya memakainya."
+    ] },
+    { "t": "table", "head": ["Alat", "Biasa", "Dengan Shift"], "rows": [
+      ["{{Brush}}**Kuas**", "Melukis merah: lapisan bisa lewat.", "Melukis gelap."],
+      ["{{Eraser}}**Penghapus**", "Melukis gelap: lapisan disembunyikan.", "Melukis merah."],
+      ["{{Bucket}}**Isi**", "Mengisi merah. Punya opsi Gradasi.", "Mengisi gelap."]
+    ] },
+    { "t": "p", "text": "Dua tombol di properti masker layak diketahui. **Duplikat** menyalin seluruh masker, langkah dan lukisannya, lalu membawa Anda melukis salinannya. Ini cara cepat membuat variasi tanpa merusak yang asli. **Selesai** mengakhiri penyuntingan masker dan mengembalikan alat lapisan." },
+    { "t": "tip", "text": "Masker yang Anda bangun dari langkah lalu lukis di atasnya paling berguna: biarkan langkah mengerjakan bagian besarnya (misalnya batu di lereng curam), lalu sentuh dengan tangan bagian kecil yang terlewat." },
+    { "t": "h", "text": "Menautkan" },
+    { "t": "p", "text": "Pilih lapisan atau folder dan gunakan bagian **Masker** pada propertinya untuk menautkan masker dari pustaka. Di sebelah masker Anda akan menemukan:" },
+    { "t": "list", "items": [
+      "**Balikkan**: pakai masker secara terbalik untuk lapisan ini saja. Merah menjadi gelap dan gelap menjadi merah, jadi lapisan muncul di mana saja kecuali tempat masker membiarkannya lewat. Masker itu sendiri tidak berubah, dan lapisan lain yang memakainya tidak terpengaruh.",
+      "**Jumlah**: seberapa kuat masker diterapkan, dari 0% (seolah tidak ada masker) sampai 100%.",
+      "**Jadikan unik**: muncul saat beberapa lapisan berbagi satu masker. Ini memberi lapisan ini salinannya sendiri untuk diubah.",
+      "**Sunting**: memilih masker agar Anda bisa melukisnya atau mengubah langkahnya."
+    ] },
+    { "t": "p", "text": "Untuk melihat masker saat Anda mengerjakan lapisan yang memakainya, nyalakan **Tampilkan masker** di menu tampilan viewport. Saat lapisan itu dipilih, versi merah samar dari masker akan tampak seperti yang diterapkan lapisan tersebut." },
+    { "t": "banter", "text": "Masker hanyalah stensil yang sangat beropini. Ia punya perasaan kuat tentang lereng." }
+  ]
+}

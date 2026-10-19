@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "Świat na stronie",
+  "blurb": "Kompiluj teren daje gołe świat. Oto jak dodać niebo, morze i dźwięk oraz gdzie trzymać te elementy.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Folder `dist/`, który tworzy Kompiluj teren, już otwiera się jako strona: teren, obiekty, drogi i światła są na miejscu. Brakuje mu tylko **nieba**, **wody** i **dźwięku**. Te pochodzą z trzech bibliotek-siostrzanek, każda to zwykły skrypt, który dodajesz do strony: **a-starry-sky** (słońce, księżyc, gwiazdy, chmury), **a-restless-ocean** (morze, jeziora, rzeki i wodospady, w niektórych miejscach nadal nazywane a-water) oraz **echo-engine** (wszystko, co słyszysz). Są opcjonalne i niezależne, a wszystkie trzy potrafią odczytać świat a-faraway-land. Ich strony to [a-starry-sky](https://github.com/Dante83/A-Starry-Sky), [a-water](https://github.com/Dante83/a-water) (a-restless-ocean) i [echo-engine](https://github.com/Dante83/echo-engine), a sam a-faraway-land znajduje się pod adresem [a-faraway-land](https://github.com/Dante83/a-faraway-land)."
+    },
+    {
+      "t": "p",
+      "text": "Użyj **skompilowanych** plików z folderu `dist/` każdej biblioteki, tych kończących się na `.min.js`, a nie źródeł. Wersja jest częścią nazwy pliku, więc Twoje mogą się różnić od nazw na tej stronie."
+    },
+    {
+      "t": "h",
+      "text": "Gdzie co trafia"
+    },
+    {
+      "t": "warn",
+      "text": "**Kompiluj teren przepisuje `dist/index.html` za każdym razem.** Wszystko, co do niego dopiszesz, zniknie po następnej kompilacji. Skopiuj go do własnego pliku, na przykład `world.html`, i edytuj kopię. Kompilacja zastępuje też wszystko w `lib/`, więc trzymaj swoje pliki poza tym folderem."
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          Kompiluj przepisuje to za każdym razem\n  world.html          Twoja kopia: edytuj tę\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   świat (od kompilacji)\n  lib/                runtime a-land (od kompilacji)\n  vendor/             Twój: kompilacja nigdy go nie rusza\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js oraz pliki .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         tekstury piany i caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "Kompiluj teren zapisuje własne pliki w `dist/` i zostawia resztę w spokoju, więc `world.html` i `vendor/` przetrwają ponowną kompilację. Skopiuj pliki każdej biblioteki raz. Jeśli wysyłasz świat, wyślij cały folder `dist/`, razem z `vendor/`."
+    },
+    {
+      "t": "h",
+      "text": "Głowa strony"
+    },
+    {
+      "t": "p",
+      "text": "Kolejność ma znaczenie: niebo przed morzem, a A-Frame przed wszystkim. Dodaj skrypty bibliotek do `<head>` swojej kopii, obok tych, które Kompiluj teren już tam wstawił."
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- Niebo. Plik wasm idzie za nim. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- Woda. Po niebie, żeby mogła je znaleźć. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- Sam a-land: każdy znacznik <script src=\"./lib/...\"> z index.html,\n     skopiowany dokładnie tak, jak jest. -->\n\n<!-- Dźwięk. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "Scena"
+    },
+    {
+      "t": "p",
+      "text": "W swojej kopii wprowadź cztery zmiany w `<a-scene>`: **usuń `background` i `fog`** (niebo rysuje własną atmosferę i mgłę, a robienie obu daje podwójną mgłę), dodaj **niebo**, dodaj **morze** i dodaj **`echo-soundscape`** dla dźwięku. Reszta zostaje tak, jak zapisał ją Kompiluj teren."
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- Niebo. Te znaczniki muszą być zapisane tutaj, w samej stronie. -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- Morze, jeziora, rzeki i wodospady, które stworzyłeś. -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- Świat: zachowaj linię terenu, którą zapisał Kompiluj teren, wraz z lod-bands.\n       Pozycja kamery poniżej to tylko przykład. Zacznij, gdzie chcesz. -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "Niebo"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Pisz znaczniki nieba w samej stronie.** Są odczytywane podczas ładowania strony, więc znacznik dodany później przez JavaScript nigdy nie zostanie odczytany, a niebo po cichu się nie pojawi. To najczęstszy sposób na stracone popołudnie.",
+        "**Ustaw miejsce i czas.** Bez `<sky-location>` niebo znajduje się nad San Francisco. Szerokość geograficzna zmienia łuk słońca i to, które gwiazdy widać; długość geograficzna i przesunięcie UTC ustawiają zegar. `<sky-date>` to czas lokalny w tym miejscu. `<sky-speed>` to liczba sekund, które mijają w każdej sekundzie rzeczywistej, więc 1 to czas rzeczywisty, a 100 przebiega dobę w mniej więcej kwadrans.",
+        "**Wskaż każdy folder z zasobami.** Niebo czeka na wszystkie swoje obrazy, zanim cokolwiek narysuje. Brak `milky-way-path` albo literówka w którymkolwiek folderze i nic się nigdy nie narysuje. Konsola przeglądarki pokaże błąd 404.",
+        "**Nie ruszaj ekspozycji.** a-faraway-land mierzy światło nieba i sam ustawia ekspozycję kamery, w każdej klatce. A jego słońce ustępuje w chwili, gdy niebo dodaje własne.",
+        "**Potrzebuje mocnej karty graficznej.** Niebo jest ciężkie. Nie spodziewaj się go na telefonie."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Morze, jeziora i rzeki"
+    },
+    {
+      "t": "p",
+      "text": "Wystarczy jeden znacznik: `<a-restless-ocean>`. Znalezienie świata jest automatyczne, bo jego ustawienie terenu domyślnie to `auto`. Odczytuje Twoje zapieczenie wody i rysuje **morze**, **jeziora** na ustawionych poziomach, **rzeki** z prądem i pianą, **wodospady** z mgłą oraz pianę i mokry piasek wzdłuż wybrzeża. Bez niego skompilowany świat nie narysuje żadnej powierzchni wody, a **pływające obiekty nie będą miały na czym pływać**. Jego tekstury domyślnie leżą w `./image-dir/a-water-assets/`, więc linia `<ocean-assets-dir>` wskazuje folder `vendor/`."
+    },
+    {
+      "t": "h",
+      "text": "Dźwięk"
+    },
+    {
+      "t": "p",
+      "text": "Dodaj skrypt i ustaw `echo-soundscape` na scenie. Jego `src` to `soundscape.json`, który Kompiluj teren zapisał obok `map.json`. Sam znajduje teren i podąża za kamerą jako słuchacz, więc nic innego nie trzeba podłączać. Wszystko, co umieściłeś, przychodzi razem z nim: emitery, podkłady otoczenia, wiatr i dźwięk płynącej wody."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Przeglądarki utrzymują stronę w ciszy, dopóki ktoś nie kliknie.** Przycisk **Enter** na ekranie ładowania to właśnie to kliknięcie, więc świat zaczyna brzmieć w chwili, gdy odwiedzający wejdzie.",
+        "`defaultBiome` to podłoże, które rozproszone dźwięki przyrody zakładają przez pierwszą sekundę lub dwie, zanim podłoże pod Tobą się załaduje. Użyj nazwy swojego głównego podłoża, na przykład `meadow`.",
+        "**Działa na każdym statycznym hostingu.** Dla najszybszej ścieżki dźwięku serwer może wysłać dwa nagłówki: `Cross-Origin-Opener-Policy: same-origin` i `Cross-Origin-Embedder-Policy: require-corp`. Bez nich echo-engine sam przechodzi na zapasową drogę, a w większości światów nie usłyszysz różnicy."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Wypróbowanie"
+    },
+    {
+      "t": "p",
+      "text": "Strona, która wczytuje pliki, musi być serwowana, a nie otwierana dwukrotnym kliknięciem. W folderze `dist/` wystarczy jednowierszowy serwer: `python3 -m http.server 8000`, a potem otwórz `http://localhost:8000/world.html`."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Jeśli widzisz",
+        "Sprawdź"
+      ],
+      "rows": [
+        [
+          "Czarne niebo albo brak nieba",
+          "Znaczniki nieba są zapisane na stronie, a nie dodane skryptem, i każdy folder zasobów istnieje. Konsola podaje brakujący plik."
+        ],
+        [
+          "Brak wody",
+          "`a-restless-ocean` jest załadowany po A-Frame, a woda została rozwiązana. Kompiluj teren robi to za Ciebie."
+        ],
+        [
+          "Cisza",
+          "Kliknąłeś Enter. Sprawdź wtedy, czy `soundscape.json` leży obok `map.json`."
+        ],
+        [
+          "`ALand is not defined`",
+          "Twoja kopia zgubiła znaczniki skryptów `lib/` z `index.html`."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Trzy biblioteki wchodzą na stronę. Niebo przychodzi wcześnie, morze pojawia się mokre, a dźwięk cierpliwie czeka, aż ktoś klaśnie."
+    }
+  ]
+}

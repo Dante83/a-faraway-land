@@ -1,0 +1,121 @@
+{
+  "id": "sculpt",
+  "group": "terrain",
+  "order": 20,
+  "title": "Điêu khắc",
+  "blurb": "Chế độ Hình học: nhấc mặt đất lên, bóp nó lại, rồi đặt nó xuống chỗ khác.",
+  "blocks": [
+    { "t": "h", "text": "Các cọ" },
+    { "t": "p", "text": "Mọi cọ điêu khắc đều vẽ vào **lớp địa hình đang hoạt động**, nên hãy chọn lớp trước. Không có gì bạn làm ở đây là vĩnh viễn: tất cả đều là các chỉnh sửa trên một lớp, và lớp có thể được ẩn, đặt mặt nạ, làm mờ hoặc xóa."},
+    { "t": "table", "head": ["Công cụ", "Nó làm gì"], "rows": [
+      ["{{Raise}}**Nâng**", "Nâng mặt đất lên. Đồi và gò."],
+      ["{{Lower}}**Hạ**", "Đào mặt đất xuống. Mương, lòng sông, miệng hố."],
+      ["{{Smooth}}**Làm mượt**", "Làm dịu các chỗ gồ ghề. **Số lần lặp** quyết định mức độ mạnh."],
+      ["{{Flatten}}**San phẳng**", "Kéo mặt đất về một độ cao mục tiêu. Xem bên dưới."],
+      ["{{Ridge}}**Sống núi**", "Bóp nhọn một sống núi. **Độ sắc** quyết định nó sắc như dao đến mức nào."],
+      ["{{Erode}}**Xói mòn**", "Làm sụt mặt đất dốc xuống dưới. Không phải bake Xói mòn, xem bên dưới."],
+      ["{{Noise}}**Nhiễu**", "Làm gồ ghề bằng nhiễu. Xem bên dưới."],
+      ["{{Stamp}}**Nhân bản**", "Sao chép địa hình từ chỗ này sang chỗ khác."]
+    ] },
+    { "t": "h", "text": "Tùy chọn cọ" },
+    { "t": "p", "text": "Hầu hết các cọ đều dùng chung các điều khiển." },
+    { "t": "list", "items": [
+      "**Kích thước**: bán kính cọ, tính bằng mét.",
+      "**Cường độ**: với Nâng, Hạ, Sống núi và Nhiễu, đây là số mét trên mỗi lần chấm, nên nó là một thay đổi độ cao thực sự.",
+      "**Dòng chảy**: nét vẽ tích lũy nhanh đến mức nào khi bạn kéo. Dòng chảy thấp cho một chỗ nhô lên nhẹ nhàng. Dòng chảy cao thì đạt tới nhanh.",
+      "**Đầu cọ**: hình dạng của cọ. Xem bên dưới."
+    ] },
+    { "t": "h", "text": "Đầu cọ" },
+    { "t": "p", "text": "Đầu cọ quyết định hình dạng mỗi lần chấm để lại. Đó là hình ảnh ở cuối tùy chọn công cụ, còn dải bên dưới chứa các đầu cọ bạn có thể chọn." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Cọ mềm hơn thì hòa vào mặt đất. Cọ cứng hơn thì để lại một mép.",
+      "labels": { "alt": "Độ suy giảm của cọ với cọ mềm, vừa và cứng", "soft": "Mềm", "medium": "Vừa", "hard": "Cứng" } },
+    { "t": "table", "head": ["Đầu cọ", "Bạn nhận được gì"], "rows": [
+      ["**Tròn**", "Cọ thường. **Độ cứng** quyết định mép mềm đến đâu (hình ở trên). **Độ vuông** kéo hình tròn về phía hình vuông, cho bờ dốc, bệ và mọi thứ do con người làm."],
+      ["**Bắn tóe**, **Vách đá**, **Nứt**", "Đầu cọ làm từ hình ảnh thay vì hình tròn, nên mỗi lần chấm để lại một hình dạng lởm chởm, vỡ vụn, trông tự nhiên. Hãy thử Nứt cho các khe nứt và Vách đá cho các mặt đá."]
+    ] },
+    { "t": "p", "text": "Đầu cọ làm từ hình ảnh có thể được **Xoay** một góc cố định, và **Độ rung xoay** xoay mỗi lần chấm một lượng ngẫu nhiên, để nét vẽ không trông như được đóng dấu." },
+    { "t": "h", "text": "Tự làm đầu cọ" },
+    { "t": "p", "text": "Nhấn nút nhập ({{Import}}) bên cạnh đầu cọ để thêm hình ảnh của riêng bạn. Hãy dùng ảnh **đen trắng** (thang xám): **trắng đẩy mạnh nhất, đen không đẩy gì cả**, và các sắc xám nằm ở giữa. Một bức ảnh đen trắng về đá, vết xước, vảy hay một con rồng rất nhỏ sẽ để lại đúng hình dạng đó trên mặt đất." },
+    { "t": "p", "text": "Đầu cọ được đọc theo **độ sáng**: trắng đẩy mạnh nhất, đen hoàn toàn không đẩy, và màu được tính như sắc xám mà chúng trông có. Các phần trong suốt của PNG được tính là đen. Đầu cọ nhập vào được lưu cùng dự án, và {{Trash}} xóa đầu cọ đang chọn." },
+    { "t": "p", "text": "Các đầu cọ Bắn tóe, Vách đá và Nứt có sẵn sẽ trông như nhiễu màu nếu bạn mở các tệp của chúng. Đó là có chủ ý. Chúng giấu một dải xám mịn hơn nhiều bên trong ba kênh màu, nên các mép của chúng giảm dần mà không có bậc nào nhìn thấy được. Ảnh thang xám của riêng bạn thì có 256 mức, và như vậy là đủ cho hầu hết hình dạng." },
+    { "t": "tip", "text": "Vẽ có một bộ đầu cọ riêng, tách biệt, vì một đầu cọ địa hình tốt và một đầu cọ kết cấu tốt hiếm khi là cùng một hình ảnh." },
+    { "t": "h", "text": "Shift để đảo ngược" },
+    { "t": "p", "text": "[[Shift]] là hành động thay thế. Với cọ, nó đảo ngược nét vẽ: Nâng thành Hạ, và ngược lại. Hầu hết các thao tác chọn cũng dùng nó." },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + kéo", "Đảo ngược nét vẽ."],
+      ["[[Shift]] + nhấn (San phẳng)", "Lấy độ cao mặt đất dưới con trỏ làm mục tiêu."],
+      ["[[Shift]] + nhấn (Nhân bản)", "Đặt nguồn, được đánh dấu bằng chữ thập xanh dương."]
+    ] },
+    { "t": "h", "text": "{{Flatten}}San phẳng" },
+    { "t": "p", "text": "San phẳng kéo mặt đất về một mục tiêu. Hai lựa chọn quyết định nó làm gì." },
+    { "t": "table", "head": ["Thiết lập", "Lựa chọn"], "rows": [
+      ["**Mục tiêu**: san phẳng về đâu", "**Trung bình** là độ cao trung bình dưới cọ, nên nó làm phẳng chỗ đó quanh vị trí hiện có. **Độ cao** là một độ cao cố định tính bằng mét mà bạn gõ vào, hoặc chọn từ mặt đất bằng ống hút màu ({{Dropper}}) hoặc [[Shift]] + nhấn."],
+      ["**Hướng**: nó được phép làm gì", "**Cả hai** kéo mặt đất về mục tiêu từ cả trên lẫn dưới. **Chỉ hạ** chỉ cắt, nên nó gọt các đỉnh và không bao giờ lấp. **Chỉ nâng** chỉ lấp, nên nó lấp các chỗ trũng và không bao giờ cắt."]
+    ] },
+    { "t": "p", "text": "Các tổ hợp mới là lúc nó trở nên hữu ích:" },
+    { "t": "table", "head": ["Tôi muốn...", "Dùng"], "rows": [
+      ["San phẳng một nền xây dựng trên sườn dốc", "**Độ cao** (chọn từ chỗ bạn muốn) với **Cả hai**. Cắt và lấp, trong một nét vẽ."],
+      ["Cắt một gờ hoặc bậc thềm vào sườn đồi", "**Độ cao** với **Chỉ hạ**. Nó gọt đồi xuống đến gờ và để mọi thứ thấp hơn yên."],
+      ["Lấp một chỗ trũng hoặc một hố nhỏ", "**Trung bình** với **Chỉ nâng**."],
+      ["Gọt đỉnh của một vùng gồ ghề mà không tạo lỗ", "**Trung bình** với **Chỉ hạ**."],
+      ["Tạo các bậc thang", "Vài nét **Độ cao** với **Cả hai**, chọn một độ cao mới cho mỗi bậc."]
+    ] },
+    { "t": "h", "text": "{{Stamp}}Nhân bản" },
+    { "t": "steps", "items": [
+      "[[Shift]] + nhấn vào mặt đất bạn muốn sao chép. Một chữ thập xanh dương đánh dấu nó.",
+      "Kéo đến nơi bạn muốn bản sao xuất hiện.",
+      "Chuyển công cụ sẽ xóa nguồn."
+    ] },
+    { "t": "h", "text": "{{Noise}}Nhiễu" },
+    { "t": "p", "text": "Nhiễu thêm độ gồ ghề: những cục nhô lên trên sườn đồi, bề mặt xù xì trên núi, vẻ không đều mà mặt đất phẳng không bao giờ có. Nó luôn là cùng một nhiễu, được đặt bởi **Hạt giống**, nên vẽ lại cùng một chỗ hai lần sẽ cộng dồn theo cùng một mẫu thay vì xáo trộn lại. Đổi hạt giống để có một mẫu khác. [[Shift]] trừ đi chính những chỗ gồ ghề mà nó sẽ thêm vào, và điều đó tạo thành một thứ chống nhiễu khá ổn." },
+    { "t": "p", "text": "**Cường độ** là mức các chỗ gồ ghề cao bao nhiêu, tính bằng mét. Nửa mét cho một độ không đều nhẹ. Hai mươi mét cho vùng đất hoang khắc nghiệt. Địa hình được lấy mẫu khoảng một lần mỗi mét, nên các chỗ gồ ghề nhỏ hơn vài mét bề ngang không thể hiện ra. Sỏi, cuội và các vết nứt là việc của kết cấu và độ nổi riêng của vật liệu, không phải của độ cao." },
+    { "t": "p", "text": "**Tần số** đặt kích thước các chỗ gồ ghề, và **Octave** đặt số cỡ gồ ghề được xếp chồng lên nhau. Hai cái này là những thứ đáng hiểu nhất." },
+    { "t": "table", "head": ["Tần số", "Kích thước các chỗ gồ ghề", "Trông như"], "rows": [
+      ["1 đến 4", "khoảng 60 đến 250 m", "Những chỗ phình rộng và đồi dài, thoải."],
+      ["5 đến 12", "khoảng 20 đến 50 m", "Vùng đồi lượn sóng. Mặc định là 12."],
+      ["13 đến 32", "khoảng 8 đến 20 m", "Mặt đất gồ ghề, nhiều đống. Các gò và hố nhỏ."],
+      ["33 đến 64", "khoảng 4 đến 8 m", "Mịn nhất mà cọ này làm được: mặt đất lởm chởm, trầy xước, gồ ghề khi nhìn gần."]
+    ] },
+    { "t": "table", "head": ["Octave", "Bạn nhận được gì"], "rows": [
+      ["1", "Những cục mịn, tròn trịa cùng một kích thước. Trông như hình mây bằng đất sét."],
+      ["2 đến 3", "Sự gợn sóng mềm, trông tự nhiên. Tốt cho mặt đất không nên thu hút sự chú ý."],
+      ["4 (mặc định)", "Các chỗ gồ có những chỗ gồ nhỏ hơn trên đó. Đây là vẻ của hầu hết mặt đất thật."],
+      ["5 đến 8", "Gồ ghề và phong hóa. Mỗi octave có kích thước bằng một nửa octave trước, nên từ khoảng 5 trở đi bạn chủ yếu đang thêm chi tiết quá nhỏ để thấy ở khoảng cách bình thường."]
+    ] },
+    { "t": "tip", "text": "Kích thước của chỗ gồ lớn nhất do **Tần số** đặt, và của chỗ nhỏ nhất do **Tần số và Octave cùng nhau** đặt. Hãy chọn tần số trước để có hình dạng chính, rồi thêm octave cho đến khi nó không còn trông như một cục bột. Với cả cảnh quan, không chỉ một mảng gồ ghề, hãy dùng một **lớp Nhiễu**. Xem chương Bộ tạo nhiễu của Địa hình." },
+    { "t": "h", "text": "Hai loại xói mòn" },
+    { "t": "p", "text": "Có hai thứ trong trình chỉnh sửa có chữ xói mòn trong tên, và chúng giống nhau gần như người làm vườn và sông băng. Chọn nhầm một trong hai, bạn sẽ hoặc chờ một bake không phải là thứ bạn muốn, hoặc nhìn cọ của mình làm gần như không gì cả. Vậy nên:" },
+    { "t": "story", "title": "Người làm vườn và sông băng", "paras": [
+      "**Cọ Xói mòn** là người làm vườn. Nó sống trong tay bạn. Bạn đi đến một sườn dốc quá tự tin, vẫy nó, và đá lỏng lăn xuống đồi rồi chất đống ở dưới, vì trọng lực đã nói vậy. Không có nước trong đó và không có mưa. Nó chỉ biết một mẹo: chỗ này dốc quá, nên nó đổ xuống. Nó hoạt động ở nơi bạn vẽ, hoạt động ngay bây giờ, và nó chỉ là một nét cọ khác trên lớp của bạn.",
+      "**Bake Xói mòn** là sông băng. (Hoặc sông, hoặc mưa. Gần đúng vậy.) Nó không quan tâm bạn đang đứng ở đâu. Nó đọc **toàn bộ thế giới**, rơi vô số giọt mưa nhỏ xuống đó, để mỗi giọt chảy xuống dốc mang theo bụi đất và lại đặt chúng xuống, rồi để đá lỏng trượt xuống trên cùng. Khe rãnh xuất hiện. Thung lũng sâu thêm. Nó mất một lúc, và khi xong, nó đưa bạn một **lớp mới tinh** có kết quả trong đó, rồi quay lại làm một tảng đá.",
+      "Người làm vườn dọn dẹp. Sông băng quyết định cảnh quan **nói về điều gì**. Bạn thường muốn cả hai, theo thứ tự đó: bake trước, dọn dẹp sau."
+    ] },
+    { "t": "table", "head": ["", "Cọ {{Erode}}Xói mòn", "Bake {{More}}Xói mòn"], "rows": [
+      ["**Nó nằm ở đâu**", "Các công cụ điêu khắc, thanh bên trái.", "Menu ⋯ phía trên danh sách lớp. Chỉ các lớp địa hình."],
+      ["**Nó mô phỏng gì**", "Chỉ sụt lở: sườn dốc để đá lỏng trượt xuống đồi. Không có nước.", "Mưa chảy xuống dốc, mang theo bụi đất và thả xuống, cùng với sụt lở. Nó có thể khoét cả một thung lũng."],
+      ["**Phạm vi**", "Dưới cọ.", "Toàn bộ thế giới cùng lúc."],
+      ["**Tốc độ**", "Tức thì.", "Vài giây ở độ phân giải thấp, vài phút ở Gốc."],
+      ["**Kết quả đi đâu**", "Vào lớp đang hoạt động như những nét vẽ thông thường.", "Vào một **lớp mới** riêng của nó."],
+      ["**Điều khiển**", "**Kích thước**, **Cường độ**, **Trầm tích**.", "Một hộp thoại: **Độ phân giải**, **Mưa**, **Cường độ**, **Độ sâu kênh**, **Khoét thung lũng**, **Góc taluy**, **Số lượt nhiệt**, **Hạt giống**."],
+      ["**Hoàn tác nó**", "[[Ctrl]] [[Z]], hoặc xóa các nét vẽ.", "Ẩn, xóa hoặc làm mờ lớp, hoặc đặt mặt nạ để chỉ giữ phần bạn thích."],
+      ["**Phù hợp nhất với**", "Làm mềm một sườn dốc sắc, còn mới. Làm một vách đá trông như đã đứng đó một thời gian.", "Tạo địa hình trông có lịch sử. Những ngọn núi từng trải qua vài trận mưa."]
+    ] },
+    { "t": "h", "text": "Cọ Xói mòn" },
+    { "t": "list", "items": [
+      "**Trầm tích**: bao nhiêu phần quá dốc sẽ trượt xuống với mỗi lần chấm. Thấp là một cái cắn nhẹ, cao là một trận lở đất.",
+      "**Cường độ** và **Dòng chảy** quyết định mỗi lần chấm làm được bao nhiêu, và một nét vẽ tích lũy nhanh đến đâu.",
+      "[[Shift]] chỉ bồi lắng, nên vật liệu chất đống mà không có gì bị cắt đi. Đó là cách tốt để xây một lớp đá vụn thoai thoải ở chân vách đá."
+    ] },
+    { "t": "p", "text": "Nó chỉ di chuyển những thứ dốc hơn góc nghỉ, nên nó để yên các mặt đất thoai thoải. Địa hình êm ái hầu như không đổi. Đó chính là điều này." },
+    { "t": "h", "text": "Bake Xói mòn" },
+    { "t": "p", "text": "Mở menu {{More}} phía trên danh sách lớp và chọn **Bake xói mòn…**. Danh sách đầy đủ các thiết lập nằm trong chương Độ bù, làm mượt và bake của Địa hình. Có bốn điều đáng biết trước khi bạn nhấn nút:" },
+    { "t": "list", "items": [
+      "**Nó khuếch đại những gì đã có.** Các giọt mưa làm các ngọn đồi và sườn dốc hiện có trở nên kịch tính hơn, nhưng chúng không thể tạo ra một hẻm núi trên mặt đất phẳng. Với điều đó, hãy tăng **Khoét thung lũng**, hoặc bắt đầu với một ít độ nổi (một lớp Nhiễu hoạt động tốt).",
+      "**Nhiều lượt nhiệt làm nhẵn các khe rãnh.** Sụt lở lấp các khe nứt, nên hãy dùng một hoặc hai lượt cho khe rãnh sắc, và nhiều hơn cho vẻ mòn, tròn.",
+      "**Độ phân giải thấp hơn khoét táo bạo hơn.** Gốc là mịn nhất và chậm nhất. Độ phân giải thấp hơn cho bạn các kênh sâu hơn, kịch tính hơn trong một phần nhỏ thời gian, nên hãy bắt đầu thấp và xem.",
+      "**Nó là một lớp, nên nó tuân theo quy tắc lớp.** Làm mờ nó bằng Độ mờ đục, đặt mặt nạ cho nó chỉ một phần thế giới, hoặc ẩn nó để so sánh."
+    ] },
+    { "t": "tip", "text": "Bị vướng một cạnh gắt? Hãy làm mượt nó. Bị vướng một cục nhão? Chuyển sang cọ cứng hơn hoặc Sống núi. Bị vướng địa hình trông như mới làm hôm qua? Hãy bake một ít xói mòn, rồi dọn bớt phần tệ nhất bằng cọ Xói mòn." },
+    { "t": "banter", "text": "Người ta đồn ngọn núi đầu tiên được làm bằng trình chỉnh sửa này là do tai nạn. Đừng để chuyện đó làm bạn nản chí." }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "id": "layers",
+  "group": "terrain",
+  "order": 10,
+  "title": "Capas",
+  "blurb": "Nada en A Faraway Land se pinta directamente sobre el mundo. Se apila encima, capa a capa, como unas tortitas muy ambiciosas.",
+  "blocks": [
+    { "t": "h", "text": "La lista de capas" },
+    { "t": "p", "text": "El panel derecho tiene una pestaña **Capas**. **Terreno** y **Textura** tienen cada uno una **carpeta raíz**, marcada con su propio icono. No se puede renombrar, borrar, ocultar ni mover, y tus capas de ese tipo viven dentro de ella. Un proyecto nuevo empieza con una capa **Esculpir** y una capa **Mapa de alturas base** en Terreno." },
+    { "t": "fig", "id": "layer-stack", "caption": "Las capas se combinan de abajo arriba. Las capas de arriba tienen la última palabra.",
+      "labels": { "alt": "Una pila de tres capas", "top": "Cima esculpida", "topMode": "Añadir", "mid": "Valle del río", "midMode": "Solo descender", "base": "Mapa de alturas base", "baseMode": "Reemplazar", "order": "se aplica al final", "first": "se aplica primero", "note": "Arrastra las filas para reordenarlas." } },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Ojo", "text": "La capa se ve. Haz clic para ocultarla." },
+      { "icon": "EyeOff", "title": "Ojo tachado", "text": "La capa está oculta, como si no existiera. No se pierde nada. Haz clic para devolverla." }
+    ] },
+    { "t": "list", "items": [
+      "**Haz doble clic en un nombre** para renombrarlo. Arrastra una fila para reordenarla.",
+      "**Haz clic en una capa** y la barra izquierda salta al modo que le corresponde.",
+      "**Haz doble clic en una capa de textura** para abrir su material."
+    ] },
+    { "t": "h", "text": "Barra de herramientas" },
+    { "t": "p", "text": "Encima de la lista. Los botones actúan sobre la capa seleccionada." },
+    { "t": "icons", "items": [
+      { "icon": "ArrowUp", "title": "Subir", "text": "Sube la capa un lugar, para que tenga la última palabra sobre más parte de la pila." },
+      { "icon": "ArrowDown", "title": "Bajar", "text": "La baja un lugar." },
+      { "icon": "Folder", "title": "Nuevo subgrupo", "text": "Añade una carpeta junto a la capa seleccionada, del mismo tipo de capa. Arrastra capas dentro para ordenar todo." },
+      { "icon": "Duplicate", "title": "Duplicar", "text": "Hace una copia de la capa o carpeta seleccionada." },
+      { "icon": "More", "title": "Más", "text": "Herramientas avanzadas para la capa de terreno seleccionada. Solo terreno. Mira **El menú ⋯** más abajo." },
+      { "icon": "Plus", "title": "Nueva capa", "text": "Añade una capa del tipo con el que estás trabajando." }
+    ] },
+    { "t": "p", "text": "A la izquierda de la barra está el **modo de mezcla** (solo capas de terreno, mira más abajo). Debajo, cualquier capa o carpeta que no sea raíz tiene un control deslizante de **Opacidad**." },
+    { "t": "h", "text": "Modos de mezcla" },
+    { "t": "p", "text": "Una capa de terreno decide cómo se juntan sus alturas con lo que hay debajo. Aquí el suelo de abajo es una loma amplia. Se encuentra con una capa que tiene una **colina**, y con una capa que tiene un **hoyo**. La capa se pinta solo sobre el centro, y se desvanece en el borde de lo pintado." },
+    { "t": "fig", "id": "blend-modes", "caption": "Gris: el suelo de abajo. Discontinua: la superficie propia de la capa. Acento: el resultado.",
+      "labels": { "alt": "Cada modo de mezcla, aplicado por una capa de colina y por una capa de hoyo", "hillTitle": "Una capa que tiene una colina", "pitTitle": "Una capa que tiene un hoyo", "layer": "La capa", "add": "Añadir", "replace": "Reemplazar", "raise": "Solo elevar", "lower": "Solo descender", "key": "La opacidad devuelve el resultado hacia el suelo gris. Solo se ve afectada el área pintada." } },
+    { "t": "table", "head": ["Modo", "Qué hace", "Una colina", "Un hoyo"], "rows": [
+      ["**Añadir**", "Suma los cambios de altura de esta capa al suelo de abajo. Un cambio negativo le quita altura.", "Construye", "Excava"],
+      ["**Reemplazar**", "Donde esta capa tiene algo dibujado, el suelo pasa a ser la superficie propia de la capa. Lo que había debajo se sustituye, no se suma.", "Se convierte en la colina", "Se convierte en el hoyo"],
+      ["**Solo elevar**", "Solo levanta el suelo, y solo donde la capa está más alta que lo de abajo. Nunca corta.", "Construye donde es más alto", "Ignorado"],
+      ["**Solo descender**", "Solo corta el suelo, y solo donde la capa está más baja que lo de abajo. Nunca levanta.", "Ignorado", "Excava donde es más bajo"]
+    ] },
+    { "t": "h", "text": "Opacidad" },
+    { "t": "p", "text": "La opacidad va del 0% (la capa no hace nada) al 100% (la capa hace todo lo que dice). Lo que significa «menos» depende del tipo de capa. Los tipos que no aparecen aquí tienen el control deslizante en gris, porque no cambiaría nada." },
+    { "t": "icons", "items": [
+      { "icon": "Geometry", "title": "Capas de terreno", "text": "Escalan cuánto cambio de altura llega al suelo. Al 50%, **Añadir** construye la mitad de la colina. **Reemplazar** solo avanza a medio camino desde el suelo viejo hasta la altura de la capa." },
+      { "icon": "Paint", "title": "Capas de textura", "text": "Escalan cuánta fuerza tiene el material sobre las texturas de abajo. Al 50%, el suelo es una mezcla de este material y lo que había debajo." },
+      { "icon": "AreaEmit", "title": "Capas de ambiente", "text": "Escalan cuánto cuenta el área pintada, así que sirven para apagar o fundir el sonido de un fondo. 0% es silencio." },
+      { "icon": "Folder", "title": "Carpetas (Terreno y Textura)", "text": "Escalan todo lo que hay dentro a la vez. Mira **Carpetas** más abajo." }
+    ] },
+    { "t": "h", "text": "Carpetas" },
+    { "t": "p", "text": "Una carpeta puede agrupar capas y tener su propia opacidad y su propia máscara. Su ajuste **Componer** importa:" },
+    { "t": "list", "items": [
+      "**Atravesar**: las capas de dentro se mezclan una a una sobre lo que hay debajo. La carpeta solo escala su opacidad.",
+      "**Aislar**: las capas de dentro se combinan entre sí primero, y el resultado se mezcla en el mundo mediante la opacidad y las máscaras de la carpeta."
+    ] },
+    { "t": "tip", "text": "**Piénsalo así.** **Atravesar** es un cajón: mantiene tus capas ordenadas, pero cada capa de dentro sigue trabajando sobre el mundo por su cuenta. **Aislar** es una fotocopiadora: la carpeta aplasta sus capas en una sola imagen terminada, y solo entonces pone esa imagen sobre el mundo." },
+    { "t": "p", "text": "Se nota la diferencia con dos capas **Reemplazar** dentro de una carpeta al 50%. Atravesando, cada capa avanza a medio camino por su cuenta, así que la de abajo se sigue viendo a través de la de arriba. Aislada, el par se aplasta en una sola imagen primero (gana la capa de arriba), y luego esa imagen avanza a medio camino, una sola vez. Aislar también es lo que quieres para desvanecer o enmascarar un grupo entero como si fuera una sola capa." },
+    { "t": "tip", "text": "Una carpeta con máscara siempre aísla. El panel de propiedades lo dice." },
+    { "t": "h", "text": "El menú ⋯" },
+    { "t": "p", "text": "El botón **⋯** solo existe en capas de **Terreno**. Las tres primeras opciones cambian la capa seleccionada, así que están en gris hasta que se selecciona una capa de contenido (no una carpeta). Las tres últimas crean algo nuevo." },
+    { "t": "table", "head": ["Opción", "Qué hace"], "rows": [
+      ["**Suavizar…**", "Suaviza toda la capa seleccionada. Eliges hasta dónde se extiende el suavizado y cuánto quieres."],
+      ["**Elevar / Descender…**", "Mueve la capa seleccionada hacia arriba o hacia abajo un número de metros, pero solo donde tiene algo dibujado."],
+      ["**Borrar**", "Vacía la capa seleccionada. Puedes deshacerlo."],
+      ["**Precálculo de erosión…**", "Erosiona el terreno con lluvia simulada y derrumbes de roca, y pone el resultado en una capa nueva."],
+      ["**Capa de ruido**", "Añade una capa de terreno nueva hecha de ruido generado, que puedes seguir ajustando."],
+      ["**Precálculo de orilla…**", "Da forma a la playa y a los bajíos donde la tierra se encuentra con el mar o un lago, en una capa nueva."]
+    ] },
+    { "t": "p", "text": "Los detalles están en los capítulos Generador de ruido y Desplazamiento, suavizado y precálculos de Terreno." },
+    { "t": "h", "text": "Deshacer, por capa" },
+    { "t": "p", "text": "Cada capa guarda su propio historial de cambios. Mientras una capa está seleccionada, [[Ctrl]] [[Z]] deshace el último cambio de esa capa antes que cualquier otra cosa." },
+    { "t": "banter", "text": "Las capas son una promesa: siempre puedes quitar lo último que pusiste. Cúmplela a menudo." }
+  ]
+}

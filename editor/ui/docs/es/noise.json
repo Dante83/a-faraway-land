@@ -1,0 +1,135 @@
+{
+  "id": "noise",
+  "group": "terrain",
+  "order": 40,
+  "title": "Generador de ruido",
+  "blurb": "Paisajes enteros a partir de una semilla y unos cuantos deslizadores. Es una capa viva, así que puedes seguir ajustándola hasta que quede bien.",
+  "blocks": [
+    { "t": "h", "text": "Crear una" },
+    { "t": "p", "text": "En la barra de herramientas de Capas, abre el menú {{More}} y elige **Capa de ruido**. Una capa de ruido sigue viva: selecciónala y la sección **Ruido** del panel de propiedades te deja cambiar su tipo y sus deslizadores, y el terreno se actualiza. Mientras arrastras un deslizador ves una vista previa rápida y aproximada, y al soltar se redibuja con todo el detalle." },
+    { "t": "list", "items": [
+      "**Semilla** elige el paisaje. La misma semilla con los mismos ajustes da la misma tierra siempre, en cualquier mundo. **Nueva tirada** te da otro distinto con los mismos ajustes.",
+      "Cada tipo tiene un deslizador de **tamaño** (escala logarítmica, en metros) y uno de **altura**. Ajusta primero el tamaño, luego la altura, y luego todo lo demás.",
+      "**Aplanar para precalcular** congela el resultado en terreno normal y editable. Mira el final de esta página."
+    ] },
+    { "t": "h", "text": "Constructores, excavadores y oscilantes" },
+    { "t": "p", "text": "Los tipos se dividen en tres familias, y la familia te dice lo que la capa hace con el suelo sobre el que está:" },
+    { "t": "list", "items": [
+      "**Constructores** sobre todo **elevan** el suelo: dunas, mesetas, kárstico, campos volcánicos y el estratovolcán.",
+      "**Excavadores** sobre todo **cortan** en él: cañones y valles glaciares.",
+      "**Oscilantes** van en ambos sentidos, arriba y abajo alrededor del suelo: colinas, montañas (con cuencas que se hunden un poco), terrazas y cárcavas."
+    ] },
+    { "t": "tip", "text": "Una capa de ruido es una capa de terreno normal, así que tiene modo de mezcla, opacidad y máscara. Enmascárala a los sitios donde quieras montañas y en ningún otro. Pon la mezcla en **Solo elevar** en un oscilante y conservas solo las colinas. Ponla en **Solo descender** y conservas solo los valles." },
+    { "t": "table", "head": ["Quiero...", "Prueba"], "rows": [
+      ["Campo amable y cultivable", "**Colinas suaves**"],
+      ["Una cordillera con crestas", "**Montañas**"],
+      ["Una gran montaña protagonista", "**Estratovolcán**"],
+      ["Desierto", "**Dunas de arena**, **Mesetas**, **Cárcavas**"],
+      ["Algo dramático y de fantasía", "**Kárstico**"],
+      ["Terreno con un corte por el que explorar", "**Cañones**, **Valles glaciares**"],
+      ["Campos en una ladera, o un aspecto estilizado", "**Terrazas**"],
+      ["Una isla volcánica o una llanura de ceniza", "**Campo volcánico**, **Estratovolcán**"]
+    ] },
+    { "t": "h", "text": "Dunas de arena" },
+    { "t": "p", "text": "El viento empuja la arena en largas crestas tendidas a través de su camino. Cada una tiene una **rampa suave a barlovento** que sube hasta una cresta afilada, y un **talud corto y empinado** en el lado resguardado, fijado en el ángulo al que la arena se apila de verdad (unos 34 grados, así que no puedes hacer un acantilado de arena). Entre dunas el suelo es llano. Un campo llega en parches, con llanos desnudos entre medias, y no hay dos dunas exactamente de la misma altura. Un constructor." },
+    { "t": "list", "items": [
+      "**Longitud de onda**: la distancia de una cresta a la siguiente. Ancha significa dunas grandes y perezosas; estrecha, un campo rizado.",
+      "**Altura de dunas**: lo altas que llegan las crestas. Dunas muy altas con una longitud de onda corta dan caras largas y empinadas en lugar de acantilados.",
+      "**Dirección**: hacia dónde sopla el viento, en grados. Las crestas van en ángulo recto con él.",
+      "**Asimetría**: lo larga que es la rampa suave a barlovento comparada con la cara empinada. Súbela para la duna clásica torcida.",
+      "**Ondulación**: cuánto vagan las crestas. Cero es recto, crestas trazadas con regla. Más alto parece más una duna real y sinuosa."
+    ] },
+    { "t": "h", "text": "Colinas suaves" },
+    { "t": "p", "text": "Campo sencillo y honesto: bultos de distintos tamaños apilados unos sobre otros, sin una forma ni una historia concreta. Aquí no hay nada dramático, y ese es el punto. Es la mejor base sobre la que poner algo más emocionante. Un oscilante." },
+    { "t": "list", "items": [
+      "**Tamaño del rasgo**: lo anchas que son las colinas, de cresta a cresta.",
+      "**Relieve**: cuánto sube y baja la tierra respecto al suelo, en metros.",
+      "**Octavas de detalle**: cuántos tamaños de bulto se apilan. Una da bultos suaves. Más alto añade colinas más pequeñas sobre las colinas. El detalle demasiado pequeño para la resolución del mundo se descarta automáticamente.",
+      "**Rugosidad**: cuánto sobrevive de cada capa más pequeña de bultos. Baja es suave y herbosa. Alta es hirsuta y rota."
+    ] },
+    { "t": "h", "text": "Montañas" },
+    { "t": "p", "text": "Las montañas están hechas de **crestas**, no de bultos: líneas afiladas de terreno alto que se ramifican en espolones y caen en valles, con el detalle más áspero en las crestas. Este tipo dibuja exactamente eso, y luego lo retuerce para que las cordilleras se curven. Entre cordilleras el suelo se hunde un poco por debajo de donde empezó, lo que te da cuencas. Un oscilante que tira a alto." },
+    { "t": "list", "items": [
+      "**Tamaño del macizo**: el tamaño de un macizo, más o menos la distancia entre las cordilleras principales.",
+      "**Relieve**: lo altas que son las cumbres sobre las cuencas, en metros.",
+      "**Nitidez de la cresta**: lo bajo da colinas redondeadas y desgastadas, como montañas viejas (los Apalaches). Lo alto da crestas de filo de cuchillo, como las jóvenes (los Alpes).",
+      "**Distorsión**: cuánto se doblan y pliegan las cordilleras. En cero corren en barridos amplios y bastante regulares. Más alto da cadenas retorcidas y enmarañadas."
+    ] },
+    { "t": "h", "text": "Mesetas" },
+    { "t": "p", "text": "Una tapa dura de roca sobre capas más blandas: la roca blanda de alrededor se desgasta, y la tapa queda en pie como una mesa de cima plana con lados empinados (Monument Valley, el suroeste estadounidense). Un constructor." },
+    { "t": "list", "items": [
+      "**Tamaño de las mesetas**: lo grandes que son y lo separadas que están.",
+      "**Altura del acantilado**: lo altas que son sobre la llanura.",
+      "**Área de meseta**: la parte del mapa que es cima de meseta. Es un porcentaje real, así que 35 por ciento cubre de verdad aproximadamente un tercio. Bajo son unos pocos cerros aislados. Alto es una meseta con unos cuantos valles tallados.",
+      "**Ancho del acantilado**: lo empinados que son los lados. Bajo da un acantilado vertical. Alto da una falda inclinada.",
+      "**Rugosidad superior**: irregularidad sobre la cima de las mesetas. Cero es plano como una mesa de billar."
+    ] },
+    { "t": "h", "text": "Cañones" },
+    { "t": "p", "text": "Un río corta hacia abajo una meseta durante millones de años y deja una garganta (el Gran Cañón). Aquí los canales se dibujan como líneas sinuosas que **siempre se conectan**, así que pueden serpentear y dar vueltas, pero nunca se cortan en seco. Una segunda red, más estrecha, de cañones laterales se une a ellos como afluentes, y las paredes bajan en repisas. Un excavador. Solo corta, así que dale terreno alto donde cortar." },
+    { "t": "list", "items": [
+      "**Tamaño de la red**: lo grande que es la red completa. Pequeño crea un laberinto de barrancos estrechos. Grande crea unos pocos cañones enormes.",
+      "**Profundidad**: lo hondos que están los fondos de los cañones, en metros.",
+      "**Ancho del canal**: la parte del mapa que ocupa el cañón. Déjalo bajo para ranuras finas. Hacia el 60 por ciento, la mayoría del mapa es cañón.",
+      "**Estratos de pared**: el número de repisas en las paredes del cañón. Una es una pendiente suave. Muchas dan los clásicos escalones rayados."
+    ] },
+    { "t": "tip", "text": "Para tallar un cañón en una meseta, pon una capa de Mesetas o Colinas suaves **debajo** de la capa de cañón. El cañón excava desde lo que tenga debajo." },
+    { "t": "h", "text": "Kárstico" },
+    { "t": "p", "text": "El agua de lluvia disuelve despacio la piedra caliza. La roca queda en forma de torres gruesas y empinadas que se alzan desde una llanura plana, a menudo en grupos, con dolinas redondas donde el suelo se ha hundido entre ellas (Guilin en China, la bahía de Ha Long). Parece de otro mundo, así que es un favorito de la fantasía. Un constructor, con unos cuantos agujeros." },
+    { "t": "list", "items": [
+      "**Separación de torres**: más o menos lo lejos que están las torres entre sí. El tamaño de cada torre sale de ahí.",
+      "**Altura de torres**: lo altas que son sobre la llanura.",
+      "**Densidad de torres**: cuántos de los sitios posibles reciben una torre. Bajo deja unos pocos pilares solitarios. Alto las apelotona en un bosque de roca.",
+      "**Profundidad de dolina**: lo hondos que son los hoyos de colapso entre las torres. Cero no tiene ninguno."
+    ] },
+    { "t": "h", "text": "Cárcavas" },
+    { "t": "p", "text": "Roca blanda en capas, sin plantas que la sujeten, cortada por la lluvia en barrancos y crestas empinadas. Las capas de roca se ven como bandas, y la lluvia baja por las paredes en finos surcos (las Badlands de Dakota, Zabriskie Point). Esto dibuja todo eso: relieve dentado cortado en bandas duras, con surcos que rayan los lados. Un oscilante de aspecto escalonado." },
+    { "t": "list", "items": [
+      "**Tamaño del rasgo**: el tamaño de las crestas y barrancos.",
+      "**Relieve**: lo alto que es todo el conjunto.",
+      "**Altura de estratos**: el grosor de cada capa de roca, en metros. Fija lo grandes que son los escalones.",
+      "**Acanaladuras**: los surcos verticales que la lluvia deja en las paredes. Cero es liso. Más alto es rayado y con costillas."
+    ] },
+    { "t": "h", "text": "Valles glaciares" },
+    { "t": "p", "text": "Un glaciar es una lijadora lenta y pesada. Toma un valle de río con forma de V y lo muele hasta convertirlo en una **U**: suelo plano, paredes empinadas y hombros altos donde los valles laterales terminan en el aire (Yosemite, los fiordos noruegos). Esto parte de tierras altas y arrastra por ellas una red conectada de surcos. Los suelos de los surcos no son llanos, así que las cuencas pueden llenarse de agua como lagos alargados. Un excavador que trabaja sobre tierras altas." },
+    { "t": "list", "items": [
+      "**Tamaño del valle**: lo grande que es el sistema de valles completo.",
+      "**Profundidad del valle**: lo hondos que están los surcos bajo las tierras altas.",
+      "**Ancho del valle**: el ancho de cada valle como parte del sistema.",
+      "**Planitud del suelo**: cuánto del valle es suelo plano, en lugar de la curva de una U. Alto da un fondo ancho y plano con paredes empinadas.",
+      "**Relieve macro**: lo altas y abruptas que son las tierras altas entre los valles.",
+      "**Cuencas del suelo**: sube y baja el fondo del valle en escalones de roca y hondonadas profundas, para que retenga lagos alargados cuando el agua sube lo suficiente."
+    ] },
+    { "t": "h", "text": "Campo volcánico" },
+    { "t": "p", "text": "No un volcán, sino toda una manada de ellos: decenas de conos pequeños dispersos por una región, cada uno con una caldera en forma de cuenco en la cima, donde los conos que se solapan se funden en un escudo ondulado (la Chaîne des Puys, en Francia, es un buen ejemplo). Un constructor." },
+    { "t": "list", "items": [
+      "**Separación de conos**: lo lejos que están los posibles emplazamientos de cono.",
+      "**Altura de conos**: lo altos que son.",
+      "**Densidad de conos**: cuántos emplazamientos crecen un cono. Bajo da unos pocos volcanes dispersos. Alto da un campo abarrotado.",
+      "**Radio del cono**: lo ancha que es la huella de cada cono, como parte de la separación. Por encima de cerca del 100 por ciento se tocan y se funden en una masa grande y abultada.",
+      "**Radio de la caldera**: lo grande que es el cráter, como parte del cono.",
+      "**Profundidad de la caldera**: lo hondo que está el cráter. Al 100 por ciento llega a la base del cono. Más alto excava bajo la llanura, para un hoyo de verdad."
+    ] },
+    { "t": "h", "text": "Terrazas" },
+    { "t": "p", "text": "Laderas escalonadas, como las terrazas de arroz que cortan los agricultores o los bancales que deja un río que cambia de idea constantemente. El suelo se cuantiza en bandas planas con contrahuellas cortas entre ellas. Sirve tanto para paisajes estilizados y amables para juegos como para la agricultura. Un oscilante." },
+    { "t": "list", "items": [
+      "**Tamaño del rasgo**: lo grandes que son las colinas sobre las que están las terrazas.",
+      "**Relieve**: la altura total de la ladera.",
+      "**Altura del escalón**: la altura de cada terraza, en metros. El relieve dividido entre esto es el número de escalones.",
+      "**Suavidad del tramo vertical**: lo afilados que son los bordes de los escalones. Bajo es una contrahuella vertical y dura. Alto es una rampa suave, así que las terrazas se funden de nuevo en una pendiente."
+    ] },
+    { "t": "h", "text": "Estratovolcán" },
+    { "t": "p", "text": "El volcán clásico: un cono alto con laderas empinadas cerca de la cima que se suavizan en un largo delantal bajo al pie (el monte Fuji, el Rainier). A diferencia de todos los demás tipos, este es un **hito**, no una textura: una capa hace **una montaña**, colocada exactamente donde tú digas. Los barrancos bajan por sus costados como radios, hay un cráter en la cima, y pequeños conos de ceniza se agrupan alrededor de la base. Un constructor. Varias capas forman una cordillera." },
+    { "t": "list", "items": [
+      "**Radio de base**: lo ancha que es la montaña en el fondo. La pendiente del cono sale de esto y de la altura.",
+      "**Altura máxima**: lo alta que está, en metros.",
+      "**Centro X** y **Centro Z**: dónde va, como porcentaje a lo ancho del mundo. 50 y 50 la pone en el centro.",
+      "**Radio del cráter**: el tamaño del cráter, como parte del radio de base.",
+      "**Profundidad del cráter**: lo hondo que es el cuenco.",
+      "**Barrancos**: lo hondos que son los barrancos de los flancos. Cero da un cono suave. Alto da uno muy erosionado.",
+      "**Conos de ceniza**: cuántos conos satélite pequeños rodean la montaña. Cero es un pico solitario."
+    ] },
+    { "t": "h", "text": "Aplanarla en una capa real" },
+    { "t": "p", "text": "Mientras una capa de ruido está viva, sus ajustes pueden cambiar. Cuando estés contento y quieras dibujar encima, pulsa **Aplanar para precalcular** en los ajustes de ruido para fijar la forma. Aplanar es lo que convierte el ruido en terreno normal y editable. Una vez aplanado, los deslizadores desaparecen, pero Deshacer los devuelve." },
+    { "t": "banter", "text": "Cada semilla es el planeta natal de alguien. Tira los dados con responsabilidad." }
+  ]
+}

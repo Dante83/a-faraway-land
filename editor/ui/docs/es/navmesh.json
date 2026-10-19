@@ -1,0 +1,132 @@
+{
+  "id": "navmesh",
+  "group": "world",
+  "order": 40,
+  "title": "Malla de navegación",
+  "blurb": "¿Dónde puede caminar una persona de verdad? La malla de navegación lo sabe, y tú puedes discutir con ella.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "La **malla de navegación** es el mapa del suelo transitable que usan los personajes para moverse. Se construye a partir del terreno, tus caminos y tus objetos, y luego se ajusta a mano con tres herramientas de pintura."
+    },
+    {
+      "t": "warn",
+      "text": "A Faraway Land **no tiene sistema de avatares ni de personajes**. Nada aquí camina solo. La malla de navegación es un mapa para un personaje que **tú** traes o construyes: responde a “¿puedo estar aquí, y qué tan resbaladizo es?”, y tu personaje decide qué hacer al respecto. Si solo estás haciendo un mundo para mirarlo, puedes saltarte este capítulo."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Herramienta",
+        "Qué hace"
+      ],
+      "rows": [
+        [
+          "{{Walk}}**Pintura transitable**",
+          "Fuerza un área a ser transitable."
+        ],
+        [
+          "{{Block}}**Bloquear pintura**",
+          "Fuerza un área a quedar prohibida, como una línea de valla que no modelaste."
+        ],
+        [
+          "{{Footprint}}**Pintar hundimiento**",
+          "Marca el suelo como hundible, como barro o nieve. Define la **Profundidad de hundimiento**."
+        ],
+        [
+          "{{Pin}}**Aparición**",
+          "Coloca puntos de aparición. Activa o desactiva las etiquetas."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Las herramientas de pintura comparten Tamaño, Intensidad y Pincel. Mantén [[Mayús]] para hacer lo contrario."
+    },
+    {
+      "t": "h",
+      "text": "Los objetos caminan por su cuenta"
+    },
+    {
+      "t": "p",
+      "text": "No pintas alrededor de los objetos. Cada objeto lleva su propia forma de colisión, y el motor de física se encarga de ella: un personaje se detiene ante una pared, sube por el lado suave de una roca y se queda de pie sobre un tejado. La malla de navegación cubre el **suelo** y deja los objetos a la física. Para saber cómo darles forma, consulta el capítulo **Colisiones y física**."
+    },
+    {
+      "t": "h",
+      "text": "Precalcularla"
+    },
+    {
+      "t": "p",
+      "text": "En las Propiedades de la capa de malla de navegación, **Precálculo de malla de navegación** construye la malla. Normalmente no hace falta pulsarlo: **Compilar terreno** la vuelve a precalcular por ti si el mundo tiene alguna configuración de malla de navegación. Púlsalo tú mismo para mirar las superposiciones, que muestran lo que decidió la malla. Si cambias el terreno después, la fila indica que el precálculo está desactualizado."
+    },
+    {
+      "t": "tip",
+      "text": "Las carreteras y los puentes son transitables en su superficie, no en el suelo que hay debajo. Si alguien parece caminar bajo una carretera, vuelve a precalcular tras arreglar la carretera."
+    },
+    {
+      "t": "h",
+      "text": "Preguntarle a la malla (avanzado)"
+    },
+    {
+      "t": "p",
+      "text": "Esta parte es para quien escribe su propio controlador de personajes. El mundo responde a preguntas sobre un punto a través de su componente **land-terrain**, una vez cargado. La principal es `getGroundAt`: pásale dónde estás y, opcionalmente, la altura de tus pies."
+    },
+    {
+      "t": "code",
+      "text": "const land = document.querySelector('[land-terrain]');\nconst api = land.components['land-terrain'].api;\n\n// ¿Dónde estoy de pie? fromY son mis pies, así que un puente sobre mi cabeza se ignora.\nconst g = api.getGroundAt(x, z, { fromY: feetY });\nif (g) {\n  feetY = g.y;                        // la altura del suelo aquí\n  if (g.zone === 3) { /* BLOQUEADO: rechaza el paso */ }\n  const speed = walkSpeed * g.traction;   // 0 a 1: cuánto agarran las botas\n}\n\n// ¿Perdido, o caíste en un mal sitio? Encuentra el punto más cercano donde puedas estar de pie.\nconst safe = api.nearestSafePoint(x, z, { maxRadiusM: 30 });   // { x, y, z } o null\n\n// ¿Dónde quiere este mundo que empiece?\nconst start = api.getSpawnPoint();    // o getSpawnPoint('id')"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Recibes",
+        "Significado"
+      ],
+      "rows": [
+        [
+          "`y`, `normal`",
+          "La altura y la forma en que mira el suelo."
+        ],
+        [
+          "`zone`",
+          "`0` caminar, `1` vadear, `2` nadar, `3` bloqueado, `4` hundimiento profundo."
+        ],
+        [
+          "`traction`",
+          "Lo bien que agarran los pies, de 0 a 1. El barro y el hielo tienen poco."
+        ],
+        [
+          "`slide`, `slideKind`",
+          "Si el suelo te empuja cuesta abajo y de qué manera: `none`, `slide`, `tumble` o `fall`."
+        ],
+        [
+          "`sinkM`",
+          "Lo profundo que te hundes, en metros."
+        ],
+        [
+          "`animTag`",
+          "El tipo de suelo, para elegir un sonido de pisada o una animación."
+        ],
+        [
+          "`surfaceId`",
+          "`'terrain'`, o el objeto o camino sobre el que estás."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "También existe `getNavmeshAt(x, z)`, que lee solo el suelo, y `resolveBody(x, z, { radius, fromY, height })`, que empuja un cuerpo fuera de los objetos cercanos y devuelve dónde estar de pie. Cada uno responde `null` cuando no tiene nada que decir, así que comprueba antes de usarlo. Si un mundo nunca se precalculó, las respuestas se calculan en vivo."
+    },
+    {
+      "t": "story",
+      "title": "Oda a la malla sin aplausos",
+      "paras": [
+        "Oh, malla, mapa de los pies,\nque sabes dónde puede andar:\nel prado llano, el barro lento,\nel risco, ¡ni por pensar!",
+        "Pintas una valla que no está\ny un pantano de cartón;\ny nadie te da las gracias\n(hasta que alguien cae al hondón).",
+        "Así que brindo por ti, callada,\nbajo la bota del guerrero:\nhaces cuentas para que nadie\nquede hundido en el agujero."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "La malla de navegación nunca recibe una estatua. Recibe algo mejor: que nadie se dé cuenta jamás de que existe."
+    }
+  ]
+}

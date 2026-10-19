@@ -1,0 +1,166 @@
+{
+  "id": "keys",
+  "group": "reference",
+  "order": 10,
+  "title": "Tastenkürzel und Zusatztasten",
+  "blurb": "Eine Regel deckt den größten Teil des Editors ab: Umschalt macht das Gegenteil. Lerne das, und du kennst schon die Hälfte der Kürzel.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Die Umschalt-Regel"
+    },
+    {
+      "t": "p",
+      "text": "[[Umschalt]] ist die **Alternativaktion** für das, was du gerade tust. [[Strg]] kommt an zweiter Stelle, und nur dort, wo Umschalt schon belegt ist. [[Alt]] funktioniert an ein paar Stellen als stiller Ersatz für Umschalt, aber manche Linux-Fenstermanager fangen Alt-Ziehen ab, verlass dich also nicht darauf."
+    },
+    {
+      "t": "fig",
+      "id": "modifier-card",
+      "caption": "Umschalt: dieselbe Geste, die andere Bedeutung.",
+      "labels": {
+        "alt": "Was Umschalt tut",
+        "head": "= das andere",
+        "stroke": "Ziehen",
+        "strokeA": "Einen Pinsel ziehen",
+        "strokeB": "Kehrt ihn um: Heben gräbt, Malen radiert, rote Maske wird dunkel",
+        "click": "Klick",
+        "clickA": "Klick mit Abflachen, Klonen, Drehen, Skalieren",
+        "clickB": "Wählt eine Höhe, setzt eine Quelle, setzt einen Pivot",
+        "select": "Auswahl",
+        "selectA": "Auswahlrahmen, Lasso, Wählen",
+        "selectB": "Umschalt fügt hinzu, Strg entfernt",
+        "world": "Welt",
+        "worldA": "Klick auf eine Route oder Wassermarke",
+        "worldB": "Löscht sie"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Feste Tasten"
+    },
+    {
+      "t": "p",
+      "text": "Diese erledigen ihre Arbeit mitten in dem, was du gerade tust, daher lassen sie sich nicht neu belegen."
+    },
+    {
+      "t": "keys",
+      "rows": [
+        [
+          "[[W]] [[A]] [[S]] [[D]]",
+          "Kamera fliegen."
+        ],
+        [
+          "[[Q]] [[E]]",
+          "Nach unten und oben."
+        ],
+        [
+          "[[Esc]]",
+          "Hebt die Auswahl auf, bricht einen Pfad, eine Route oder eine Linie ab, die gerade entsteht, beendet das Bearbeiten einer Maske und schließt Popover."
+        ],
+        [
+          "[[Eingabe]] oder Doppelklick",
+          "Beendet einen Pfad, eine Route oder eine Klanglinie."
+        ],
+        [
+          "[[Entf]] oder [[Rücktaste]]",
+          "Löscht die ausgewählten Objekte, Klänge, Lichter oder Routen."
+        ],
+        [
+          "[[Leertaste]]",
+          "Schwenken, im Arbeitsbereich Welt."
+        ],
+        [
+          "[[F]]",
+          "Vollbild. Diese gehört zur Engine darunter, daher lässt sie sich nicht neu belegen."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Neu belegbare Kürzel"
+    },
+    {
+      "t": "p",
+      "text": "Die Liste unten wird live aus dem Editor gelesen, zeigt also deine eigenen Belegungen, falls du welche geändert hast. Werkzeugtasten sind einzelne Buchstaben und funktionieren nur, solange der Modus dieses Werkzeugs aktiv ist, sodass derselbe Buchstabe im einen Modus Pinsel und im anderen Platzieren bedeuten kann. Sie feuern nie, während du in einem Feld tippst oder ein Dialog offen ist."
+    },
+    {
+      "t": "hotkeys"
+    },
+    {
+      "t": "p",
+      "text": "Auf einem Mac steht [[⌘]] für [[Strg]] und [[⌥]] für [[Alt]]. Die Menüs zeigen die Mac-Symbole."
+    },
+    {
+      "t": "h",
+      "text": "Maus und Umschalt, nach Werkzeug"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Wo",
+        "Umschalt tut"
+      ],
+      "rows": [
+        [
+          "Bildhauer- und Malpinsel",
+          "Kehrt den Strich um."
+        ],
+        [
+          "Abflachen",
+          "Klick auf den Boden, um dessen Höhe als Ziel zu übernehmen."
+        ],
+        [
+          "Klonen",
+          "Klick, um die Quelle zu setzen, dann ziehen, um von dort zu kopieren."
+        ],
+        [
+          "Drehen und Skalieren",
+          "Klick auf den Boden, um den Pivot zu setzen. Im Arbeitsbereich Welt rastet Drehen mit Umschalt-Ziehen auf 15° ein."
+        ],
+        [
+          "Auswahlrahmen, Lasso, Wählen",
+          "Fügt zur Auswahl hinzu. [[Strg]] entfernt."
+        ],
+        [
+          "Farbeimer und Ambience-Füllung",
+          "Leert, statt zu füllen."
+        ],
+        [
+          "Pfade und Wasser",
+          "Klick auf eine Route, um sie zu löschen. Ziehen, um Seemalerei oder eine trockene Zone zu entfernen."
+        ],
+        [
+          "Masken: + Erzeugen",
+          "Zieht den Generator ab."
+        ],
+        [
+          "Höhenwerkzeuge (Welt)",
+          "Klick auf die Karte, um eine Höhe zu übernehmen."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Strg, die zweite Taste"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Wenn du [[Strg]] gedrückt hältst, während du Objekte ziehst, wird das Einrasten für diesen Zug ausgeschaltet.",
+        "[[Strg]] entfernt in den Auswahlwerkzeugen, weil Umschalt schon hinzufügt."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Jedes Kürzel, das in einem Menü angezeigt wird, funktioniert, und die Menüs und Werkzeug-Tooltips zeigen die Taste, die du belegt hast. Keines von ihnen feuert, während du in einem Feld tippst."
+    },
+    {
+      "t": "p",
+      "text": "Zum Ändern öffne Datei ▸ Einstellungen… ▸ Tastenkürzel, klicke auf das Kürzel und drücke die neuen Tasten. Belegt eine andere Aktion dieselben Tasten, verliert sie sie, und ein Hinweis sagt, welche. [[Rücktaste]] löscht ein Kürzel, [[Esc]] bricht ab, und Alle zurücksetzen stellt die Standardwerte wieder her. Der Browser behält ein paar Kombinationen für sich (Strg W, Strg T, Strg N, F5 und Ähnliches), die werden daher abgelehnt."
+    },
+    {
+      "t": "banter",
+      "text": "Umschalt ist der Star der Show. Strg wartet hinter der Bühne, falls Umschalt gerade beschäftigt ist."
+    }
+  ]
+}

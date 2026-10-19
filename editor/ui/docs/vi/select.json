@@ -1,0 +1,44 @@
+{
+  "id": "select",
+  "group": "terrain",
+  "order": 30,
+  "title": "Chọn và biến đổi",
+  "blurb": "Vẽ một đường biên, rồi nhấc mọi thứ bên trong lên và đặt sang chỗ khác. Hoặc chỉ đơn giản là ngăn cọ của bạn tràn ra ngoài.",
+  "blocks": [
+    { "t": "h", "text": "Chọn" },
+    { "t": "list", "items": [
+      "{{Marquee}}**Khung chọn**: kéo một hình chữ nhật.",
+      "{{Lasso}}**Lasso**: vẽ hình bất kỳ bằng tay tự do.",
+      "**Làm mờ viền** làm mềm mép vùng chọn, và **Làm mượt** làm tròn một lasso."
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + chọn", "Thêm vào vùng chọn."],
+      ["[[Ctrl]] + chọn", "Bớt khỏi vùng chọn."],
+      ["[[Esc]]", "Xóa vùng chọn."]
+    ] },
+    { "t": "p", "text": "Cọ và các thao tác tô vẫn nằm **bên trong** vùng chọn khi có vùng chọn, nên nó cũng hoạt động như một khuôn stencil." },
+    { "t": "tip", "text": "Khi không chọn gì, các công cụ biến đổi tác động lên toàn bộ lớp. Vùng chọn rỗng nghĩa là chọn tất cả." },
+    { "t": "h", "text": "Biến đổi" },
+    { "t": "table", "head": ["Công cụ", "Tác dụng"], "rows": [
+      ["{{Move}}**Di chuyển**", "Kéo để mang những gì vùng chọn bao phủ đi. Dùng **Bắt dính** và **Trục** để giới hạn chuyển động."],
+      ["{{Rotate}}**Xoay**", "Quay nó. **Bắt dính theo góc**, **Bước góc** và **Góc bắt đầu** giúp chính xác."],
+      ["{{Scale}}**Tỷ lệ**", "Phóng to hoặc thu nhỏ nó. **Trục tỷ lệ** có thể giới hạn theo một hướng, như chỉ chiều cao."]
+    ] },
+    { "t": "h", "text": "Trục xoay" },
+    { "t": "p", "text": "Xoay và Tỷ lệ hoạt động quanh tâm của vùng chọn, trừ khi bạn đổi **Trục xoay**. [[Shift]] + nhấp lên mặt đất để đặt con trỏ trục xoay màu hổ phách, rồi xoay hoặc phóng to quanh nó. Đặt **Trục xoay** về Tâm bất cứ lúc nào." },
+    { "t": "h", "text": "Theo lớp" },
+    { "t": "p", "text": "Một biến đổi chỉ ảnh hưởng đến các chỉnh sửa của **lớp đang hoạt động**, không phải bản tổng hợp cuối cùng. Chọn một lớp khác và cùng vùng chọn đó sẽ di chuyển một đống thay đổi khác. Phần đất mà một lần di chuyển để lại không bị bỏ thành lỗ: nó lấy độ cao xung quanh mép của nó." },
+    { "t": "h", "text": "Sao chép, cắt và dán" },
+    { "t": "p", "text": "[[Ctrl]] [[C]], [[Ctrl]] [[X]] và [[Ctrl]] [[V]] hoạt động trên vùng chọn ở chế độ Hình học. Thao tác này **không** theo lớp như Di chuyển, nên đáng dành một phút để hiểu:" },
+    { "t": "list", "items": [
+      "**Sao chép** chụp một bức ảnh của mặt đất **như bạn đang thấy**: mọi lớp và bản đồ độ cao gốc được cộng lại. Không chỉ lớp đang hoạt động.",
+      "**Dán** đặt bức ảnh đó xuống tại con trỏ như các chỉnh sửa mới trên **lớp đang hoạt động**.",
+      "**Cắt** là một lần sao chép, và sau đó đất trong vùng chọn bị đào đi. Phần đào được ghi lại trên **lớp đang hoạt động** luôn."
+    ] },
+    { "t": "p", "text": "Giả sử một ngọn đồi đến từ lớp Điêu khắc, còn lớp Nhiễu là lớp đang hoạt động. Sao chép ngọn đồi và bạn có cả ngọn đồi, không chỉ phần gồ ghề do Nhiễu tạo ra. Dán nó và bản sao sẽ rơi xuống lớp Nhiễu." },
+    { "t": "warn", "text": "Cắt là một chỉnh sửa trên lớp đang hoạt động, không phải xóa khỏi các lớp đã tạo ra ngọn đồi. Ẩn hoặc xóa lớp đó và phần đất đã cắt sẽ quay lại. Nếu bạn chỉ muốn mang các chỉnh sửa riêng của một lớp, hãy dùng **Di chuyển** thay thế. Nó theo lớp." },
+    { "t": "tip", "text": "**Chỉ muốn thay đổi của một lớp?** Trước tiên ẩn các lớp khác bằng biểu tượng con mắt ({{EyeOff}}), rồi sao chép, cắt hoặc dán, và hiện lại chúng sau. Sao chép và Cắt chỉ nhìn thấy những gì đang hiển thị, nên các lớp bị ẩn nằm ngoài. Nhớ rằng Bản đồ độ cao gốc cũng là một lớp." },
+    { "t": "tip", "text": "Ở chế độ Vẽ, cùng các phím đó sao chép và dán phần sơn phủ của lớp đang hoạt động, và các lần sao chép ở chế độ Hình học mang theo lớp sơn cùng độ cao. Khi có đối tượng được chọn, ở chế độ Đối tượng, chúng sao chép các đối tượng." },
+    { "t": "banter", "text": "Xoay một ngọn đồi, theo nghĩa chặt chẽ nhất, là một hành động địa chất. Còn bạn là một lục địa rất thiếu kiên nhẫn." }
+  ]
+}

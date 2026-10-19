@@ -1,0 +1,147 @@
+{
+  "id": "bake",
+  "group": "output",
+  "order": 10,
+  "title": "Los precálculos",
+  "blurb": "Un precálculo es el editor haciendo una suma larga para que tus jugadores no tengan que hacerla. Algunos los pulsas tú. Otros los pulsa Compilar por ti.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Hay dos tipos de precálculo. Unos pocos cambian tu mundo de formas que **Compilar no volverá a hacer**, así que los ejecutas tú, y son importantes. El resto **Compilar los ejecuta por ti** cuando están desactualizados, así que solo los pulsas para ajustarlos o para ver primero el resultado."
+    },
+    {
+      "t": "warn",
+      "text": "**No hay ningún elemento de menú Precalcular**. Cada precálculo es un botón en su propio lugar."
+    },
+    {
+      "t": "h",
+      "text": "Precálculos que ejecutas tú"
+    },
+    {
+      "t": "p",
+      "text": "**Compilar no ejecuta estos.** Si te saltas uno, el mundo simplemente se queda sin él, así que no lo olvides."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Precálculo",
+        "Dónde",
+        "Qué hace",
+        "Cuándo lo necesitas"
+      ],
+      "rows": [
+        [
+          "**Erosión**",
+          "Menú ⋯ de la capa de terreno",
+          "Talla valles como lo haría el agua, usando potencia de corriente. Crea una nueva capa de terreno.",
+          "Para que las montañas parezcan viejas. Vuelve a ejecutarlo para cambiarlo."
+        ],
+        [
+          "**Orilla**",
+          "Menú ⋯ de la capa de terreno",
+          "Da forma al suelo donde la tierra encuentra el agua. Crea una nueva capa de terreno.",
+          "Después de colocar lagos o el mar, o cuando la costa se mueve."
+        ],
+        [
+          "**Insolación**",
+          "Generador de máscaras",
+          "Calcula cuánto sol recibe cada punto a lo largo del año.",
+          "Siempre que una máscara use un paso de Insolación. **Recalcular** tras remodelar el terreno."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Precálculos que Compilar ejecuta por ti"
+    },
+    {
+      "t": "p",
+      "text": "**Compilar terreno** vuelve a ejecutar estos cuando están desactualizados, en el orden correcto. Púlsalo tú para cambiar sus ajustes, o para ver lo que generó."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Precálculo",
+        "Dónde",
+        "Qué hace",
+        "Qué hace Compilar",
+        "Púlsalo tú para…"
+      ],
+      "rows": [
+        [
+          "**Calcular agua**",
+          "Capa de agua",
+          "Deriva lagos, ríos y caídas a partir de tus intenciones.",
+          "Vuelve a calcular con la resolución de tu último cálculo.",
+          "Ver y ajustar el agua, o subir su resolución."
+        ],
+        [
+          "**Iluminación**",
+          "Capa de iluminación",
+          "Sondas y oclusión ambiental para la luz rebotada.",
+          "Reutiliza un precálculo reciente y rehace uno desactualizado, con la calidad que fijes en el panel.",
+          "Previsualizar el aspecto precalculado, o elegir una calidad."
+        ],
+        [
+          "**Malla de navegación**",
+          "Capa de malla de navegación",
+          "Construye el mapa transitable.",
+          "Lo vuelve a precalcular si el mundo tiene alguna configuración de malla de navegación o un precálculo anterior.",
+          "Comprobar las superposiciones tras pintar zonas transitables o bloqueadas."
+        ],
+        [
+          "**Acústica**",
+          "Escuchar y acústica",
+          "Efectos del terreno y los objetos sobre el sonido.",
+          "Lo vuelve a precalcular si el mundo tiene capas de sonido o de ambiente.",
+          "Oír el eco y la amortiguación mientras escuchas."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Compilar también vuelve a derivar algunas cosas que no tienen ningún botón: el viento, el sonido del agua en movimiento y las sombras del sol sobre el suelo. Nada que hacer ahí."
+    },
+    {
+      "t": "h",
+      "text": "Qué precálculos alimentan las máscaras"
+    },
+    {
+      "t": "p",
+      "text": "Una máscara lee el mundo a través de sus pasos (consulta el capítulo Máscaras). Muy pocos dependen de un precálculo:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Insolación** es el único paso de máscara que **necesita su propio precálculo**. Hasta que pulses su **Precalcular**, no hay sol real que leer. Pulsa **Recalcular** siempre que remodeles el terreno.",
+        "**Altura, Pendiente, Orientación, Curvatura y Exposición al viento** leen el suelo directamente, tal como está ahora. Sin precálculo. Siguen el terreno en vivo, incluido el terreno que **Erosión**, **Orilla** o los canales tallados por **Calcular agua** hayan remodelado.",
+        "**Línea de costa y Bajo el agua** miden contra el **nivel del mar** de las Propiedades del proyecto. Tampoco es un precálculo.",
+        "**Iluminación, Malla de navegación, Acústica y las superficies de agua de Calcular agua** no los lee ninguna máscara."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Precálculos desactualizados"
+    },
+    {
+      "t": "p",
+      "text": "La mayoría de los precálculos recuerdan cómo era el mundo cuando se ejecutaron. Cambia el terreno y la fila te dice que está **desactualizado**. Compilar rehace los desactualizados de la segunda tabla por ti. **No** rehace **Erosión**, **Orilla** ni **Insolación**, así que si remodelaste el terreno bajo uno de ellos, vuelve a ejecutarlo tú. Compilar terreno avisa de los precálculos que fallaron o que están solo parcialmente hechos."
+    },
+    {
+      "t": "h",
+      "text": "Alturas y el aplanado final"
+    },
+    {
+      "t": "p",
+      "text": "Al compilar, todas tus capas se aplanan en las teselas de altura finales. El terreno se limita al rango de elevación de tu proyecto."
+    },
+    {
+      "t": "tip",
+      "text": "Haz los precálculos baratos mientras trabajas (la iluminación Provisional tarda unos segundos) y guarda los caros para Compilar. Si dejas la calidad de iluminación en Ultra, Compilar tardará los cinco minutos completos para respetarla."
+    },
+    {
+      "t": "banter",
+      "text": "Un precálculo es solo una suma muy paciente. Compilar hace la mayoría por ti, y los otros tres se enfurruñan hasta que pulsas el botón."
+    }
+  ]
+}

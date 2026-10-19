@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "Usar tu mundo en una página",
+  "blurb": "Compilar te da un mundo desnudo. Aquí tienes cómo añadir un cielo, un mar y algo de sonido, y dónde guardar las piezas.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "La carpeta `dist/` que crea Compilar ya se abre como página: el terreno, los objetos, las carreteras y las luces están todos ahí. Lo que no tiene es **cielo**, **agua** ni **sonido**. Eso llega de tres bibliotecas hermanas, cada una un script normal que añades a la página: **a-starry-sky** (sol, luna, estrellas, nubes), **a-restless-ocean** (el mar, lagos, ríos y cascadas, que en algunos sitios aún se llama a-water) y **echo-engine** (todo lo que se oye). Son opcionales e independientes, y las tres saben leer un mundo de a-faraway-land. Sus casas son [a-starry-sky](https://github.com/Dante83/A-Starry-Sky), [a-water](https://github.com/Dante83/a-water) (el a-restless-ocean) y [echo-engine](https://github.com/Dante83/echo-engine), y a-faraway-land está en [a-faraway-land](https://github.com/Dante83/a-faraway-land)."
+    },
+    {
+      "t": "p",
+      "text": "Usa los archivos **compilados** de la carpeta `dist/` de cada biblioteca, los que terminan en `.min.js`, no el código fuente. La versión forma parte del nombre del archivo, así que los tuyos pueden llamarse distinto a los de esta página."
+    },
+    {
+      "t": "h",
+      "text": "Dónde va cada cosa"
+    },
+    {
+      "t": "warn",
+      "text": "**Compilar reescribe `dist/index.html` cada vez.** Lo que añadas ahí se pierde en la siguiente compilación. Copia el archivo a uno tuyo, por ejemplo `world.html`, y edita la copia. Compilar también reemplaza todo lo que hay en `lib/`, así que guarda tus propios archivos fuera de esa carpeta."
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          Compilar lo reescribe cada vez\n  world.html          tu copia: edita esta\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   el mundo (de Compilar)\n  lib/                el entorno de ejecución de a-land (de Compilar)\n  vendor/             tuya: Compilar nunca la toca\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, y los archivos .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         las texturas de espuma y caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "Compilar escribe sus propios archivos en `dist/` y deja los demás en paz, así que `world.html` y `vendor/` sobreviven a una recompilación. Copia los archivos de cada biblioteca una sola vez. Si publicas el mundo, publica toda la carpeta `dist/`, `vendor/` incluida."
+    },
+    {
+      "t": "h",
+      "text": "La cabeza de la página"
+    },
+    {
+      "t": "p",
+      "text": "El orden importa un poco: el cielo antes que el mar, y A-Frame antes que todo. Añade las etiquetas de script de las bibliotecas al `<head>` de tu copia, junto a las que Compilar ya puso."
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- El cielo. El archivo wasm va después. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- El agua. Después del cielo, para que pueda encontrarlo. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land en sí: cada etiqueta <script src=\"./lib/...\"> de index.html,\n     copiada tal cual. -->\n\n<!-- El sonido. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "La escena"
+    },
+    {
+      "t": "p",
+      "text": "En tu copia, haz cuatro cambios en el `<a-scene>`: **quita `background` y `fog`** (el cielo dibuja su propia atmósfera y su bruma, y hacer las dos cosas se ve como niebla doble), añade el **cielo**, añade el **mar** y añade **`echo-soundscape`** para el sonido. Todo lo demás se queda como lo escribió Compilar."
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- El cielo. Estas etiquetas deben escribirse aquí, en la propia página. -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- El mar, los lagos, los ríos y las cascadas que creaste. -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- El mundo: conserva la línea de terreno que escribió Compilar, con sus lod-bands.\n       La posición de la cámara de abajo es solo un ejemplo. Empieza donde quieras. -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "El cielo"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Escribe las etiquetas del cielo en la propia página.** Se leen mientras la página carga, así que una etiqueta añadida después con JavaScript nunca se lee, y el cielo simplemente no aparece. Es la forma más común de perder una tarde.",
+        "**Define el lugar y la hora.** Sin `<sky-location>`, el cielo se queda sobre San Francisco. La latitud cambia el arco del sol y qué estrellas ves; la longitud y el desfase horario alinean el reloj. `<sky-date>` es la hora local de ese lugar. `<sky-speed>` es cuántos segundos pasan por cada segundo real, así que 1 es tiempo real y 100 hace pasar un día en unos quince minutos.",
+        "**Indica cada carpeta de recursos.** El cielo espera todas sus imágenes antes de dibujar nada. Si falta `milky-way-path`, o hay una errata en cualquier carpeta, nunca dibuja. La consola del navegador muestra el 404.",
+        "**No toques la exposición.** a-faraway-land mide la luz del cielo y ajusta la exposición de la cámara por sí mismo, en cada fotograma. Y su sol se aparta en cuanto el cielo añade uno propio.",
+        "**Necesita una tarjeta gráfica potente.** El cielo es pesado. No lo esperes en un teléfono."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "El mar, los lagos y los ríos"
+    },
+    {
+      "t": "p",
+      "text": "Una sola etiqueta lo hace: `<a-restless-ocean>`. Encontrar el mundo es automático, porque su ajuste de terreno vale `auto` por defecto. Lee tu precálculo de agua y dibuja el **mar**, los **lagos** a sus niveles definidos, los **ríos** con corriente y espuma, las **cascadas** con neblina, y la rompiente y la arena mojada a lo largo de la costa. Sin ella, un mundo compilado no dibuja ninguna superficie de agua, y los **objetos flotantes no tienen dónde flotar**. Sus texturas vienen por defecto de `./image-dir/a-water-assets/`, así que la línea `<ocean-assets-dir>` la apunta a tu carpeta `vendor/`."
+    },
+    {
+      "t": "h",
+      "text": "El sonido"
+    },
+    {
+      "t": "p",
+      "text": "Añade el script y pon `echo-soundscape` en la escena. Su `src` es el `soundscape.json` que Compilar escribió junto a `map.json`. Encuentra el terreno por sí mismo y sigue a la cámara como oyente, así que no hay que conectar nada más. Llega todo lo que colocaste: emisores, fondos de ambiente, el viento y el sonido del agua en movimiento."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Los navegadores mantienen la página en silencio hasta que alguien hace clic.** El botón **Entrar** de la pantalla de carga es ese clic, así que el mundo empieza a sonar en cuanto el visitante entra.",
+        "`defaultBiome` es el suelo que dan por supuesto los sonidos de naturaleza dispersos durante el primer segundo o dos, antes de que cargue el suelo bajo tus pies. Usa el nombre de tu suelo principal, como `meadow`.",
+        "**Funciona en cualquier servidor estático.** Para la ruta de sonido más rápida, un servidor puede enviar dos cabeceras: `Cross-Origin-Opener-Policy: same-origin` y `Cross-Origin-Embedder-Policy: require-corp`. Sin ellas, echo-engine cambia a otra ruta por sí mismo, y en la mayoría de los mundos no notarás la diferencia."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Probarlo"
+    },
+    {
+      "t": "p",
+      "text": "Una página que carga archivos tiene que servirse, no abrirse con doble clic. En la carpeta `dist/` basta con un servidor de una línea: `python3 -m http.server 8000`, y luego abre `http://localhost:8000/world.html`."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Si ves",
+        "Mira"
+      ],
+      "rows": [
+        [
+          "Un cielo negro, o ningún cielo",
+          "Las etiquetas del cielo están escritas en la página, no añadidas por script, y existe cada carpeta de recursos. La consola indica qué archivo falta."
+        ],
+        [
+          "Nada de agua",
+          "`a-restless-ocean` se carga después de A-Frame, y el agua ya se resolvió. Compilar se encarga de eso."
+        ],
+        [
+          "Silencio",
+          "Hiciste clic en Entrar. Luego comprueba que `soundscape.json` está junto a `map.json`."
+        ],
+        [
+          "`ALand is not defined`",
+          "Tu copia perdió las etiquetas de script de `lib/` de `index.html`."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Tres bibliotecas entran en una página. El cielo llega temprano, el mar aparece mojado, y el sonido espera en silencio hasta que alguien dé una palmada."
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "id": "navmesh",
+  "group": "world",
+  "order": 40,
+  "title": "Navmesh",
+  "blurb": "Wohin kann eine Person wirklich gehen? Das Navmesh weiß es, und du darfst dich mit ihm streiten.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Das **Navmesh** ist die Karte begehbaren Bodens, mit der sich Figuren bewegen. Es wird aus dem Land, deinen Straßen und deinen Objekten gebaut und dann von Hand mit drei Malwerkzeugen angepasst."
+    },
+    {
+      "t": "warn",
+      "text": "A Faraway Land hat **kein Avatar- oder Figurensystem**. Hier bewegt sich nichts von allein. Das Navmesh ist eine Karte für eine Figur, die **du** mitbringst oder baust: Es beantwortet „Kann ich hier stehen, und wie rutschig ist es?“, und deine Figur entscheidet, was sie damit anfängt. Wenn du nur eine Welt zum Anschauen baust, kannst du dieses Kapitel überspringen."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Werkzeug",
+        "Was es tut"
+      ],
+      "rows": [
+        [
+          "{{Walk}}**Begehbar malen**",
+          "Erzwingt, dass ein Bereich begehbar ist."
+        ],
+        [
+          "{{Block}}**Blockmalerei**",
+          "Erzwingt, dass ein Bereich tabu ist, etwa eine Zaunlinie, die du nicht modelliert hast."
+        ],
+        [
+          "{{Footprint}}**Einsinken malen**",
+          "Markiert Boden als einsinkend, etwa Schlamm oder Schnee. Lege die **Einsinktiefe** fest."
+        ],
+        [
+          "{{Pin}}**Spawn**",
+          "Setzt Spawn-Punkte. Beschriftungen ein- oder ausschalten."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Die Malwerkzeuge teilen sich Größe, Stärke und Pinsel. Halte [[Shift]] gedrückt, um das Gegenteil zu tun."
+    },
+    {
+      "t": "h",
+      "text": "Objekte gehen auf eigene Faust"
+    },
+    {
+      "t": "p",
+      "text": "Du malst nicht um Objekte herum. Jedes Objekt trägt seine eigene Kollisionsform, und die Physik-Engine antwortet dafür: Eine Figur bleibt an einer Wand stehen, steigt die sanfte Seite eines Felsens hinauf und steht auf einem Dach. Das Navmesh deckt den **Boden** ab und überlässt die Objekte der Physik. Wie du sie formst, steht im Kapitel **Kollision und Physik**."
+    },
+    {
+      "t": "h",
+      "text": "Einbacken"
+    },
+    {
+      "t": "p",
+      "text": "Im Eigenschaften-Bereich der Navmesh-Ebene baut **Navmesh einbacken** das Netz. Du musst es meist nicht selbst drücken: **Land kompilieren** backt es für dich neu, wenn die Welt irgendeine Navmesh-Gestaltung hat. Drücke es selbst, um die Overlays anzusehen, die zeigen, was das Netz entschieden hat. Wenn du das Land danach änderst, zeigt die Zeile, dass das Einbacken veraltet ist."
+    },
+    {
+      "t": "tip",
+      "text": "Straßen und Brücken sind auf ihrer Oberfläche begehbar, nicht auf dem Boden darunter. Wenn jemand scheinbar unter einer Straße hindurchgeht, backe neu ein, nachdem du die Straße korrigiert hast."
+    },
+    {
+      "t": "h",
+      "text": "Das Navmesh befragen (fortgeschritten)"
+    },
+    {
+      "t": "p",
+      "text": "Dieser Teil ist für Leute, die ihre eigene Figurensteuerung schreiben. Die Welt beantwortet Fragen zu einem Punkt über ihre Komponente **land-terrain**, sobald sie geladen ist. Die wichtigste ist `getGroundAt`: Übergib ihr, wo du gerade bist, und optional die Höhe deiner Füße."
+    },
+    {
+      "t": "code",
+      "text": "const land = document.querySelector('[land-terrain]');\nconst api = land.components['land-terrain'].api;\n\n// Wo stehe ich? fromY sind meine Füße, daher wird eine Brücke über meinem Kopf ignoriert.\nconst g = api.getGroundAt(x, z, { fromY: feetY });\nif (g) {\n  feetY = g.y;                        // die Bodenhöhe hier\n  if (g.zone === 3) { /* BLOCKIERT: den Schritt verweigern */ }\n  const speed = walkSpeed * g.traction;   // 0 bis 1: wie gut die Stiefel greifen\n}\n\n// Verloren oder irgendwo Ungünstigem gelandet? Finde den nächsten Punkt, auf dem du stehen kannst.\nconst safe = api.nearestSafePoint(x, z, { maxRadiusM: 30 });   // { x, y, z } oder null\n\n// Wo will diese Welt, dass ich beginne?\nconst start = api.getSpawnPoint();    // oder getSpawnPoint('id')"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Du bekommst",
+        "Bedeutung"
+      ],
+      "rows": [
+        [
+          "`y`, `normal`",
+          "Die Höhe und die Richtung, in die der Boden zeigt."
+        ],
+        [
+          "`zone`",
+          "`0` gehen, `1` waten, `2` schwimmen, `3` blockiert, `4` tiefes Einsinken."
+        ],
+        [
+          "`traction`",
+          "Wie gut die Füße greifen, 0 bis 1. Schlamm und Eis sind niedrig."
+        ],
+        [
+          "`slide`, `slideKind`",
+          "Ob und in welche Richtung der Boden dich bergab drückt: `none`, `slide`, `tumble` oder `fall`."
+        ],
+        [
+          "`sinkM`",
+          "Wie tief du einsinkst, in Metern."
+        ],
+        [
+          "`animTag`",
+          "Die Art des Bodens, um einen Fußschritt oder eine Animation zu wählen."
+        ],
+        [
+          "`surfaceId`",
+          "`'terrain'`, oder das Objekt oder die Straße, auf der du stehst."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Außerdem gibt es `getNavmeshAt(x, z)`, das nur den Boden liest, und `resolveBody(x, z, { radius, fromY, height })`, das einen Körper aus den umliegenden Objekten herausschiebt und zurückgibt, wo er stehen soll. Jede dieser Funktionen antwortet mit `null`, wenn sie nichts zu sagen hat, also prüfe das, bevor du sie verwendest. Wenn eine Welt nie eingebacken wurde, werden die Antworten stattdessen live berechnet."
+    },
+    {
+      "t": "story",
+      "title": "Ode an das Navmesh",
+      "paras": [
+        "O Navmesh, stille Karte, still und klein,\ndu weißt, wo Helden gehen, ganz allein.\nDie Wiese: ja. Der Sumpf: nur sacht, nur sacht –\ndie Klippe sagt „Nein danke!“ und lacht.",
+        "Du malst den Zaun, der gar nicht steht,\nden Sumpf zum Schein, wo keiner geht.\nKein Dank, kein Blick, kein Wort, kein Ruck,\nbis einer fällt – mit lautem Gluck!",
+        "Drum Prost auf dich, der unterm Schuh\ndes Helden liegt, und dich nicht kennt im Nu.\nUngesehen, unbesungen,\nund trotzdem stets gelungen."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Das Navmesh bekommt nie eine Statue. Es bekommt etwas Besseres: dass niemand es je bemerkt."
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "id": "bake",
+  "group": "output",
+  "order": 10,
+  "title": "Les précalculs",
+  "blurb": "Un précalcul, c'est l'éditeur qui fait une longue addition pour que vos joueurs n'aient pas à la faire. Certains, vous les lancez vous-même. Les autres, la compilation les lance pour vous.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Il existe deux sortes de précalculs. Quelques-uns modifient votre monde d'une façon que **la compilation ne refera pas**, donc vous les lancez vous-même, et ils comptent. Les autres, **la compilation les lance pour vous** quand ils sont périmés ; vous ne les lancez vous-même que pour les régler ou pour voir le résultat avant."
+    },
+    {
+      "t": "warn",
+      "text": "Il n'y a **pas d'entrée Précalcul dans les menus**. Chaque précalcul est un bouton à son propre emplacement."
+    },
+    {
+      "t": "h",
+      "text": "Les précalculs que vous lancez vous-même"
+    },
+    {
+      "t": "p",
+      "text": "**La compilation ne lance pas ceux-ci.** Si vous en oubliez un, le monde s'en passe tout simplement, alors n'oubliez pas."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Précalcul",
+        "Où",
+        "Ce qu'il fait",
+        "Quand en avez-vous besoin"
+      ],
+      "rows": [
+        [
+          "**Érosion**",
+          "Menu ⋯ du calque de terrain",
+          "Creuse des vallées comme le ferait l'eau, par puissance de cours d'eau. Il crée un nouveau calque de terrain.",
+          "Pour donner l'air ancien aux montagnes. Relancez-le pour le modifier."
+        ],
+        [
+          "**Rivage**",
+          "Menu ⋯ du calque de terrain",
+          "Façonne le sol là où la terre rencontre l'eau. Il crée un nouveau calque de terrain.",
+          "Après avoir placé des lacs ou la mer, ou chaque fois que la côte bouge."
+        ],
+        [
+          "**Insolation**",
+          "Générateur de masque",
+          "Calcule l'ensoleillement de chaque endroit sur une année.",
+          "Chaque fois qu'un masque utilise une étape Insolation. **Précalculer à nouveau** après avoir remodelé le terrain."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Les précalculs que la compilation lance pour vous"
+    },
+    {
+      "t": "p",
+      "text": "**Compiler le terrain** relance ceux-ci quand ils sont périmés, dans le bon ordre. Lancez-en un vous-même pour changer ses réglages ou pour voir ce qu'il a créé."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Précalcul",
+        "Où",
+        "Ce qu'il fait",
+        "Ce que fait la compilation",
+        "Lancez-le vous-même pour…"
+      ],
+      "rows": [
+        [
+          "**Calculer l'eau**",
+          "Calque d'eau",
+          "Déduit les lacs, les rivières et les chutes de vos intentions.",
+          "Recalcule à la résolution de votre dernier calcul.",
+          "Voir et régler l'eau, ou augmenter sa résolution."
+        ],
+        [
+          "**Éclairage**",
+          "Calque d'éclairage",
+          "Sondes et occlusion ambiante pour la lumière réfléchie.",
+          "Réutilise un précalcul récent et refait un précalcul périmé, à la qualité réglée dans le panneau.",
+          "Prévisualiser l'aspect précalculé, ou choisir une qualité."
+        ],
+        [
+          "**Maillage de navigation**",
+          "Calque de maillage de navigation",
+          "Construit la carte praticable.",
+          "Le précalcule à nouveau si le monde contient une description de maillage ou un précalcul antérieur.",
+          "Vérifier les superpositions après avoir peint des zones praticables ou bloquées."
+        ],
+        [
+          "**Acoustique**",
+          "Écoute et acoustique",
+          "Effets du terrain et des objets sur le son.",
+          "Le précalcule à nouveau si le monde contient des calques de son ou d'ambiance.",
+          "Entendre l'écho et l'assourdissement pendant que vous écoutez."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "La compilation redérive aussi quelques éléments qui n'ont aucun bouton : le vent, le son de l'eau en mouvement, et les ombres du soleil sur le sol. Rien à faire de ce côté."
+    },
+    {
+      "t": "h",
+      "text": "Quels précalculs alimentent les masques"
+    },
+    {
+      "t": "p",
+      "text": "Un masque lit le monde à travers ses étapes (voir le chapitre Masques). Très peu d'entre elles dépendent d'un précalcul :"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Insolation** est la seule étape de masque qui **a besoin de son propre précalcul**. Tant que vous n'avez pas appuyé sur son **Précalculer**, il n'y a pas de vrai soleil à lire. Appuyez sur **Précalculer à nouveau** chaque fois que vous remodelez le terrain.",
+        "**Hauteur, Pente, Orientation, Courbure et Exposition au vent** lisent directement le sol, tel qu'il est en ce moment. Aucun précalcul. Ils suivent le relief en direct, y compris les terrains remodelés par **Érosion**, **Rivage** ou les canaux creusés par **Calculer l'eau**.",
+        "**Littoral et Sous l'eau** se mesurent par rapport au **niveau de la mer** dans les Propriétés du projet. Pas non plus un précalcul.",
+        "**Éclairage, Maillage de navigation, Acoustique et les surfaces d'eau de Calculer l'eau** ne sont lus par aucun masque."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Précalculs périmés"
+    },
+    {
+      "t": "p",
+      "text": "La plupart des précalculs se souviennent de l'aspect du monde au moment où ils ont tourné. Modifiez le relief et la ligne indique qu'il est **périmé**. La compilation refait pour vous les périmés du deuxième tableau. Elle ne refait **pas** **Érosion**, **Rivage** ou **Insolation** : si vous avez remodelé le terrain sous l'un d'eux, relancez-le vous-même. La compilation signale les précalculs qui ont échoué ou qui sont restés incomplets."
+    },
+    {
+      "t": "h",
+      "text": "Hauteurs et aplatissement final"
+    },
+    {
+      "t": "p",
+      "text": "Quand vous compilez, tous vos calques sont aplatis dans les tuiles de hauteur finales. Le terrain est borné à la plage d'altitude de votre projet."
+    },
+    {
+      "t": "tip",
+      "text": "Faites les précalculs bon marché pendant que vous travaillez (l'éclairage Brouillon ne prend que quelques secondes) et gardez les coûteux pour la compilation. Si vous laissez la qualité d'éclairage sur Ultra, la compilation prendra les cinq bonnes minutes pour la respecter."
+    },
+    {
+      "t": "banter",
+      "text": "Un précalcul n'est qu'une addition très patiente. La compilation en fait la plupart à votre place, et les trois autres boudent jusqu'à ce que vous appuyiez sur le bouton."
+    }
+  ]
+}

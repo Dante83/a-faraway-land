@@ -1,0 +1,121 @@
+{
+  "id": "sculpt",
+  "group": "terrain",
+  "order": 20,
+  "title": "Esculpir",
+  "blurb": "O modo Geometria: pegue o chão, aperte-o e coloque-o em outro lugar.",
+  "blocks": [
+    { "t": "h", "text": "Os pincéis" },
+    { "t": "p", "text": "Cada pincel de escultura pinta na **camada de terreno ativa**, então escolha a camada primeiro. Nada do que você faz aqui é permanente: tudo são edições em uma camada, e camadas podem ser ocultadas, mascaradas, esmaecidas ou apagadas." },
+    { "t": "table", "head": ["Ferramenta", "O que faz"], "rows": [
+      ["{{Raise}}**Elevar**", "Constrói o chão para cima. Colinas e montes."],
+      ["{{Lower}}**Rebaixar**", "Cava o chão. Valas, leitos de rio, crateras."],
+      ["{{Smooth}}**Suavizar**", "Alisa as irregularidades. **Iterações** define o quanto."],
+      ["{{Flatten}}**Nivelar**", "Puxa o chão em direção a uma altura alvo. Veja abaixo."],
+      ["{{Ridge}}**Cume**", "Aperta uma crista. **Nitidez** define o quão afiada ela fica."],
+      ["{{Erode}}**Erodir**", "Faz o terreno íngreme escorregar morro abaixo. Não é o bake de erosão, veja abaixo."],
+      ["{{Noise}}**Ruído**", "Deixa áspero com ruído. Veja abaixo."],
+      ["{{Stamp}}**Clonar**", "Copia terreno de um lugar para outro."]
+    ] },
+    { "t": "h", "text": "Opções do pincel" },
+    { "t": "p", "text": "A maioria dos pincéis compartilha os mesmos controles." },
+    { "t": "list", "items": [
+      "**Tamanho**: o raio do pincel, em metros.",
+      "**Força**: para Elevar, Rebaixar, Cume e Ruído, isto é metros por toque, então é uma mudança de altura real.",
+      "**Fluxo**: a rapidez com que um traço se acumula enquanto você arrasta. Fluxo baixo dá uma construção suave. Fluxo alto chega lá rápido.",
+      "**Ponta do pincel**: o formato do pincel. Veja abaixo."
+    ] },
+    { "t": "h", "text": "Pontas do pincel" },
+    { "t": "p", "text": "A ponta define o formato que cada toque deixa para trás. É a imagem na parte de baixo das opções da ferramenta, e a faixa embaixo dela guarda as pontas que você pode escolher." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Pincéis mais macios se misturam ao chão. Os mais duros deixam uma borda.",
+      "labels": { "alt": "Queda do pincel para pincéis macio, médio e duro", "soft": "Macio", "medium": "Médio", "hard": "Duro" } },
+    { "t": "table", "head": ["Ponta", "O que ela dá"], "rows": [
+      ["**Redonda**", "O pincel simples. **Dureza** define o quão macia é a borda (a imagem acima). **Quadratura** empurra o círculo na direção de um quadrado, para taludes, plataformas e qualquer coisa feita pelo homem."],
+      ["**Respingo**, **Penhasco**, **Rachadura**", "Pontas feitas de imagens em vez de círculos, então cada toque deixa um formato irregular, quebrado e de aparência natural. Experimente Rachadura para fissuras e Penhasco para paredes rochosas."]
+    ] },
+    { "t": "p", "text": "Pontas feitas de imagem podem ser **giradas** por um ângulo fixo, e a **Variação de rotação** gira cada toque em um valor aleatório, para que um traço não pareça carimbado." },
+    { "t": "h", "text": "Crie sua própria ponta" },
+    { "t": "p", "text": "Pressione o botão de importar ({{Import}}) ao lado da ponta do pincel para adicionar suas próprias imagens. Use uma imagem em **preto e branco** (escala de cinza): **branco empurra com mais força, preto não empurra nada**, e os tons de cinza ficam no meio. Uma imagem em preto e branco de pedras, arranhões, escamas ou um dragãozinho muito pequeno deixará exatamente essa forma no chão." },
+    { "t": "p", "text": "Uma ponta é lida pelo seu **brilho**: branco empurra com mais força, preto não empurra, e cores contam como o cinza que parecem. Partes transparentes de um PNG contam como preto. Pontas importadas são salvas com o projeto, e {{Trash}} remove a selecionada." },
+    { "t": "p", "text": "As pontas embutidas Respingo, Penhasco e Rachadura parecem ruído colorido se você abrir os arquivos. Isso é de propósito. Elas escondem uma rampa de cinza muito mais suave dentro dos três canais de cor, então suas bordas caem sem degraus visíveis. Suas próprias imagens em escala de cinza têm 256 níveis, o que basta para a maioria dos formatos." },
+    { "t": "tip", "text": "A pintura tem seu próprio conjunto separado de pontas, porque uma boa ponta de terreno e uma boa ponta de textura raramente são a mesma imagem." },
+    { "t": "h", "text": "Shift inverte" },
+    { "t": "p", "text": "[[Shift]] é a ação alternativa. Com um pincel, ele inverte o traço: Elevar vira Rebaixar, e vice-versa. A maioria das tarefas de seleção também o usa." },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + arrastar", "Inverte o traço."],
+      ["[[Shift]] + clique (Nivelar)", "Pega a altura do chão sob o cursor como alvo."],
+      ["[[Shift]] + clique (Clonar)", "Define a origem, marcada por uma mira azul."]
+    ] },
+    { "t": "h", "text": "{{Flatten}}Nivelar" },
+    { "t": "p", "text": "Nivelar puxa o chão em direção a um alvo. Duas escolhas decidem o que ele faz." },
+    { "t": "table", "head": ["Configuração", "Opções"], "rows": [
+      ["**Alvo**: para onde nivelar", "**Média** é a altura média sob o pincel, então nivela o ponto em volta de onde ele já está. **Altura** é uma altura fixa em metros que você digita, ou pega do chão com o conta-gotas ({{Dropper}}) ou com [[Shift]] + clique."],
+      ["**Direção**: o que ele pode fazer", "**Ambos** puxa o chão até o alvo, por cima e por baixo. **Somente rebaixar** só corta, então tira os picos e nunca preenche. **Somente elevar** só preenche, então enche as depressões e nunca corta."]
+    ] },
+    { "t": "p", "text": "As combinações é que tornam isso útil:" },
+    { "t": "table", "head": ["Quero...", "Use"], "rows": [
+      ["Nivelar uma plataforma para construção numa encosta", "**Altura** (escolhida no ponto que você quer) com **Ambos**. Corte e aterro, num só traço."],
+      ["Cortar uma saliência ou um terraço numa encosta", "**Altura** com **Somente rebaixar**. Ele desbasta a colina até a saliência e deixa tudo mais baixo intacto."],
+      ["Preencher uma depressão ou um buraco", "**Média** com **Somente elevar**."],
+      ["Tirar o topo de uma área irregular sem fazer buracos", "**Média** com **Somente rebaixar**."],
+      ["Fazer degraus", "Alguns traços de **Altura** com **Ambos**, escolhendo uma nova altura para cada degrau."]
+    ] },
+    { "t": "h", "text": "{{Stamp}}Clonar" },
+    { "t": "steps", "items": [
+      "[[Shift]] + clique no chão que você quer copiar. Uma mira azul marca o ponto.",
+      "Arraste onde você quer que a cópia apareça.",
+      "Trocar de ferramenta limpa a origem."
+    ] },
+    { "t": "h", "text": "{{Noise}}Ruído" },
+    { "t": "p", "text": "Ruído adiciona irregularidade: calombos numa encosta, uma superfície áspera numa montanha, o aspecto desigual que o chão plano nunca tem. É sempre o mesmo ruído, definido pela **Semente**, então pintar o mesmo ponto duas vezes soma no mesmo padrão em vez de reembaralhar. Mude a semente para um padrão diferente. [[Shift]] subtrai as mesmas protuberâncias que adicionaria, o que faz um anti-ruído razoável." },
+    { "t": "p", "text": "**Força** é o quão altas ficam as protuberâncias, em metros. Meio metro dá uma irregularidade suave. Vinte metros dá terras desoladas (badlands). O terreno é amostrado cerca de uma vez por metro, então protuberâncias menores que alguns metros de largura não aparecem. Cascalho, seixos e rachaduras são tarefa das texturas e do relevo do próprio material, não da altura." },
+    { "t": "p", "text": "**Frequência** define o tamanho das protuberâncias, e **Oitavas** define quantos tamanhos de protuberância são sobrepostos uns aos outros. Essas duas são as que vale a pena entender." },
+    { "t": "table", "head": ["Frequência", "Tamanho das protuberâncias", "Parece"], "rows": [
+      ["1 a 4", "cerca de 60 a 250 m", "Ondulações largas e colinas longas e preguiçosas."],
+      ["5 a 12", "cerca de 20 a 50 m", "Campo ondulado. O padrão é 12."],
+      ["13 a 32", "cerca de 8 a 20 m", "Chão cheio de calombos. Pequenos montes e depressões."],
+      ["33 a 64", "cerca de 4 a 8 m", "O mais fino que este pincel consegue: um chão picado, arranhado, cheio de irregularidades de perto."]
+    ] },
+    { "t": "table", "head": ["Oitavas", "O que você obtém"], "rows": [
+      ["1", "Calombos lisos e arredondados de um só tamanho. Parece formas de nuvem em argila."],
+      ["2 a 3", "Ondulação suave, de aparência natural. Bom para chão que não deve chamar atenção."],
+      ["4 (o padrão)", "Protuberâncias com protuberâncias menores sobre elas. É o aspecto da maioria dos terrenos reais."],
+      ["5 a 8", "Acidentado e intemperizado. Cada oitava tem metade do tamanho da anterior, então acima de 5 mais ou menos você está sobretudo acrescentando detalhes pequenos demais para ver em distâncias normais."]
+    ] },
+    { "t": "tip", "text": "O tamanho da maior protuberância é definido pela **Frequência**, e a menor pela **Frequência e Oitavas juntas**. Escolha primeiro a frequência para a forma principal, depois acrescente oitavas até que pare de parecer uma massa. Para paisagens inteiras, não só um trecho irregular, use uma **camada de Ruído**. Veja o capítulo do gerador de Ruído do Terreno." },
+    { "t": "h", "text": "Dois tipos de erosão" },
+    { "t": "p", "text": "Há duas coisas no editor com erosão no nome, e elas se parecem tanto quanto um jardineiro e uma geleira. Escolha a errada e você vai esperar por um bake que não era o que queria, ou ver seu pincel fazer quase nada. Então:" },
+    { "t": "story", "title": "O jardineiro e a geleira", "paras": [
+      "O **pincel Erodir** é o jardineiro. Ele vive na sua mão. Você se aproxima de uma encosta íngreme e convencida, balança o pincel, e a rocha solta desce morro abaixo e se acumula no fundo, porque a gravidade mandou. Não há água nele nem chuva. Ele só conhece um truque: isto está íngreme demais, então cai. Funciona onde você pinta, funciona agora, e é só mais um traço de pincel na sua camada.",
+      "O **bake de erosão** é a geleira. (Ou o rio, ou a chuva. Quase a mesma coisa.) Ele não se importa com onde você está parado. Ele lê o **mundo inteiro**, derruba um número enorme de gotas de chuva minúsculas sobre ele, deixa cada uma escorrer morro abaixo pegando terra e depositando de novo, e depois deixa a rocha solta deslizar por cima. Surgem ravinas. Vales se aprofundam. Leva um tempo, e quando termina, entrega uma **camada nova** com o resultado, e volta a ser uma pedra.",
+      "O jardineiro arruma. A geleira decide **sobre o que** é a paisagem. Normalmente você quer os dois, nessa ordem: primeiro o bake, depois a arrumação."
+    ] },
+    { "t": "table", "head": ["", "Pincel {{Erode}}Erodir", "Bake de erosão {{More}}"], "rows": [
+      ["**Onde fica**", "Ferramentas de escultura, trilho esquerdo.", "O menu ⋯ acima da lista de camadas. Só camadas de terreno."],
+      ["**O que simula**", "Só deslizamento: encostas íngremes perdem rocha morro abaixo. Sem água.", "Chuva escorrendo morro abaixo, carregando terra e depositando, mais deslizamento. Pode esculpir um vale inteiro."],
+      ["**Alcance**", "Sob o pincel.", "O mundo inteiro de uma vez."],
+      ["**Velocidade**", "Instantâneo.", "Segundos em baixa resolução, minutos em Nativa."],
+      ["**Para onde vai o resultado**", "Para a camada ativa, como traços comuns.", "Para uma **camada nova** própria."],
+      ["**Controles**", "**Tamanho**, **Força**, **Sedimento**.", "Uma caixa de diálogo: **Resolução**, **Chuva**, **Força**, **Profundidade do canal**, **Talhe de vale**, **Ângulo do talude**, **Passadas térmicas**, **Semente**."],
+      ["**Desfazer**", "[[Ctrl]] [[Z]], ou apague os traços.", "Oculte, apague ou esmaeça a camada, ou aplique uma máscara só na área de que você gosta."],
+      ["**Melhor para**", "Suavizar uma encosta nítida, com cara de nova. Fazer um penhasco parecer que está de pé há um bom tempo.", "Criar terreno que parece ter história. Montanhas que já viram um pouco de chuva."]
+    ] },
+    { "t": "h", "text": "O pincel Erodir" },
+    { "t": "list", "items": [
+      "**Sedimento**: quanto da parte íngreme desliza a cada toque. Baixo é uma mordida, alto é um deslizamento de terra.",
+      "**Força** e **Fluxo** decidem o quanto cada toque faz, e a rapidez com que um traço se acumula.",
+      "[[Shift]] só deposita, então o material se acumula sem que nada seja cortado. É um bom jeito de construir um avental suave de entulho ao pé de um penhasco."
+    ] },
+    { "t": "p", "text": "Ele só move coisas mais íngremes que o ângulo de repouso, então deixa o chão suave em paz. Terreno suave quase não muda. É isso que importa." },
+    { "t": "h", "text": "O bake de erosão" },
+    { "t": "p", "text": "Abra o menu {{More}} acima da lista de camadas e escolha **Bake de erosão…**. A lista completa de configurações está no capítulo Deslocamento, suavização e bakes do Terreno. Quatro coisas valem a pena saber antes de apertar o botão:" },
+    { "t": "list", "items": [
+      "**Ele amplifica o que já existe.** As gotas de chuva tornam colinas e encostas existentes mais dramáticas, mas não conseguem inventar um cânion em chão plano. Para isso, aumente o **Talhe de vale**, ou comece com algum relevo (uma camada de Ruído funciona bem).",
+      "**Mais passadas térmicas suavizam as ravinas.** O deslizamento preenche as frestas, então use uma ou duas passadas para ravinas afiadas, e mais para um aspecto gasto e arredondado.",
+      "**Resolução mais baixa corta com mais ousadia.** Nativa é a mais fina e a mais lenta. Uma resolução mais baixa dá canais mais fundos e dramáticos em uma fração do tempo, então comece baixo e olhe.",
+      "**É uma camada, então obedece às regras de camada.** Esmaeça com a Opacidade, aplique máscara a uma parte do mundo, ou oculte para comparar."
+    ] },
+    { "t": "tip", "text": "Ficou com uma borda dura? Suavize. Ficou com uma mancha mole? Mude para um pincel mais duro ou para Cume. Ficou com terreno que parece ter sido feito ontem? Faça um bake de erosão e depois arrume o pior com o pincel Erodir." },
+    { "t": "banter", "text": "Dizem que a primeira montanha feita com este editor foi um acidente. Não deixe isso te impedir." }
+  ]
+}

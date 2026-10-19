@@ -1,0 +1,400 @@
+{
+  "id": "light",
+  "group": "world",
+  "order": 20,
+  "title": "Beleuchtung und Himmel",
+  "blurb": "Die Sonne ist gratis. Alles andere ist eine Lampe, die du platzierst, eine leuchtende Fläche, die du einbackst, und ein Einbacken, das die beiden so aussehen lässt, als meinten sie es ernst.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Zwei Arten von Lichtobjekten"
+    },
+    {
+      "t": "p",
+      "text": "Ein **Echtzeitlicht** ist eine Lampe. Es beleuchtet die Welt live, während du dich bewegst, und es kann Schatten werfen. Eine **GI-Quelle** ist eine leuchtende Fläche. Beim Bearbeiten gibt sie kein Licht ab (nur ihre Markierung ist zu sehen), und sie tut erst etwas, wenn du **Beleuchtung einbacken** wählst. Dann tränkt sie den nahen Boden und die Objekte in farbiges, weiches Licht. Lampen sind für das, was du gerade beleuchtet siehst. GI-Quellen sind für das weiche Glühen, das eine helle Fläche auf ihre Nachbarn wirft: einen Lavatümpel, ein Buntglasfenster, eine Neonreklame."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Werkzeug",
+        "Was es ist"
+      ],
+      "rows": [
+        [
+          "{{Lighting}}**Echtzeitlicht**",
+          "Eine Punkt-, Spot- oder Area-Lampe mit Helligkeit, Farbe und Reichweite. Live im Editor und in der fertigen Welt."
+        ],
+        [
+          "{{GiSource}}**GI-Quelle**",
+          "(„Global illumination source“, also Quelle globaler Beleuchtung.) Eine Sphere, ein Rect, eine Disc oder ein eigenes Modell, das leuchtet. Nur für das Einbacken: Sie zeigt nichts, bis die Beleuchtung eingebacken ist."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Klicke, um eines von beiden zu platzieren. Ein neues Licht schwebt 3 m über dem Boden. Klicke auf eine platzierte Markierung, um sie auszuwählen und zu ziehen, und nutze die Werkzeuge Verschieben, Drehen und Duplizieren wie bei jedem anderen Objekt. {{Link}}**Anhängen** klebt Lichter an ein Objekt: Wähle das oder die Lichter aus, dann klicke das Objekt an, und das Licht fährt mit wie eine Laterne auf einem Pfosten."
+    },
+    {
+      "t": "h",
+      "text": "Echtzeitlicht"
+    },
+    {
+      "t": "p",
+      "text": "Alle Echtzeitlichter teilen dieselben physikalischen Einstellungen. Sie verwenden echte Einheiten, also bedeutet eine Zahl genau das, was sie sagt."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Option",
+        "Was sie tut"
+      ],
+      "rows": [
+        [
+          "**Type**",
+          "**Point** strahlt in alle Richtungen, wie eine Glühbirne. **Spot** strahlt in einem Kegel, wie eine Taschenlampe oder ein Bühnenscheinwerfer. **Area** ist eine leuchtende Platte, die die Fläche vor ihr beleuchtet, wie ein Fenster oder eine Lichtleiste. Die Optionen unten ändern sich entsprechend."
+        ],
+        [
+          "**Preset**",
+          "Ein Ausgangspunkt: Er füllt **Intensity** und **Temp** für dich aus, und du kannst beides danach nachjustieren. Siehe die Tabelle unten."
+        ],
+        [
+          "**Intensity**",
+          "Wie hell. **cd** (Candela) bei Point und Spot: 1 cd ist eine Kerze, etwa 100 cd eine Haushaltsglühbirne. Bei einer Area-Lampe ist es **nt** (Nits), die Helligkeit der Oberfläche der Platte. Bereich 0 bis 5000."
+        ],
+        [
+          "**Temp**",
+          "Die Farbe des Lichts als Temperatur in Kelvin. Niedrig ist warm und orange (2000 K ist Feuerschein), etwa 5200 K ist tageslichtweiß, hoch ist kühl und blau (10000 K). Bereich 2000 bis 10000."
+        ],
+        [
+          "**Tint**",
+          "Eine Farbe, die über die Temperatur gelegt wird, wenn du eine grüne oder eine pinke Lampe möchtest. Weiß lässt die Temperatur unverändert."
+        ],
+        [
+          "**Range**",
+          "Wie weit das Licht reicht, in Metern (1 bis 200). Licht wird von allein mit der Entfernung schwächer, und Range ist der Punkt, an dem es endgültig abgeschnitten wird. Ein kleinerer Range ist günstiger und verhindert, dass eine helle Lampe weit entfernte Dinge beleuchtet. Area-Lichter ignorieren ihn."
+        ],
+        [
+          "**Shadows**",
+          "Ob Objekte dieses Licht blockieren. Siehe Schatten weiter unten."
+        ],
+        [
+          "**GI**",
+          "**Static** oder **Dynamic**: ob das Einbacken dieses Licht kennt. Siehe Wo jedes Licht lebt weiter unten."
+        ],
+        [
+          "**Condition**",
+          "Tageszeit, Wetter, Wasser- und Windbedingungen. Wird mit dem Licht gespeichert, aber noch nicht durchgesetzt. Siehe unten."
+        ]
+      ]
+    },
+    {
+      "t": "table",
+      "head": [
+        "Preset",
+        "Intensity",
+        "Temp",
+        "Wie"
+      ],
+      "rows": [
+        [
+          "**Candle**",
+          "1 cd",
+          "1850 K",
+          "eine einzelne Flamme"
+        ],
+        [
+          "**Torch**",
+          "12 cd",
+          "2100 K",
+          "eine Wandfackel: orange und flackernd"
+        ],
+        [
+          "**Bulb**",
+          "100 cd",
+          "2700 K",
+          "eine Haushaltslampe"
+        ],
+        [
+          "**Lantern**",
+          "250 cd",
+          "3200 K",
+          "eine Lager- oder Schiffslaterne"
+        ],
+        [
+          "**Street lamp**",
+          "800 cd",
+          "4000 K",
+          "ein beleuchteter Gehweg"
+        ],
+        [
+          "**Floodlight**",
+          "5000 cd",
+          "5600 K",
+          "ein Stadion: grell und weiß"
+        ],
+        [
+          "**Moonbeam**",
+          "30 cd",
+          "7500 K",
+          "ein kühler, silbriger Schein"
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Spot-Lichter"
+    },
+    {
+      "t": "p",
+      "text": "Ein Spot strahlt entlang seiner Blickrichtung. Ziehe die Spitze seiner Markierung, um ihn auszurichten, oder wähle ihn aus und nutze **Zielneigung** (senkrecht nach unten ist −89°, waagerecht 0°) zusammen mit dem Werkzeug Drehen für seinen Gierwinkel."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Cone Angle** ist die volle Breite des Strahls, 1° bis 90°. Ein enger Kegel ist ein Fackelstrahl, ein weiter ein Flutlicht.",
+        "**Penumbra** bestimmt, wie weich der Rand des Kegels ist, als Anteil des Kegels, gemessen vom Rand nach innen. 0 % ist eine harte Lichtscheibe, 100 % verblasst sanft von der Mitte bis ganz nach außen.",
+        "**Cookie** legt ein Bild vor den Strahl. Siehe Cookies weiter unten."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Area-Lichter"
+    },
+    {
+      "t": "p",
+      "text": "Ein Area-Licht ist eine flache, leuchtende Platte aus **Width** × **Height** (je 1 bis 50 m). Es beleuchtet, was vor ihm liegt, und nichts dahinter. **Shape** wählt **Rect** oder **Disc**; **Zielneigung** und das Werkzeug Drehen richten es aus, und **Roll** dreht es um seine eigene Vorderseite. Weil es eine echte Fläche ist, ist sein Licht weich: Breite Platten erzeugen breite, sanfte Schatten im Einbacken."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Live kann ein Area-Licht keine Schatten werfen.** Sein Licht geht einfach durch Hügel und Wände. Ein statisches Area-Licht wird deshalb eingebacken, und seine Live-Kopie wird entfernt. Das Einbacken berechnet dafür richtige weiche Schatten, und genau dafür backt man eines ein.",
+        "Eine **Disc** leuchtet in der Live-Vorschau als Rechteck. Das Einbacken weiß, dass sie rund ist.",
+        "Ihre Helligkeit wird in **Nits** angegeben, nicht in Candela: der Helligkeit der Oberfläche selbst. Eine größere Platte gibt daher bei gleicher Zahl mehr Licht ab."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Schatten"
+    },
+    {
+      "t": "p",
+      "text": "**Shadows** ist standardmäßig aus, weil ein Schatten viel kostet. **On** lässt Objekte und Gelände dieses Licht live blockieren, bei Point- und Spot-Lichtern. **Shadow Quality** ist die Auflösung des Schattens: **Low** 512 px, **Medium** 1024 px, **High** 2048 px. Höher ist schärfer und schwerer."
+    },
+    {
+      "t": "warn",
+      "text": "Nur wenige Lampen sind gleichzeitig live, damit die Welt schnell bleibt. Standardmäßig sind die nächsten 8 Punktlichter und 4 Spots zur Kamera an, und nur die nächsten 2 davon, die Schatten eingeschaltet haben, werfen tatsächlich welche. Entfernst du dich von einer Lampe, schaltet sie sich still ab; gehst du zurück, kommt sie wieder. Fehlt der Schatten einer Lampe, zähle die anderen Lampen mit Schatten in deiner Nähe."
+    },
+    {
+      "t": "h",
+      "text": "Wo jedes Licht lebt"
+    },
+    {
+      "t": "p",
+      "text": "Ein Licht ist in der Live-Szene, im Einbacken oder in beiden, und niemals doppelt gezählt. **GI: Static / Dynamic** und der Typ des Lichts entscheiden, welches davon gilt:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Licht",
+        "Live",
+        "Eingebacken",
+        "Hinweise"
+      ],
+      "rows": [
+        [
+          "**Point oder Spot, Static**",
+          "Ja: direktes Licht mit echten Schatten",
+          "Nur seine Reflexion",
+          "Der Standard. Das Einbacken fügt das weiche Licht hinzu, das Wände und Boden zurückwerfen; das beschattete direkte Licht bleibt live, sodass nichts doppelt beleuchtet wird."
+        ],
+        [
+          "**Point oder Spot, Dynamic**",
+          "Ja",
+          "Nein",
+          "Für Lichter, die sich bewegen oder schalten. Keine Reflexion."
+        ],
+        [
+          "**Area, Static**",
+          "Vor dem Einbacken",
+          "Alles, mit weichen Schatten",
+          "Sobald die Beleuchtung eingebacken ist, wird die Live-Platte entfernt."
+        ],
+        [
+          "**Area, Dynamic**",
+          "Ja",
+          "Nein",
+          "Live und ohne Schatten, deshalb dringt es durch Wände."
+        ],
+        [
+          "**GI-Quelle**",
+          "Nie",
+          "Alles",
+          "Sie existiert nur für das Einbacken."
+        ],
+        [
+          "**Jedes Licht mit einer Condition**",
+          "Siehe unten",
+          "Nein",
+          "Das Einbacken lässt es weg."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Eine Szene nur aus Punktlichtern hat sehr wenig einzubacken. Ihr direktes Licht ist schon live, also fügt das Einbacken nur ihre schwache Reflexion hinzu. Wenn eine Lampe einen Raum allein beleuchten soll, nimm ein Area-Licht oder eine GI-Quelle."
+    },
+    {
+      "t": "h",
+      "text": "Conditions"
+    },
+    {
+      "t": "p",
+      "text": "**Condition** erlaubt, ein Licht auf eine Tageszeit, eine Wetterart, eine Wasserzone oder eine Windstärke zu beschränken. Diese Bedingungen werden mit dem Licht gespeichert, aber noch liest sie nichts aus: Das Licht bleibt an, was auch immer das Wetter tut, und das Einbacken ignoriert jedes Licht, das eine Bedingung hat. Lass die Felder leer für ein Licht, das immer an ist."
+    },
+    {
+      "t": "h",
+      "text": "Cookies"
+    },
+    {
+      "t": "p",
+      "text": "Ein **Cookie** ist ein Bild, durch das ein Spotlicht scheint, so wie ein Fenster, ein Laubdach oder eine Schablone einen Strahl aufbricht. Es heißt Cookie, weil Lichtcrews es schon immer so nennen. Wo das Bild weiß ist, geht das Licht durch. Wo es schwarz ist, wird es blockiert. Dazwischen wird es teilweise abgedunkelt, und ein farbiges Bild **tönt** das Licht."
+    },
+    {
+      "t": "fig",
+      "id": "spot-cookie",
+      "caption": "Ein Cookie ist ein Bild vor der Lampe. Licht geht dort durch, wo es weiß ist, und wird dort gestoppt, wo es schwarz ist, sodass der Strahl als dasselbe Bild auf dem Boden landet.",
+      "labels": {
+        "alt": "Ein fensterförmiges Cookie, eine Seitenansicht eines Spots, der hindurchscheint, und das Lichtmuster, das auf dem Boden zurückbleibt",
+        "cookie": "das Cookie",
+        "cookieNote": "Weiß lässt Licht durch",
+        "spot": "Spotlicht",
+        "plate": "Cookie",
+        "ground": "der Boden",
+        "side": "von der Seite",
+        "pool": "das Licht, von oben",
+        "poolNote": "der Kegel ist der Kreis"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Nur bei Spot-Lichtern.** Ein Cookie wird durch den Kegel des Strahls projiziert. Ein Point-Licht hat keine Richtung und somit nichts, durch das projiziert werden könnte, und ein Area-Licht kann es ebenfalls nicht. Wähle Type: **Spot**, dann erscheint das Feld **Cookie**.",
+        "**Das Bild füllt das Quadrat des Kegels.** Es wird über die Breite des Strahls gestreckt, daher passt ein rundes Bild zum Kreis des Kegels, und ein Bild mit hellem Zentrum macht einen hellen Fleck. Ein quadratisches Bild liefert das beste Ergebnis. Der Bereich außerhalb bleibt unberührt.",
+        "**Es funktioniert auch mit ausgeschalteten Schatten.** Penumbra weicht den Rand des Kegels wie gewohnt auf.",
+        "**Nur live.** Das Einbacken behandelt den Spot als einfachen Kegel, daher ist ein Cookie im Echtzeitlicht sichtbar, taucht aber nicht in der eingebackenen Reflexion auf.",
+        "**Gute Bilder:** gesprenkelte Blätter, Fensterscheiben, Jalousien, eine rissige Wand, die Ringe einer Fackel. Hoher Kontrast wirkt am besten. Halte es einfach und so dunkel, wie der Schatten werden soll."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Cookies haben eine eigene Bibliothek. Öffne sie mit **Cookie-Bibliothek** in den Optionen des Spot-Lichts und **importiere** eigene als **PNG**, **JPG**, **WebP** oder **GIF**. Ein animiertes GIF zeigt nur sein erstes Bild. Löschst du ein Cookie aus der Bibliothek, fällt jeder Spot, der es verwendet, auf einfaches Licht zurück."
+    },
+    {
+      "t": "h",
+      "text": "GI-Quelle"
+    },
+    {
+      "t": "p",
+      "text": "Eine GI-Quelle ist eine Fläche, die leuchtet, nur für das Einbacken. Wenn du **Beleuchtung einbacken** wählst, verlässt Licht ihre Oberfläche, trifft den Boden und die Objekte in der Nähe und prallt weiter ab. Dann sammelt sich weiches, farbiges Licht bei ihren Nachbarn, und genau das lässt eine Szene oft beleuchtet wirken. Eine Lampe allein kann das nicht. Sie wirft kein Live-Licht, daher siehst du ihr Glühen erst, wenn das Einbacken fertig ist."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Option",
+        "Was sie tut"
+      ],
+      "rows": [
+        [
+          "**Shape**",
+          "**Sphere** glüht gleichmäßig in alle Richtungen, wie eine Lavakugel oder eine Laterne. **Rect** und **Disc** sind flache Platten, die die Seite beleuchten, zu der sie zeigen, wie ein Fenster oder ein Schild. **Custom mesh** lässt dich eines deiner Objekte wählen, und **jede platzierte Kopie** davon glüht."
+        ],
+        [
+          "**Colour**",
+          "Die Farbe des Glühens."
+        ],
+        [
+          "**Emissive**",
+          "Wie hell die Oberfläche ist, in Nits (0 bis 1000). Die Helligkeit multipliziert die Farbe."
+        ],
+        [
+          "**GI Bounce**",
+          "Wie viel von seinem Licht das Einbacken abprallen lässt, als Anteil: 100 % ist physikalisch, 200 % doppelt so viel, 0 % schaltet es ganz aus."
+        ],
+        [
+          "**Condition**",
+          "Wie bei Lampen: gespeichert, nicht durchgesetzt, und das Einbacken ignoriert eine Quelle, die eine hat."
+        ]
+      ]
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Mit dem Werkzeug Skalieren die Größe festlegen.** Der Radius einer Kugel oder die Breite und Höhe einer Platte ist ihre Größe. Größere Glühquellen beleuchten mehr.",
+        "**Eine Platte ausrichten** mit Zielneigung, dem Werkzeug Drehen und Roll. Eine Platte beleuchtet nur die Seite, zu der sie zeigt.",
+        "**Benutzerdefiniertes Mesh** behandelt jede platzierte Kopie als glühende Kugel in der Mitte ihrer Box, mit demselben Radius wie der mittlere halbe Maßstab der Box. Das ist grob. Es stimmt für Farbe und Abfall, nicht für die Form."
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "Die Standard-GI-Quelle ist eine Kugel von 1 m bei 100 nt. Das bringt kaum Licht auf einen Boden, der einige Dutzend Meter entfernt liegt. Deshalb sieht eine frische GI-Quelle so aus, als hätte das Einbacken nichts getan. Erhöhe **Emissive** und mach sie **größer**. Prüfe den Konsolenbericht des Einbackens, der jedes verwendete und jedes ausgelassene Licht auflistet."
+    },
+    {
+      "t": "h",
+      "text": "Die Sonne"
+    },
+    {
+      "t": "p",
+      "text": "Das Eigenschaftsfenster der Beleuchtungsebene hat die Abschnitte **Sonne** und **Sonnenschatten**. Die Position der Sonne folgt dem Himmel; hier stellst du ein, wie sie aussieht und wie sich ihre Schatten verhalten."
+    },
+    {
+      "t": "h",
+      "text": "Beleuchtungs-Einbacken"
+    },
+    {
+      "t": "p",
+      "text": "**Beleuchtung einbacken** füllt die Welt mit Lichtsonden und Ambient-Occlusion-Daten, damit reflektiertes Licht und beschattete Ecken richtig aussehen. Wähle eine Qualität:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Qualität",
+        "Zeit",
+        "Wofür"
+      ],
+      "rows": [
+        [
+          "Draft",
+          "Sekunden",
+          "Lichter platzieren und ausrichten. Grobes Gelände (8 m), wenige Strahlen."
+        ],
+        [
+          "Medium",
+          "etwa 40 s",
+          "Der Standard. Gelände mit 4 m, ausgewogene Strahlen."
+        ],
+        [
+          "High",
+          "2 bis 3 min",
+          "Sauberere Reflexion, weichere Halbschatten. Gelände mit 2 m."
+        ],
+        [
+          "Ultra",
+          "etwa 5 min",
+          "Volles Strahlenbudget: 3 Reflexionen, 96 Hemisphären-Strahlen, 128 Schattenproben."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Du musst nicht vor dem Kompilieren einbacken: **Land kompilieren** backt die Beleuchtung selbst, in der Qualität, die du gewählt hast, und verwendet ein noch aktuelles Einbacken wieder. Backe selbst, um das Ergebnis zu sehen oder um es abzustimmen."
+    },
+    {
+      "t": "tip",
+      "text": "Ein statisches Punkt- oder Spotlicht bleibt ein Live-Licht und hinterlässt zusätzlich seine Reflexion im Einbacken. Ein statisches **Area**-Licht wird vollständig eingebacken, und seine Live-Kopie wird entfernt. Siehe oben **Wo jedes Licht lebt**."
+    },
+    {
+      "t": "banter",
+      "text": "Ultra dauert fünf Minuten. Das ist genug Zeit, um Tee zu kochen und sich zu fragen, ob überhaupt jemand die zusätzliche Reflexion bemerkt. Wird niemand. Du schon."
+    }
+  ]
+}

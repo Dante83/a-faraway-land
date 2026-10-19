@@ -1,0 +1,20 @@
+{
+  "title": "Dokumentacja",
+  "search": "Przeszukaj książkę",
+  "noMatch": "Żaden rozdział nie pasuje.",
+  "goose": "Burmistrz nie chce komentować.",
+  "choose": "Wybierz rozdział po lewej.",
+  "prev": "Poprzedni",
+  "next": "Następny",
+  "close": "Zamknij",
+  "onThisPage": "Na tej stronie",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "Podstawy",
+    "terrain": "Teren",
+    "surface": "Powierzchnia",
+    "world": "Świat",
+    "output": "Wyniki",
+    "reference": "Odniesienie"
+  }
+}

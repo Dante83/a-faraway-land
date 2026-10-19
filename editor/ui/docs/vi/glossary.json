@@ -1,0 +1,142 @@
+{
+  "id": "glossary",
+  "group": "reference",
+  "order": 40,
+  "title": "Thuật ngữ",
+  "blurb": "Những từ có nghĩa riêng ở đây.",
+  "blocks": [
+    {
+      "t": "table",
+      "head": [
+        "Thuật ngữ",
+        "Nghĩa"
+      ],
+      "rows": [
+        [
+          "**Lớp**",
+          "Một đơn vị chỉnh sửa: một tạo hình, một kết cấu, một nhóm đối tượng, một con đường. Các lớp xếp chồng lên nhau, từ dưới lên trên."
+        ],
+        [
+          "**Nhóm**",
+          "Một họ các lớp cùng loại (Địa hình, Kết cấu, Đối tượng, Âm thanh, Nước, Lối đi, Chiếu sáng, Navmesh, Âm thanh môi trường). Mỗi nhóm có một thư mục gốc."
+        ],
+        [
+          "**Chế độ**",
+          "Thanh bên trái đang hiển thị gì. Thường đi theo lớp bạn đang chọn."
+        ],
+        [
+          "**Không gian làm việc**",
+          "Địa hình (3D) hoặc Thế giới (bản đồ phẳng)."
+        ],
+        [
+          "**Chế độ pha trộn**",
+          "Cách một lớp địa hình kết hợp với các lớp bên dưới: Thêm, Thay thế, Chỉ nâng, Chỉ hạ."
+        ],
+        [
+          "**Mặt nạ**",
+          "Một hình cho biết điều gì được áp dụng ở đâu. Nó hiện đỏ ở chỗ cho phép đi qua và tối ở chỗ ẩn đi."
+        ],
+        [
+          "**Thư mục / nhóm**",
+          "Một lớp chứa các lớp khác. Nó có thể ghép chúng thành một (Cô lập) hoặc cho chúng đi qua."
+        ],
+        [
+          "**Làm mờ viền**",
+          "Một mép mềm trên một vùng chọn hoặc mặt nạ."
+        ],
+        [
+          "**Trục xoay**",
+          "Điểm mà một phép xoay hoặc phép đổi tỉ lệ quay quanh. Shift-nhấn mặt đất để đặt điểm này."
+        ],
+        [
+          "**Bắt dính**",
+          "Làm tròn chuyển động vào lưới hoặc góc. Mặc định tắt."
+        ],
+        [
+          "**Vật liệu**",
+          "Một bộ bản đồ kết cấu (Albedo, Pháp tuyến, ORM, Phát sáng) bạn vẽ lên mặt đất."
+        ],
+        [
+          "**ORM**",
+          "Một kết cấu chứa Che khuất, Độ nhám và Độ kim loại trong các kênh của nó."
+        ],
+        [
+          "**Rải**",
+          "Rải nhiều đối tượng với tỉ lệ và độ xoay ngẫu nhiên."
+        ],
+        [
+          "**Ô**",
+          "Một mảnh vuông của thế giới được lưu trên đĩa, và được tải vào khi cần."
+        ],
+        [
+          "**LOD**",
+          "Mức chi tiết. Mặt đất và đối tượng ở xa dùng các phiên bản thô hơn."
+        ],
+        [
+          "**Nhật ký thao tác**",
+          "Danh sách có thứ tự của mọi chỉnh sửa bạn đã làm. Đó chính là dự án của bạn."
+        ],
+        [
+          "**Bake**",
+          "Tính trước một thứ tốn kém: ánh sáng, nước, xói mòn, navmesh, âm thanh."
+        ],
+        [
+          "**Biên dịch**",
+          "Bake mọi thứ và đóng gói thành một thư mục dist hoàn chỉnh."
+        ],
+        [
+          "**dist**",
+          "Thư mục mà Biên dịch tạo ra: một bản dựng tự đứng riêng mà bạn có thể đưa lên bất cứ đâu."
+        ],
+        [
+          "**Chiếu sáng gián tiếp (GI)**",
+          "Ánh sáng nảy từ bề mặt này sang bề mặt khác, nên một bức tường được nắng sẽ phát sáng dịu lên mặt đất bên cạnh. Nguồn GI (“Nguồn GI” trong thanh bên) là một bề mặt phát sáng."
+        ],
+        [
+          "**Cookie**",
+          "Một hình mà đèn rọi chiếu xuyên qua, nên chùm sáng mang hình một cửa sổ, một tán lá hay một khuôn stencil. Chỉ dành cho đèn rọi."
+        ],
+        [
+          "**Candela (cd)**",
+          "Độ sáng của một nguồn sáng điểm hoặc đèn rọi. Một ngọn nến khoảng 1 cd, còn một bóng đèn gia dụng khoảng 100 cd."
+        ],
+        [
+          "**Nit (nt)**",
+          "Độ sáng của một bề mặt phát sáng. Đèn vùng và nguồn GI dùng đơn vị này."
+        ],
+        [
+          "**Vùng bán bóng**",
+          "Mép mềm của hình nón đèn rọi. 0% là mép cứng."
+        ],
+        [
+          "**Nguồn phát**",
+          "Thứ phát ra âm thanh từ một nơi trong thế giới."
+        ],
+        [
+          "**Lớp nền**",
+          "Một lớp âm thanh môi trường: một âm thanh hoặc danh sách phát nhạc được nghe thấy khắp một vùng đã tô."
+        ],
+        [
+          "**Navmesh**",
+          "Bản đồ những nơi nhân vật có thể đi."
+        ],
+        [
+          "**Độ chiếu sáng**",
+          "Mặt đất nhận được bao nhiêu nắng. Mặt nạ dùng đại lượng này."
+        ],
+        [
+          "**Mực biển**",
+          "Độ cao của mặt đại dương."
+        ],
+        [
+          "**Thị trưởng**",
+          "Một con ngỗng. Đang giữ chức vụ. Không phải thuật ngữ kỹ thuật, nhưng dù sao bạn cũng sẽ nghe đến nó (xem Bắt đầu)."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Đừng sợ thuật ngữ. Chúng chỉ là những từ thường ngày đội những cái mũ rất nghiêm trang."
+    }
+  ]
+}

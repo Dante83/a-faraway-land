@@ -1,0 +1,21 @@
+{
+  "id": "undo",
+  "group": "basics",
+  "order": 40,
+  "title": "Urungkan, ulangi, dan riwayat",
+  "blurb": "Jaring pengaman yang membuat semua hal lain terasa berani.",
+  "blocks": [
+    { "t": "keys", "rows": [
+      ["[[Ctrl]] [[Z]]", "Urungkan."],
+      ["[[Ctrl]] [[Shift]] [[Z]] atau [[Ctrl]] [[Y]]", "Ulangi."]
+    ] },
+    { "t": "p", "text": "Di Mac, gunakan [[⌘]] sebagai pengganti [[Ctrl]]. Tombol {{Undo}}Urungkan dan {{Redo}}Ulangi di bilah menu melakukan hal yang sama." },
+    { "t": "h", "text": "Urungkan tahu di mana Anda berada" },
+    { "t": "p", "text": "Urungkan pertama-tama pergi ke hal paling spesifik yang sedang Anda kerjakan: workspace Dunia, lalu masker yang sedang Anda sunting, lalu lapisan yang dipilih, lalu riwayat seluruh proyek. Jadi jika Anda sedang melukis masker, Urungkan membatalkan goresan masker itu, bukan sesuatu dari sepuluh menit yang lalu." },
+    { "t": "h", "text": "Panel Riwayat" },
+    { "t": "p", "text": "Buka {{History}}**Riwayat** dari bilah menu untuk melihat daftar operasi. Bilah status menampilkan `UNDO n/limit`: klik untuk mengubah batasnya (200 secara bawaan)." },
+    { "t": "tip", "text": "Setelah urungkan yang menyentuh banyak medan, sebuah lapisan kemajuan mungkin muncul saat medan dibangun ulang. Beri waktu sebentar." },
+    { "t": "banter", "text": "Urungkan bukanlah cacat karakter. Gunakanlah dengan murah hati." },
+    { "t": "banter", "text": "Mayor telah mengajukan keluhan resmi tentang empat belas Ctrl+Z terakhir Anda. Semuanya sudah diurungkan." }
+  ]
+}

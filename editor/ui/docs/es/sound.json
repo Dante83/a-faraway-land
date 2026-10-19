@@ -1,0 +1,34 @@
+{
+  "id": "sound",
+  "group": "world",
+  "order": 30,
+  "title": "Sonido y ambiente",
+  "blurb": "Un mundo que se ve precioso pero suena a nada es una fotografía muy elegante.",
+  "blocks": [
+    { "t": "h", "text": "Dos formas de hacer ruido" },
+    { "t": "fig", "id": "sound-range", "caption": "Los emisores se sitúan en un punto y se atenúan con la distancia. Las camas llenan una región pintada a un nivel constante: en silencio fuera de ella, y solo se funden en su borde suave.",
+      "labels": { "alt": "Un emisor con anillos de alcance, y una región de ambiente pintada con un hueco", "emitter": "Emisor: audible dentro de su alcance", "bed": "Cama: audible dentro del área pintada", "hole": "claro borrado" } },
+    { "t": "h", "text": "Importar sonidos" },
+    { "t": "p", "text": "Los sonidos viven en la **Biblioteca de sonidos**. Ábrela desde las herramientas de Sonido y pulsa **Importar…** para añadir archivos: **OGG**, **MP3**, **WAV**, **M4A**, **AAC**, **FLAC**, **WebM** u **Opus**. Puedes añadir varios a la vez. Todo lo que coloques, emisores y camas por igual, toma luego sus sonidos de la biblioteca." },
+    { "t": "h", "text": "Emisores (modo Sonido)" },
+    { "t": "list", "items": [
+      "{{PointEmit}}**Emisor puntual**: haz clic para colocarlo. Un anillo muestra su alcance audible.",
+      "{{Line}}**Emisor de línea o spline**: sonido a lo largo de un camino, como la orilla de un arroyo. Elige Recto o Curva.",
+      "Ambos tienen un **Clip**, un **Volumen** (de 0 a 200 %), un **Disparador** y una **Condición** (hora del día, clima, agua)."
+    ] },
+    { "t": "tip", "text": "El volumen y el alcance pertenecen al **clip** de la Biblioteca de sonidos, no al emisor. Si un sonido es demasiado bajo o llega demasiado lejos, arréglalo en el clip." },
+    { "t": "h", "text": "Camas de ambiente (modo Ambiente)" },
+    { "t": "p", "text": "Una **cama** es una capa de sonido de fondo o de música que suena desde una **lista de reproducción** reutilizable. Las herramientas de Ambiente pintan dónde se oye:" },
+    { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
+      ["{{Brush}}**Pintar**", "Pinta dónde se oye la cama. Fuera de la pintura está en silencio. Dentro suena a un nivel uniforme, y un borde blando del pincel la funde en unos metros. [[Mayús]] + arrastrar borra."],
+      ["{{Bucket}}**Relleno**", "Hace que la cama se oiga en todas partes, como un tema de título. [[Mayús]] + clic la borra."],
+      ["{{Eraser}}**Borrar**", "Recorta la región. Borrar siempre gana a pintar, así que puedes tallar un claro en una cama de bosque."]
+    ] },
+    { "t": "p", "text": "Una cama **no tiene atenuación por distancia**. No suena desde un punto del mundo: dentro del área pintada suena de forma constante, muy cerca de tus oídos, estés donde estés, y fuera de ella no suena en absoluto. Para un sonido que se propaga a distancia, como una cascada, usa un emisor. El viento y el océano ya vienen con el mundo, así que las camas son para todo lo demás: grillos en un prado, gaviotas en la costa, el parloteo de un bosque. Las listas de reproducción son recursos con nombre que puedes reutilizar entre camas. Usa la biblioteca de Ambiente para gestionarlas, y la sección **Reproduce** de la capa de cama para elegir una." },
+    { "t": "h", "text": "Escucha y acústica" },
+    { "t": "p", "text": "La sección **Escuchar y acústica** te permite recorrer el mundo con los oídos abiertos. Sin precálculo es solo una vista previa por distancia. **Precalcular acústica** añade el efecto de que el terreno y los objetos bloqueen y hagan eco del sonido. Cuando cambias el terreno, un chip de **precálculo desactualizado** te indica que vuelvas a precalcular." },
+    { "t": "h", "text": "Voces de viento y agua" },
+    { "t": "p", "text": "El viento y el agua tienen su propio sonido, generado en vivo a partir de la forma del terreno y del clima en lugar de clips fijos. Vienen con el mundo y no necesitan configuración. Su calidad sigue a tu precálculo." },
+    { "t": "banter", "text": "En algún lugar un pájaro canta para nadie. Pinta una cama encima y dale público." }
+  ]
+}

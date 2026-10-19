@@ -1,0 +1,74 @@
+{
+  "id": "layers",
+  "group": "terrain",
+  "order": 10,
+  "title": "Livelli",
+  "blurb": "Niente in una Faraway Land viene dipinto direttamente sul mondo. Viene impilato sopra, livello per livello, come frittelle molto ambiziose.",
+  "blocks": [
+    { "t": "h", "text": "L'elenco dei livelli" },
+    { "t": "p", "text": "Il pannello di destra ha una scheda **Livelli**. **Terreno** e **Texture** hanno ciascuno una **cartella radice**, contrassegnata con una propria icona. Non può essere rinominata, eliminata, nascosta né spostata, e i tuoi livelli di quel tipo vivono al suo interno. Un nuovo progetto parte con un livello **Scolpisci** e un livello **Heightmap Base** nel Terreno." },
+    { "t": "fig", "id": "layer-stack", "caption": "I livelli si combinano dal basso verso l'alto. I livelli più in alto hanno l'ultima parola.",
+      "labels": { "alt": "Una pila di tre livelli", "top": "Cima della collina", "topMode": "Aggiungi", "mid": "Valle del fiume", "midMode": "Solo abbassa", "base": "Heightmap Base", "baseMode": "Sostituisci", "order": "applicato per ultimo", "first": "applicato per primo", "note": "Trascina le righe per riordinarle." } },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Occhio", "text": "Il livello è visibile. Clicca per nasconderlo." },
+      { "icon": "EyeOff", "title": "Occhio barrato", "text": "Il livello è nascosto, come se non ci fosse. Non si perde nulla. Clicca per riportarlo visibile." }
+    ] },
+    { "t": "list", "items": [
+      "**Doppio clic su un nome** per rinominarlo. Trascina una riga per riordinarla.",
+      "**Clicca su un livello** e la barra laterale salta alla modalità corrispondente.",
+      "**Doppio clic su un livello texture** per aprire il suo materiale."
+    ] },
+    { "t": "h", "text": "Barra degli strumenti" },
+    { "t": "p", "text": "Sopra l'elenco. I pulsanti agiscono sul livello selezionato." },
+    { "t": "icons", "items": [
+      { "icon": "ArrowUp", "title": "Sposta su", "text": "Sposta il livello di un posto verso l'alto, così ha l'ultima parola su una porzione maggiore della pila." },
+      { "icon": "ArrowDown", "title": "Sposta giù", "text": "Lo sposta di un posto verso il basso." },
+      { "icon": "Folder", "title": "Nuovo sottogruppo", "text": "Aggiunge una cartella accanto al livello selezionato, dello stesso tipo di livello. Trascina dentro i livelli per fare ordine." },
+      { "icon": "Duplicate", "title": "Duplica", "text": "Crea una copia del livello o della cartella selezionati." },
+      { "icon": "More", "title": "Altro", "text": "Strumenti avanzati per il livello di terreno selezionato. Solo Terreno. Vedi **Il menu ⋯** più sotto." },
+      { "icon": "Plus", "title": "Nuovo livello", "text": "Aggiunge un livello del tipo con cui stai lavorando." }
+    ] },
+    { "t": "p", "text": "Sulla sinistra della barra degli strumenti c'è la **modalità di fusione** (solo livelli di terreno, vedi sotto). Sotto di essa, ogni livello o cartella che non è una radice ha un cursore **Opacità**." },
+    { "t": "h", "text": "Modalità di fusione" },
+    { "t": "p", "text": "Un livello di terreno decide come le sue altezze si incontrano con ciò che sta sotto. Qui il terreno sottostante è un unico ampio rigonfiamento. Viene incontrato da un livello che contiene una **collina**, e da un livello che contiene una **buca**. Il livello è dipinto solo sul centro e sfuma ai bordi di ciò che è stato dipinto." },
+    { "t": "fig", "id": "blend-modes", "caption": "Grigio: il terreno sottostante. Tratteggio: la superficie del livello. Accento: il risultato.",
+      "labels": { "alt": "Ogni modalità di fusione, applicata da un livello collina e da un livello buca", "hillTitle": "Un livello che contiene una collina", "pitTitle": "Un livello che contiene una buca", "layer": "Il livello", "add": "Aggiungi", "replace": "Sostituisci", "raise": "Solo alza", "lower": "Solo abbassa", "key": "L'opacità fa sfumare il risultato verso il terreno grigio. Viene influenzata solo l'area dipinta." } },
+    { "t": "table", "head": ["Modalità", "Cosa fa", "Una collina", "Una buca"], "rows": [
+      ["**Aggiungi**", "Somma le variazioni di altezza di questo livello al terreno sottostante. Una variazione negativa toglie altezza.", "Costruisce", "Scava"],
+      ["**Sostituisci**", "Dove questo livello ha qualcosa di dipinto, il terreno diventa la superficie propria del livello. Ciò che stava sotto viene sostituito, non sommato.", "Diventa la collina", "Diventa la buca"],
+      ["**Solo alza**", "Solo solleva il terreno, e solo dove il livello è più alto di ciò che sta sotto. Non taglia mai.", "Costruisce dove più alto", "Ignorato"],
+      ["**Solo abbassa**", "Solo taglia il terreno, e solo dove il livello è più basso di ciò che sta sotto. Non solleva mai.", "Ignorato", "Scava dove più basso"]
+    ] },
+    { "t": "h", "text": "Opacità" },
+    { "t": "p", "text": "L'opacità va da 0% (il livello non fa nulla) a 100% (il livello fa tutto ciò che dice). Ciò che significa \"meno\" dipende dal tipo di livello. I tipi non elencati qui hanno il cursore disattivato, perché non cambierebbe nulla." },
+    { "t": "icons", "items": [
+      { "icon": "Geometry", "title": "Livelli di terreno", "text": "Scalano quanta variazione di altezza viene applicata. Al 50%, **Aggiungi** costruisce metà collina. **Sostituisci** va solo a metà strada dal vecchio terreno all'altezza del livello." },
+      { "icon": "Paint", "title": "Livelli texture", "text": "Scalano quanto fortemente il materiale si vede sopra le texture sottostanti. Al 50% il terreno è un miscuglio di questo materiale e di ciò che c'era sotto." },
+      { "icon": "AreaEmit", "title": "Livelli ambiente", "text": "Scalano quanto l'area dipinta conta, quindi è il modo per abbassare o spegnere gradualmente il suono di un fondo. 0% è silenzio." },
+      { "icon": "Folder", "title": "Cartelle (Terreno e Texture)", "text": "Scalano tutto ciò che contengono in una volta. Vedi **Cartelle** più sotto." }
+    ] },
+    { "t": "h", "text": "Cartelle" },
+    { "t": "p", "text": "Una cartella può raggruppare livelli e avere una propria opacità e maschera. Conta molto la sua impostazione **Composizione**:" },
+    { "t": "list", "items": [
+      "**Passante**: i livelli al suo interno si fondono uno alla volta su ciò che sta sotto. La cartella scala solo la loro opacità.",
+      "**Isola**: i livelli si combinano prima tra loro, e il risultato si fonde attraverso l'opacità e le maschere della cartella."
+    ] },
+    { "t": "tip", "text": "**Pensala così.** **Passante** è un cassetto: tiene ordinati i tuoi livelli, ma ogni livello al suo interno continua a lavorare sul mondo da solo. **Isola** è una fotocopiatrice: la cartella schiaccia i suoi livelli in un'unica immagine finita, e solo dopo stende quell'immagine sopra il mondo." },
+    { "t": "p", "text": "La differenza si vede con due livelli **Sostituisci** in una cartella al 50%. In modalità passante, ciascun livello va a metà strada per conto proprio, quindi quello inferiore si vede ancora attraverso quello superiore. Isolati, la coppia viene schiacciata in un'unica immagine prima (vince il livello superiore), e poi quell'immagine va a metà strada, una sola volta. Isola è anche ciò che vuoi per sfumare o mascherare un intero gruppo come se fosse un solo livello." },
+    { "t": "tip", "text": "Una cartella con una maschera isola sempre. Il pannello delle proprietà lo indica." },
+    { "t": "h", "text": "Il menu ⋯" },
+    { "t": "p", "text": "Il pulsante **⋯** esiste solo sui livelli **Terreno**. I primi tre cambiano il livello selezionato, quindi restano disattivati finché non è selezionato un livello di contenuto (non una cartella). Gli ultimi tre ne creano uno nuovo." },
+    { "t": "table", "head": ["Opzione", "Cosa fa"], "rows": [
+      ["**Levigatura…**", "Ammorbidisce l'intero livello selezionato. Scegli quanto si estende la levigatura e quanta ne vuoi."],
+      ["**Alza / Abbassa…**", "Sposta il livello selezionato su o giù di un certo numero di metri, ma solo dove ha qualcosa di dipinto."],
+      ["**Cancella**", "Svuota il livello selezionato. Puoi annullarlo."],
+      ["**Precalcolo dell'erosione…**", "Erode il terreno con pioggia simulata e rocce che franano, e mette il risultato in un nuovo livello."],
+      ["**Livello rumore**", "Aggiunge un nuovo livello di terreno generato dal rumore, che puoi continuare a modificare."],
+      ["**Precalcolo della riva…**", "Modella la spiaggia e le secche dove la terra incontra il mare o un lago, in un nuovo livello."]
+    ] },
+    { "t": "p", "text": "I dettagli sono nei capitoli Generatore di rumore del Terreno e Offset, levigatura e precalcoli." },
+    { "t": "h", "text": "Annulla, per livello" },
+    { "t": "p", "text": "Ogni livello conserva la propria cronologia di modifiche. Mentre un livello è selezionato, [[Ctrl]] [[Z]] annulla l'ultima modifica di quel livello prima di toccare qualsiasi altra cosa." },
+    { "t": "banter", "text": "I livelli sono una promessa: l'ultima cosa fatta si può sempre sfogliare via. Fatene tante." }
+  ]
+}

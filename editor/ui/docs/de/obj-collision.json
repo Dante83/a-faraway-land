@@ -1,0 +1,63 @@
+{
+  "id": "obj-collision",
+  "group": "surface",
+  "order": 42,
+  "title": "Kollision und Physik",
+  "blurb": "Woran eine gehende Figur anstößt, was sie erklimmen kann, und die kleine Engine, die darüber entscheidet.",
+  "blocks": [
+    {"t": "p", "text": "Du siehst einen Felsen. Das Spiel muss wissen, was ein Fels **ist**, damit er ein Körper wird, durch den man nicht hindurchgehen kann. Ein hübsches Modell mit 80.000 Dreiecken ist ein furchtbares Ding, um dagegenzulaufen, also trägt jedes Objekt außerdem eine zweite, geheime Form, die das Anstoßen übernimmt. Sie ist in der Welt unsichtbar, und auf dem Reiter **Kollision** siehst und formst du sie."},
+    {"t": "h", "text": "Die Physik-Engine"},
+    {"t": "p", "text": "Die Engine ist **Rapier**, eine Physikbibliothek, die in Rust geschrieben und nach WebAssembly kompiliert wird, damit sie im Browser läuft. Der Editor lädt sie beim ersten Bedarf (etwa 1,6 MB, einmalig). Es ist außerdem dieselbe Engine, die deine fertige Welt verwendet."},
+    {"t": "p", "text": "Sie hat genau eine Aufgabe: **Fragen beantworten**. Der Körper einer Figur ist eine Kapsel (eine hohe Pille). In jedem Moment stellt die Figur Fragen wie „Wenn ich hier hintrete, stecke ich dann in etwas drin?“ oder „Was ist unter meinen Füßen?“, und die Engine sagt, wohin der Körper hinausgeschoben werden soll oder worauf er stehen kann. Nichts wird simuliert: Objekte fallen nicht, kippen nicht, werden nicht angestoßen und hüpfen nicht. Ein Fels bleibt ein Fels."},
+    {"t": "fig", "id": "physics-pipeline", "caption": "Eine Frage durchläuft zwei Stufen. Die erste ist billig und gehört uns; die zweite ist exakt und gehört Rapier.", "labels": {"alt": "Eine Figur stellt eine Frage, ein räumliches Gitter findet nahe Objekte, Rapier prüft die exakten Formen, und die Antwort ist, wo man stehen soll", "ask": "Figur fragt", "ask2": "„Kann ich hierhin?“", "grid": "Nahe Objekte", "grid2": "ein schneller Blick ins Gitter", "rapier": "Rapier", "rapier2": "exakte Formprüfung", "answer": "Antwort", "answer2": "stehen oder schieben", "ours": "unser Code", "theirs": "die Engine", "note": "Formen entstehen bei Bedarf, nahe bei der Figur,", "note2": "und werden wieder vergessen, wenn niemand mehr hinsieht."}},
+    {"t": "p", "text": "Warum zwei Stufen? Ein Wald hat Tausende Bäume, und die Engine über jeden einzelnen zu befragen, wäre in jedem Moment zu langsam. Also wählt zuerst ein einfaches Gitter aus Zellen die Handvoll Objekte in Reichweite aus, und nur diese gehen an Rapier. Deshalb kannst du einen Wald mit zehntausend Bäumen haben und trotzdem flüssig hindurchgehen."},
+    {"t": "p", "text": "Der Boden selbst ist nicht Rapiers Aufgabe. Das Gelände antwortet für sich selbst, und die Objekte liegen obendrauf: Du kannst auf einem Felsen stehen, der auf einem Hügel liegt."},
+    {"t": "h", "text": "Der Reiter Kollision, ein Rundgang"},
+    {"t": "p", "text": "Öffne ein Objekt mit **Import konfigurieren** und drücke dann **Kollision**. Die große Vorschau zeigt das Modell als durchsichtigen Geist, mit der Kollisionsform darüber. Die rechte Spalte hat drei Abschnitte: **Kollidiert**, **Form** und **Gehen**."},
+    {"t": "fig", "id": "collision-tab-map", "caption": "Der Reiter Kollision. Die Vorschau dient zum Anschauen; die Spalte rechts dient zum Entscheiden.", "labels": {"alt": "Der Reiter Kollision: links eine Vorschau mit einer grünen und einer roten Form, rechts die Abschnitte Kollidiert, Form und Gehen", "preview": "das Modell, als Geist", "colours": "Grün trägt dich · Rot hält dich auf", "collides": "Kollidiert", "shape": "Form", "walking": "Gehen", "gen": "Box / Hülle / Teile"}},
+    {"t": "p", "text": "Die Farben sind die ganze Sprache. **Grüne** Flächen sind flach genug, um darauf zu stehen. **Rote** Flächen sind zu steil, also sind sie Wände. Alles in der Vorschau folgt dem Regler **Gehneigung**, während du ihn ziehst."},
+    {"t": "h", "text": "Kollidiert: ja, nein, oder den Ordner fragen"},
+    {"t": "p", "text": "Die erste Frage ist, ob dieses Objekt **überhaupt** kollidiert."},
+    {"t": "fig", "id": "collides-rule", "caption": "Jedes Objekt hat eine Einstellung Kollidiert. Die meisten überlassen die Entscheidung ihrem Ordner.", "labels": {"alt": "Die Einstellung Kollidiert kann Fest, Ordner oder Phantom sein; Ordner richtet sich nach dem Schild des Ordners", "collides": "Kollidiert", "solid": "Fest", "folder": "Ordner · …", "phantom": "Phantom", "solidr": "stößt immer an", "phantomr": "geht direkt hindurch", "tag": "das Schild des Ordners", "t1": "Auto: Bäume und Felsen ja,", "t2": "Gras und Kleinkram nein", "t3": "oder Fest / Phantom"}},
+    { "t": "table", "head": ["Einstellung", "Was sie tut"], "rows": [
+      ["**Ordner**", "Folgt dem Ordner, in dem das Objekt abgelegt ist. Klicke auf das kleine Schild neben dem Namen eines Ordners in der Bibliothek, um es zu ändern. Alles im Ordner gehorcht, sofern es keine eigene Einstellung hat. Ein auf Phantom gestellter Ordner **Gras** bedeutet, dass du nie wieder an Gras denken musst."],
+      ["**Fest**", "Kollidiert immer, mit der Form, die du unten wählst. Sogar Gras. Sogar ein Gänseblümchen, wenn du darauf bestehst."],
+      ["**Phantom**", "Geht geradewegs hindurch. Die Abschnitte Form und Gehen werden ausgegraut, weil es nichts mehr zu formen gibt."]
+    ] },
+    {"t": "p", "text": "Ein Ordnerschild hat noch eine Wahl, **Auto**. Dann urteilt der Ordner selbst: Felsen und Wände kollidieren als sie selbst, Bäume als ihr Stamm, und Gras, Büsche und alles Winzige werden durchgelassen. (Eine schwankende Pflanze zählt nur dann als Baum, wenn ihr Stamm schlank ist im Verhältnis zu ihrer Breite; Gras besteht nur aus Krone, also zählt es nie.) An einem Objekt ist Kollidiert einfach Ordner, Fest oder Phantom; sobald du Fest wählst, entscheidet der Abschnitt Form darunter, als **was** es fest ist."},
+    {"t": "h", "text": "Form: als was es kollidiert"},
+    {"t": "fig", "id": "collision-shapes", "caption": "Die vier Formen. Der Geist ist das Modell; die Farbe ist die Form, die das Anstoßen übernimmt.", "labels": {"alt": "Vier Kollisionsformen: eine Auto-Hülle um einen Felsen, Primitive auf einer Hütte, ein Stammpfosten an einem Baum, ein Mesh aus mehreren Teilen an einem Bogen", "auto": "Auto", "auto2": "eine Hülle des Modells", "prim": "Primitiv", "prim2": "Formen, die du platzierst", "trunk": "Stamm", "trunk2": "ein Pfosten, so hoch wie er", "mesh": "Mesh", "mesh2": "deine eigenen Teile"}},
+    { "t": "table", "head": ["Form", "Was sie ist"], "rows": [
+      ["**Auto**", "Der Umriss des Modells, den du siehst, eng um es herumgewickelt wie Frischhaltefolie, oder ein Stamm für einen schwankenden Baum. Perfekt für einen Felsen: Er hält dich am Felsen auf, und du kannst über seine sanften Seiten hinaufgehen. Er füllt Mulden aus, sodass ein Bogen zu einem Klumpen wird (siehe Teile weiter unten)."],
+      ["**Primitiv**", "Eine Liste einfacher Formen, die du selbst platzierst: **Box**, **Ebene**, **Zylinder**, **Kapsel** oder **Kugel**. Ideal für Hütten, Zäune und alles mit geraden Kanten."],
+      ["**Stamm**", "Ein Pfosten, so hoch wie das Modell. Ziehe den ●-Griff des Rings in der Vorschau oder nutze den Regler **Radius**; **Messen** setzt den gemessenen Radius zurück. Die richtige Wahl für einen Baum, bei dem du den Stamm anstoßen willst und nicht die ganze Krone."],
+      ["**Mesh**", "Ein Kollisionsmodell, das du anderswo gemacht hast, mit **Ersetzen…** und **Leeren** darunter. Es kollidiert als ein festes, lückenloses Stück **pro Teil**, daher braucht eine hohle oder gebogene Form mehrere Teile. Drücke den Knopf Mesh, um eines hochzuladen (`.glb`, `.gltf` oder `.fbx`)."]
+    ] },
+    {"t": "p", "text": "Die Zeile unter den Knöpfen sagt dir, woran du wirklich anstoßen wirst, zum Beispiel „3 Primitive — 11 von 14 Flächen begehbar.“"},
+    {"t": "h", "text": "Primitive"},
+    { "t": "list", "items": [
+      "Klicke eine Form in der Vorschau oder ihre Zeile in der Liste an, um sie auszuwählen. **+ Primitiv hinzufügen** fügt eine Box hinzu, das Auswahlfeld an einer Zeile ändert ihren Typ, und × entfernt sie.",
+      "Ziehe an ihren ▢-Ecken und ●-Flächen, um sie zu bemessen, an dem ◆ in der Mitte, um sie zu verschieben, und an den farbigen Ringen, um sie zu drehen (halte [[Shift]] gedrückt, um in 15°-Schritten zu drehen). Die Regler darunter tun dasselbe mit Zahlen.",
+      "Eine **Ebene** ist eine dünne Platte, die von beiden Seiten kollidiert. Kippst du eine über eine Treppe nach oben, gehst du sie wie eine Rampe hinauf, sodass eine einzige Ebene, was deine Füße betrifft, eine ganze Treppe ist."
+    ] },
+    {"t": "h", "text": "Erzeugen: den Entwurf dem Editor überlassen"},
+    {"t": "p", "text": "Boxen auf eine Burg zu ziehen ist niemandes Vorstellung von einem guten Nachmittag. Wähle eine Methode neben **Erzeugen** und drücke sie. Sie füllt die Liste der Primitive aus dem Modell; die Liste, die sie ersetzt, ist weg, aber alles, was sie erzeugt, lässt sich bearbeiten, ergänzen oder löschen."},
+    { "t": "table", "head": ["Methode", "Was du bekommst"], "rows": [
+      ["**Box**", "Eine Box um das ganze Modell."],
+      ["**Hülle**", "Eine Form, die es umschließt, wie Auto, aber als bearbeitbares Teil."],
+      ["**Teile**", "Mehrere Formen, die den Mulden folgen. Ein Bogen behält seine Tür; eine Schale behält ihr Inneres. Der Regler **Teile** (2 bis 32) ist die Anzahl, die er anstrebt. Es ist ein Ziel, kein Versprechen: Die Engine liefert vielleicht ein paar mehr. Bei einem schweren Modell kann es einen Moment dauern."]
+    ] },
+    {"t": "h", "text": "Gehen: die Steigung"},
+    {"t": "fig", "id": "walk-slope", "caption": "Eine Fläche, die flacher ist als die Gehneigung, trägt dich. Eine steilere ist eine Wand.", "labels": {"alt": "Ein Felsen mit flachen Flächen in Grün und steilen in Rot, daneben ein Winkeldiagramm", "you": "du", "angle": "Gehneigung", "limit": "steiler = Wand", "carry": "trägt dich", "block": "hält dich auf", "key": "standardmäßig 50°, also auch der Wert für den Boden"}},
+    {"t": "p", "text": "Die **Gehneigung** ist die steilste Fläche, auf der du stehen kannst, von 10° bis 89°. Der Standardwert ist 50°, derselbe wie beim Boden, damit sich ein Fels wie ein Teil des Hügels anfühlt. Senkst du ihn, wird der Fels schwerer zu erklimmen; erhöhst du ihn, kannst du ihn erklettern wie eine Ziege."},
+    {"t": "h", "text": "Darauf gehen: die Meinung des Navmesh"},
+    {"t": "p", "text": "Es gibt eine zweite, getrennte Frage, die im Reiter **Importoptionen** wohnt: **Darauf gehen**. Kollision ist das, woran dein Körper **jetzt** anstößt, während du gehst. Das **Navmesh** ist die Karte begehbaren Bodens, mit der Figuren planen, wohin sie gehen können. **Darauf gehen** legt fest, was das Einbacken des Navmesh auf diese Karte setzen darf."},
+    { "t": "table", "head": ["Einstellung", "Was sie tut"], "rows": [
+      ["**Nein**", "Ein einfaches Hindernis. Das Navmesh führt drumherum und niemals darüber."],
+      ["**Box-Oberseite**", "Die flache Oberseite der Begrenzungsbox zählt als Boden (Plattformen, flache Dächer, ein Tisch)."],
+      ["**Kollisions-Mesh**", "Jede nach oben zeigende Fläche des hochgeladenen Kollisions-Mesh zählt, sodass Satteldächer und Treppen echt sind. Dafür braucht es ein Kollisions-Mesh."]
+    ] },
+    {"t": "tip", "text": "Mit der Hand auf einen Felsen zu steigen braucht nur den Reiter Kollision. Darauf gehen zählt, wenn etwas seinen Weg **über** das Objekt **plant**, und wenn du das Navmesh einbackst."},
+    {"t": "banter", "text": "Die Physik-Engine weiß nicht, was ein Baum ist. Sie weiß, dass da ein Pfosten steht. Sie ist sehr gut in Pfosten."}
+  ]
+}

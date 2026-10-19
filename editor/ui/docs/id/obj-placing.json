@@ -1,0 +1,29 @@
+{
+  "id": "obj-placing",
+  "group": "surface",
+  "order": 43,
+  "title": "Menempatkan dan memindahkan objek",
+  "blurb": "Letakkan satu per satu, tabur ribuan sekaligus, lalu geser sampai pas di tempatnya.",
+  "blocks": [
+    {"t": "p", "text": "Salinan yang ditempatkan menjadi milik lapisan aktif di grup **Objek**, jadi pilih lapisan Objek dulu. Semua di bawah ini memakai objek yang Anda pilih di pustaka (lihat bab Objek)."},
+    { "t": "table", "head": ["Alat", "Apa yang dilakukannya"], "rows": [
+      ["{{Place}}**Tunggal**", "Klik untuk menaruh satu. Opsi: **Skala**, **Var Skala**, **Jitter kemiringan**, dan **Sejajarkan** ke dunia atau ke normal permukaan (bawaan)."],
+      ["{{Scatter}}**Sebar**", "Seret untuk menyebar di dalam kuas. **Lukis** berupa **Isi** (terus menambah selama Anda diam) atau **Taburkan** (satu tetes per gerakan). **Kepadatan** mengatur seberapa padat, dan **Jarak** menimpanya, dalam sentimeter (0 berarti otomatis). **Hindari: Yang ada** mengisi celah alih-alih menumpuk, dan **Hanya goresan** membiarkan dua spesies saling menyelip. **Var Skala**, **Var rotasi** dan **Skala Grup** menambah variasi."],
+      ["{{Line}}**Garis**", "Seret untuk membuat jalur lurus. Objek diletakkan sepanjang jalur itu dengan **Jarak** (dalam meter) dan sedikit **Jitter**, dan **Sejajarkan** ke jalur atau dunia."],
+      ["{{Path}}**Jalur**", "Klik titik; klik dua kali atau [[Enter]] untuk selesai, [[Esc]] membatalkan. Opsinya sama seperti Garis."],
+      ["{{Ruler}}**Skala Penanda**", "Meninggalkan referensi ukuran (Kotak, Manusia atau Pohon, dengan tinggi yang bisa Anda atur) agar Anda bisa menilai skala. Labelnya bisa Mati, Sebaris atau Mengapung. Penanda bukan objek yang ditempatkan. **Hapus penanda** menghapusnya."],
+      ["{{Eraser}}**Hapus**", "Seret untuk menghapus setiap objek di bawah kuas."]
+    ] },
+    {"t": "p", "text": "Sebar, Garis dan Jalur memakai **palet**, yang milik lapisan Objek aktif. Klik ubin untuk menambahkan objek atau grup, dan tiap entri punya slider bobot agar Anda bisa mengatur seberapa sering ia muncul. Palet kosong memakai objek yang Anda pilih. **Skala** mengalikan seluruh palet."},
+    {"t": "h", "text": "Memindahkan benda"},
+    { "t": "list", "items": [
+      "{{Select}}**Pilih Objek** dan {{Marquee}}**Marquee** memilih objek. [[Shift]] menambah, [[Ctrl]] mengurangi.",
+      "{{Move}}**Pindahkan**, {{Rotate}}**Putar** dan {{Scale}}**Skala** memberi gizmo dengan gagang. Skala bisa berjalan sepanjang satu sumbu pada satu waktu. Panel transformasi memungkinkan Anda mengetik nilai yang tepat.",
+      "**Pindahkan** bisa dikunci ke satu sumbu, dan bekerja di ruang **Dunia** atau **Lokal**.",
+      "Untuk Putar dan Skala, [[Shift]]-klik tanah untuk menaruh kursor poros (oranye keemasan) di tempat Anda ingin berputar atau membesar.",
+      "**Tangkap** bawaannya Mati. Pilih **Kisi** di opsi Pindahkan untuk mengatur **Ukuran Kisi** dan **Offset Kisi**, dan tahan [[Ctrl]] untuk mengabaikan kisi pada satu seretan. Putar punya **Tangkap ke Sudut** dan **Langkah Sudut**.",
+      "{{Link}}**Tautkan / Lepas tautan** menggabungkan beberapa objek yang dipilih (lampu dan suara juga) menjadi satu objek majemuk. Pilih satu objek yang sudah ditautkan dan tekan lagi untuk melepas tautannya."
+    ] },
+    {"t": "banter", "text": "Peringatan: menyebar 40.000 bunga aster itu gampang. Membuatnya terlihat disengaja itulah seninya."}
+  ]
+}

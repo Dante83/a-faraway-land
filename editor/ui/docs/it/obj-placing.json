@@ -1,0 +1,29 @@
+{
+  "id": "obj-placing",
+  "group": "surface",
+  "order": 43,
+  "title": "Posizionare e spostare oggetti",
+  "blurb": "Posali uno alla volta, spargili a migliaia, poi sistemali con piccoli spostamenti.",
+  "blocks": [
+    {"t": "p", "text": "Le copie posate appartengono al livello attivo del gruppo **Oggetti**, quindi seleziona prima un livello Oggetti. Tutto ciò che segue usa l'oggetto che hai scelto nella libreria (vedi il capitolo Oggetti)."},
+    { "t": "table", "head": ["Strumento", "Cosa fa"], "rows": [
+      ["{{Place}}**Singolo**", "Clicca per posizionarne uno. Opzioni: **Scala**, **Var. scala**, **Jitter di inclinazione** e **Allinea** al mondo o alla normale della superficie (predefinito)."],
+      ["{{Scatter}}**Dispersione**", "Trascina per disperdere oggetti dentro il pennello. Il controllo **Dipingi** sceglie **Riempi** (continua ad aggiungere mentre stai fermo) o **Cospargi** (un tocco per ogni movimento). **Densità** imposta quanto è affollato, e **Spaziatura** lo sovrascrive, in centimetri (0 è automatico). **Evita: Esistenti** riempie gli spazi vuoti invece di accatastare, e **Solo tratto** lascia intrecciare due specie. **Var. scala**, **Var. rotazione** e **Scala gruppo** aggiungono varietà."],
+      ["{{Line}}**Linea**", "Trascina per tracciare un percorso dritto. Gli oggetti sono disposti lungo di esso con **Spaziatura** (in metri) e un po' di **Jitter**, e **Allinea** al percorso o al mondo."],
+      ["{{Path}}**Percorso**", "Clicca per i punti; doppio clic o [[Invio]] termina, [[Esc]] annulla. Stesse opzioni di Linea."],
+      ["{{Ruler}}**Marcatore di scala**", "Lascia un riferimento di dimensione (Scatola, Umano o Albero, con un'altezza che puoi impostare) per giudicare la scala. L'etichetta può essere Off, In linea o Fluttuante. I marcatori non sono oggetti posati. **Cancella marcatori** li rimuove."],
+      ["{{Eraser}}**Cancella**", "Trascina per eliminare ogni oggetto sotto il pennello."]
+    ] },
+    {"t": "p", "text": "Dispersione, Linea e Percorso usano una **tavolozza**, che appartiene al livello Oggetti attivo. Clicca le tessere per aggiungere oggetti o gruppi, e ogni voce ha un cursore di peso così puoi dire quanto spesso compare. Una tavolozza vuota usa l'oggetto che hai scelto. **Scala** moltiplica l'intera tavolozza."},
+    {"t": "h", "text": "Spostare le cose"},
+    { "t": "list", "items": [
+      "{{Select}}**Scegli oggetto** e {{Marquee}}**Riquadro** selezionano gli oggetti. [[Maiusc]] aggiunge, [[Ctrl]] sottrae.",
+      "{{Move}}**Sposta**, {{Rotate}}**Ruota** e {{Scale}}**Scala** ti danno un gizmo con maniglie. Scala può andare lungo un asse alla volta. Un pannello di trasformazione ti permette di digitare valori esatti.",
+      "**Sposta** può essere bloccato su un asse, e lavora in spazio **Mondo** o **Locale**.",
+      "Per Ruota e Scala, [[Maiusc]]-clic sul terreno per posizionare il cursore del perno (ambra) dove vuoi girare o crescere.",
+      "**Aggancia** è Disattivo per impostazione predefinita. Scegli **Griglia** nelle opzioni di Sposta per impostare una **Dimensione griglia** e un **Offset griglia**, e tieni premuto [[Ctrl]] per ignorare la griglia per un singolo trascinamento. Ruota ha **Aggancia all'angolo** e un **Passo angolare**.",
+      "{{Link}}**Collega / Scollega** unisce diversi oggetti selezionati (anche luci e suoni) in un unico oggetto composto. Seleziona un oggetto collegato e premilo di nuovo per scollegarlo."
+    ] },
+    {"t": "banter", "text": "Attenzione: spargere 40.000 margherite è facilissimo. Farle sembrare fatte apposta è l'arte."}
+  ]
+}

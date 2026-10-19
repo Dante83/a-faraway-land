@@ -1,0 +1,90 @@
+{
+  "id": "io",
+  "group": "output",
+  "order": 30,
+  "title": "Import i eksport",
+  "blurb": "Wszystko, co wchodzi i wychodzi, i który rozdział powie ci, jak.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Każdy rodzaj rzeczy importujesz tam, gdzie go używasz, a jego rozdział ma szczegóły. Ta strona to mapa."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Co",
+        "Gdzie to znajdziesz",
+        "Pliki",
+        "Przeczytaj o tym w"
+      ],
+      "rows": [
+        [
+          "{{Geometry}}**Mapy wysokości**, wejście",
+          "**Plik ▸ Import ▸ Mapa wysokości…**",
+          "RAW, R16, PNG, BMP, TIFF, EXR, Second Life RAW",
+          "Teren: Import i eksport terenu"
+        ],
+        [
+          "{{Geometry}}**Mapy wysokości**, wyjście",
+          "**Plik ▸ Eksportuj mapę wysokości…**",
+          "PNG, R16, RAW float, TIFF, EXR, Second Life RAW",
+          "Teren: Import i eksport terenu"
+        ],
+        [
+          "{{Paint}}**Materiały**",
+          "**Plik ▸ Import ▸ Tekstury…**",
+          "Pliki obrazów dla każdej mapy (nie TGA)",
+          "Powierzchnia: Tekstury i materiały"
+        ],
+        [
+          "{{Objects}}**Modele**",
+          "**Plik ▸ Import ▸ Obiekt…**",
+          "GLB, glTF, FBX, OBJ z MTL",
+          "Powierzchnia: Obiekty"
+        ],
+        [
+          "{{Brush}}**Końcówki pędzli**",
+          "Przycisk {{Import}} obok końcówki pędzla, w opcjach narzędzia",
+          "Obrazy w skali szarości",
+          "Teren: Rzeźbienie oraz Powierzchnia: Malowanie"
+        ],
+        [
+          "{{Sound}}**Dźwięki**",
+          "**Importuj…** w Bibliotece dźwięków",
+          "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
+          "Świat: Dźwięk i otoczenie"
+        ],
+        [
+          "{{Lighting}}**Maski światła**",
+          "Biblioteka masek światła",
+          "PNG, JPG, WebP, GIF",
+          "Świat: Oświetlenie i niebo"
+        ],
+        [
+          "{{Road}}**Zestawy dróg**",
+          "Budowane w opcjach narzędzia z modeli, które już zaimportowałeś. Bez osobnego pliku.",
+          "Brak",
+          "Powierzchnia: Drogi i ścieżki"
+        ],
+        [
+          "{{Bake}}**Gotowy świat**",
+          "**Plik ▸ Kompiluj teren…**",
+          "Folder gotowy do wysłania",
+          "Wyjście: Kompiluj teren"
+        ]
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "Edytor nie potrafi odczytać tekstur TGA: ładują się jako czarne. Najpierw zamień je na PNG. Niektóre paczki z zasobami dołączają tekstury jako drugie pobieranie, w folderze obok modelu, więc jeśli model wygląda na pozbawiony tekstur, zajrzyj tam."
+    },
+    {
+      "t": "tip",
+      "text": "Modele, dźwięki i maski trafiają najpierw do **biblioteki**, a wybierasz z niej, gdy je stawiasz. Jednorazowy import to tylko zapełnianie półek."
+    },
+    {
+      "t": "banter",
+      "text": "Biblioteka to szatnia dla twoich plików. Oddajesz je raz, a kopii możesz odebrać tyle, ile chcesz."
+    }
+  ]
+}

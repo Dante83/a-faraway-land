@@ -1,0 +1,62 @@
+{
+  "id": "terrain-io",
+  "group": "terrain",
+  "order": 75,
+  "title": "Nhập và xuất địa hình",
+  "blurb": "Đưa một bản đồ độ cao từ công cụ khác vào, hoặc gửi bản đồ của bạn ra một công cụ khác. Bản đồ độ cao là một dãy núi đã được san phẳng để tiện đi lại.",
+  "blocks": [
+    { "t": "h", "text": "Nhập bản đồ độ cao" },
+    { "t": "p", "text": "Chọn **Tệp ▸ Nhập ▸ Bản đồ độ cao…**. Một cửa sổ mở ra với một bản đồ vuông của thế giới bạn, trống trơn và đầy hy vọng, kèm kích thước ở phía trên. Bạn có thể nhập nhiều tệp cùng lúc, và mỗi tệp trở thành một **ô** mà bạn đặt lên bản đồ." },
+    { "t": "steps", "items": [
+      "Nhấn **+ Thêm tệp…** và chọn các bản đồ độ cao. Mỗi tệp hiện lên bản đồ dưới dạng một hình thu nhỏ, và trong danh sách bên cạnh.",
+      "**Kéo từng ô vào đúng vị trí.** Một điểm ảnh là một mét, nên ảnh 1024 x 1024 phủ kín một ki-lô-mét vuông.",
+      "Nếu các tệp chưa tính bằng mét, hãy đặt **Đen** và **Trắng**: độ cao tính bằng mét mà điểm đen và điểm trắng biểu thị.",
+      "Nhấn **Nhập**. Cửa sổ cho biết nó sẽ tạo bao nhiêu lớp."
+    ] },
+    { "t": "p", "text": "Các loại tệp được hiểu: **RAW**, **R16**, **PNG**, **BMP**, **TIFF** và **EXR**, cùng các tệp **RAW** của Second Life và OpenSim." },
+    { "t": "h", "text": "Đặt các ô" },
+    { "t": "list", "items": [
+      "Các ô khá nhút nhát, và **Bắt vào lưới** (mặc định bật) là cách nhẹ nhàng để xếp chúng thành hàng. Nó bắt các ô vào những ô lưới có kích thước bằng ô đầu tiên bạn thêm, đúng như bạn muốn với các ô xuất từ cùng một lần xuất. Thả một ô lên ô khác và hai ô sẽ **hoán đổi** chỗ.",
+      "Tắt **Bắt vào lưới** để đặt các ô tự do. Khi đó các ô có thể chồng lên nhau, và ô bạn nhấn sau cùng sẽ nằm trên cùng.",
+      "Danh sách bên cạnh có hình thu nhỏ cho từng ô, và một thùng rác để xóa ô. Nhấn vào một tên để đưa ô đó lên trước."
+    ] },
+    { "t": "fig", "id": "heightmap-tiles", "caption": "Kéo một ô vào một ô lưới và nó sẽ bắt vào đúng chỗ. Thả nó lên ô khác và hai ô đổi chỗ cho nhau.",
+      "labels": { "alt": "Cửa sổ nhập: ba ô đặt trong lưới, một ô đang được kéo vào ô trống, và hai ô đang hoán đổi chỗ", "world": "Thế giới của bạn, theo ô", "empty": "ô trống", "drag": "kéo vào", "swap": "thả lên ô: hoán đổi", "key": "Bắt vào lưới sẽ đưa các ô vào đúng ô lưới." } },
+    { "t": "h", "text": "Đen và Trắng" },
+    { "t": "p", "text": "Một số tệp lưu **độ cao tính bằng mét** (các định dạng số thực: TIFF, EXR, RAW 32-bit, và RAW của Second Life). Chúng không cần trợ giúp. Những tệp khác chỉ lưu **sắc độ xám**, và các sắc độ đó chẳng có nghĩa gì cho đến khi bạn nói độ cao nào là đen và độ cao nào là trắng. Đó là việc của các ô **Đen** và **Trắng**. Chúng chỉ hiện ra khi bạn đã thêm một tệp cần chúng." },
+    { "t": "fig", "id": "heightmap-greys", "caption": "Bản đồ độ cao chỉ là một bức ảnh các sắc xám. Đen và Trắng cho biết các sắc đó biểu thị độ cao nào.",
+      "labels": { "alt": "Một ảnh bản đồ độ cao xám, một dải từ trắng sang đen có ghi độ cao, và đường mặt đất gồ ghề tạo ra từ đó", "picture": "Tệp", "white": "Trắng: 500 m", "black": "Đen: 0 m", "top": "500 m", "zero": "0 m", "profile": "Mặt đất", "key": "Nói sai và cùng một ảnh sẽ cho ra một ngọn núi khác." } },
+    { "t": "p", "text": "Và bây giờ, một đoạn xen kẽ cho một bài thơ nhỏ rất quan trọng." },
+    { "t": "story", "title": "Bài ca ngắn cho ngọn núi bị ép phẳng", "paras": [
+      "Núi kia bị ép dẹt đây,\nXám như tro bụi, bóng mây lững lờ.\nNúi hỏi: cao bao, ai ngờ,\nChẳng ai nghĩ nói, đâu mơ bao giờ.",
+      "Núi cựa mình như con tằm,\nĐen là không, trắng năm trăm mét, vươn.\nNúi đứng dậy giữa mờ sương,\nTrời xanh rọi núi thấy gương mãi thôi.",
+      "Lỡ quên con số, bạn ơi,\nTên tệp vẫn gìn giữ nơi ngủ yên,\nThư nhỏ nằm trong ốc bên,\nSố ghi giấu tận trong tên tệp này.",
+      "Từng ô gọn gàng về đây,\nMỗi điểm ảnh một mét, xây nhẹ tay.\nNúi vươn đứng thẳng, gió bay,\nCác núi gặp lại mặt mây, nắng tràn.",
+      "— Claude"
+    ] },
+    { "t": "tip", "text": "Nếu địa hình nhập vào quá cao hoặc quá phẳng, gần như chắc chắn bạn đã gõ sai Đen hoặc Trắng. Hoàn tác và thử lại. Các tệp xuất từ trình chỉnh sửa này có sẵn số đúng trong tên tệp, chẳng hạn `island-heightmap_0_340m.png`." },
+    { "t": "h", "text": "Bạn nhận được gì" },
+    { "t": "p", "text": "**Mỗi ô trở thành một lớp riêng**, nên một lần xuất gồm mười sáu ô là mười sáu lớp, được ghi như một bước hoàn tác duy nhất. Đừng hoảng. Chúng là những lớp rất ngoan, và sẽ tự đi vào đúng chỗ. Mỗi lớp dùng chế độ pha trộn **Thay thế**, nên trong phạm vi của nó, mặt đất nhập vào sẽ trở thành mặt đất, và nó nằm ngay trên **Bản đồ độ cao gốc**, nên mọi thứ bạn tạo hình sau đó vẫn nằm trên nó." },
+    { "t": "p", "text": "Vì chúng là các lớp địa hình thông thường, bạn có thể ẩn chúng, làm mờ bằng Độ mờ đục, hoặc đặt mặt nạ cho chúng. Nếu một lần nhập có độ cao sai, hãy dùng **Nâng / Hạ…** từ menu {{More}} trên lớp đó. Chương Bù, làm mượt và bake của địa hình có đầy đủ chi tiết." },
+    { "t": "fig", "id": "layer-stack", "caption": "Các ô nhập nằm ngay trên Bản đồ độ cao gốc, nên phần tạo hình của bạn luôn đáp xuống trên cùng.",
+      "labels": { "alt": "Một chồng lớp: phần tạo hình của bạn, một ô nhập, Bản đồ độ cao gốc", "top": "Phần tạo hình của bạn", "topMode": "Thêm", "mid": "Ô nhập", "midMode": "Thay thế", "base": "Bản đồ độ cao gốc", "baseMode": "nền", "order": "áp dụng sau cùng", "first": "áp dụng trước tiên", "note": "Một lần xuất gồm mười sáu ô là mười sáu lớp giữa." } },
+    { "t": "h", "text": "Xuất bản đồ độ cao" },
+    { "t": "p", "text": "**Tệp ▸ Xuất bản đồ độ cao…** đọc địa hình đã hoàn thiện, cộng tất cả các lớp lại ở độ chi tiết đầy đủ, rồi ghi ra một tệp. Lần đầu là lần chậm, vì trình chỉnh sửa đi khắp thế giới của bạn để đếm từng ngọn đồi, có thanh tiến trình. Sau đó, thay đổi các tùy chọn là tức thì." },
+    { "t": "table", "head": ["Định dạng", "Phù hợp cho"], "rows": [
+      ["PNG · 16-bit", "Dùng chung. Độ cao tương đối."],
+      ["RAW · 16-bit", "Unity và Unreal. Độ cao tương đối."],
+      ["RAW · 32-bit số thực", "Độ cao chính xác tính bằng mét."],
+      ["TIFF · 32-bit số thực", "Các công cụ GIS. Mét chính xác."],
+      ["EXR · 32-bit số thực", "Công cụ hợp thành và đồ họa. Mét chính xác."],
+      ["RAW Second Life / OpenSim", "Những thế giới đó. Độ cao giới hạn từ 0 đến 508 m."]
+    ] },
+    { "t": "list", "items": [
+      "**Kích thước**: số điểm ảnh của tệp. **Gốc** là một điểm ảnh cho mỗi mét. Một số định dạng còn có các kích thước khác.",
+      "**Dải độ cao** (các định dạng 16-bit): **Vừa địa hình** dùng điểm thấp nhất và cao nhất của bạn, cho nhiều chi tiết nhất. **Dải độ cao thế giới** dùng toàn bộ dải mà thế giới của bạn cho phép, và giữ nguyên từ lần xuất này sang lần xuất khác."
+    ] },
+    { "t": "p", "text": "Với các định dạng 16-bit, cửa sổ hiển thị độ cao **Đen** và **Trắng** tính bằng mét. Chúng cũng được gói trong tên tệp. Bạn cần chúng để nhập tệp đúng cách ở nơi khác, hoặc quay lại đây." },
+    { "t": "warn", "text": "Với định dạng Second Life / OpenSim, độ cao dưới 0 m hoặc trên 508 m sẽ bị kẹp. Cửa sổ sẽ cảnh báo khi địa hình của bạn làm vậy." },
+    { "t": "tip", "text": "Mọi thứ trình chỉnh sửa này xuất ra đều có thể nhập lại, nên bản đồ độ cao là cách tiện lợi để chuyển địa hình giữa các dự án, hoặc sao lưu một hình dạng trước khi thử nghiệm." },
+    { "t": "banter", "text": "Không ai bao giờ nhớ ghi lại độ cao đen và trắng. Không một ai. Tên tệp nhớ thay bạn." }
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "id": "troubleshooting",
+  "group": "reference",
+  "order": 30,
+  "title": "Pułapki i ostrzeżenia",
+  "blurb": "Rzeczy, przed którymi edytor cię ostrzeże, i te, przed którymi nie, dopóki najpierw nie zapytasz tutaj.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Wysokości są przycinane"
+    },
+    {
+      "t": "warn",
+      "text": "Każda wysokość żyje wewnątrz zakresu wysokości, który wybrałeś dla projektu. Pędzle, szum i zapiekania są przycinane do jego granic. Eksport mapy wysokości mówi wprost: wysokości poza zakresem zostaną przycięte."
+    },
+    {
+      "t": "p",
+      "text": "Zmiana zakresu we **Właściwościach projektu** przepisuje każdy kafel wysokości. Jeśli twój grunt zostałby odcięty, dostaniesz informację, ile (procent mapy i ile metrów), oraz propozycję **Spłaszcz i zastosuj**."
+    },
+    {
+      "t": "h",
+      "text": "Rozmiar świata jest na zawsze"
+    },
+    {
+      "t": "p",
+      "text": "Szerokość i głębokość ustawia się przy tworzeniu projektu i nie da się ich zmienić później. Jeśli nie jesteś pewien, najpierw zrób testowy świat."
+    },
+    {
+      "t": "h",
+      "text": "Drogi, które źle leżą"
+    },
+    {
+      "t": "p",
+      "text": "Jeśli droga została edytowana po tym, jak grunt pod nią się zmienił, jej wykop może być nieaktualny i zbudowany świat narysuje ją unoszącą się albo zapadniętą. Kompiluj teren ostrzeże cię liczbą nieaktualnych dróg."
+    },
+    {
+      "t": "steps",
+      "items": [
+        "Kliknij **Zapisz i kompiluj ponownie** w ostrzeżeniu. Edytor ponownie wykopie drogi i je sprawdzi.",
+        "Jeśli niektóre nadal nie trafiają w swój grunt, zostaną wymienione wraz z tym, o ile są przesunięte i gdzie."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Częściowe lub nieudane zapiekania"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Zapiekanie nie powiodło się**: kafle w buildzie to te, które już są na dysku, a nie nowe. Błąd jest pokazany.",
+        "**Częściowe**: zapiekanie skończyło się, ale część nie powiodła się. Nieudane części są wymienione z nazwy."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Zapieczone oświetlenie zostaje w pamięci"
+    },
+    {
+      "t": "warn",
+      "text": "Zapieczone oświetlenie żyje tylko w pamięci edytora, dopóki nie skompilujesz. Zapiecz oświetlenie i skompiluj w tej samej sesji, bez przeładowywania strony, bo inaczej build powie: Brak zapieczonego oświetlenia."
+    },
+    {
+      "t": "p",
+      "text": "Jakość oświetlenia wymienia czas na piękno: Szkic zajmuje sekundy, Średnia około 40 sekund, Wysoka dwie do trzech minut, a Ultra około pięciu."
+    },
+    {
+      "t": "h",
+      "text": "Mój zaimportowany model jest czarny albo bez tekstur"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Edytor nie umie odkodować tekstur **TGA**. Przechodzą przez wybór pliku, ale wychodzą czarne. Zamień je na PNG albo JPG.",
+        "Niektóre sklepy z modelami dostarczają tekstury jako drugie pobranie w sąsiednim folderze. Poszukaj go.",
+        "Modele, które odwołują się do zewnętrznych plików (.bin, tekstury), których importer nie znajdzie, nie zaimportują się."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Nic nie pływa w edytorze"
+    },
+    {
+      "t": "p",
+      "text": "Obiekty wyporne kołyszą się tylko w działającym świecie, nie w edytorze, który nie ma dla nich żywej powierzchni wody."
+    },
+    {
+      "t": "tip",
+      "text": "Zapisuj często. Awaria może kosztować cię tylko to, co zrobiłeś od ostatniego zapisu."
+    },
+    {
+      "t": "banter",
+      "text": "Każda pułapka na tej stronie kiedyś zaskoczyła kogoś. Zwykle nas."
+    },
+    {
+      "t": "banter",
+      "text": "Zanim zgłosisz błąd, upewnij się, że to nie gęś."
+    }
+  ]
+}

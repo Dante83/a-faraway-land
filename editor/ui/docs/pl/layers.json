@@ -1,0 +1,74 @@
+{
+  "id": "layers",
+  "group": "terrain",
+  "order": 10,
+  "title": "Warstwy",
+  "blurb": "Nic w Faraway Land nie jest malowane bezpośrednio na świecie. Układa się to na wierzchu, warstwa po warstwie, jak bardzo ambitne naleśniki.",
+  "blocks": [
+    { "t": "h", "text": "Lista warstw" },
+    { "t": "p", "text": "Prawy panel ma zakładkę **Warstwy**. **Teren** i **Tekstura** mają każdy **folder główny**, oznaczony własną ikoną. Nie da się go przemianować, usunąć, ukryć ani przenieść, a Twoje warstwy danego rodzaju znajdują się wewnątrz niego. Nowy projekt zaczyna się od warstwy **Rzeźbienie** i warstwy **Bazowa mapa wysokości** w Terenie." },
+    { "t": "fig", "id": "layer-stack", "caption": "Warstwy łączą się od dołu do góry. Wyższe warstwy mają ostatnie słowo.",
+      "labels": { "alt": "Stos trzech warstw", "top": "Rzeźba szczytu", "topMode": "Dodaj", "mid": "Dolina rzeki", "midMode": "Tylko obniżaj", "base": "Bazowa mapa wysokości", "baseMode": "Zastąp", "order": "zastosowana ostatnia", "first": "zastosowana pierwsza", "note": "Przeciągnij wiersze, aby zmienić kolejność." } },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Oko", "text": "Warstwa jest widoczna. Kliknij, aby ją ukryć." },
+      { "icon": "EyeOff", "title": "Oko przekreślone", "text": "Warstwa jest ukryta, jakby jej nie było. Nic nie przepada. Kliknij, aby ją przywrócić." }
+    ] },
+    { "t": "list", "items": [
+      "**Kliknij dwukrotnie nazwę**, aby ją przemianować. Przeciągnij wiersz, aby zmienić jego miejsce.",
+      "**Kliknij warstwę**, a lewy pasek przeskoczy do pasującego trybu.",
+      "**Kliknij dwukrotnie warstwę tekstury**, aby otworzyć jej materiał."
+    ] },
+    { "t": "h", "text": "Pasek narzędzi" },
+    { "t": "p", "text": "Nad listą. Przyciski działają na wybranej warstwie." },
+    { "t": "icons", "items": [
+      { "icon": "ArrowUp", "title": "Przesuń w górę", "text": "Przesuwa warstwę o jedno miejsce w górę, więc ma ostatnie słowo nad większą częścią stosu." },
+      { "icon": "ArrowDown", "title": "Przesuń w dół", "text": "Przesuwa ją o jedno miejsce w dół." },
+      { "icon": "Folder", "title": "Nowa podgrupa", "text": "Dodaje folder obok wybranej warstwy, tego samego rodzaju. Przeciągnij do niego warstwy, aby uporządkować." },
+      { "icon": "Duplicate", "title": "Duplikuj", "text": "Tworzy kopię wybranej warstwy lub folderu." },
+      { "icon": "More", "title": "Więcej", "text": "Narzędzia zaawansowane dla wybranej warstwy terenu. Tylko Teren. Zobacz **Menu ⋯** poniżej." },
+      { "icon": "Plus", "title": "Nowa warstwa", "text": "Dodaje warstwę rodzaju, w którym pracujesz." }
+    ] },
+    { "t": "p", "text": "Po lewej stronie paska narzędzi jest **tryb mieszania** (tylko warstwy terenu, zobacz niżej). Pod nim każda warstwa lub folder, który nie jest folderem głównym, ma suwak **Krycie**." },
+    { "t": "h", "text": "Tryby mieszania" },
+    { "t": "p", "text": "Warstwa terenu decyduje, jak jej wysokości spotykają się z tym, co leży pod nią. Tutaj grunt pod spodem to jedno szerokie wzniesienie. Spotyka się je z warstwą, która zawiera **wzgórze**, i z warstwą, która zawiera **dół**. Warstwa jest nałożona tylko na środek i zanika na brzegu namalowanego obszaru." },
+    { "t": "fig", "id": "blend-modes", "caption": "Szare: grunt pod spodem. Przerywane: własna powierzchnia warstwy. Akcent: wynik.",
+      "labels": { "alt": "Każdy tryb mieszania zastosowany przez warstwę wzgórza i warstwę dołu", "hillTitle": "Warstwa zawierająca wzgórze", "pitTitle": "Warstwa zawierająca dół", "layer": "Warstwa", "add": "Dodaj", "replace": "Zastąp", "raise": "Tylko podnoś", "lower": "Tylko obniżaj", "key": "Krycie wygasza wynik z powrotem w stronę szarego gruntu. Zmieniony jest tylko namalowany obszar." } },
+    { "t": "table", "head": ["Tryb", "Co robi", "Wzgórze", "Dół"], "rows": [
+      ["**Dodaj**", "Dodaje zmiany wysokości tej warstwy do gruntu pod spodem. Ujemna zmiana zabiera wysokość.", "Buduje", "Wykopuje"],
+      ["**Zastąp**", "Tam, gdzie ta warstwa coś ma namalowane, grunt staje się własną powierzchnią tej warstwy. To, co było pod spodem, zostaje zastąpione, a nie dodane.", "Staje się wzgórzem", "Staje się dołem"],
+      ["**Tylko podnoś**", "Tylko unosi grunt, i tylko tam, gdzie warstwa jest wyższa niż to, co pod spodem. Nigdy nie tnie.", "Buduje tam, gdzie wyżej", "Ignorowane"],
+      ["**Tylko obniżaj**", "Tylko tnie grunt, i tylko tam, gdzie warstwa jest niższa niż to, co pod spodem. Nigdy nie podnosi.", "Ignorowane", "Wykopuje tam, gdzie niżej"]
+    ] },
+    { "t": "h", "text": "Krycie" },
+    { "t": "p", "text": "Krycie idzie od 0% (warstwa nic nie robi) do 100% (warstwa robi wszystko, co zapowiada). Co znaczy „mniej”, zależy od rodzaju warstwy. Rodzaje, których tu nie ma, mają suwak wyszarzony, bo nic by nie zmienił." },
+    { "t": "icons", "items": [
+      { "icon": "Geometry", "title": "Warstwy terenu", "text": "Skalują, jaka część zmiany wysokości trafia na grunt. Przy 50% **Dodaj** buduje połowę wzgórza. **Zastąp** idzie tylko w połowie drogi od starego gruntu do wysokości warstwy." },
+      { "icon": "Paint", "title": "Warstwy tekstur", "text": "Skalują, jak mocno materiał widać nad teksturami pod spodem. Przy 50% grunt jest mieszanką tego materiału i tego, co było pod nim." },
+      { "icon": "AreaEmit", "title": "Warstwy otoczenia", "text": "Skalują, jak mocno liczy się namalowany obszar, więc tym wyciszasz lub wygaszasz dźwięk podkładu. 0% to cisza." },
+      { "icon": "Folder", "title": "Foldery (Teren i Tekstura)", "text": "Skalują wszystko w środku naraz. Zobacz **Foldery** poniżej." }
+    ] },
+    { "t": "h", "text": "Foldery" },
+    { "t": "p", "text": "Folder może grupować warstwy i mieć własne krycie oraz maskę. Ważne jest jego ustawienie **Składanie**:" },
+    { "t": "list", "items": [
+      "**Przepuszczaj**: warstwy w środku mieszają się jedna po drugiej z tym, co jest pod spodem. Folder tylko skaluje ich krycie.",
+      "**Izoluj**: warstwy najpierw łączą się ze sobą, a wynik miesza się przez krycie folderu i jego maski."
+    ] },
+    { "t": "tip", "text": "**Myśl o tym tak.** **Przepuszczaj** to szuflada: utrzymuje warstwy w porządku, ale każda warstwa w środku nadal działa na świat sama. **Izoluj** to kserokopiarka: folder najpierw spłaszcza swoje warstwy w jeden gotowy obraz, a dopiero potem kładzie ten obraz na świat." },
+    { "t": "p", "text": "Różnicę widać na dwóch warstwach **Zastąp** w folderze przy 50%. Przepuszczane, każda warstwa idzie w połowie drogi sama, więc niższa wciąż prześwituje przez wyższą. Odizolowane, para jest spłaszczana najpierw w jeden obraz (wygrywa górna warstwa), a potem ten obraz idzie w połowę drogi, raz. Izolacja to także to, czego chcesz, by wygaszać lub maskować całą grupę jak jedną warstwę." },
+    { "t": "tip", "text": "Folder z maską zawsze izoluje. Panel właściwości o tym mówi." },
+    { "t": "h", "text": "Menu ⋯" },
+    { "t": "p", "text": "Przycisk **⋯** istnieje tylko przy warstwach **Terenu**. Pierwsze trzy zmieniają wybraną warstwę, więc są wyszarzone, dopóki nie zaznaczysz warstwy z zawartością (nie folderu). Ostatnie trzy tworzą coś nowego." },
+    { "t": "table", "head": ["Opcja", "Co robi"], "rows": [
+      ["**Wygładź…**", "Wygładza całą wybraną warstwę. Wybierz, jak daleko rozchodzi się wygładzanie i ile go chcesz."],
+      ["**Podnieś / Obniż…**", "Przesuwa wybraną warstwę w górę lub w dół o określoną liczbę metrów, ale tylko tam, gdzie coś jest namalowane."],
+      ["**Wyczyść**", "Opróżnia wybraną warstwę. Można to cofnąć."],
+      ["**Zapiekanie erozji…**", "Wietrzy teren symulowanym deszczem i osuwającą się skałą, a wynik umieszcza w nowej warstwie."],
+      ["**Warstwa szumu**", "Dodaje nową warstwę terenu z generowanego szumu, którą możesz dalej dostrajać."],
+      ["**Zapiekanie brzegu…**", "Kształtuje plażę i płycizny tam, gdzie ląd spotyka morze lub jezioro, w nowej warstwie."]
+    ] },
+    { "t": "p", "text": "Szczegóły są w rozdziałach Terenu: Generator szumu oraz Przesunięcie, wygładzanie i zapiekanie." },
+    { "t": "h", "text": "Cofanie, osobno dla każdej warstwy" },
+    { "t": "p", "text": "Każda warstwa ma własną historię edycji. Gdy warstwa jest wybrana, [[Ctrl]] [[Z]] cofa ostatnią edycję tej warstwy, zanim cokolwiek innego zostanie ruszone." },
+    { "t": "banter", "text": "Warstwy to obietnica: zawsze możesz zdjąć z wierzchu ostatnią rzecz. Składaj tę obietnicę często." }
+  ]
+}

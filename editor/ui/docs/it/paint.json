@@ -1,0 +1,51 @@
+{
+  "id": "paint",
+  "group": "surface",
+  "order": 20,
+  "title": "Dipingere",
+  "blurb": "Scegli un livello di texture, scegli un pennello e dipingi il terreno. Tieni premuto Shift per togliere la vernice.",
+  "blocks": [
+    { "t": "p", "text": "Dipingere cambia la **copertura del livello attivo**, cioè la mappa di dove si vede il materiale di quel livello. Seleziona prima un livello di texture nel pannello destro, altrimenti rischi di dipingere con amore della neve sul livello sbagliato. Il materiale che dipinge si sceglie sul livello. Vedi il capitolo Texture e materiali." },
+    { "t": "h", "text": "I pennelli" },
+    { "t": "table", "head": ["Strumento", "Cosa fa"], "rows": [
+      ["{{Brush}}**Pennello**", "Dipinge la copertura sotto il cursore."],
+      ["{{Bucket}}**Secchiello**", "Riempie il livello attivo, dentro la selezione se ne hai una."],
+      ["{{Eraser}}**Gomma**", "Rimuove la copertura."],
+      ["{{Blur}}**Sfocatura**", "Ammorbidisce il bordo tra terreno dipinto e non dipinto."]
+    ] },
+    { "t": "p", "text": "Pennello, Gomma e Sfocatura condividono le stesse opzioni." },
+    { "t": "list", "items": [
+      "**Dimensione** è il raggio del pennello, in metri.",
+      "**Intensità** è quanto ogni tratto deposita.",
+      "**Flusso** è quanta vernice aggiunge ogni tocco mentre trascini. Un flusso basso accumula gradualmente, come una bomboletta spray, e un flusso alto deposita subito. (La Sfocatura non ha Flusso.)",
+      "**Punta pennello** sceglie la forma del tocco. Vedi sotto."
+    ] },
+    { "t": "h", "text": "Punte del pennello" },
+    { "t": "p", "text": "Dipingere ha un proprio set di punte, separato da quelle della scultura. Un progetto nuovo ne ha solo una, **Tondo**, con due cursori: **Durezza** imposta quanto è morbido il bordo, e **Squadratura** spinge il cerchio verso un quadrato." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Una punta morbida svanisce lentamente fino al nulla. Una punta dura resta forte fino al suo bordo.", "labels": {"alt": "Caduta del pennello per punte morbide, medie e dure", "soft": "Morbida", "medium": "Media", "hard": "Dura"} },
+    { "t": "h", "text": "Le tue punte personalizzate" },
+    { "t": "p", "text": "Premi il pulsante di importazione ({{Import}}) accanto alla punta del pennello per aggiungere le tue immagini: foglie, granelli, graffi, un drago. Il bianco dipinge più forte e il nero non dipinge nulla. Le immagini a colori vengono lette dalla luminosità, e le parti trasparenti non dipingono nulla. Vedi il capitolo Scultura del terreno per saperne di più." },
+    { "t": "p", "text": "Una punta immagine può essere **Ruotata** di un angolo fisso, e il **Jitter di rotazione** gira ogni tocco di un valore casuale, così un tratto non sembra stampato." },
+    { "t": "p", "text": "Le punte che importi vengono salvate con il progetto al prossimo **Salva**, così i tratti fatti con esse restano uguali dopo un ricaricamento. Per eliminarne una, selezionala e premi {{Trash}}. I tratti che la usavano tornano alla punta Tondo." },
+    { "t": "h", "text": "Shift fa l'opposto" },
+    { "t": "p", "text": "Tieni premuto [[Shift]] mentre dipingi e il pennello cancella. Lo stesso vale per il secchiello: il [[Shift]]-clic svuota invece di riempire." },
+    { "t": "h", "text": "Il secchiello nel dettaglio" },
+    { "t": "p", "text": "Clicca per riempire il livello attivo, dentro la selezione se ce n'è una. Il secchiello ha tre tipi di riempimento, e le opzioni cambiano di conseguenza." },
+    { "t": "table", "head": ["Riempimento", "Cosa fa"], "rows": [
+      ["**Solido**", "La stessa quantità ovunque, impostata da **Intensità**."],
+      ["**Gradiente**", "Sfuma lungo una linea che trascini dall'inizio alla fine. **Forma** è Lineare o Radiale, e **Inizio** e **Fine** sono le quantità a ciascun estremo."],
+      ["**Motivo**", "Riempie con un motivo. **Rumore** crea macchie, con **Scala** (in metri), **Copri** (quanto viene riempito), **Morbidezza** e un **Seme** per una disposizione diversa. **Immagine** invece ripete un'immagine tua come piastrelle."]
+    ] },
+    { "t": "p", "text": "**Regione** decide dove va il riempimento:" },
+    { "t": "list", "items": [
+      "**Tutti**: l'intera selezione, o l'intero mondo se non c'è niente di selezionato.",
+      "**Contiguo**: solo l'area collegata intorno al tuo clic che rientra nella **Tolleranza** rispetto ad esso.",
+      "**Simile**: ovunque entro la Tolleranza dal clic, collegato o no.",
+      "**Campione** (per Contiguo e Simile): confronta la copertura di questo **Livello**, oppure **Tutti**, cioè ciò che vedi davvero, il mix di ogni livello di texture visibile."
+    ] },
+    { "t": "tip", "text": "Per dipingere solo sui pendii, o solo sopra una certa altezza, non dipingerlo a mano. Dai al livello una maschera che lo fa per te." },
+    { "t": "h", "text": "Resta dentro le linee" },
+    { "t": "p", "text": "Fai prima una selezione con il **Riquadro** o il **Lazo**, e la pittura resta dentro di essa. [[Shift]] aggiunge alla selezione, [[Ctrl]] la sottrae, e [[Esc]] la cancella. **Sfumatura** ammorbidisce il bordo della selezione, in metri, così la vernice sfuma invece di fermarsi su una linea netta." },
+    { "t": "banter", "text": "Bob Ross direbbe che non ci sono errori, solo felici piccoli annullamenti." }
+  ]
+}

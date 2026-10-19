@@ -1,0 +1,20 @@
+{
+  "title": "Documentação",
+  "search": "Pesquisar no livro",
+  "noMatch": "Nenhum capítulo corresponde.",
+  "goose": "Mayor se recusa a comentar.",
+  "choose": "Escolha um capítulo à esquerda.",
+  "prev": "Anterior",
+  "next": "Próximo",
+  "close": "Fechar",
+  "onThisPage": "Nesta página",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "Básico",
+    "terrain": "Terreno",
+    "surface": "Superfície",
+    "world": "Mundo",
+    "output": "Saída",
+    "reference": "Referência"
+  }
+}

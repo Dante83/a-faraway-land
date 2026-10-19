@@ -1,0 +1,400 @@
+{
+  "id": "light",
+  "group": "world",
+  "order": 20,
+  "title": "Oświetlenie i niebo",
+  "blurb": "Słońce jest za darmo. Cała reszta to lampa, którą stawiasz, świecąca powierzchnia, którą zapiekasz, oraz zapiekanie, które sprawia, że wszystko wygląda, jakby naprawdę coś znaczyło.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Dwa rodzaje obiektów świetlnych"
+    },
+    {
+      "t": "p",
+      "text": "**Światło w czasie rzeczywistym** to lampa. Oświetla świat na żywo, gdy się poruszasz, i może rzucać cienie. **Źródło GI** to świecąca powierzchnia. Podczas edycji nie daje żadnego światła (widać tylko jego znacznik), a działa dopiero po **Zapieczeniu oświetlenia**, kiedy nasącza okoliczny grunt i obiekty kolorowym, miękkim światłem. Lampy służą do tego, co widzisz oświetlone właśnie teraz. Źródła GI służą do miękkiej poświaty, jaką jasna powierzchnia rzuca na sąsiadów: basen lawy, witraż, neonowy szyld."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Narzędzie",
+        "Czym jest"
+      ],
+      "rows": [
+        [
+          "{{Lighting}}**Światło w czasie rzeczywistym**",
+          "Lampa Punktowa, Reflektor lub Obszarowa, z jasnością, kolorem i zasięgiem. Działa na żywo w edytorze i w gotowym świecie."
+        ],
+        [
+          "{{GiSource}}**Źródło GI**",
+          "(„Źródło globalnego oświetlenia”.) Kula, prostokąt, dysk lub model własny, który świeci. Tylko do zapiekania: nic nie pokazuje, dopóki oświetlenie nie zostanie zapieczone."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Kliknij, aby postawić jedno albo drugie. Nowe światło unosi się 3 m nad ziemią. Kliknij postawiony znacznik, aby go zaznaczyć i przeciągnąć, i używaj narzędzi Przesuń, Obróć i Duplikuj jak przy każdym obiekcie. {{Link}}**Dołącz** przykleja światła do obiektu: zaznacz światło (lub kilka), potem kliknij obiekt, a światło pojedzie razem z nim jak latarnia na słupie."
+    },
+    {
+      "t": "h",
+      "text": "Światło w czasie rzeczywistym"
+    },
+    {
+      "t": "p",
+      "text": "Każde światło w czasie rzeczywistym ma te same fizyczne ustawienia. Używają prawdziwych jednostek, więc liczba znaczy dokładnie to, co mówi."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Opcja",
+        "Co robi"
+      ],
+      "rows": [
+        [
+          "**Typ**",
+          "**Punktowe** świeci we wszystkich kierunkach, jak żarówka. **Reflektor** świeci stożkiem, jak latarka albo lampa sceniczna. **Obszarowe** to świecący panel, który oświetla powierzchnię przed sobą, jak okno albo pasek lampowy. Opcje poniżej zmieniają się, by do niego pasować."
+        ],
+        [
+          "**Ustawienie wstępne**",
+          "Punkt wyjścia: wypełnia **Intensywność** i **Temp** za ciebie, a obie możesz potem poprawić. Zobacz tabelę poniżej."
+        ],
+        [
+          "**Intensywność**",
+          "Jak jasne. **cd** (kandela) dla Punktowych i Reflektorów: 1 cd to świeca, około 100 cd to domowa żarówka. Dla światła Obszarowego jest to **nt** (nity), jasność samej powierzchni panelu. Zakres 0 do 5000."
+        ],
+        [
+          "**Temp**",
+          "Kolor światła jako temperatura w kelwinach. Niska wartość to ciepły, pomarańczowy kolor (2000 K to blask ogniska), około 5200 K to biel dziennego światła, wysoka to chłodny, niebieski kolor (10000 K). Zakres 2000 do 10000."
+        ],
+        [
+          "**Odcień**",
+          "Kolor nałożony na temperaturę, na wypadek gdy chcesz zieloną lampę albo różową. Biel nie zmienia temperatury."
+        ],
+        [
+          "**Zakres**",
+          "Jak daleko sięga światło, w metrach (1 do 200). Światło słabnie z odległością samo z siebie, a Zakres to miejsce, w którym zostaje ucięte na dobre. Mniejszy Zakres jest tańszy i nie pozwala jasnej lampie oświetlać rzeczy daleko. Światła Obszarowe go ignorują."
+        ],
+        [
+          "**Cienie**",
+          "Czy obiekty blokują to światło. Zobacz Cienie poniżej."
+        ],
+        [
+          "**GI**",
+          "**Statyczne** albo **Dynamiczne**: czy zapiekanie wie o tym świetle. Zobacz Gdzie żyje każde światło poniżej."
+        ],
+        [
+          "**Warunek**",
+          "Pora dnia, pogoda, bramki wody i wiatru. Zapisywane razem ze światłem, ale jeszcze nie wymuszane. Zobacz poniżej."
+        ]
+      ]
+    },
+    {
+      "t": "table",
+      "head": [
+        "Ustawienie wstępne",
+        "Intensywność",
+        "Temp",
+        "Jak"
+      ],
+      "rows": [
+        [
+          "**Świeca**",
+          "1 cd",
+          "1850 K",
+          "pojedynczy płomień"
+        ],
+        [
+          "**Pochodnia**",
+          "12 cd",
+          "2100 K",
+          "pochodnia na ścianie: pomarańczowa i migocąca"
+        ],
+        [
+          "**Żarówka**",
+          "100 cd",
+          "2700 K",
+          "domowa lampa"
+        ],
+        [
+          "**Latarnia**",
+          "250 cd",
+          "3200 K",
+          "latarnia obozowa albo okrętowa"
+        ],
+        [
+          "**Latarnia uliczna**",
+          "800 cd",
+          "4000 K",
+          "oświetlony chodnik"
+        ],
+        [
+          "**Reflektor halogenowy**",
+          "5000 cd",
+          "5600 K",
+          "stadion: ostra i biała"
+        ],
+        [
+          "**Promień księżyca**",
+          "30 cd",
+          "7500 K",
+          "chłodna, srebrzysta smuga"
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Reflektory"
+    },
+    {
+      "t": "p",
+      "text": "Reflektor świeci wzdłuż kierunku, w który jest skierowany. Przeciągnij czubek jego znacznika, aby go wycelować, albo zaznacz go i użyj **Pochylenia celowania** (prosto w dół to −89°, płasko to 0°) razem z narzędziem Obróć dla jego odchylenia w bok."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Kąt stożka** to pełna szerokość wiązki, od 1° do 90°. Wąski stożek to wiązka pochodni, szeroki to reflektor halogenowy.",
+        "**Półcień** to miękkość krawędzi stożka, jako udział stożka mierzony od jego krawędzi do środka. 0% to twardy krążek światła, 100% płynnie gaśnie od środka aż do samego brzegu.",
+        "**Maska światła** umieszcza obrazek przed wiązką. Zobacz Maski światła poniżej."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Światła obszarowe"
+    },
+    {
+      "t": "p",
+      "text": "Światło Obszarowe to płaski, świecący panel o **Szerokości** × **Wysokości** (od 1 do 50 m każda). Oświetla to, co jest przed nim, a nic za nim. **Kształt** wybiera **Prostokąt** lub **Dysk**; **Pochylenie celowania** i narzędzie Obróć go kierują, a **Przechył** obraca go wokół jego własnego przodu. Ponieważ jest prawdziwą powierzchnią, jego światło jest miękkie: szerokie panele dają szerokie, łagodne cienie w zapiekaniu."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Na żywo światło Obszarowe nie może rzucać cieni.** Jego światło przenika przez wzgórza i ściany. Statyczne światło Obszarowe jest więc zapiekane, a jego żywa kopia porzucona. Zapiekanie prowadzi dla niego prawdziwe, miękkie cienie, i właśnie po to się je zapieka.",
+        "**Dysk** świeci w podglądzie na żywo jako prostokąt. Zapiekanie wie, że jest okrągły.",
+        "Jego jasność podawana jest w **nitach**, a nie w kandelach: jasność samej powierzchni, więc większy panel daje więcej światła przy tej samej liczbie."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Cienie"
+    },
+    {
+      "t": "p",
+      "text": "**Cienie** są domyślnie wyłączone, bo cień kosztuje dużo. **Włączone** pozwala obiektom i terenowi blokować to światło na żywo, dla świateł Punktowych i Reflektorów. **Jakość cienia** to rozdzielczość cienia: **Niska** 512 px, **Średnia** 1024 px, **Wysoka** 2048 px. Wyższa jest ostrzejsza i cięższa."
+    },
+    {
+      "t": "warn",
+      "text": "Naraz działa tylko kilka lamp, żeby świat chodził szybko. Domyślnie włączonych jest 8 najbliższych świateł punktowych i 4 reflektory względem kamery, a rzucają cień tylko 2 najbliższe z tych, które mają włączone Cienie. Odejdź od lampy, a po cichu się wyłączy; wróć, a wróci. Jeśli cień lampy nie pojawia się, policz pozostałe lampy z cieniami w pobliżu."
+    },
+    {
+      "t": "h",
+      "text": "Gdzie żyje każde światło"
+    },
+    {
+      "t": "p",
+      "text": "Światło jest w scenie na żywo, w zapiekaniu albo w obu, i nigdy nie jest liczone dwa razy. **GI: Statyczne / Dynamiczne** oraz typ światła decydują, które:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Światło",
+        "Na żywo",
+        "Zapieczone",
+        "Uwagi"
+      ],
+      "rows": [
+        [
+          "**Punktowe lub Reflektor, Statyczne**",
+          "Tak: światło bezpośrednie, z prawdziwymi cieniami",
+          "Tylko jego odbicie",
+          "Domyślne. Zapiekanie dodaje miękkie światło, które ściany i ziemia odbijają z powrotem; zacieniowane światło bezpośrednie zostaje na żywo, więc nic nie jest oświetlone dwa razy."
+        ],
+        [
+          "**Punktowe lub Reflektor, Dynamiczne**",
+          "Tak",
+          "Nie",
+          "Dla świateł, które się poruszają albo włączają i wyłączają. Bez odbicia."
+        ],
+        [
+          "**Obszarowe, Statyczne**",
+          "Przed zapiekaniem",
+          "Wszystko, z miękkimi cieniami",
+          "Po zapieczeniu oświetlenia żywy panel zostaje porzucony."
+        ],
+        [
+          "**Obszarowe, Dynamiczne**",
+          "Tak",
+          "Nie",
+          "Na żywo i bez cieni, więc przenika przez ściany."
+        ],
+        [
+          "**Źródło GI**",
+          "Nigdy",
+          "Wszystko",
+          "Istnieje tylko dla zapiekania."
+        ],
+        [
+          "**Każde światło z Warunkiem**",
+          "Zobacz poniżej",
+          "Nie",
+          "Zapiekanie je pomija."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Scena złożona tylko ze świateł punktowych ma bardzo mało do zapieczenia. Ich bezpośrednie światło jest już na żywo, więc zapiekanie dodaje tylko ich słabe odbicie. Jeśli chcesz, żeby lampa sama oświetlała pokój, użyj światła Obszarowego albo Źródła GI."
+    },
+    {
+      "t": "h",
+      "text": "Warunki"
+    },
+    {
+      "t": "p",
+      "text": "**Warunek** pozwala ograniczyć światło do pory dnia, rodzaju pogody, strefy wody albo prędkości wiatru. Są zapisywane razem ze światłem, ale nic ich jeszcze nie czyta: światło świeci niezależnie od tego, co robi pogoda, a zapiekanie ignoruje każde światło, które ma ustawiony warunek. Zostaw pola puste dla światła, które jest zawsze włączone."
+    },
+    {
+      "t": "h",
+      "text": "Maski światła"
+    },
+    {
+      "t": "p",
+      "text": "**Maska światła** to obrazek, przez który przechodzi światło reflektora, tak jak okno, korona liści albo szablon łamie wiązkę. Nazywa się ją maską światła, bo tak od zawsze mówi ekipa oświetleniowa. Tam, gdzie obrazek jest biały, światło przechodzi. Tam, gdzie jest czarny, światło jest zablokowane. Wszystko pomiędzy jest częściowo przyciemnione, a kolorowy obrazek **barwi** światło."
+    },
+    {
+      "t": "fig",
+      "id": "spot-cookie",
+      "caption": "Maska światła to obrazek przed lampą. Światło przechodzi tam, gdzie jest biel, i zatrzymuje się tam, gdzie jest czerń, więc wiązka pada na ziemię jako ten sam obrazek.",
+      "labels": {
+        "alt": "Maska światła w kształcie okna, widok z boku reflektora świecącego przez nią, oraz wzór światła pozostawiony na ziemi",
+        "cookie": "maska światła",
+        "cookieNote": "biel przepuszcza światło",
+        "spot": "reflektor",
+        "plate": "maska",
+        "ground": "ziemia",
+        "side": "z boku",
+        "pool": "światło, z góry",
+        "poolNote": "stożek to koło"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Tylko reflektory.** Maska światła jest rzutowana przez stożek wiązki, więc Punktowe, które nie ma kierunku, nie ma przez co rzutować, a Obszarowe też tego nie potrafi. Wybierz Typ: **Reflektor**, a pojawi się pole **Maska światła**.",
+        "**Obrazek wypełnia kwadrat stożka.** Jest rozciągnięty na szerokość wiązki, więc okrągły obrazek pasuje do koła stożka, a obrazek z jasnym środkiem daje jasną plamę. Dla najlepszego efektu zrób go kwadratowym. Obszar na zewnątrz pozostaje nietknięty.",
+        "**Działa przy wyłączonych Cieniach.** Półcień nadal zmiękcza krawędź stożka, jak zwykle.",
+        "**Tylko na żywo.** Zapiekanie traktuje reflektor jak zwykły stożek, więc maska światła pokazuje się w świetle w czasie rzeczywistym i nie pojawia się w zapieczonym odbiciu.",
+        "**Dobre obrazki:** cętkowane liście, szyby okienne, żaluzje, popękana ściana, pierścienie pochodni. Najlepiej czytelny jest wysoki kontrast. Trzymaj prosto i tak ciemno, jak ciemny ma być cień."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Maski światła mają własną bibliotekę. Otwórz ją przyciskiem **Biblioteka masek światła** w opcjach światła Reflektora i **Importuj…** własne jako **PNG**, **JPG**, **WebP** lub **GIF**. Animowany GIF pokazuje tylko pierwszą klatkę. Usuń maskę z biblioteki, a każdy reflektor, który jej używa, wróci do zwykłego światła."
+    },
+    {
+      "t": "h",
+      "text": "Źródło GI"
+    },
+    {
+      "t": "p",
+      "text": "Źródło GI to powierzchnia, która świeci, tylko dla zapiekania. Kiedy klikniesz **Zapiecz oświetlenie**, światło wychodzi z jego powierzchni, uderza w ziemię i pobliskie obiekty i odbija się dalej. Wtedy na sąsiadach zbiera się miękkie, kolorowe światło, a to ono w dużej mierze sprawia, że scena wygląda na oświetloną, czego sama lampa nie zrobi. Nie rzuca żywego światła, więc poświaty nie zobaczysz, dopóki zapiekanie się nie skończy."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Opcja",
+        "Co robi"
+      ],
+      "rows": [
+        [
+          "**Kształt**",
+          "**Kula** świeci równo we wszystkich kierunkach, jak kula lawy albo latarnia. **Prostokąt** i **Dysk** to płaskie panele, które oświetlają stronę, na którą patrzą, jak okno albo szyld. **Własna siatka** pozwala wybrać jeden z twoich obiektów, a **każda postawiona kopia** tego obiektu będzie świecić."
+        ],
+        [
+          "**Kolor**",
+          "Kolor poświaty."
+        ],
+        [
+          "**Emisja**",
+          "Jak jasna jest powierzchnia, w nitach (0 do 1000). Jasność mnoży kolor."
+        ],
+        [
+          "**Odbicie GI**",
+          "Ile jego światła zapiekanie pozwala odbić, jako udział: 100% to fizycznie, 200% to dwa razy więcej, 0% wyłącza całkowicie."
+        ],
+        [
+          "**Warunek**",
+          "Jak przy lampach: zapisywany, nie wymuszany, a zapiekanie ignoruje źródło, które go ma."
+        ]
+      ]
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Ustaw rozmiar narzędziem Skala.** Promień kuli albo szerokość i wysokość panelu to jego rozmiar. Większe świecenie daje więcej światła.",
+        "**Wycelowanie panelu** odbywa się przez Pochylenie celowania, narzędzie Obróć i Przechył. Panel oświetla tylko stronę, na którą jest zwrócony.",
+        "**Własna siatka** traktuje każdą postawioną kopię jak świecącą kulę w środku jej pudełka, o takim samym promieniu jak średni półwymiar pudełka. To zgrubne przybliżenie. Nadaje się do koloru i zaniku światła, a nie do kształtu."
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "Domyślne Źródło GI to kula o promieniu 1 m, świecąca 100 nt. Prawie nie daje światła na ziemię oddaloną o kilkadziesiąt metrów, więc świeżo dodane Źródło GI wygląda tak, jakby zapiekanie nic nie zrobiło. Podnieś **Emisję** i zrób je **większym**. Sprawdź raport zapiekania w konsoli, który wypisuje każde użyte światło i każde, które pominęło."
+    },
+    {
+      "t": "h",
+      "text": "Słońce"
+    },
+    {
+      "t": "p",
+      "text": "Panel Właściwości warstwy oświetlenia ma sekcje **Słońce** i **Cienie słoneczne**. Położenie słońca podąża za niebem; tutaj dostrajasz, jak wygląda i jak zachowują się jego cienie."
+    },
+    {
+      "t": "h",
+      "text": "Zapiekanie oświetlenia"
+    },
+    {
+      "t": "p",
+      "text": "**Zapiecz oświetlenie** wypełnia świat sondami światła i danymi okluzji otoczenia, żeby odbite światło i zacienione kąty wyglądały dobrze. Wybierz jakość:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Jakość",
+        "Czas",
+        "Do czego"
+      ],
+      "rows": [
+        [
+          "Szkic",
+          "sekundy",
+          "Stawianie i celowanie światłami. Grubszy teren (8 m), mało promieni."
+        ],
+        [
+          "Średnia",
+          "około 40 s",
+          "Domyślna. Teren 4 m, wyważona liczba promieni."
+        ],
+        [
+          "Wysoka",
+          "2 do 3 min",
+          "Czystsze odbicia, miększe półcienie. Teren 2 m."
+        ],
+        [
+          "Ultra",
+          "około 5 min",
+          "Pełny budżet promieni: 3 odbicia, 96 promieni półkuli, 128 próbek cienia."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Nie musisz zapiekać przed kompilacją: **Kompiluj teren** sam zapieka oświetlenie, w jakości, którą wybrałeś, i używa ponownie zapiekania, które wciąż jest świeże. Zapiecz je samemu, żeby zobaczyć wynik albo go dostroić."
+    },
+    {
+      "t": "tip",
+      "text": "Statyczna lampa punktowa albo reflektor zostaje żywym światłem i jednocześnie zostawia swoje odbicie w zapiekaniu. Statyczne światło **Obszarowe** jest zapiekane w całości, a jego żywa kopia jest porzucana. Zobacz **Gdzie żyje każde światło**, wyżej."
+    },
+    {
+      "t": "banter",
+      "text": "Ultra trwa pięć minut. To w sam raz, żeby zaparzyć herbatę i zastanowić się, czy ktokolwiek zauważy dodatkowe odbicie. Nie zauważy. Ty tak."
+    }
+  ]
+}

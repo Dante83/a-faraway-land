@@ -1,0 +1,20 @@
+{
+  "title": "الوثائق",
+  "search": "ابحث في الكتاب",
+  "noMatch": "لا توجد فصول مطابقة.",
+  "goose": "العمدة يرفض التعليق.",
+  "choose": "اختر فصلاً من اليسار.",
+  "prev": "السابق",
+  "next": "التالي",
+  "close": "إغلاق",
+  "onThisPage": "في هذه الصفحة",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "الأساسيات",
+    "terrain": "التضاريس",
+    "surface": "السطح",
+    "world": "العالم",
+    "output": "المخرجات",
+    "reference": "المراجع"
+  }
+}

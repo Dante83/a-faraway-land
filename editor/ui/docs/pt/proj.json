@@ -1,0 +1,38 @@
+{
+  "id": "proj",
+  "group": "basics",
+  "order": 30,
+  "title": "Projetos e salvamento",
+  "blurb": "Um projeto é apenas uma pasta. Aqui está o que há nela e a diferença entre Salvar e Compilar.",
+  "blocks": [
+    { "t": "h", "text": "A tela inicial" },
+    { "t": "p", "text": "Quando o editor abre, você cai na **tela inicial**: seus projetos recentes, com detalhes (último salvamento, tamanho do mundo, faixa de altura) à direita. **Procurar…** abre um projeto de qualquer lugar, **Novo projeto** cria um. Clique com o botão direito num projeto para removê-lo da lista ou mostrá-lo na sua pasta." },
+    { "t": "h", "text": "Criando um novo projeto" },
+    { "t": "list", "items": [
+      "**Nome e localização**: o projeto vira uma pasta dentro do local que você escolher. O nome da pasta é o seu nome em minúsculas com hifens (**Island Sholes** vira `island-sholes`). O nome em si é mantido como você digitou, e pode ser mudado depois.",
+      "**Largura e profundidade do mundo**: em metros, em passos de 256 m, até 65.536 m. **Isto não pode ser mudado depois.**",
+      "**Elevação máxima e mínima possíveis**, e uma **elevação inicial** para o chão plano com que você começa.",
+      "**Nível do mar**: onde a água fica."
+    ] },
+    { "t": "h", "text": "Propriedades do projeto" },
+    { "t": "p", "text": "**Arquivo ▸ Propriedades do projeto…** permite renomear o projeto, ver o tamanho do mundo, mudar o nível do mar, mudar a faixa de elevação (entre -11.000 m e 9.000 m, com pelo menos 10 m de distância) e escolher a imagem da **Tela de carregamento** em que um mundo compilado abre. A pequena prévia mostra como ficará. **Remover** volta para preto com o nome do projeto. Veja o capítulo Compilar Land, na seção de saída, para saber o que a tela de carregamento faz." },
+    { "t": "tip", "text": "**Nome** é o que uma pessoa vê: a aba do navegador, a tela de carregamento e o título da página de um mundo compilado. Mudá-lo nunca move nem renomeia a pasta, então links e a tela inicial continuam funcionando. Compile de novo para colocar um novo nome numa build." },
+    { "t": "warn", "text": "Mudar a faixa de elevação reescreve cada bloco de altura. Se a nova faixa cortar parte do seu terreno, o editor avisa antes e oferece **Nivelar e aplicar**. Alturas fora da faixa são limitadas." },
+    { "t": "h", "text": "Salvar não é Compilar" },
+    { "t": "fig", "id": "bake-flow", "caption": "Salvar guarda o seu trabalho. Compilar gera o mundo que você pode entregar.",
+      "labels": { "alt": "Autoria, salvar, compilar, pasta dist", "author": "Autoria", "authorSub": "esculpir, pintar, posicionar", "save": "Salvar", "saveSub": "Ctrl+S", "compile": "Compilar Land", "compileSub": "faz o bake e empacota", "tiles": "blocos", "lights": "luzes", "water": "água", "sound": "som", "nav": "navmesh", "dist": "dist/  (pronto para hospedar)", "note": "Salvar nunca faz bake." } },
+    { "t": "list", "items": [
+      "**Salvar** ([[Ctrl]] [[S]]) grava suas camadas, ativos e configurações para você poder voltar depois. Não faz bake de nada.",
+      "**Compilar Land** faz o bake do mundo e copia uma pasta `dist/` pronta e autocontida. Veja os capítulos de Saída."
+    ] },
+    { "t": "h", "text": "O que há na pasta" },
+    { "t": "table", "head": ["Arquivo", "O que é"], "rows": [
+      ["`<pasta>.aland`", "O arquivo principal do projeto: seu nome, configurações e versão do formato."],
+      ["`layers.json`", "Cada edição que você fez, em ordem. Este é o seu trabalho de fato."],
+      ["`map.json`", "O que o runtime lê para carregar o mundo."],
+      ["blocos, modelos, áudio", "As coisas binárias pesadas."]
+    ] },
+    { "t": "tip", "text": "Um projeto é uma pasta simples, então fazer backup é só copiá-la. Sincronize, compacte, coloque num pen drive." },
+    { "t": "banter", "text": "Salve com frequência. O ganso não acredita em salvamento automático, e o ganso raramente se engana." }
+  ]
+}

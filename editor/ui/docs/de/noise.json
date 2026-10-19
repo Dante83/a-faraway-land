@@ -1,0 +1,135 @@
+{
+  "id": "noise",
+  "group": "terrain",
+  "order": 40,
+  "title": "Rauschgenerator",
+  "blurb": "Ganze Landschaften aus einem Seed und ein paar Reglern. Es ist eine Live-Ebene, du kannst also weiter herumspielen, bis es passt.",
+  "blocks": [
+    { "t": "h", "text": "Eine erstellen" },
+    { "t": "p", "text": "Öffne in der Werkzeugleiste der Ebenen das Menü {{More}} und wähle **Rauschebene**. Eine Rauschebene bleibt live: Wähle sie aus, und der Abschnitt **Rauschen** im Eigenschaften-Panel lässt dich Typ und Regler ändern, während sich das Gelände aktualisiert. Beim Ziehen eines Reglers siehst du eine schnelle, grobe Vorschau. Sobald du loslässt, wird im vollen Detail neu gezeichnet." },
+    { "t": "list", "items": [
+      "**Seed** wählt die Landschaft. Derselbe Seed mit denselben Einstellungen ergibt jedes Mal dasselbe Land, auf jeder Welt. **Neu würfeln** gibt dir eine andere Landschaft mit denselben Einstellungen.",
+      "Jeder Typ hat einen Regler für die **Größe** (logarithmisch, in Metern) und einen für die **Höhe**. Finde zuerst die Größe, dann die Höhe, dann alles Übrige.",
+      "**Zum Einbacken abflachen** friert das Ergebnis in gewöhnliches Gelände ein. Siehe das Ende dieser Seite."
+    ] },
+    { "t": "h", "text": "Aufbauer, Einschneider und Wackler" },
+    { "t": "p", "text": "Die Typen fallen in drei Familien, und die Familie verrät dir, was die Ebene mit dem Boden darunter macht:" },
+    { "t": "list", "items": [
+      "**Aufbauer** **heben** den Boden meist an: Dünen, Tafelberge, Karst, Vulkanfelder und den Schichtvulkan.",
+      "**Einschneider** schneiden meist hinein: Canyons und Gletschertäler.",
+      "**Wackler** gehen in beide Richtungen, rauf und runter um den Boden herum: sanfte Hügel, Gebirge (mit leicht absinkenden Becken), Terrassen und Badlands."
+    ] },
+    { "t": "tip", "text": "Eine Rauschebene ist eine ganz normale Geländeebene, also hat sie einen Mischmodus, eine Deckkraft und eine Maske. Maskiere sie auf die Stellen, an denen du Berge willst, und nirgendwo sonst. Stellst du den Mischmodus bei einem Wackler auf **Nur anheben**, behältst du nur die Hügel. Auf **Nur absenken** behältst du nur die Täler." },
+    { "t": "table", "head": ["Ich möchte...", "Probiere"], "rows": [
+      ["Sanftes, bebaubares Land", "**Sanfte Hügel**"],
+      ["Eine Gebirgskette mit Graten", "**Gebirge**"],
+      ["Einen großen Heldenberg", "**Schichtvulkan**"],
+      ["Wüste", "**Sanddünen**, **Tafelberge**, **Badlands**"],
+      ["Etwas Dramatisches und Fantasy-Artiges", "**Karst**"],
+      ["Gelände mit einem Einschnitt zum Erkunden", "**Canyons**, **Gletschertäler**"],
+      ["Ackerland an einem Hang oder einen stilisierten Look", "**Terrassen**"],
+      ["Eine vulkanische Insel oder eine Ascheebene", "**Vulkanfeld**, **Schichtvulkan**"]
+    ] },
+    { "t": "h", "text": "Sanddünen" },
+    { "t": "p", "text": "Wind treibt Sand zu langen Rücken, die quer zu seinem Weg liegen. Jeder hat eine **sanfte Luvrampe**, die zu einem scharfen Kamm ansteigt, und eine **kurze, steile Gleitfläche** auf der windabgewandten Seite, im Winkel, in dem sich Sand tatsächlich aufhäuft (etwa 34 Grad, deshalb kannst du keine Sandklippe bauen). Zwischen den Dünen ist der Boden flach. Ein Feld kommt in Flecken, mit kahlen Flächen dazwischen, und keine zwei Dünen sind ganz gleich hoch. Ein Aufbauer." },
+    { "t": "list", "items": [
+      "**Wellenlänge**: der Abstand von einem Kamm zum nächsten. Breit bedeutet große, träge Dünen, schmal bedeutet ein gerilltes Feld.",
+      "**Dünenhöhe**: wie hoch die Kämme werden. Sehr hohe Dünen auf einer kurzen Wellenlänge bekommen lange, steile Flächen statt Klippen.",
+      "**Richtung**: aus welcher Richtung der Wind weht, in Grad. Die Kämme verlaufen im rechten Winkel dazu.",
+      "**Asymmetrie**: wie lang die sanfte Luvrampe ist im Vergleich zur steilen Seite. Dreh sie hoch für die klassische schiefe Düne.",
+      "**Welligkeit**: wie sehr die Kämme wandern. Null ist gerade, mit dem Lineal gezogene Rücken. Höher sieht eher nach echten, geschwungenen Dünen aus."
+    ] },
+    { "t": "h", "text": "Sanfte Hügel" },
+    { "t": "p", "text": "Schlichtes, ehrliches Land: Erhebungen verschiedener Größe, die aufeinandergetürmt sind, ohne besondere Form und ohne Geschichte. Hier ist nichts Dramatisches, und genau das ist der Witz. Es ist die beste Grundlage, auf die man etwas Aufregenderes setzen kann. Ein Wackler." },
+    { "t": "list", "items": [
+      "**Strukturgröße**: wie breit die Hügel sind, von Kamm zu Kamm.",
+      "**Relief**: wie weit das Land vom Boden aus nach oben und unten schwingt, in Metern.",
+      "**Detail-Oktaven**: wie viele Größen von Unebenheiten übereinandergestapelt werden. Eine ergibt glatte Klumpen. Höher fügt kleinere Hügel auf den Hügeln hinzu. Detail, das für die Auflösung der Welt zu klein ist, wird automatisch weggelassen.",
+      "**Rauheit**: wie viel von jeder kleineren Schicht Unebenheiten übrig bleibt. Niedrig ist glatt und grasig. Hoch ist zottelig und zerklüftet."
+    ] },
+    { "t": "h", "text": "Gebirge" },
+    { "t": "p", "text": "Gebirge bestehen aus **Graten**, nicht aus Klumpen: scharfe Linien hohen Geländes, die sich in Ausläufer verzweigen und in Täler abfallen, wobei das rauste Detail auf den Gratlinien sitzt. Dieser Typ zeichnet genau das und verdreht es dann, sodass sich die Ketten biegen. Zwischen den Ketten sinkt der Boden ein wenig unter seine Ausgangshöhe, was Becken ergibt. Ein Wackler, der gern nach oben strebt." },
+    { "t": "list", "items": [
+      "**Gebirgsgröße**: die Größe eines Massivs, ungefähr wie weit die Hauptketten auseinanderliegen.",
+      "**Relief**: wie hoch die Gipfel über den Becken aufragen, in Metern.",
+      "**Gratschärfe**: niedrig ergibt gerundete, abgetragene Hügel wie alte Gebirge (die Appalachen). Hoch ergibt messerscharfe Grate wie bei jungen Gebirgen (die Alpen).",
+      "**Verwerfung**: wie stark die Ketten gebogen und gefaltet sind. Bei null verlaufen sie in breiten, eher gleichmäßigen Schwüngen. Höher ergibt verdrehte, verworrene Ketten."
+    ] },
+    { "t": "h", "text": "Tafelberge" },
+    { "t": "p", "text": "Eine harte Gesteinskappe über weicheren Schichten: Das weiche Gestein darum wird abgetragen, und die Kappe bleibt als flachgipfliger Tisch mit steilen Seiten stehen (Monument Valley, der amerikanische Südwesten). Ein Aufbauer." },
+    { "t": "list", "items": [
+      "**Tafelberggröße**: wie groß die Tafelberge sind und wie weit sie auseinanderstehen.",
+      "**Klippenhöhe**: wie hoch die Tafelberge über der Ebene aufragen.",
+      "**Plateaufläche**: der Anteil der Karte, der Tafelbergoberfläche ist. Es ist ein echter Prozentwert, 35 Prozent bedecken also tatsächlich etwa ein Drittel. Niedrig ergibt ein paar einzelne Buttes. Hoch ergibt ein Plateau mit ein paar eingeschnittenen Tälern.",
+      "**Klippenbreite**: wie steil die Seiten sind. Niedrig ergibt eine senkrechte Klippe. Hoch ergibt einen abfallenden Sockel.",
+      "**Gipfelrauheit**: Unebenheit auf den Tafelbergen. Null ist billardtischflach."
+    ] },
+    { "t": "h", "text": "Canyons" },
+    { "t": "p", "text": "Ein Fluss schneidet sich über Millionen von Jahren in ein Plateau und hinterlässt eine Schlucht (der Grand Canyon). Hier werden die Rinnen als gewundene Linien gezeichnet, die **immer miteinander verbunden sind**. So können sie mäandern und Schleifen bilden, aber nie abrupt enden. Ein zweiter, schmalerer Satz Seitencanyons mündet wie Nebenflüsse in sie, und die Wände treppen sich in Absätzen hinab. Ein Einschneider. Er schneidet nur, also gib ihm hohes Gelände, in das er schneiden kann." },
+    { "t": "list", "items": [
+      "**Netzgröße**: wie groß das ganze Netz insgesamt ist. Klein ergibt ein Labyrinth aus engen Schluchten. Groß ergibt ein paar große Canyons.",
+      "**Tiefe**: wie tief die Canyonböden liegen, in Metern.",
+      "**Rinnenbreite**: der Anteil der Karte, den der Canyon einnimmt. Halte ihn niedrig für schmale Schlitze. Bei etwa 60 Prozent ist der größte Teil der Karte Canyon.",
+      "**Wandschichtung**: die Anzahl der Absätze an den Canyonwänden. Eins ist ein glatter Hang. Viele ergeben die klassischen gestreiften Stufen."
+    ] },
+    { "t": "tip", "text": "Um einen Canyon in ein Plateau zu schneiden, lege eine Ebene **Tafelberge** oder **Sanfte Hügel** **unter** die Canyon-Ebene. Der Canyon gräbt sich in das, was darunter liegt." },
+    { "t": "h", "text": "Karst" },
+    { "t": "p", "text": "Regenwasser löst Kalkstein langsam auf. Das Gestein bleibt als dicke, steilwandige Türme über einer flachen Ebene stehen, oft in Gruppen, mit runden Dolinen dazwischen, wo der Boden eingebrochen ist (Guilin in China, die Ha-Long-Bucht). Es sieht aus wie von einem anderen Stern, deshalb ist es ein Liebling der Fantasy. Ein Aufbauer, mit ein paar Löchern darin." },
+    { "t": "list", "items": [
+      "**Turmabstand**: ungefähr wie weit die Türme auseinanderstehen. Die Größe jedes Turms ergibt sich daraus.",
+      "**Turmhöhe**: wie hoch sie über der Ebene stehen.",
+      "**Turmdichte**: wie viele der möglichen Stellen einen Turm bekommen. Niedrig lässt ein paar einsame Säulen. Hoch drängt sie zu einem Wald aus Fels zusammen.",
+      "**Doline-Tiefe**: wie tief die Einsturztrichter zwischen den Türmen sind. Null hat keine."
+    ] },
+    { "t": "h", "text": "Badlands" },
+    { "t": "p", "text": "Weiches, geschichtetes Gestein ohne Pflanzen, die es halten, vom Regen in steile Schluchten und Grate zerschnitten. Die Gesteinsschichten zeigen sich als Bänder, und der Regen läuft in feinen Rillen die Wände hinab (die Dakota Badlands, Zabriskie Point). Dieser Typ bildet all das nach: Grat-Relief, in harte Bänder geschnitten, mit Rillen, die über die Seiten ziehen. Ein Wackler mit einem treppenartigen Charakter." },
+    { "t": "list", "items": [
+      "**Strukturgröße**: die Größe der Grate und Rinnen.",
+      "**Relief**: wie hoch das Ganze insgesamt ist.",
+      "**Schichthöhe**: die Dicke jeder Gesteinsschicht, in Metern. Sie bestimmt, wie groß die Stufen sind.",
+      "**Riefung**: die senkrechten Rillen, die der Regen an den Wänden hinterlässt. Null ist glatt. Höher ist gestreift und gerippt."
+    ] },
+    { "t": "h", "text": "Gletschertäler" },
+    { "t": "p", "text": "Ein Gletscher ist ein langsamer, schwerer Schleifer. Er nimmt das V-förmige Tal eines Flusses und mahlt es zu einem **U**: flacher Boden, steile Wände und hohe Schultern, wo Seitentäler mitten in der Luft enden (Yosemite, norwegische Fjorde). Dieser Typ beginnt mit Hochland und zieht ein zusammenhängendes Netz aus Trögen hindurch. Die Trogböden sind nicht eben, sodass sich Becken als lange Bandseen mit Wasser füllen können. Ein Einschneider, der auf Hochland arbeitet." },
+    { "t": "list", "items": [
+      "**Talgröße**: wie groß das ganze Talsystem ist.",
+      "**Taltiefe**: wie tief die Tröge unter das Hochland eingeschnitten sind.",
+      "**Talbreite**: die Breite jedes Tals als Anteil am System.",
+      "**Bodenebenheit**: wie viel vom Tal ein flacher Boden ist statt der Rundung eines U. Hoch ergibt einen breiten, ebenen Grund mit steilen Wänden.",
+      "**Makrorelief**: wie hoch und zerklüftet das Hochland zwischen den Tälern ist.",
+      "**Talbecken**: hebt und senkt den Talboden zu Felsstufen und tiefen Mulden, sodass er Bandseen halten kann, wenn das Wasser hoch genug steht."
+    ] },
+    { "t": "h", "text": "Vulkanfeld" },
+    { "t": "p", "text": "Nicht ein einzelner Vulkan, sondern eine ganze Herde davon: Dutzende kleine Kegel, über eine Region verstreut, jeder mit einem schüsselförmigen Kraterbecken oben, wo sich überlappende Kegel zu einem einzigen welligen Schild vereinen (die Chaîne des Puys in Frankreich ist ein gutes Bild). Ein Aufbauer." },
+    { "t": "list", "items": [
+      "**Kegelabstand**: wie weit die möglichen Kegelplätze auseinanderliegen.",
+      "**Kegelhöhe**: wie hoch sie sind.",
+      "**Kegeldichte**: wie viele Plätze einen Kegel bekommen. Niedrig ergibt ein paar verstreute Vulkane. Hoch ergibt ein dichtes Feld.",
+      "**Kegelradius**: wie breit der Fußabdruck jedes Kegels ist, als Anteil am Abstand. Ab etwa 100 Prozent berühren sie sich und verschmelzen zu einer großen, buckligen Masse.",
+      "**Kraterradius**: wie groß der Krater ist, als Anteil am Kegel.",
+      "**Kratertiefe**: wie tief der Krater eingeschnitten ist. Bei 100 Prozent reicht er bis zur Basis des Kegels. Höher gräbt ihn unter die Ebene, für eine richtige Grube."
+    ] },
+    { "t": "h", "text": "Terrassen" },
+    { "t": "p", "text": "Gestufte Hänge, wie die Reisterrassen von Bauern oder die Bänke, die ein Fluss hinterlässt, der ständig seine Meinung ändert. Das Gelände wird in flache Stufen mit kurzen Absätzen dazwischen zerlegt. Für stilisierte, spielfreundliche Landschaften ist das genauso nützlich wie für die Landwirtschaft. Ein Wackler." },
+    { "t": "list", "items": [
+      "**Strukturgröße**: wie groß die Hügel sind, auf denen die Terrassen liegen.",
+      "**Relief**: die Gesamthöhe des Hanges.",
+      "**Stufenhöhe**: die Höhe jeder Terrasse, in Metern. Das Relief geteilt durch diesen Wert ergibt die Anzahl der Stufen.",
+      "**Stufenweichheit**: wie scharf die Stufenkanten sind. Niedrig ist ein harter, senkrechter Absatz. Hoch ist eine sanfte Rampe, sodass die Terrassen wieder in einen Hang übergehen."
+    ] },
+    { "t": "h", "text": "Schichtvulkan" },
+    { "t": "p", "text": "Der klassische Vulkan: ein hoher Kegel mit steilen Hängen nahe der Spitze, die unten in eine lange, sanfte Schürze übergehen (Mount Fuji, Rainier). Anders als alle anderen Typen ist dieser ein **Wahrzeichen** und keine Textur: Eine Ebene ergibt **einen Berg**, genau dort platziert, wo du ihn haben willst. Auf seinen Flanken laufen Schluchten wie Speichen herab, oben sitzt ein Krater, und kleine Schlackenkegel gruppieren sich um den Fuß. Ein Aufbauer. Mehrere Ebenen ergeben eine Kette." },
+    { "t": "list", "items": [
+      "**Basisradius**: wie breit der Berg unten ist. Die Neigung des Kegels ergibt sich aus diesem Wert und der Höhe.",
+      "**Gipfelhöhe**: wie hoch er aufragt, in Metern.",
+      "**Mitte X** und **Mitte Z**: wo er steht, als Prozentwert über die Welt. 50 und 50 setzt ihn in die Mitte.",
+      "**Kraterradius**: die Größe des Kraters, als Anteil am Basisradius.",
+      "**Kratertiefe**: wie tief die Schüssel ist.",
+      "**Schluchten**: wie tief die Rinnen an den Flanken sind. Null ergibt einen glatten Kegel. Hoch ergibt einen stark erodierten.",
+      "**Schlackenkegel**: wie viele kleine Trabantenkegel ihn umgeben. Null ist ein einsamer Gipfel."
+    ] },
+    { "t": "h", "text": "Abflachen zu einer echten Ebene" },
+    { "t": "p", "text": "Solange eine Rauschebene live ist, können sich ihre Einstellungen ändern. Wenn du zufrieden bist und darüber malen willst, drücke bei den Rauscheinstellungen auf **Zum Einbacken abflachen**, damit die Form feststeht. Abflachen macht aus dem Rauschen gewöhnliches, bearbeitbares Gelände. Danach verschwinden die Regler, aber Rückgängig bringt sie zurück." },
+    { "t": "banter", "text": "Jeder Seed ist jemandes Heimatplanet. Bitte verantwortungsvoll neu würfeln." }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "id": "layers",
+  "group": "terrain",
+  "order": 10,
+  "title": "Ebenen",
+  "blurb": "Nichts in einem Faraway Land wird direkt auf die Welt gemalt. Es wird Ebene für Ebene obendrauf gestapelt, wie sehr ehrgeizige Pfannkuchen.",
+  "blocks": [
+    { "t": "h", "text": "Die Ebenenliste" },
+    { "t": "p", "text": "Das rechte Panel hat einen Reiter **Ebenen**. **Gelände** und **Textur** haben jeweils einen **Stammordner**, der mit einem eigenen Symbol markiert ist. Er kann nicht umbenannt, gelöscht, ausgeblendet oder verschoben werden, und deine Ebenen dieser Art leben darin. Ein neues Projekt beginnt mit einer Ebene **Modellieren** und einer Ebene **Basis-Höhenkarte** im Gelände." },
+    { "t": "fig", "id": "layer-stack", "caption": "Ebenen werden von unten nach oben kombiniert. Höhere Ebenen haben das letzte Wort.",
+      "labels": { "alt": "Ein Stapel aus drei Ebenen", "top": "Hügelkuppe (Modellieren)", "topMode": "Hinzufügen", "mid": "Flusstal", "midMode": "Nur absenken", "base": "Basis-Höhenkarte", "baseMode": "Ersetzen", "order": "zuletzt angewendet", "first": "zuerst angewendet", "note": "Zeilen ziehen, um sie neu anzuordnen." } },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Auge", "text": "Die Ebene ist sichtbar. Klicken, um sie auszublenden." },
+      { "icon": "EyeOff", "title": "Auge, durchgestrichen", "text": "Die Ebene ist ausgeblendet, als wäre sie nicht da. Nichts geht verloren. Klicken, um sie wieder einzublenden." }
+    ] },
+    { "t": "list", "items": [
+      "**Doppelklick auf einen Namen**, um ihn umzubenennen. Eine Zeile ziehen, um sie neu anzuordnen.",
+      "**Eine Ebene anklicken**, und die linke Leiste springt zum passenden Modus.",
+      "**Doppelklick auf eine Textur-Ebene**, um ihr Material zu öffnen."
+    ] },
+    { "t": "h", "text": "Werkzeugleiste" },
+    { "t": "p", "text": "Über der Liste. Die Schaltflächen wirken auf die gewählte Ebene." },
+    { "t": "icons", "items": [
+      { "icon": "ArrowUp", "title": "Nach oben", "text": "Verschiebt die Ebene um einen Platz nach oben, damit sie über mehr des Stapels das letzte Wort hat." },
+      { "icon": "ArrowDown", "title": "Nach unten", "text": "Verschiebt sie um einen Platz nach unten." },
+      { "icon": "Folder", "title": "Neuer Unterordner", "text": "Fügt einen Ordner neben der gewählten Ebene hinzu, von derselben Art. Ebenen hineinziehen, um aufzuräumen." },
+      { "icon": "Duplicate", "title": "Duplizieren", "text": "Erstellt eine Kopie der gewählten Ebene oder des gewählten Ordners." },
+      { "icon": "More", "title": "Mehr", "text": "Profi-Werkzeuge für die gewählte Gelände-Ebene. Nur Gelände. Siehe **Das ⋯-Menü** unten." },
+      { "icon": "Plus", "title": "Neue Ebene", "text": "Fügt eine Ebene der Art hinzu, mit der du gerade arbeitest." }
+    ] },
+    { "t": "p", "text": "Ganz links in der Werkzeugleiste steht der **Mischmodus** (nur Gelände-Ebenen, siehe unten). Darunter bekommt jede Ebene und jeder Ordner, der kein Stamm ist, einen Regler **Deckkraft**." },
+    { "t": "h", "text": "Mischmodi" },
+    { "t": "p", "text": "Eine Gelände-Ebene entscheidet, wie ihre Höhen auf das treffen, was darunter liegt. Hier ist der Boden darunter ein breiter Buckel. Ihn trifft eine Ebene, die einen **Hügel** enthält, und eine Ebene, die eine **Grube** enthält. Die Ebene wird nur über die Mitte gelegt und blendet am Rand des Gemalten ein." },
+    { "t": "fig", "id": "blend-modes", "caption": "Grau: der Boden darunter. Gestrichelt: die eigene Oberfläche der Ebene. Akzentfarbe: das Ergebnis.",
+      "labels": { "alt": "Jeder Mischmodus, angewendet von einer Hügel-Ebene und einer Gruben-Ebene", "hillTitle": "Eine Ebene mit einem Hügel", "pitTitle": "Eine Ebene mit einer Grube", "layer": "Die Ebene", "add": "Hinzufügen", "replace": "Ersetzen", "raise": "Nur anheben", "lower": "Nur absenken", "key": "Die Deckkraft blendet das Ergebnis zurück zum grauen Boden. Nur die gemalte Fläche ist betroffen." } },
+    { "t": "table", "head": ["Modus", "Was er tut", "Ein Hügel", "Eine Grube"], "rows": [
+      ["**Hinzufügen**", "Addiert die Höhenänderungen dieser Ebene zum Boden darunter. Eine negative Änderung nimmt Höhe weg.", "Baut auf", "Gräbt aus"],
+      ["**Ersetzen**", "Wo diese Ebene etwas gemalt hat, wird der Boden zur eigenen Oberfläche der Ebene. Was darunter lag, wird ersetzt, nicht addiert.", "Wird zum Hügel", "Wird zur Grube"],
+      ["**Nur anheben**", "Hebt den Boden nur an, und nur dort, wo die Ebene höher ist als das, was darunter liegt. Sie schneidet nie.", "Baut auf, wo höher", "Ohne Wirkung"],
+      ["**Nur absenken**", "Schneidet den Boden nur ab, und nur dort, wo die Ebene tiefer ist als das, was darunter liegt. Sie hebt nie an.", "Ohne Wirkung", "Gräbt aus, wo tiefer"]
+    ] },
+    { "t": "h", "text": "Deckkraft" },
+    { "t": "p", "text": "Die Deckkraft reicht von 0 % (die Ebene tut nichts) bis 100 % (die Ebene tut alles, was sie sagt). Was „weniger“ bedeutet, hängt von der Art der Ebene ab. Arten, die hier nicht aufgeführt sind, haben einen ausgegrauten Regler, weil er nichts ändern würde." },
+    { "t": "icons", "items": [
+      { "icon": "Geometry", "title": "Gelände-Ebenen", "text": "Skalieren, wie viel der Höhenänderung ankommt. Bei 50 % baut **Hinzufügen** nur die halbe Erhebung. **Ersetzen** geht nur zur Hälfte vom alten Boden zur Höhe der Ebene." },
+      { "icon": "Paint", "title": "Textur-Ebenen", "text": "Skalieren, wie stark das Material über den Texturen darunter erscheint. Bei 50 % ist der Boden eine Mischung aus diesem Material und dem, was darunter war." },
+      { "icon": "AreaEmit", "title": "Ambience-Ebenen", "text": "Skalieren, wie stark die gemalte Fläche zählt. So blendest du den Klang eines Beds leiser oder ganz aus. 0 % ist Stille." },
+      { "icon": "Folder", "title": "Ordner (Gelände und Textur)", "text": "Skalieren alles darin auf einmal. Siehe **Ordner** unten." }
+    ] },
+    { "t": "h", "text": "Ordner" },
+    { "t": "p", "text": "Ein Ordner kann Ebenen gruppieren und hat eine eigene Deckkraft und Maske. Seine Einstellung **Komposition** ist wichtig:" },
+    { "t": "list", "items": [
+      "**Durchreichen**: Die Ebenen darin mischen sich nacheinander auf das, was darunter liegt. Der Ordner skaliert nur ihre Deckkraft.",
+      "**Isolieren**: Die Ebenen kombinieren sich zuerst untereinander, und das Ergebnis blendet über die Deckkraft und die Masken des Ordners ein."
+    ] },
+    { "t": "tip", "text": "**Stell es dir so vor.** **Durchreichen** ist eine Schublade: Sie hält deine Ebenen ordentlich, aber jede Ebene darin wirkt für sich auf die Welt. **Isolieren** ist ein Kopierer: Der Ordner presst seine Ebenen zuerst zu einem fertigen Bild zusammen und legt dann erst dieses Bild über die Welt." },
+    { "t": "p", "text": "Den Unterschied siehst du mit zwei **Ersetzen**-Ebenen in einem Ordner bei 50 %. Beim Durchreichen geht jede Ebene für sich zur Hälfte, sodass die untere durch die obere hindurch sichtbar bleibt. Isoliert wird das Paar zuerst zu einem Bild gepresst (die obere Ebene gewinnt), und dieses Bild geht dann einmal zur Hälfte. Isolieren ist auch das, was du brauchst, um eine ganze Gruppe so auszublenden oder zu maskieren, als wäre sie eine einzige Ebene." },
+    { "t": "tip", "text": "Ein Ordner mit Maske isoliert immer. Das Eigenschaftenfenster sagt es dir." },
+    { "t": "h", "text": "Das ⋯-Menü" },
+    { "t": "p", "text": "Die Schaltfläche **⋯** gibt es nur bei **Gelände**-Ebenen. Die ersten drei ändern die gewählte Ebene, daher sind sie ausgegraut, bis eine Inhaltsebene (kein Ordner) gewählt ist. Die letzten drei erstellen etwas Neues." },
+    { "t": "table", "head": ["Option", "Was sie tut"], "rows": [
+      ["**Glätten…**", "Weicht die ganze gewählte Ebene auf. Wähle, wie weit sich das Glätten ausbreitet und wie viel davon du willst."],
+      ["**Anheben / Absenken…**", "Verschiebt die gewählte Ebene um eine Anzahl Meter nach oben oder unten, aber nur dort, wo etwas gemalt ist."],
+      ["**Leeren**", "Leert die gewählte Ebene. Du kannst es rückgängig machen."],
+      ["**Erosion einbacken…**", "Verwittert das Gelände mit simuliertem Regen und abrutschendem Gestein und legt das Ergebnis in einer neuen Ebene ab."],
+      ["**Rauschebene**", "Fügt eine neue Gelände-Ebene aus erzeugtem Rauschen hinzu, die du weiter verfeinern kannst."],
+      ["**Ufer einbacken…**", "Formt den Strand und die Flachwasserzone, wo Land auf Meer oder See trifft, in einer neuen Ebene."]
+    ] },
+    { "t": "p", "text": "Die Details stehen in den Kapiteln zum Rauschgenerator (Gelände) sowie zu Versatz, Glätten und Einbacken." },
+    { "t": "h", "text": "Rückgängig, pro Ebene" },
+    { "t": "p", "text": "Jede Ebene hat ihren eigenen Bearbeitungsverlauf. Solange eine Ebene gewählt ist, macht [[Strg]] [[Z]] die letzte Bearbeitung dieser Ebene rückgängig, bevor etwas anderes angefasst wird." },
+    { "t": "banter", "text": "Ebenen sind ein Versprechen: Du kannst immer die letzte Sache wieder abnehmen. Gib dieses Versprechen oft." }
+  ]
+}

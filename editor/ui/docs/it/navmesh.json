@@ -1,0 +1,132 @@
+{
+  "id": "navmesh",
+  "group": "world",
+  "order": 40,
+  "title": "Navmesh",
+  "blurb": "Dove può davvero camminare una persona? La navmesh lo sa, e tu puoi discutere con lei.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "La **navmesh** è la mappa del terreno percorribile che i personaggi usano per muoversi. Viene costruita a partire dal terreno, dalle tue strade e dai tuoi oggetti, poi regolata a mano con tre strumenti di pittura."
+    },
+    {
+      "t": "warn",
+      "text": "A Faraway Land **non ha un sistema di avatar o personaggi**. Niente qui cammina da solo. La navmesh è una mappa per un personaggio che **tu** porti o costruisci: risponde a «posso stare qui, e quanto è scivoloso?», e il tuo personaggio decide cosa farne. Se stai solo creando un mondo da guardare, puoi saltare questo capitolo."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Strumento",
+        "Cosa fa"
+      ],
+      "rows": [
+        [
+          "{{Walk}}**Pittura percorribile**",
+          "Rende un'area obbligatoriamente percorribile."
+        ],
+        [
+          "{{Block}}**Blocca pittura**",
+          "Rende un'area vietata, come una linea di recinzione che non hai modellato."
+        ],
+        [
+          "{{Footprint}}**Pittura affondamento**",
+          "Segna il terreno come cedevole, come fango o neve. Imposta la **Profondità di affondamento**."
+        ],
+        [
+          "{{Pin}}**Spawn**",
+          "Piazza i punti di comparsa. Attiva o disattiva le etichette."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Gli strumenti di pittura condividono Dimensione, Intensità e Pennello. Tieni premuto [[Shift]] per fare l'operazione opposta."
+    },
+    {
+      "t": "h",
+      "text": "Gli oggetti camminano da soli"
+    },
+    {
+      "t": "p",
+      "text": "Non dipingi attorno agli oggetti. Ogni oggetto porta con sé la sua forma di collisione, e il motore di fisica risponde per lui: un personaggio si ferma davanti a un muro, sale sul lato dolce di una roccia e sta in piedi su un tetto. La navmesh copre il **terreno** e lascia gli oggetti alla fisica. Per sapere come modellarla, vedi il capitolo **Collisione e fisica**."
+    },
+    {
+      "t": "h",
+      "text": "Precalcolala"
+    },
+    {
+      "t": "p",
+      "text": "Nelle Proprietà del livello Navmesh, **Precalcola navmesh** costruisce la mesh. Di solito non serve premerlo: **Compila terreno** la ricalcola per te se il mondo ha una qualsiasi modifica alla navmesh. Premilo tu stesso per guardare le sovrapposizioni, che mostrano cosa ha deciso la mesh. Se cambi il terreno in seguito, la riga segnala che il precalcolo è superato."
+    },
+    {
+      "t": "tip",
+      "text": "Strade e ponti sono percorribili sulla loro superficie, non sul terreno sotto di essi. Se qualcuno sembra camminare sotto una strada, ricalcola dopo aver sistemato la strada."
+    },
+    {
+      "t": "h",
+      "text": "Chiedere alla navmesh (avanzato)"
+    },
+    {
+      "t": "p",
+      "text": "Questa parte serve a chi scrive il proprio controllore di personaggio. Il mondo risponde alle domande su un punto tramite il suo componente **land-terrain**, una volta caricato. La principale è `getGroundAt`: gli passi dove sei e, facoltativamente, l'altezza dei tuoi piedi."
+    },
+    {
+      "t": "code",
+      "text": "const land = document.querySelector('[land-terrain]');\nconst api = land.components['land-terrain'].api;\n\n// Dove sto in piedi? fromY sono i miei piedi, quindi un ponte sopra la testa viene ignorato.\nconst g = api.getGroundAt(x, z, { fromY: feetY });\nif (g) {\n  feetY = g.y;                        // l'altezza del terreno qui\n  if (g.zone === 3) { /* BLOCCATO: rifiuta il passo */ }\n  const speed = walkSpeed * g.traction;   // da 0 a 1: quanto aderiscono gli stivali\n}\n\n// Perso, o caduto in un posto brutto? Trova il punto più vicino dove puoi stare.\nconst safe = api.nearestSafePoint(x, z, { maxRadiusM: 30 });   // { x, y, z } oppure null\n\n// Da dove vuole questo mondo che io inizi?\nconst start = api.getSpawnPoint();    // oppure getSpawnPoint('id')"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Ottieni",
+        "Significato"
+      ],
+      "rows": [
+        [
+          "`y`, `normal`",
+          "L'altezza e la direzione in cui è rivolto il terreno."
+        ],
+        [
+          "`zone`",
+          "`0` cammina, `1` guada, `2` nuota, `3` bloccato, `4` affondamento profondo."
+        ],
+        [
+          "`traction`",
+          "Quanto aderiscono i piedi, da 0 a 1. Fango e ghiaccio sono bassi."
+        ],
+        [
+          "`slide`, `slideKind`",
+          "Se e in che modo il terreno ti spinge in discesa: `none`, `slide`, `tumble` o `fall`."
+        ],
+        [
+          "`sinkM`",
+          "Quanto affondi, in metri."
+        ],
+        [
+          "`animTag`",
+          "Il tipo di terreno, per scegliere un passo o un'animazione."
+        ],
+        [
+          "`surfaceId`",
+          "`'terrain'`, oppure l'oggetto o la strada su cui stai."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "C'è anche `getNavmeshAt(x, z)`, che legge solo il terreno, e `resolveBody(x, z, { radius, fromY, height })`, che spinge un corpo fuori dagli oggetti intorno e restituisce dove stare in piedi. Ognuna risponde `null` quando non ha nulla da dire, quindi controlla prima di usarla. Se un mondo non è mai stato precalcolato, le risposte vengono calcolate al momento."
+    },
+    {
+      "t": "story",
+      "title": "Ode alla Navmesh",
+      "paras": [
+        "O navmesh, mappa muta dei sentieri,\nsai dove il piede posa sul terreno:\nil prato sì, la palude lenta, e ieri\nla rupe disse «no» con tono sereno.",
+        "Tu tracci un muro che non c'è davvero,\ndipingi una palude per la scena,\ne nessuno ti ringrazia, sincero:\nfinché qualcuno cade, ahi, che pena!",
+        "Perciò ti brindo, ignoto e senza posa,\nsotto ogni piede d'eroe in cammino:\nfai i conti, perché nessuno inciampi in una cosa,\no in una radice, e questo è il suo destino."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "La navmesh non riceve mai una statua. Riceve qualcosa di meglio: che nessuno si accorga mai di lei."
+    }
+  ]
+}

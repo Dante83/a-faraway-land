@@ -1,0 +1,135 @@
+{
+  "id": "noise",
+  "group": "terrain",
+  "order": 40,
+  "title": "Gerador de ruído",
+  "blurb": "Paisagens inteiras a partir de uma semente e alguns controles deslizantes. É uma camada ao vivo, então você pode continuar ajustando até ficar do jeito certo.",
+  "blocks": [
+    { "t": "h", "text": "Como criar um" },
+    { "t": "p", "text": "Na barra de Camadas, abra o menu {{More}} e escolha **Camada de ruído**. Uma camada de ruído continua ao vivo: selecione-a e a seção **Ruído** do painel de propriedades permite mudar o tipo e os controles deslizantes, e o terreno se atualiza. Enquanto você arrasta um controle deslizante, vê uma pré-visualização rápida e aproximada; quando solta, ela é redesenhada em detalhe total." },
+    { "t": "list", "items": [
+      "**Semente** escolhe a paisagem. A mesma semente com as mesmas configurações gera sempre o mesmo terreno, em qualquer mundo. **Sortear de novo** dá outra paisagem com as mesmas configurações.",
+      "Todo tipo tem um controle deslizante de **tamanho** (escala logarítmica, em metros) e um de **altura**. Encontre primeiro o tamanho, depois a altura, e depois todo o resto.",
+      "**Nivelar para o bake** congela o resultado em terreno comum. Veja o final desta página."
+    ] },
+    { "t": "h", "text": "Construtores, escavadores e oscilantes" },
+    { "t": "p", "text": "Os tipos se dividem em três famílias, e a família diz o que a camada faz com o chão onde ela está:" },
+    { "t": "list", "items": [
+      "**Construtores** em geral **elevam** o chão: dunas, platôs, carste, campos vulcânicos e o estratovulcão.",
+      "**Escavadores** em geral **cortam** o chão: cânions e vales glaciais.",
+      "**Oscilantes** vão nos dois sentidos, para cima e para baixo do chão: colinas, montanhas (com bacias que afundam um pouco), terraços e badlands."
+    ] },
+    { "t": "tip", "text": "Uma camada de ruído é uma camada de terreno normal, então tem modo de mesclagem, opacidade e uma máscara. Mascare-a apenas nos lugares onde você quer montanhas e em nenhum outro. Defina a mesclagem para **Somente elevar** num oscilante e você mantém só as colinas. Defina para **Somente rebaixar** e você mantém só os vales." },
+    { "t": "table", "head": ["Quero...", "Experimente"], "rows": [
+      ["Campo gentil, bom para plantio", "**Colinas suaves**"],
+      ["Uma cordilheira com cumeeiras", "**Montanhas**"],
+      ["Uma grande montanha heroica", "**Estratovulcão**"],
+      ["Deserto", "**Dunas de areia**, **Platôs**, **Badlands**"],
+      ["Algo dramático e com cara de fantasia", "**Carste**"],
+      ["Terreno com um corte para explorar", "**Cânions**, **Vales glaciais**"],
+      ["Plantação numa encosta, ou um visual estilizado", "**Terraços**"],
+      ["Uma ilha vulcânica ou uma planície de cinzas", "**Campo vulcânico**, **Estratovulcão**"]
+    ] },
+    { "t": "h", "text": "Dunas de areia" },
+    { "t": "p", "text": "O vento empurra a areia para longas cristas deitadas no seu caminho. Cada uma tem uma **rampa suave a barlavento** que sobe até uma crista afiada, e um **talude curto e íngreme** do lado abrigado, no ângulo em que a areia realmente se acumula (cerca de 34 graus, então não é possível fazer um penhasco de areia). Entre as dunas o chão é plano. Um campo vem em manchas, com planícies nuas entre elas, e nenhuma duna tem exatamente a mesma altura. Um construtor." },
+    { "t": "list", "items": [
+      "**Comprimento de onda**: a distância de uma crista até a próxima. Largo significa dunas grandes e preguiçosas; estreito significa um campo com ondulações.",
+      "**Altura das dunas**: o quão altas as cristas ficam. Dunas muito altas num comprimento de onda curto ganham taludes longos e íngremes em vez de penhascos.",
+      "**Direção**: de que lado sopra o vento, em graus. As cristas ficam em ângulo reto com ele.",
+      "**Assimetria**: quão longa é a rampa suave a barlavento em comparação com o talude íngreme. Aumente para a clássica duna assimétrica.",
+      "**Ondulação**: quanto as cristas vagueiam. Zero é reto, cristas traçadas com régua. Valores maiores parecem dunas reais e sinuosas."
+    ] },
+    { "t": "h", "text": "Colinas suaves" },
+    { "t": "p", "text": "Terreno simples e honesto: morros de tamanhos diferentes empilhados uns sobre os outros, sem forma ou história particular. Não há nada dramático aqui, e esse é o ponto. É a melhor base para colocar algo mais empolgante por cima. Um oscilante." },
+    { "t": "list", "items": [
+      "**Tamanho das formas**: a largura das colinas, de crista a crista.",
+      "**Relevo**: o quanto a terra sobe e desce a partir do chão, em metros.",
+      "**Oitavas de detalhe**: quantos tamanhos de elevação são empilhados. Uma faz manchas suaves. Mais alto acrescenta colinas menores sobre as colinas. Detalhe pequeno demais para a resolução do mundo é descartado automaticamente.",
+      "**Rugosidade**: quanto de cada camada menor de elevações sobrevive. Baixo é suave e gramado. Alto é felpudo e quebrado."
+    ] },
+    { "t": "h", "text": "Montanhas" },
+    { "t": "p", "text": "Montanhas são feitas de **cumeeiras**, não de caroços: linhas afiadas de terreno alto que se ramificam em esporões e descem para vales, com o detalhe mais áspero lá em cima, nas cumeeiras. Este tipo desenha exatamente isso e depois o torce para que as cordilheiras se curvem. Entre as cordilheiras o chão afunda um pouco abaixo de onde começou, o que gera bacias. Um oscilante que se inclina para o alto." },
+    { "t": "list", "items": [
+      "**Tamanho da cordilheira**: o tamanho de um maciço, mais ou menos a distância entre as principais cordilheiras.",
+      "**Relevo**: quão altos os picos ficam acima das bacias, em metros.",
+      "**Nitidez das cumeeiras**: baixo dá colinas arredondadas e desgastadas, como montanhas antigas (os Apalaches). Alto dá cumeeiras de lâmina, como as jovens (os Alpes).",
+      "**Torção**: o quanto as cordilheiras são curvadas e dobradas. Em zero, elas correm em varreduras amplas e bastante regulares. Valores maiores dão correntes sinuosas e emaranhadas."
+    ] },
+    { "t": "h", "text": "Platôs" },
+    { "t": "p", "text": "Uma tampa dura de rocha sobre camadas mais macias: a rocha mole ao redor é erodida, e a tampa fica de pé como uma mesa de topo plano com lados íngremes (Monument Valley, o Sudoeste americano). Um construtor." },
+    { "t": "list", "items": [
+      "**Tamanho do platô**: o tamanho dos platôs e a distância entre eles.",
+      "**Altura do penhasco**: quão altos os platôs ficam acima da planície.",
+      "**Área do platô**: a parte do mapa que é topo de platô. É uma porcentagem real, então 35 por cento realmente cobre cerca de um terço. Baixo são alguns morros isolados. Alto é um planalto com alguns vales cortados nele.",
+      "**Largura do penhasco**: quão íngremes são os lados. Baixo dá um penhasco vertical. Alto dá uma saia inclinada.",
+      "**Rugosidade do topo**: irregularidade em cima dos platôs. Zero é plano como mesa de bilhar."
+    ] },
+    { "t": "h", "text": "Cânions" },
+    { "t": "p", "text": "Um rio corta um planalto por milhões de anos e deixa uma garganta (o Grand Canyon). Aqui os canais são desenhados como linhas sinuosas que **sempre se conectam**, então podem serpentear e fazer laços, mas nunca param num beco sem saída. Um segundo conjunto, mais estreito, de cânions laterais se junta a eles como afluentes, e as paredes descem em degraus. Um escavador. Ele só corta, então dê a ele terreno alto para cortar." },
+    { "t": "list", "items": [
+      "**Tamanho da rede**: o tamanho de toda a rede. Pequeno faz um labirinto de ravinas apertadas. Grande faz alguns cânions enormes.",
+      "**Profundidade**: quão fundo ficam os leitos dos cânions, em metros.",
+      "**Largura do canal**: a parte do mapa ocupada pelo cânion. Mantenha baixo para fendas finas. Perto de 60 por cento, a maior parte do mapa é cânion.",
+      "**Estratos das paredes**: o número de patamares nas paredes do cânion. Um é uma encosta suave. Muitos dão os clássicos degraus listrados."
+    ] },
+    { "t": "tip", "text": "Para cortar um cânion num planalto, coloque uma camada de Platôs ou Colinas suaves **abaixo** da camada do cânion. O cânion escava a partir do que estiver abaixo dele." },
+    { "t": "h", "text": "Carste" },
+    { "t": "p", "text": "A água da chuva dissolve lentamente o calcário. A rocha fica como torres gordas, de encostas íngremes, que se erguem de uma planície plana, muitas vezes em aglomerados, com dolinas redondas onde o chão desabou entre elas (Guilin na China, a Baía de Ha Long). Parece de outro mundo, então é favorito da fantasia. Um construtor, com alguns buracos." },
+    { "t": "list", "items": [
+      "**Espaçamento das torres**: aproximadamente a distância entre as torres. O tamanho de cada torre decorre disso.",
+      "**Altura das torres**: quão altas ficam acima da planície.",
+      "**Densidade das torres**: quantos dos pontos possíveis recebem uma torre. Baixo deixa alguns pilares solitários. Alto os aglomera numa floresta de rocha.",
+      "**Profundidade das dolinas**: quão fundos são os poços de colapso entre as torres. Zero não tem nenhum."
+    ] },
+    { "t": "h", "text": "Badlands" },
+    { "t": "p", "text": "Rocha macia em camadas, sem plantas para segurá-la, cortada pela chuva em ravinas e cristas íngremes. As camadas de rocha aparecem como faixas, e a chuva escorre pelas paredes em sulcos finos (Dakota Badlands, Zabriskie Point). Isto desenha tudo isso: relevo recortado em faixas duras, com sulcos riscando os lados. Um oscilante com ar de degraus." },
+    { "t": "list", "items": [
+      "**Tamanho das formas**: o tamanho das cristas e gargantas.",
+      "**Relevo**: a altura do conjunto.",
+      "**Altura dos estratos**: a espessura de cada camada de rocha, em metros. Define o tamanho dos degraus.",
+      "**Canelura**: os sulcos verticais que a chuva deixa nas paredes. Zero é liso. Mais alto é listrado e nervurado."
+    ] },
+    { "t": "h", "text": "Vales glaciais" },
+    { "t": "p", "text": "Uma geleira é uma lixadeira lenta e pesada. Ela pega o vale em V de um rio e o mói até virar um **U**: fundo plano, paredes íngremes e ombros altos onde os vales laterais terminam no ar (Yosemite, os fiordes noruegueses). Isto começa com planaltos e arrasta por eles uma rede conectada de depressões. Os fundos das depressões não são nivelados, então as bacias podem se encher de água como lagos alongados. Um escavador que trabalha em planaltos." },
+    { "t": "list", "items": [
+      "**Tamanho do vale**: o tamanho de todo o sistema de vales.",
+      "**Profundidade do vale**: quão fundas são as depressões cortadas abaixo dos planaltos.",
+      "**Largura do vale**: a largura de cada vale como parte do sistema.",
+      "**Planicidade do piso**: quanto do vale é piso plano, em vez da curva de um U. Alto dá um fundo largo e plano com paredes íngremes.",
+      "**Relevo macro**: quão altos e acidentados são os planaltos entre os vales.",
+      "**Bacias do piso**: eleva e rebaixa o fundo do vale em degraus de rocha e depressões profundas, para que ele segure lagos alongados quando a água estiver alta o bastante."
+    ] },
+    { "t": "h", "text": "Campo vulcânico" },
+    { "t": "p", "text": "Não um vulcão, mas um rebanho inteiro deles: dezenas de pequenos cones espalhados por uma região, cada um com uma cratera em forma de tigela no topo, onde cones sobrepostos se fundem num escudo ondulado único (a Chaîne des Puys, na França, é um bom retrato). Um construtor." },
+    { "t": "list", "items": [
+      "**Espaçamento dos cones**: a distância entre os possíveis locais de cones.",
+      "**Altura dos cones**: quão altos eles são.",
+      "**Densidade dos cones**: quantos locais crescem um cone. Baixo dá alguns vulcões espalhados. Alto dá um campo lotado.",
+      "**Raio do cone**: a largura da base de cada cone, como parte do espaçamento. Acima de cerca de 100 por cento eles se tocam e se fundem numa massa grande e irregular.",
+      "**Raio da caldeira**: o tamanho da cratera, como parte do cone.",
+      "**Profundidade da caldeira**: quão fundo a cratera é escavada. Em 100 por cento ela chega à base do cone. Mais alto escava abaixo da planície, para um poço de verdade."
+    ] },
+    { "t": "h", "text": "Terraços" },
+    { "t": "p", "text": "Encostas em degraus, como os terraços de arroz cortados por agricultores, ou os bancos deixados por um rio que muda de ideia o tempo todo. O chão é quantizado em patamares planos com pequenos espelhos entre eles. É tão útil para paisagens estilizadas e amigáveis a jogos quanto para a agricultura. Um oscilante." },
+    { "t": "list", "items": [
+      "**Tamanho das formas**: o tamanho das colinas sobre as quais os terraços se assentam.",
+      "**Relevo**: a altura total da encosta.",
+      "**Altura do degrau**: a altura de cada terraço, em metros. O relevo dividido por isso é o número de degraus.",
+      "**Suavidade do espelho**: quão afiadas são as bordas dos degraus. Baixo é um espelho vertical duro. Alto é uma rampa suave, então os terraços se dissolvem de volta numa encosta."
+    ] },
+    { "t": "h", "text": "Estratovulcão" },
+    { "t": "p", "text": "O vulcão clássico: um cone alto com encostas íngremes perto do topo que se suavizam numa longa saia gentil na base (Monte Fuji, Rainier). Ao contrário de todos os outros tipos, este é um **marco**, não uma textura: uma camada faz **uma montanha**, posta exatamente onde você disser. Ravinas descem pelos flancos como raios, uma cratera fica no topo e pequenos cones de cinza se agrupam ao redor da base. Um construtor. Várias camadas fazem uma cordilheira." },
+    { "t": "list", "items": [
+      "**Raio da base**: a largura da montanha na base. A inclinação do cone decorre disso e da altura.",
+      "**Altura do pico**: quão alta ela fica, em metros.",
+      "**Centro X** e **Centro Z**: onde ela fica, como porcentagem da largura do mundo. 50 e 50 a colocam no meio.",
+      "**Raio da cratera**: o tamanho da cratera, como parte do raio da base.",
+      "**Profundidade da cratera**: quão fundo é o recipiente.",
+      "**Ravinas**: quão fundas são as gargantas nos flancos. Zero dá um cone liso. Alto dá um cone muito erodido.",
+      "**Cones de cinza**: quantos pequenos cones satélites cercam o vulcão. Zero é um pico isolado."
+    ] },
+    { "t": "h", "text": "Nivelando até virar uma camada real" },
+    { "t": "p", "text": "Enquanto uma camada de ruído está ao vivo, seus ajustes podem mudar. Quando estiver satisfeito e quiser desenhar por cima dela, pressione **Nivelar para o bake** nas configurações de ruído para que a forma fique fixa. Nivelar é como o ruído vira terreno comum e editável. Depois de nivelado, os controles deslizantes somem, mas Desfazer os traz de volta." },
+    { "t": "banter", "text": "Toda semente é o planeta natal de alguém. Sorteie com responsabilidade." }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "id": "paint",
+  "group": "surface",
+  "order": 20,
+  "title": "Vẽ",
+  "blurb": "Chọn một lớp kết cấu, chọn một cọ, rồi vẽ lên mặt đất. Giữ Shift để gỡ lớp sơn đi.",
+  "blocks": [
+    { "t": "p", "text": "Vẽ thay đổi **độ phủ của lớp đang chọn**, tức là bản đồ cho biết vật liệu của lớp đó hiển thị ở đâu. Hãy chọn một lớp kết cấu trong bảng bên phải trước, nếu không bạn có thể đang tỉ mỉ vẽ tuyết lên nhầm lớp. Vật liệu nào được vẽ là do lớp quyết định. Xem chương Kết cấu và vật liệu." },
+    { "t": "h", "text": "Các cọ" },
+    { "t": "table", "head": ["Công cụ", "Làm gì"], "rows": [
+      ["{{Brush}}**Cọ**", "Vẽ độ phủ dưới con trỏ."],
+      ["{{Bucket}}**Xô tô**", "Tô lớp đang chọn, trong vùng chọn nếu bạn có vùng chọn."],
+      ["{{Eraser}}**Tẩy**", "Xóa độ phủ."],
+      ["{{Blur}}**Làm mờ**", "Làm mềm cạnh giữa mặt đất đã vẽ và mặt đất chưa vẽ."]
+    ] },
+    { "t": "p", "text": "Cọ, Tẩy và Làm mờ dùng chung các tùy chọn." },
+    { "t": "list", "items": [
+      "**Kích thước** là bán kính cọ, tính bằng mét.",
+      "**Cường độ** là mỗi nét vẽ phủ bao nhiêu.",
+      "**Dòng chảy** là mỗi chấm thêm bao nhiêu khi bạn kéo. Dòng chảy thấp tích dần lên, như bình xịt sơn; dòng chảy cao phủ ngay lập tức. (Làm mờ không có Dòng chảy.)",
+      "**Đầu cọ** chọn hình dạng của chấm. Xem bên dưới."
+    ] },
+    { "t": "h", "text": "Đầu cọ" },
+    { "t": "p", "text": "Vẽ có bộ đầu cọ riêng, tách biệt với các đầu cọ tạo hình. Một dự án mới chỉ có một đầu, **Tròn**, với hai thanh trượt: **Độ cứng** đặt độ mềm của cạnh, và **Độ vuông** đẩy hình tròn về phía hình vuông." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Đầu mềm mờ dần chậm đến không. Đầu cứng giữ mạnh đến tận mép.", "labels": {"alt": "Độ suy giảm của cọ với đầu mềm, trung bình và cứng", "soft": "Mềm", "medium": "Trung bình", "hard": "Cứng"} },
+    { "t": "h", "text": "Đầu cọ của riêng bạn" },
+    { "t": "p", "text": "Nhấn nút nhập ({{Import}}) bên cạnh đầu cọ để thêm hình của riêng bạn: lá, sạn, vết xước, một con rồng. Phần sáng vẽ đậm nhất và phần đen không vẽ gì. Hình màu được đọc theo độ sáng, và phần trong suốt không vẽ gì. Xem chương Tạo hình địa hình để biết thêm." },
+    { "t": "p", "text": "Đầu dạng ảnh có thể được **Xoay** một góc cố định, và **Nhiễu góc xoay** xoay mỗi chấm một góc ngẫu nhiên để nét vẽ không trông như được đóng dấu." },
+    { "t": "p", "text": "Các đầu cọ bạn nhập sẽ được lưu cùng dự án ở lần Lưu tiếp theo, nên các nét vẽ dùng chúng sẽ trông y như cũ sau khi tải lại. Để bỏ một đầu cọ, chọn nó và nhấn {{Trash}}. Các nét đã dùng nó sẽ quay về Tròn." },
+    { "t": "h", "text": "Shift làm điều ngược lại" },
+    { "t": "p", "text": "Giữ [[Shift]] khi vẽ và cọ sẽ xóa thay vì vẽ. Xô tô cũng vậy: nhấn [[Shift]] rồi nhấn sẽ làm trống thay vì tô." },
+    { "t": "h", "text": "Xô tô chi tiết" },
+    { "t": "p", "text": "Nhấn để tô lớp đang chọn, trong vùng chọn nếu có. Xô tô có ba kiểu tô, và các tùy chọn sẽ thay đổi theo kiểu bạn chọn." },
+    { "t": "table", "head": ["Kiểu tô", "Làm gì"], "rows": [
+      ["**Đặc**", "Cùng một lượng ở khắp nơi, do **Cường độ** đặt."],
+      ["**Chuyển màu**", "Mờ dần dọc theo một đường bạn kéo từ đầu đến cuối. **Hình dạng** là Tuyến tính hoặc Hướng tâm, còn **Bắt đầu** và **Kết thúc** là lượng ở mỗi đầu."],
+      ["**Mẫu**", "Tô bằng một mẫu. **Nhiễu** tạo các vết loang, với **Tỷ lệ** (tính bằng mét), **Phủ** (mức độ được tô), **Độ mềm**, và một **Hạt giống** cho một cách sắp xếp khác. **Ảnh** thì lát một ảnh của riêng bạn thay vào đó."]
+    ] },
+    { "t": "p", "text": "**Vùng** quyết định nơi tô đến:" },
+    { "t": "list", "items": [
+      "**Tất cả**: toàn bộ vùng chọn, hoặc toàn bộ thế giới nếu không chọn gì.",
+      "**Liên thông**: chỉ vùng nối liền quanh điểm bạn nhấn mà nằm trong **Dung sai** của nó.",
+      "**Tương tự**: mọi nơi trong Dung sai của điểm nhấn, liên thông hay không.",
+      "**Lấy mẫu** (cho Liên thông và Tương tự): so sánh độ phủ riêng của **Lớp** này, hoặc **Tất cả**, tức là những gì bạn thực sự thấy, hỗn hợp của mọi lớp kết cấu đang hiển thị."
+    ] },
+    { "t": "tip", "text": "Để chỉ vẽ trên dốc, hoặc chỉ ở trên một độ cao nhất định, đừng vẽ tay. Hãy đặt cho lớp một mặt nạ làm việc đó thay bạn." },
+    { "t": "h", "text": "Giữ trong đường kẻ" },
+    { "t": "p", "text": "Hãy chọn một vùng bằng Khung chọn hoặc Lasso trước, và nét vẽ sẽ nằm gọn trong đó. [[Shift]] thêm vào vùng chọn, [[Ctrl]] bớt đi, và [[Esc]] xóa vùng chọn. **Làm mờ viền** làm mềm mép vùng chọn, tính bằng mét, để lớp sơn mờ dần đi thay vì dừng ở một đường thẳng cứng." },
+    { "t": "banter", "text": "Bob Ross sẽ bảo bạn rằng không có lỗi nào cả, chỉ có những lần hoàn tác nho nhỏ thật vui." }
+  ]
+}

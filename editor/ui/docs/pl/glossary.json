@@ -1,0 +1,142 @@
+{
+  "id": "glossary",
+  "group": "reference",
+  "order": 40,
+  "title": "Słowniczek",
+  "blurb": "Słowa, które tu znaczą coś konkretnego.",
+  "blocks": [
+    {
+      "t": "table",
+      "head": [
+        "Termin",
+        "Znaczenie"
+      ],
+      "rows": [
+        [
+          "**Warstwa**",
+          "Jedna jednostka edycji: rzeźba, tekstura, zestaw obiektów albo droga. Warstwy układają się jedna na drugiej, od dołu do góry."
+        ],
+        [
+          "**Fragment**",
+          "Rodzina warstw tego samego rodzaju (Teren, Tekstura, Obiekty, Dźwięk, Woda, Ścieżki, Oświetlenie, Siatka nawigacyjna, Otoczenie). Każdy ma jeden folder główny."
+        ],
+        [
+          "**Tryb**",
+          "Co pokazuje lewy pasek. Zwykle podąża za wybraną warstwą."
+        ],
+        [
+          "**Przestrzeń robocza**",
+          "Teren (3D) albo Świat (płaska mapa)."
+        ],
+        [
+          "**Tryb mieszania**",
+          "Jak warstwa terenu łączy się z tymi poniżej: Dodaj, Zastąp, Tylko podnieś, Tylko obniż."
+        ],
+        [
+          "**Maska**",
+          "Obraz mówiący, gdzie coś obowiązuje. Jest czerwona tam, gdzie przepuszcza, i ciemna tam, gdzie ukrywa."
+        ],
+        [
+          "**Folder / grupa**",
+          "Warstwa, która zawiera inne. Może je złożyć w jedną (Izoluj) albo przepuścić dalej."
+        ],
+        [
+          "**Rozmycie krawędzi**",
+          "Miękka krawędź zaznaczenia albo maski."
+        ],
+        [
+          "**Oś**",
+          "Punkt, wokół którego obraca się albo skaluje. Shift+kliknij podłoże, aby ją umieścić."
+        ],
+        [
+          "**Przyciąganie**",
+          "Zaokrąglanie ruchu do siatki albo kąta. Domyślnie wyłączone."
+        ],
+        [
+          "**Materiał**",
+          "Zestaw map tekstur (Albedo, Normalne, ORM, Emisja), które malujesz na gruncie."
+        ],
+        [
+          "**ORM**",
+          "Jedna tekstura przechowująca w swoich kanałach Okluzję, Chropowatość i Metaliczność."
+        ],
+        [
+          "**Rozrzut**",
+          "Rozsypanie wielu obiektów z losową skalą i obrotem."
+        ],
+        [
+          "**Kafel**",
+          "Kwadratowy kawałek świata zapisany na dysku, wczytywany w miarę potrzeby."
+        ],
+        [
+          "**LOD**",
+          "Poziom szczegółowości. Odległy grunt i obiekty używają grubszych wersji."
+        ],
+        [
+          "**Dziennik operacji**",
+          "Uporządkowana lista każdej twojej edycji. To jest twój projekt."
+        ],
+        [
+          "**Zapiekanie**",
+          "Wstępne obliczanie czegoś kosztownego: oświetlenia, wody, erozji, siatki nawigacyjnej, dźwięku."
+        ],
+        [
+          "**Kompilacja**",
+          "Zapiekanie wszystkiego i pakowanie do gotowego folderu dist."
+        ],
+        [
+          "**dist**",
+          "Folder, który tworzy Kompilacja: samodzielny build, który możesz umieścić gdziekolwiek."
+        ],
+        [
+          "**Globalne oświetlenie (GI)**",
+          "Światło odbijające się od powierzchni do powierzchni, więc nasłoneczniona ściana oświetla miękko grunt obok niej. Źródło GI („Źródło GI” w pasku) to powierzchnia, która świeci."
+        ],
+        [
+          "**Maska światła**",
+          "Obraz, przez który świeci reflektor, dzięki czemu wiązka ma kształt okna, baldachimu liści albo szablonu. Tylko dla świateł punktowych."
+        ],
+        [
+          "**Kandela (cd)**",
+          "Jak jasne jest światło punktowe albo reflektor. Świeca to około 1 cd, a zwykła żarówka około 100 cd."
+        ],
+        [
+          "**Nit (nt)**",
+          "Jak jasna jest świecąca powierzchnia. Używają go światła powierzchniowe i źródła GI."
+        ],
+        [
+          "**Półcień**",
+          "Miękka krawędź stożka reflektora. 0% to twarda krawędź."
+        ],
+        [
+          "**Emiter**",
+          "Coś, co wydaje dźwięk z miejsca w świecie."
+        ],
+        [
+          "**Podkład**",
+          "Warstwa otoczenia: dźwięk albo lista odtwarzania muzyki słyszana na malowanym obszarze."
+        ],
+        [
+          "**Siatka nawigacyjna**",
+          "Mapa miejsc, po których mogą chodzić postacie."
+        ],
+        [
+          "**Nasłonecznienie**",
+          "Ile słońca dostaje dany kawałek gruntu. Używane przez maski."
+        ],
+        [
+          "**Poziom morza**",
+          "Wysokość powierzchni oceanu."
+        ],
+        [
+          "**Mayor**",
+          "Gęś. Piastuje urząd. To nie termin techniczny, ale i tak go usłyszysz (zobacz Pierwsze kroki)."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Nie bój się żargonu. To tylko zwykłe słowa w bardzo poważnych kapeluszach."
+    }
+  ]
+}

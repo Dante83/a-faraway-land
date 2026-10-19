@@ -1,0 +1,49 @@
+{
+  "id": "buoyancy",
+  "group": "world",
+  "order": 15,
+  "title": "Daya apung",
+  "blurb": "Buat sebuah objek mengapung: sebuah kotak untuk didorong air, sebuah kepadatan, dan lambung yang menjaga laut tetap di luar.",
+  "blocks": [
+    {"t": "p", "text": "Objek yang memiliki daya apung akan terombang-ambing di atas air dunia yang sedang berjalan, mengikuti gelombang, dan miring ketika ada hembusan angin. Untuk membuatnya, buka jendela **Atur impor** milik objek, pergi ke **Opsi impor** dan centang **Memiliki daya apung**. Tab **Daya apung** akan muncul. Pertama kali kamu mencentangnya, kotak akan diukur dari modelnya; menghapus centang menyimpan kotaknya, jadi mencentang lagi tidak menghilangkan pekerjaanmu."},
+    {"t": "warn", "text": "Viewport editor tidak memiliki air hidup untuk objek mengapung, jadi tidak ada yang terombang-ambing saat kamu menyunting. Nilailah di pratinjau tab Daya apung dan di dunia yang sudah dikompilasi."},
+    {"t": "h", "text": "Tab, tur singkat"},
+    {"t": "fig", "id": "buoyancy-tab-map", "caption": "Tab Daya apung. Pratinjau besar menampilkan objekmu di dalam kotaknya, dengan garis air tergambar di atasnya.", "labels": {"alt": "Tab Daya apung: sebuah perahu di dalam kotak putus-putus di atas garis air, dengan bagian Collider kotak, Kepadatan, Masker air dan Pratinjau di sebelah kanan", "preview": "objekmu, di dalam kotaknya", "waterline": "garis air · 0,30 m di bawah", "box": "Collider kotak", "density": "Kepadatan", "floats": "Mengapung ~49 % di bawah air", "mask": "Masker air", "wind": "Pratinjau"}},
+    {"t": "h", "text": "Kotaknya"},
+    {"t": "p", "text": "Air tidak mendorong bentuk halus modelmu. Ia mendorong sebuah **kotak**, dan kotak itulah yang mengapung. Jadi kotak adalah hal paling penting di tab ini. Penggeser **Lebar**, **Tinggi** dan **Kedalaman** mengukurnya dalam meter, dan begitu pula dengan menyeret di pratinjau: seret pegangan ▢ di sudut atau ● di sisi untuk meregangkannya, dan seret ruang kosong untuk memutar pandangan."},
+    {"t": "fig", "id": "buoyancy-box", "caption": "Kotak duduk di dalam air sampai beratnya tertopang. Seberapa dalam ia tenggelam adalah tinggi dikali kepadatan, dibagi kepadatan laut.", "labels": {"alt": "Sebuah perahu di dalam kotak putus-putus mengapung di atas garis air, dengan garis kepadatan yang menunjukkan bahan dari gabus sampai baja dibandingkan kepadatan air laut", "sea": "laut", "box": "collider kotak", "height": "tinggi 1,0 m", "draft": "sarat 0,29 m", "rule": "sarat = tinggi × kepadatan ÷ 1,025", "seaD": "laut 1,025", "cork": "Gabus", "hull": "Cangkang", "pine": "Pinus", "oak": "Ek", "ice": "Es", "sinks": "lebih berat tenggelam →", "floats": "lebih ringan mengapung lebih tinggi"}},
+    {"t": "tip", "text": "Pas-kan kotak ke bagian objek yang benar-benar mengapung: lambungnya, bukan tiangnya atau benderanya. Kotak yang tinggi dengan kepadatan yang sama akan tenggelam lebih dalam, karena ia adalah benda yang lebih besar untuk ditopang."},
+    {"t": "h", "text": "Kepadatan"},
+    {"t": "p", "text": "Kepadatan adalah seberapa berat kotak untuk ukurannya, dalam kilogram per liter. Air laut adalah **1,025**. Apa pun yang lebih ringan akan mengapung, dan **seberapa banyak yang berada di bawah air** hanyalah kepadatannya dibagi kepadatan laut: kotak Pinus (0,50) mengapung sekitar setengahnya di bawah air. Apa pun yang lebih berat akan tenggelam, dan tab akan mengatakannya dengan warna merah: **Tenggelam, lebih berat daripada air**."},
+    { "t": "table", "head": ["Preset", "Kepadatan", "Mirip"], "rows": [
+      ["**Gabus**", "0,24", "pelampung; mengapung tinggi dan sering bergoyang"],
+      ["**Cangkang**", "0,30", "perahu: sebuah lambung sebagian besar berisi udara"],
+      ["**Pinus**", "0,50", "rakit, peti, sekoci; ini adalah bawaannya"],
+      ["**Ek**", "0,75", "kayu berat; duduk rendah"],
+      ["**Es**", "0,92", "gunung es, dengan sebagian besar tersembunyi"],
+      ["**Baja**", "7,8", "gumpalan yang tenggelam; ada di sini untuk menunjukkan seperti apa Tenggelam itu"]
+    ] },
+    {"t": "p", "text": "Klik sebuah preset, atau gunakan penggeser **Kepadatan** (0,05 sampai 1,5) untuk nilai di antaranya. Baris di bagian bawah pratinjau menampilkan **garis air · kedalaman N m**, yaitu seberapa jauh kotak masuk ke dalam air."},
+    {"t": "h", "text": "Masker air: tidak ada laut di dalam perahu"},
+    {"t": "p", "text": "Lambung terbuka di bagian atas, jadi tanpa bantuan laut akan mengalir langsung melewatinya dan setiap perahu tenggelam sampai garis air. **Masker air** menyembunyikan laut di dalam lambung. Masker ikut terombang-ambing dan miring bersama perahu."},
+    {"t": "fig", "id": "water-mask", "caption": "Tanpa masker, laut terlihat menembus lambung. Dengan masker, air di dalam garis luar disembunyikan, dari bawah ke atas.", "labels": {"alt": "Sebuah lambung dengan laut mengisi bagian dalamnya di sebelah kiri, dan lambung yang sama dengan laut disembunyikan di dalamnya oleh masker merah muda di sebelah kanan", "without": "Tanpa masker", "with": "Dengan masker", "mask": "jalur merah muda adalah maskernya", "flooded": "perahu yang tenggelam"}},
+    { "t": "list", "items": [
+      "**Tidak ada** adalah bawaannya. Peti tertutup tidak punya apa pun di dalam untuk dilihat, dan masker sedikit membebani.",
+      "**Otomatis** memotong lambung di tempat air bertemu dengannya, dan menyembunyikan laut di dalam garis luar itu. **Margin** (0 sampai 1 m) menjaga masker sedikit di dalam lambung agar tidak pernah menyembunyikan air terbuka di samping perahu.",
+      "**Mesh** memakai bagian dari modelmu yang kamu buat khusus untuknya: misalnya kotak yang mengisi kabin atau geladak sumur. Beri nama di alat pemodelanmu, impor lagi, lalu pilih dari daftar. Bagian itu tidak pernah digambar. Air di dalam garis luarnya disembunyikan, dari titik terendahnya ke atas."
+    ] },
+    {"t": "p", "text": "Bentuk merah muda di pratinjau adalah masker (disembunyikan lagi di Pemandangan laut). Ia berada di dasar perahu dengan sengaja: laut disembunyikan di atasnya, sehingga lembah gelombang juga tetap tersembunyi."},
+    {"t": "tip", "text": "Masker agak kabur di tepinya, sekitar setengah meter. Jika sepotong kecil laut terlihat di sepanjang bagian dalam lambung, turunkan **Margin**. Jika air terbuka tepat di samping perahu menghilang, naikkan."},
+    {"t": "h", "text": "Pemandangan laut: memeriksa masker"},
+    {"t": "p", "text": "Pratinjau biasanya menampilkan semuanya sebagai hantu tembus pandang, yang bagus untuk mengukur kotak dan tidak berguna untuk menilai masker. Tekan **Pemandangan laut** (di bagian Pratinjau) dan gambarnya berubah menjadi apa yang akan ditampilkan dunia: lambung menjadi padat, laut menjadi permukaan padat berkisi, dan kotak, pegangannya serta jalur merah muda minggir. Seret untuk mengorbit, dan lihat ke dalam perahu."},
+    { "t": "list", "items": [
+      "**Masker aktif:** laut di sekeliling bagian luar, dan lantai lambung yang kering di dalam.",
+      "**Masker Tidak ada:** laut mengisi lambung, sampai tepat ke garis air.",
+      "Sebuah cincin tipis laut di antara masker dan dinding lambung adalah **Margin** yang sedang bekerja. Jika terlihat terlalu lebar, turunkan Margin; jika laut menyembul di atas kulit lambung, naikkan."
+    ] },
+    {"t": "p", "text": "Tekan **Kembali ke kotak** untuk menyunting lagi. Pegangan dimatikan di Pemandangan laut agar kamu tidak tak sengaja menyeretnya. **Pratinjau dengan angin** juga berfungsi di Pemandangan laut, jadi kamu bisa melihat masker ikut bergerak di atas gelombang."},
+    {"t": "h", "text": "Pratinjau dengan angin"},
+    {"t": "p", "text": "Tekan **Pratinjau dengan angin** dan kotak akan mengapung di atas laut tiruan kecil di panel pratinjau, dengan penggeser **Angin** (0 sampai 20 m/s) mengatur seberapa kasar lautnya. Ini hanya pratinjau untuk menilai goyangannya, dan tidak mengatur angin dunia milikmu. Laut di dunia yang sudah jadi adalah yang sebenarnya ditunggangi objek yang ditempatkan."},
+    {"t": "banter", "text": "Perahu yang tenggelam bukan perahu yang gagal. Itu kapal selam yang sangat lambat."}
+  ]
+}

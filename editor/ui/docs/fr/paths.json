@@ -1,0 +1,57 @@
+{
+  "id": "paths",
+  "group": "surface",
+  "order": 30,
+  "title": "Routes et sentiers",
+  "blurb": "Cliquez quelques points et obtenez une route. Le sol est aplani, la surface est peinte, et le maillage est posé.",
+  "blocks": [
+    { "t": "h", "text": "Tracer une route" },
+    { "t": "p", "text": "Passez au mode **Tracés** et choisissez {{Road}}**Route / Sentier**." },
+    { "t": "steps", "items": [
+      "Cliquez pour poser des points de passage le long du chemin voulu.",
+      "Double-cliquez ou appuyez sur [[Entrée]] pour terminer. [[Échap]] annule.",
+      "Glissez un point pour remodeler la route.",
+      "[[Maj]]-cliquez sur un point pour supprimer toute la route."
+    ] },
+    { "t": "p", "text": "Refermez une route sur elle-même pour une boucle, ou terminez-la sur une autre route pour une jonction." },
+    { "t": "h", "text": "Ce qu'une route fait au terrain" },
+    { "t": "fig", "id": "road-carve", "caption": "Une route sur une pente creuse le côté amont et remblaie le côté aval.",
+      "labels": { "alt": "Coupe transversale d'une route creusée dans une pente", "road": "surface de la route", "cut": "déblai", "fill": "remblai", "orig": "sol d'origine" } },
+    { "t": "h", "text": "Options" },
+    { "t": "table", "head": ["Option", "Ce qu'elle fait"], "rows": [
+      ["**Largeur**", "La largeur de la route."],
+      ["**Surface**", "**Texture** peint le sol, **Maillage** pose une route en 3D, **Les deux** fait les deux."],
+      ["**Matériau du tracé** et **Rotation tex.**", "Quelle texture peindre, et dans quel sens court son grain."],
+      ["**Kit**", "L'ensemble de pièces de maillage utilisé pour la route. Un kit se construit directement dans les options de l'outil, à partir de modèles que vous avez déjà importés, donc il n'y a aucun fichier séparé à apporter. Voir Objets, dans le chapitre Surface, pour importer des modèles."],
+      ["**Pente max**", "La pente la plus raide que la route peut avoir avant d'être aplanie."],
+      ["**Couper ▸ Remplir**", "Penche la route vers le fait de creuser la colline ou de construire dessus."],
+      ["**Hauteur de surface**", "Soulève un peu la surface de la route au-dessus du sol aplani."],
+      ["**Épaule**", "Jusqu'où le sol se fond depuis le bord de la route."],
+      ["**Fondu de fin**", "Adoucit les extrémités de la route pour les fondre dans le paysage."],
+      ["**Enfoncement**", "Enfonce la route dans le sol."],
+      ["**Escaliers**", "Auto transforme les tronçons trop raides en marches. **Hauteur de marche** règle la hauteur de chaque marche."],
+      ["**Ponts**", "Auto pose des tabliers là où le sol plonge, si le kit a des pièces Pont. **Tablier max** limite la longueur du tablier. Désactivé par défaut."],
+      ["**Mélange**", "Comment la route se combine avec le terrain dessous."]
+    ] },
+    { "t": "h", "text": "Escaliers" },
+    { "t": "p", "text": "{{Stairs}}**Escaliers** trace une route de la même façon, mais l'ensemble devient une seule volée de marches. Elle part et arrive sur le sol là où vous avez cliqué, et elle est taillée dans la pente entre les deux. **Hauteur de marche** règle la hauteur de chaque marche. Une Route / Sentier avec Escaliers sur Auto ne fait des marches que là où le sol devient trop raide. Cet outil fait des marches sur tout le tracé." },
+    { "t": "p", "text": "Dans le kit, les pièces **Escaliers** sont posées une par marche et étirées pour s'y adapter. Un kit sans pièces Escaliers pose ses pièces Route sur les marches à la place." },
+    { "t": "h", "text": "Ponts" },
+    { "t": "p", "text": "{{Bridge}}**Pont** : cliquez une rive, puis l'autre. Ajoutez des points entre elles si vous voulez qu'il s'incurve. Le tablier va en ligne droite d'une rive à l'autre et laisse le sol dessous intact, si bien que la rivière ou le ravin reste une rivière ou un ravin." },
+    { "t": "list", "items": [
+      "Les pièces **Pont** s'étirent pour s'adapter au tablier. Réglez le rôle d'une pièce sur **début** ou **fin** pour une culée à chaque rive.",
+      "Réglez le rôle d'une pièce sur **pile** et elle se dresse sous le tablier à chaque **Espacement des piles**, allant du tablier jusqu'au sol. Aucune pile n'est placée là où le tablier est à peine décollé du sol.",
+      "Un kit sans pièces Pont pose ses pièces Route sur le tablier à la place. Un pont a besoin d'un kit : sans kit, il n'y a rien sur quoi marcher."
+    ] },
+    { "t": "h", "text": "Construire les pièces d'un kit" },
+    { "t": "p", "text": "Un kit a trois jeux de pièces : **Route**, **Escaliers** et **Pont**. Choisissez un kit sous **Kit de maillage**, ou appuyez sur **＋** pour en créer un nouveau et vide, puis choisissez le jeu que vous modifiez avec le sélecteur **Éléments**. Les outils Escaliers et Pont s'ouvrent directement sur leur propre jeu." },
+    { "t": "steps", "items": [
+      "Cliquez un modèle dans la bande d'objets pour l'ajouter au jeu courant.",
+      "Cliquez une pièce pour faire défiler son rôle : **répéter**, **début**, **fin**, et pour les pièces Pont, **pile**.",
+      "[[Maj]]-cliquez une pièce pour la retirer du kit."
+    ] },
+    { "t": "tip", "text": "Vous avez changé d'avis ? Sélectionnez la route et changez son **Type** entre Route, Escaliers et Pont dans le panneau de la route. Les escaliers affichent **Hauteur de marche** et les ponts affichent **Espacement des piles**. Pente max, Couper ▸ Remplir et les escaliers et ponts Auto ne concernent que les routes. Une boucle est toujours une Route, donc Type est masqué pour les boucles." },
+    { "t": "tip", "text": "Si une route semble flotter ou s'enfoncer après que vous avez modifié le terrain à côté, l'éditeur vous avertira lors de la Compilation que le tracé est périmé. Enregistrez, puis compilez à nouveau pour corriger." },
+    { "t": "banter", "text": "Tous les chemins mènent à Rome. Les vôtres mènent là où vous cliquez, et Rome peut attendre." }
+  ]
+}

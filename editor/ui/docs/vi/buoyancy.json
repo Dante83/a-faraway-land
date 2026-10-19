@@ -1,0 +1,49 @@
+{
+  "id": "buoyancy",
+  "group": "world",
+  "order": 15,
+  "title": "Lực nổi",
+  "blurb": "Làm cho một vật thể nổi: một hộp để nước đẩy vào, một mật độ, và một vỏ giữ biển ở ngoài.",
+  "blocks": [
+    {"t": "p", "text": "Một vật thể có lực nổi sẽ bập bềnh trên mặt nước của thế giới đang chạy, lướt theo sóng, và nghiêng khi có gió giật. Để tạo một vật như vậy, mở cửa sổ **Cấu hình nhập** của vật thể, vào **Tùy chọn nhập** và đánh dấu **Có lực nổi**. Một thẻ **Lực nổi** xuất hiện. Lần đầu bạn đánh dấu, hộp được định kích thước theo mô hình; bỏ đánh dấu sẽ giữ lại hộp, nên đánh dấu lại không làm mất công sức của bạn."},
+    {"t": "warn", "text": "Khung nhìn trình chỉnh sửa không có nước thật để vật thể nổi lên, nên sẽ không có gì bập bềnh khi bạn đang chỉnh sửa. Hãy đánh giá trong phần xem trước của thẻ Lực nổi và trong thế giới đã biên dịch."},
+    {"t": "h", "text": "Thẻ, và một vòng tham quan"},
+    {"t": "fig", "id": "buoyancy-tab-map", "caption": "Thẻ Lực nổi. Bản xem trước lớn hiển thị vật thể của bạn trong hộp, với mực nước vẽ trên đó.", "labels": {"alt": "Thẻ Lực nổi: một chiếc thuyền trong hộp nét đứt trên mực nước, với các phần Va chạm hộp, Mật độ, Mặt nạ nước và Xem trước ở bên phải", "preview": "vật thể của bạn, trong hộp", "waterline": "mực nước · sâu 0.30 m", "box": "Va chạm hộp", "density": "Mật độ", "floats": "Nổi ~49 % dưới nước", "mask": "Mặt nạ nước", "wind": "Xem trước"}},
+    {"t": "h", "text": "Hộp"},
+    {"t": "p", "text": "Nước không đẩy vào hình dạng tinh xảo của mô hình. Nó đẩy vào một **hộp**, và chính hộp đó là thứ nổi. Vì vậy hộp là phần quan trọng nhất của thẻ. Các thanh trượt **Chiều rộng**, **Độ cao** và **Độ sâu** định kích thước nó bằng mét, và kéo trong bản xem trước cũng vậy: kéo một góc ▢ hoặc một mặt ● để kéo giãn hộp, và kéo vào khoảng trống để xoay góc nhìn."},
+    {"t": "fig", "id": "buoyancy-box", "caption": "Hộp nằm trong nước cho đến khi trọng lượng của nó được nâng đỡ. Độ chìm sâu bằng chiều cao nhân với mật độ, chia cho mật độ của nước biển.", "labels": {"alt": "Một chiếc thuyền trong hộp nét đứt nổi trên mực nước, với một đường mật độ thể hiện các vật liệu từ nút chai đến thép so với mật độ nước biển", "sea": "biển", "box": "hộp va chạm", "height": "cao 1.0 m", "draft": "mớn nước 0.29 m", "rule": "mớn nước = cao × mật độ ÷ 1.025", "seaD": "biển 1.025", "cork": "Nút chai", "hull": "Vỏ", "pine": "Thông", "oak": "Sồi", "ice": "Băng", "sinks": "nặng hơn thì chìm →", "floats": "nhẹ hơn thì nổi cao hơn"}},
+    {"t": "tip", "text": "Vừa hộp với phần thực sự nổi của vật thể: vỏ, chứ không phải cột buồm hay lá cờ. Một hộp cao với cùng mật độ sẽ chìm sâu hơn, vì nó là một khối lớn hơn cần được nâng đỡ."},
+    {"t": "h", "text": "Mật độ"},
+    {"t": "p", "text": "Mật độ là hộp nặng bao nhiêu so với kích thước của nó, tính bằng kilôgam trên lít. Nước biển là **1.025**. Thứ gì nhẹ hơn sẽ nổi, và **bao nhiêu phần nằm dưới nước** đơn giản là mật độ của nó chia cho mật độ của biển: một hộp Thông (0.50) nổi khoảng một nửa dưới nước. Thứ gì nặng hơn sẽ chìm, và thẻ sẽ cho bạn biết bằng màu đỏ: **Chìm, nặng hơn nước**."},
+    { "t": "table", "head": ["Cài sẵn", "Mật độ", "Giống như"], "rows": [
+      ["**Nút chai**", "0.24", "một cái phao; nổi cao và bập bềnh nhiều"],
+      ["**Vỏ**", "0.30", "một chiếc thuyền: vỏ thuyền chủ yếu là không khí"],
+      ["**Thông**", "0.50", "một chiếc bè, một thùng gỗ, một xuồng nhỏ; đây là mặc định"],
+      ["**Sồi**", "0.75", "gỗ sồi nặng; nằm thấp"],
+      ["**Băng**", "0.92", "một tảng băng trôi, với phần lớn nằm ẩn dưới nước"],
+      ["**Thép**", "7.8", "một khối sẽ chìm; nó ở đó để cho bạn thấy Chìm trông như thế nào"]
+    ] },
+    {"t": "p", "text": "Nhấn một cài sẵn, hoặc dùng thanh trượt **Mật độ** (0.05 đến 1.5) cho bất kỳ giá trị nào ở giữa. Dòng ở dưới cùng của bản xem trước ghi **mực nước · sâu N m**, tức là hộp chìm xuống bao nhiêu."},
+    {"t": "h", "text": "Mặt nạ nước: không có biển trong thuyền"},
+    {"t": "p", "text": "Vỏ thuyền hở ở phía trên, nên nếu không có gì giúp, biển sẽ chảy thẳng vào và mọi chiếc thuyền sẽ ngập đến mực nước. **Mặt nạ nước** che biển bên trong vỏ. Mặt nạ đi theo, bập bềnh và nghiêng cùng thuyền."},
+    {"t": "fig", "id": "water-mask", "caption": "Không có mặt nạ, biển lộ ra qua vỏ. Có mặt nạ, nước bên trong đường viền bị ẩn, từ dưới lên.", "labels": {"alt": "Một vỏ thuyền có biển lấp đầy bên trong ở bên trái, và cùng vỏ đó với biển được che bên trong bởi một mặt nạ màu hồng ở bên phải", "without": "Không có mặt nạ", "with": "Có mặt nạ", "mask": "dải màu hồng là mặt nạ", "flooded": "thuyền bị ngập"}},
+    { "t": "list", "items": [
+      "**Không** là mặc định. Một thùng kín không có gì bên trong để nhìn, và mặt nạ thì tốn một chút.",
+      "**Tự động** cắt vỏ tại nơi nước gặp nó, và ẩn biển bên trong đường viền đó. **Lề** (0 đến 1 m) giữ mặt nạ nằm sâu vào trong vỏ một chút, để nó không bao giờ che nhầm vùng nước thoáng bên cạnh thuyền.",
+      "**Lưới** dùng một phần mô hình mà bạn đã làm riêng cho nó: ví dụ một hộp lấp đầy khoang lái hay boong. Đặt tên cho nó trong công cụ dựng mô hình, nhập lại, rồi chọn từ danh sách. Phần đó không bao giờ được vẽ. Nước bên trong đường viền của nó bị ẩn, từ điểm thấp nhất trở lên."
+    ] },
+    {"t": "p", "text": "Hình màu hồng trong bản xem trước là mặt nạ (sẽ ẩn đi trong Góc nhìn biển). Nó nằm ở đáy thuyền có chủ đích: biển bị ẩn ở phía trên nó, nên các đỉnh sóng cũng bị ẩn."},
+    {"t": "tip", "text": "Mép của mặt nạ hơi mờ, khoảng nửa mét. Nếu một dải biển lộ ra dọc phía trong vỏ, hãy hạ **Lề**. Nếu nước thoáng ngay bên cạnh thuyền bị mất, hãy nâng lên."},
+    {"t": "h", "text": "Góc nhìn biển: kiểm tra mặt nạ"},
+    {"t": "p", "text": "Bản xem trước thường hiển thị mọi thứ như những bóng ma trong suốt, điều này tuyệt vời để định kích thước hộp và vô dụng để đánh giá mặt nạ. Nhấn **Góc nhìn biển** (trong phần Xem trước) và hình ảnh chuyển sang những gì thế giới sẽ hiển thị: vỏ trở nên đặc, biển thành một mặt có lưới đặc, còn hộp, tay cầm và dải hồng thì tránh sang một bên. Kéo để xoay quanh và nhìn xuống bên trong thuyền."},
+    { "t": "list", "items": [
+      "**Có mặt nạ:** biển bao quanh bên ngoài, và sàn khô bên trong vỏ.",
+      "**Mặt nạ Không:** biển lấp đầy vỏ, lên đến tận mực nước.",
+      "Một vành biển mỏng giữa mặt nạ và thành vỏ là **Lề** đang hoạt động. Nếu nó trông quá rộng, hãy hạ Lề; nếu biển tràn qua mặt vỏ, hãy nâng lên."
+    ] },
+    {"t": "p", "text": "Nhấn **Quay lại hộp** để chỉnh sửa tiếp. Các tay cầm bị tắt trong Góc nhìn biển để bạn không vô tình kéo nhầm. **Xem trước với gió** cũng hoạt động trong Góc nhìn biển, để bạn có thể xem mặt nạ lướt theo sóng."},
+    {"t": "h", "text": "Xem trước với gió"},
+    {"t": "p", "text": "Nhấn **Xem trước với gió** và hộp sẽ lướt trên một mặt biển giả nhỏ trong khung xem trước, với thanh trượt **Gió** (0 đến 20 m/s) đặt độ gập ghềnh của mặt biển. Đây chỉ là bản xem trước để đánh giá độ bập bềnh, và nó không đặt gió của thế giới bạn. Biển trong thế giới hoàn thiện mới là nơi một vật thể đã đặt thật sự nổi lên."},
+    {"t": "banter", "text": "Một chiếc thuyền bị chìm không phải là thuyền hỏng. Nó là một chiếc tàu ngầm rất chậm."}
+  ]
+}

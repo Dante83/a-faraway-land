@@ -1,0 +1,118 @@
+{
+  "id": "compile",
+  "group": "output",
+  "order": 20,
+  "title": "Compilar Land",
+  "blurb": "O único caminho do seu projeto até um mundo que você pode entregar a outra pessoa.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**Arquivo ▸ Compilar Land…** faz o bake do que precisa de bake e depois copia uma pasta `dist/` autocontida. Essa pasta são arquivos estáticos simples: hospede em qualquer lugar, ou abra-a sozinha."
+    },
+    {
+      "t": "fig",
+      "id": "bake-flow",
+      "caption": "O Compilar Land faz o bake primeiro, depois empacota.",
+      "labels": {
+        "alt": "Criar, salvar, compilar, pasta dist",
+        "author": "Criar",
+        "authorSub": "esculpir, pintar, posicionar",
+        "save": "Salvar",
+        "saveSub": "Ctrl+S",
+        "compile": "Compilar Land",
+        "compileSub": "faz o bake, depois empacota",
+        "tiles": "tiles",
+        "lights": "luzes",
+        "water": "água",
+        "sound": "som",
+        "nav": "navmesh",
+        "dist": "dist/  (pronta para hospedar)",
+        "note": "Salvar nunca faz bake."
+      }
+    },
+    {
+      "t": "h",
+      "text": "O que vai para dist/"
+    },
+    {
+      "t": "list",
+      "items": [
+        "`index.html`: a página de entrada.",
+        "`map.json` e `lights.json`: o mundo e suas luzes.",
+        "Tiles, modelos e áudio: tudo o que o mundo usa.",
+        "`dist.json`: um registro do que foi gravado.",
+        "Sua imagem de carregamento, se você escolheu uma.",
+        "Não incluído: `layers.json`. Seu histórico de edição fica no projeto."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Um indicador de progresso mostra a fase atual, os arquivos copiados e a porcentagem concluída."
+    },
+    {
+      "t": "h",
+      "text": "A tela de carregamento"
+    },
+    {
+      "t": "p",
+      "text": "Um mundo leva alguns segundos para chegar. Os tiles entram em fluxo, as estradas são assentadas, a luz se ajusta, um personagem passa de um marcador provisório para ele mesmo. Ninguém precisa assistir a isso, então um mundo compilado abre numa tela de carregamento e espera por trás dela."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Ela mostra sua **imagem de carregamento** preenchendo a janela, com o nome do projeto e uma barra de progresso fina por cima. Sem imagem, fica preta, com o nome no meio.",
+        "Abaixo da barra, diz o que está esperando: **Terreno**, **Objetos e estradas** ou **Iluminação**.",
+        "Quando tudo se assentou, a barra vira um botão **Enter**. Clique nele ou pressione [[Enter]].",
+        "Entrar também inicia o som. Os navegadores mantêm a página em silêncio até você clicar em algo, e o Enter é esse clique."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Escolha a imagem em **Arquivo ▸ Propriedades do projeto…**, em **Tela de carregamento**. JPEG, PNG ou WebP. Ela é recortada para preencher o formato que a janela tiver, então mantenha a parte interessante perto do centro."
+    },
+    {
+      "t": "tip",
+      "text": "Se algo demorar mais de 30 segundos, o Enter é liberado mesmo assim e a tela lista o que ainda está chegando. Um servidor lento não deve significar uma porta trancada."
+    },
+    {
+      "t": "banter",
+      "text": "É a cortina antes da peça. Por trás dela, os contrarregras estão martelando estradas e alguém está acendendo o sol."
+    },
+    {
+      "t": "h",
+      "text": "Avisos que você pode ver"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Um bake falhou ou terminou pela metade.** A compilação ainda é entregue, mas com aquela parte faltando. O diálogo diz qual.",
+        "**Estradas ou escavações desatualizadas.** Seu terreno mudou depois que as estradas foram ajustadas. Pressione **Salvar e compilar novamente** para corrigir.",
+        "**Arquivos que não puderam ser copiados.** Verifique a lista e os originais.",
+        "**Nenhum bake de iluminação neste build.** O bake de iluminação falhou ou não gerou nada. Veja abaixo."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "O Compilar Land faz o bake da iluminação para você, na qualidade definida no painel Iluminação. Um bake novo é reutilizado e um desatualizado é refeito, então Alto e Ultra fazem a compilação levar minutos. Se o bake de iluminação falhar, o build é entregue sem ele e o diálogo diz **Nenhum bake de iluminação neste build**. Corrija a causa (o console a informa) e compile de novo."
+    },
+    {
+      "t": "tip",
+      "text": "O Compilar Land refaz a água na resolução da sua última solução, então confirme que era a que você queria."
+    },
+    {
+      "t": "story",
+      "title": "Pip entrega o mundo",
+      "paras": [
+        "Pip, que você talvez lembre, tinha construído um mundo. Havia montanhas, um rio com opiniões, um campo que zumbia e um ganso ocupando um cargo público. Ele vivia numa pasta, e se sentia muito confortável ali.",
+        "“Você não pode ficar na pasta para sempre”, disse Pip. “As pessoas querem visitar.” O mundo não entendia por que as pessoas não podiam visitar a pasta. Pip explicou que estranhos não têm a sua pasta, e o mundo ficou quieto por um tempo, porque nunca tinha pensado em estranhos.",
+        "Então Pip apertou **Compilar Land**. A luz foi assada para que o mundo não precisasse descobri-la na estrada. Os sons foram empacotados, as estradas foram assentadas de vez, e cada tile foi dobrado com cuidado dentro de `dist/`. Pip também preparou um lanche, embora ninguém saiba bem onde ele foi parar.",
+        "O Prefeito insistiu em ir também. Pip disse que ganso não fazia parte da compilação. O Prefeito não disse nada, que é a maneira de um ganso discordar, e foi encontrado depois dentro de `dist/`, sentado em cima de um tile. Por isso todo mundo, por mais cuidadosamente compilado que seja, vem com exatamente um bug em forma de ganso.",
+        "O mundo saiu para a internet com a tela de carregamento ligada e o nome escrito corretamente. Pip acenou. Em algum lugar, um desconhecido apertou Enter, e um rio com opiniões começou a contar tudo a respeito."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Compilar Land: porque “na minha máquina funciona” não é uma estratégia de hospedagem."
+    }
+  ]
+}

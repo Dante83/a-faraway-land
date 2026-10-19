@@ -1,0 +1,21 @@
+{
+  "id": "undo",
+  "group": "basics",
+  "order": 40,
+  "title": "Rückgängig, Wiederholen und Verlauf",
+  "blurb": "Das Sicherheitsnetz, das alles andere mutig macht.",
+  "blocks": [
+    { "t": "keys", "rows": [
+      ["[[Strg]] [[Z]]", "Rückgängig."],
+      ["[[Strg]] [[Umschalt]] [[Z]] oder [[Strg]] [[Y]]", "Wiederholen."]
+    ] },
+    { "t": "p", "text": "Auf dem Mac nimm [[⌘]] statt [[Strg]]. Die Schaltflächen {{Undo}}Rückgängig und {{Redo}}Wiederholen in der Menüleiste tun dasselbe." },
+    { "t": "h", "text": "Rückgängig weiß, wo du bist" },
+    { "t": "p", "text": "Rückgängig wirkt zuerst auf das Spezifischste, woran du gerade arbeitest: die Welt-Arbeitsfläche, dann eine Maske, die du bearbeitest, dann die ausgewählte Ebene, dann der projektweite Verlauf. Malst du also gerade eine Maske, macht Rückgängig den Maskenstrich rückgängig und nicht etwas von vor zehn Minuten." },
+    { "t": "h", "text": "Verlaufsfenster" },
+    { "t": "p", "text": "Öffne {{History}}**Verlauf** in der Menüleiste, um die Liste der Vorgänge zu sehen. Die Statusleiste zeigt `UNDO n/limit`: Klick darauf, um das Limit zu ändern (standardmäßig 200)." },
+    { "t": "tip", "text": "Nach einem Rückgängig, das viel Gelände betrifft, kann ein Fortschrittsoverlay erscheinen, während das Gelände neu aufgebaut wird. Gib ihm einen Moment." },
+    { "t": "banter", "text": "Rückgängig machen ist kein Charakterfehler. Nutz es großzügig." },
+    { "t": "banter", "text": "Mayor hat eine förmliche Beschwerde über deine letzten vierzehn Strg+Z eingereicht. Die Beschwerde wurde rückgängig gemacht." }
+  ]
+}

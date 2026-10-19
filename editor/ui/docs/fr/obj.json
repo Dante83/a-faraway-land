@@ -1,0 +1,53 @@
+{
+  "id": "obj",
+  "group": "surface",
+  "order": 40,
+  "title": "Objets",
+  "blurb": "Arbres, rochers, cabanes, lampadaires. Importez un modèle, puis placez-en un, ou dix mille.",
+  "blocks": [
+    {"t": "p", "text": "Les objets sont les modèles 3D que vous posez sur le sol : arbres, rochers, cabanes, lampadaires, un nain de jardin très sérieux. Vous faites entrer chaque modèle une fois dans la **bibliothèque**, vous indiquez à l'éditeur comment il doit se comporter, puis vous placez autant de copies que vous voulez. Les copies placées appartiennent au calque actif du groupe **Objets**, donc sélectionnez d'abord un calque Objets. Un nouveau projet en commence un, nommé Disperser. Les grands sujets ont leurs propres chapitres : **Matériaux d'objet** (l'apparence d'un modèle), **Collision et physique** (ce qu'il heurte) et **Placer et déplacer des objets** (les outils)."},
+    {"t": "h", "text": "La bibliothèque d'objets"},
+    {"t": "p", "text": "Ouvrez-la avec **Fichier ▸ Importer ▸ Objet…**, ou appuyez sur le bouton **Bibliothèque d'objets** dans les options de n'importe quel outil de placement. Elle fonctionne comme la bibliothèque de matériaux : des **dossiers** et des **groupes** à gauche, des cartes au centre, et un aperçu à droite que vous pouvez faire glisser pour tourner et faire défiler pour zoomer."},
+    { "t": "list", "items": [
+      "**Importer** accepte **GLB** et **glTF**, **FBX** et **OBJ**. Un OBJ ne contient pas ses propres matériaux, donc choisissez son fichier **MTL** et ses textures dans la même sélection. Les textures peuvent être en PNG, JPG, WebP, BMP ou GIF. Les modèles qui ne sont pas en glTF sont convertis et conservés en GLB dans votre projet.",
+      "Chaque carte affiche le nombre de triangles, et l'aperçu indique la taille en mètres, le nombre de matériaux, et si le modèle est articulé ou possède des animations. Choisissez une animation et appuyez sur lecture pour la voir jouer.",
+      "**Double-cliquez** sur une carte, ou appuyez sur **Configurer l'import…**, pour la paramétrer. **Utiliser l'objet** le choisit pour l'outil d'où vous venez. Le ✕ sur une carte la supprime de la bibliothèque.",
+      "**Les dossiers** rangent la bibliothèque. Appuyez sur **Dossier** pour en ajouter un, et double-cliquez sur un dossier pour le renommer. La zone de recherche parcourt tous les dossiers.",
+      "Chaque dossier a une valeur par défaut de **Collision** : **Auto**, **Plein** ou **Fantôme**. Cliquez sur l'étiquette à côté du nom du dossier pour la changer. Tout ce qui se trouve dans le dossier la suit, sauf si vous réglez **Collisionne** sur l'objet lui-même ; les objets importés pendant qu'un dossier est ouvert y entrent. Un dossier **Herbe** réglé sur Fantôme signifie que vous n'aurez plus jamais à penser à l'herbe.",
+      "**Les groupes** sont des ensembles nommés d'objets. Appuyez sur **Groupe**, cliquez sur les objets voulus, puis sur **Créer le groupe**. Un groupe peut entrer dans une palette de dispersion comme une seule unité, si bien qu'un seul coup de pinceau peut parsemer toute une forêt."
+    ] },
+    {"t": "warn", "text": "Les textures `.tga` ne peuvent pas être décodées, et une texture manquante apparaît sous forme de modèle noir. Si votre modèle semble sans texture, cherchez un dossier de textures voisin (les paquets de ressources livrent souvent leurs cartes en second téléchargement) ou convertissez les cartes en PNG."},
+    {"t": "h", "text": "Configurer l'import"},
+    {"t": "p", "text": "Paramétrez un objet une seule fois, et chaque copie que vous placez en hérite. Il y a des onglets **Options d'import**, **Matériaux** et **Collision**, et un onglet **Flottabilité** apparaît si vous cochez **Est flottant**. Ce chapitre couvre les options d'import ; les autres onglets ont leurs propres chapitres."},
+    { "t": "table", "head": ["Réglage", "Ce qu'il fait"], "rows": [
+      ["**Échelle réelle**", "Choisissez une référence (Boîte, Humain, Arbre ou Maison) ou tapez une hauteur cible, et le modèle est redimensionné en conséquence. C'est ainsi qu'un import démesuré revient à une taille raisonnable."],
+      ["**Collision**", "Une ligne qui indique ce qu'un personnage qui marche heurte. **Modifier dans Collision** ouvre l'onglet Collision (voir Collision et physique)."],
+      ["**Pivot**", "Le point par lequel l'objet est tenu lorsque vous le placez : Centre, Bas (pieds au sol) ou Origine (l'origine propre du modèle)."],
+      ["**Axe vertical**", "Y ou Z. Changez-le si le modèle est couché sur le dos. L'aperçu se met à jour en direct."],
+      ["**Niveau de détail**", "Un seul LOD dessine le même maillage à toutes les distances. Personnalisé vous permet d'attacher des versions allégées qui prennent le relais à mesure que l'objet rétrécit à l'écran, chacune avec sa propre taille de bascule. Génération automatique : pas encore disponible."],
+      ["**Dossier**", "Le dossier de la bibliothèque où il est rangé. La valeur par défaut du dossier s'applique lorsque Collisionne est réglé sur Dossier."]
+    ] },
+    {"t": "h", "text": "Poser sur le sol"},
+    { "t": "list", "items": [
+      "**Contact avec le sol.** Par défaut, un objet est rigide : il tombe à partir d'un seul point, si bien que sur une pente il flotte du côté aval et s'enfonce du côté amont. Passez sur **Épouse le sol** et la base du maillage se plie sur le vrai terrain, en s'estompant sur la **Hauteur de mélange**. Utilisez-le pour l'herbe, les racines, les gravats et tout ce dont la base doit disparaître dans le sol.",
+      "**Enfoncer dans le sol** enfonce tout l'objet de quelques centimètres. La sélection, le maillage de navigation et le précalcul de la lumière voient tous l'objet enfoncé, pas seulement les pixels.",
+      "**Modelage du sol** permet à un objet de changer la terre qui l'entoure. **Monticule** soulève une éminence douce (un arbre sur sa motte de racines, un rocher) et **Plateforme** aplanit le sol (une maison, un abri). **Portée** indique jusqu'où il s'étend, et **Élévation** ou **Déblai / remblai max** indique de combien. Ce sont de vraies données de terrain : l'eau, l'érosion et le maillage de navigation les voient toutes."
+    ] },
+    {"t": "tip", "text": "Laissez Modelage du sol sur Aucun pour tout ce que vous disposez en masse. Dix mille petits monticules, c'est beaucoup de modifications du terrain."},
+    {"t": "h", "text": "Feuillage, vent et transparence"},
+    { "t": "list", "items": [
+      "**Feuillage · vent** fait ployer l'objet dans le vent. Son intensité dépend de sa hauteur : l'herbe scintille, un jeune arbre ondule, un tronc mature bouge à peine. **Branches mobiles séparément** repère les branches et laisse chacune tourner sur son propre pivot, si bien que la cime ne suit pas rigidement le tronc. **Raideur** le rend un peu plus souple ou plus raide que sa hauteur ne le laisse penser, et **Ressemble à** choisit le bruit du vent qu'il produit (conifère, feuillu, palmier, herbe, feuillage, bois, ou silencieux).",
+      "**Transparence** indique comment l'alpha de l'image est lu. **Auto** décide d'après la texture. **Découpe** traite l'alpha comme une forme (feuilles, herbe, grillage), à utiliser si le feuillage s'importe en rectangles pleins. **Mélange** est translucide (verre, fumée). **Opaque** ignore l'alpha. Pour les découpes, **Seuil** fixe où tombe le bord et **Bords** choisit Lissé ou Dur. Cela s'applique en direct, vous pouvez donc regarder les bords changer."
+    ] },
+    {"t": "h", "text": "Ce que les autres systèmes en font"},
+    {"t": "p", "text": "Ces réglages indiquent aux autres systèmes comment traiter l'objet. (**Marcher dessus**, qui prévient le maillage de navigation, se trouve dans Collision et physique, à côté des autres choses qui concernent les pieds.)"},
+    { "t": "table", "head": ["Réglage", "Ce qu'il fait"], "rows": [
+      ["**Bloque la lumière**", "Ce que trace le précalcul de la lumière. **Plein** est une boîte opaque (bâtiments, rochers). **Feuillage** laisse la lumière tacheter (arbres, buissons). **Aucun** l'ignore (herbe, petits accessoires)."],
+      ["**Ressemble à**", "La surface que le précalcul du son y associe. Un type de surface lui donne l'absorption, la diffusion et la transmission de ce matériau. **Transparent** le retire comme obstacle pour le son."],
+      ["**Est flottant**", "Ajoute l'onglet **Flottabilité**, avec un collider boîte, des préréglages de densité, un **Masque d'eau** qui garde la mer hors d'une coque (voir Flottabilité) et un aperçu du vent. Un objet flottant repose sur la mer de a-water. L'éditeur n'a pas de mer, donc il ne flottera que dans un monde compilé."]
+    ] },
+    {"t": "h", "text": "Scinder un objet"},
+    {"t": "p", "text": "Certains modèles arrivent en un seul gros bloc : tout un village dans un seul fichier. **Scinder en ressources distinctes** découpe un modèle en plusieurs. Choisissez **Objets séparés (par proximité)**, **Par nœud** ou **Grille spatiale**, puis appuyez sur **Scinder**. C'est désactivé pour les modèles articulés, car le découpage casserait le squelette. C'est aussi l'inverse de l'attachement de LOD, qui ajoute des niveaux de détail à un seul objet."},
+    {"t": "banter", "text": "Un modèle est une promesse. La bibliothèque sert à savoir si elle a été tenue."}
+  ]
+}

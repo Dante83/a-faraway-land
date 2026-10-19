@@ -1,0 +1,135 @@
+{
+  "id": "noise",
+  "group": "terrain",
+  "order": 40,
+  "title": "Generatore di rumore",
+  "blurb": "Interi paesaggi da un seme e da qualche cursore. È un livello dinamico, quindi puoi continuare a regolarlo finché non ti piace.",
+  "blocks": [
+    { "t": "h", "text": "Crearne uno" },
+    { "t": "p", "text": "Nella barra degli strumenti dei livelli, apri il menu {{More}} e scegli **Livello rumore**. Un livello rumore resta dinamico: selezionalo e la sezione **Rumore** del pannello delle proprietà ti permette di cambiarne tipo e cursori, e il terreno si aggiorna. Mentre trascini un cursore vedi un'anteprima veloce e approssimativa; quando lo rilasci, il terreno viene ridisegnato con tutti i dettagli." },
+    { "t": "list", "items": [
+      "**Seme** sceglie il paesaggio. Lo stesso seme con le stesse impostazioni dà sempre la stessa terra, su qualsiasi mondo. **Ritira** ti dà un paesaggio diverso con le stesse impostazioni.",
+      "Ogni tipo ha un cursore **dimensione** (scala logaritmica, in metri) e un cursore **altezza**. Trova prima la dimensione, poi l'altezza, poi tutto il resto.",
+      "**Appiattisci per precalcolare** congela il risultato in terreno normale. Vedi la fine di questa pagina."
+    ] },
+    { "t": "h", "text": "Costruttori, scavatori e ondeggiatori" },
+    { "t": "p", "text": "I tipi si dividono in tre famiglie, e la famiglia ti dice cosa fa il livello al terreno su cui si trova:" },
+    { "t": "list", "items": [
+      "**Costruttori** per lo più **alzano** il terreno: dune, mesa, carsico, campi vulcanici e lo stratovulcano.",
+      "**Scavatori** per lo più **scavano**: canyon e valli glaciali.",
+      "**Ondeggiatori** vanno in entrambe le direzioni, su e giù rispetto al terreno: colline, montagne (con conche che scendono un po'), terrazze e calanchi."
+    ] },
+    { "t": "tip", "text": "Un livello rumore è un normale livello del terreno, quindi ha una modalità di fusione, un'opacità e una maschera. Mascheralo nei punti dove vuoi montagne e da nessun'altra parte. Imposta la fusione su **Solo alza** su un ondeggiatore e tieni solo le colline. Impostala su **Solo abbassa** e tieni solo le valli." },
+    { "t": "table", "head": ["Voglio...", "Prova"], "rows": [
+      ["Campagna dolce, adatta all'agricoltura", "**Colline ondulate**"],
+      ["Una catena montuosa con creste", "**Montagne**"],
+      ["Un'unica grande montagna protagonista", "**Stratovulcano**"],
+      ["Deserto", "**Dune di sabbia**, **Mesa**, **Calanchi**"],
+      ["Qualcosa di spettacolare e dal sapore fantasy", "**Carsico**"],
+      ["Terreno con un taglio da esplorare", "**Canyon**, **Valli glaciali**"],
+      ["Campi su un pendio, o uno stile stilizzato", "**Terrazze**"],
+      ["Un'isola vulcanica o una pianura di cenere", "**Campo vulcanico**, **Stratovulcano**"]
+    ] },
+    { "t": "h", "text": "Dune di sabbia" },
+    { "t": "p", "text": "Il vento spinge la sabbia in lunghe creste disposte di traverso al suo cammino. Ognuna ha una **rampa sopravvento dolce** che sale fino a una cresta affilata, e un **breve pendio ripido** sul lato riparato, inclinato all'angolo a cui la sabbia si accumula davvero (circa 34 gradi, quindi non puoi creare una scogliera di sabbia). Tra una duna e l'altra il terreno è piatto. Un campo arriva a chiazze, con distese piatte in mezzo, e nessuna duna è esattamente alta come l'altra. Un costruttore." },
+    { "t": "list", "items": [
+      "**Lunghezza d'onda**: la distanza da una cresta alla successiva. Ampia significa dune grandi e pigre, stretta significa un campo increspato.",
+      "**Altezza delle dune**: quanto si alzano le creste. Dune molto alte su una lunghezza d'onda corta ottengono pendii lunghi e ripidi invece di scogliere.",
+      "**Direzione**: da dove soffia il vento, in gradi. Le creste corrono ad angolo retto rispetto ad esso.",
+      "**Asimmetria**: quanto è lunga la rampa dolce sopravvento rispetto al pendio ripido. Alzala per la classica duna sbilenca.",
+      "**Ondulazione**: quanto le creste vagano. Zero significa dorsali dritte, tracciate con il righello. Valori più alti danno dune più simili a quelle vere e sinuose."
+    ] },
+    { "t": "h", "text": "Colline ondulate" },
+    { "t": "p", "text": "Campagna semplice e onesta: ammassi di dimensioni diverse impilati l'uno sull'altro, senza forma né storia particolari. Non c'è nulla di spettacolare, ed è proprio questo il punto. È la base migliore su cui mettere qualcosa di più emozionante. Un ondeggiatore." },
+    { "t": "list", "items": [
+      "**Dimensione delle forme**: quanto sono larghe le colline, da cresta a cresta.",
+      "**Rilievo**: quanto il terreno oscilla in su e in giù rispetto al suolo, in metri.",
+      "**Ottave di dettaglio**: quante dimensioni di rilievo sono sovrapposte. Una sola dà morbidi bitorzoli. Di più aggiunge colline più piccole sulle colline. I dettagli troppo piccoli per la risoluzione del mondo vengono eliminati automaticamente.",
+      "**Rugosità**: quanto di ogni strato più piccolo di rilievi sopravvive. Bassa è liscia ed erbosa. Alta è ispida e frastagliata."
+    ] },
+    { "t": "h", "text": "Montagne" },
+    { "t": "p", "text": "Le montagne sono fatte di **creste**, non di bitorzoli: linee affilate di terreno alto che si diramano in sproni e scendono in valli, con i dettagli più ruvidi lungo le dorsali. Questo tipo disegna esattamente questo, poi lo torce così le catene si piegano. Tra una catena e l'altra il terreno scende un po' sotto il punto di partenza, creando conche. Un ondeggiatore che tende ad alzarsi." },
+    { "t": "list", "items": [
+      "**Dimensione del massiccio**: la dimensione di un massiccio, più o meno quanto distano tra loro le catene principali.",
+      "**Rilievo**: quanto le cime si ergono sopra le conche, in metri.",
+      "**Affilatura delle creste**: valori bassi danno colline arrotondate e consumate come le vecchie montagne (gli Appalachi). Valori alti danno creste a lama di coltello come quelle giovani (le Alpi).",
+      "**Contorsione**: quanto le catene sono piegate e ripiegate. A zero corrono in ampie curve piuttosto regolari. Valori più alti danno catene contorte e aggrovigliate."
+    ] },
+    { "t": "h", "text": "Mesa" },
+    { "t": "p", "text": "Un duro strato di roccia sopra strati più morbidi: la roccia tenera intorno viene consumata e il cappello resta in piedi come un tavolo dalla cima piatta con fianchi ripidi (Monument Valley, il sud-ovest americano). Un costruttore." },
+    { "t": "list", "items": [
+      "**Dimensione delle mesa**: quanto sono grandi e quanto sono distanti tra loro.",
+      "**Altezza delle scogliere**: quanto sono alte le mesa sopra la pianura.",
+      "**Area dell'altopiano**: la quota della mappa occupata dalla cima delle mesa. È una percentuale vera, quindi 35 per cento copre davvero circa un terzo. Valori bassi danno pochi pinnacoli isolati. Valori alti danno un altopiano con qualche valle scavata.",
+      "**Larghezza delle scogliere**: quanto sono ripidi i fianchi. Valori bassi danno una scogliera a picco. Valori alti danno una base in pendio dolce.",
+      "**Rugosità della cima**: l'irregolarità sopra le mesa. Zero è piatto come un tavolo da biliardo."
+    ] },
+    { "t": "h", "text": "Canyon" },
+    { "t": "p", "text": "Un fiume scava in un altopiano per milioni di anni e lascia una gola (il Grand Canyon). Qui i canali sono disegnati come linee sinuose che **si collegano sempre**, quindi possono serpeggiare e fare anelli, ma non si fermano mai di colpo. Un secondo insieme, più stretto, di canyon laterali si unisce a loro come affluenti, e le pareti scendono a gradoni. Uno scavatore. Può solo scavare, quindi dagli un terreno alto in cui scavare." },
+    { "t": "list", "items": [
+      "**Dimensione della rete**: quanto è grande l'intera rete. Piccola fa un labirinto di gole strette. Grande fa pochi canyon enormi.",
+      "**Profondità**: quanto in basso sono i fondi dei canyon, in metri.",
+      "**Larghezza dei canali**: la quota della mappa occupata dal canyon. Tienila bassa per fenditure sottili. Verso il 60 per cento, gran parte della mappa è canyon.",
+      "**Stratificazione delle pareti**: il numero di gradoni sulle pareti del canyon. Uno è un pendio liscio. Molti danno i classici gradini a strisce."
+    ] },
+    { "t": "tip", "text": "Per scavare un canyon in un altopiano, metti un livello Mesa o Colline ondulate **sotto** il livello del canyon. Il canyon scava a partire da ciò che si trova sotto di lui." },
+    { "t": "h", "text": "Carsico" },
+    { "t": "p", "text": "L'acqua piovana scioglie lentamente il calcare. La roccia resta come torri grasse e a fianchi ripidi che si alzano da una pianura piatta, spesso in gruppi, con doline tonde dove il terreno è crollato tra l'una e l'altra (Guilin in Cina, la baia di Ha Long). Ha un aspetto ultraterreno, quindi è un favorito per il fantasy. Un costruttore, con qualche buco dentro." },
+    { "t": "list", "items": [
+      "**Distanza tra le torri**: più o meno quanto sono distanti tra loro. La dimensione di ciascuna torre ne deriva.",
+      "**Altezza delle torri**: quanto si ergono sopra la pianura.",
+      "**Densità delle torri**: quanti dei punti possibili ricevono una torre. Bassa lascia pochi pilastri solitari. Alta li affolla in una foresta di roccia.",
+      "**Profondità delle doline**: quanto sono profonde le buche di crollo tra le torri. Zero significa nessuna."
+    ] },
+    { "t": "h", "text": "Calanchi" },
+    { "t": "p", "text": "Roccia tenera a strati, senza piante a trattenerla, tagliata dalla pioggia in profondi burroni e creste ripide. Gli strati di roccia appaiono come bande, e la pioggia scorre lungo le pareti in sottili solchi (i Badlands del Dakota, Zabriskie Point). Questo disegna tutto ciò: rilievo solcato in bande dure, con scanalature che rigano i fianchi. Un ondeggiatore dall'aspetto a gradini." },
+    { "t": "list", "items": [
+      "**Dimensione delle forme**: la dimensione di creste e burroni.",
+      "**Rilievo**: quanto è alto l'insieme.",
+      "**Altezza degli strati**: lo spessore di ogni strato di roccia, in metri. Determina quanto sono grandi i gradini.",
+      "**Scanalature**: i solchi verticali che la pioggia lascia sulle pareti. Zero è liscio. Valori più alti sono striati e costolati."
+    ] },
+    { "t": "h", "text": "Valli glaciali" },
+    { "t": "p", "text": "Un ghiacciaio è una levigatrice lenta e pesante. Prende la valle a V di un fiume e la macina fino a farne una **U**: fondo piatto, pareti ripide e spalle alte dove le valli laterali finiscono sospese (Yosemite, i fiordi norvegesi). Questo parte da altipiani e ci trascina attraverso una rete connessa di solchi. I fondi dei solchi non sono piani, quindi le conche possono riempirsi d'acqua formando laghi a nastro. Uno scavatore che lavora sugli altipiani." },
+    { "t": "list", "items": [
+      "**Dimensione della valle**: quanto è grande l'intero sistema di valli.",
+      "**Profondità della valle**: quanto sono profondi i solchi scavati sotto gli altipiani.",
+      "**Larghezza della valle**: la larghezza di ogni valle come quota dell'intero sistema.",
+      "**Piattezza del fondo**: quanto della valle è un fondo piatto, invece della curva di una U. Alta dà un ampio fondo piatto con pareti ripide.",
+      "**Rilievo generale**: quanto sono alti e accidentati gli altipiani tra le valli.",
+      "**Conche del fondo**: solleva e abbassa il fondo della valle in gradini di roccia e cavità profonde, così può contenere laghi a nastro quando l'acqua è abbastanza alta."
+    ] },
+    { "t": "h", "text": "Campo vulcanico" },
+    { "t": "p", "text": "Non un vulcano ma un intero branco: decine di piccoli coni sparsi su una regione, ognuno con un cratere a forma di conca in cima, dove i coni che si sovrappongono si fondono in un unico scudo ondulato (la Chaîne des Puys in Francia ne è un buon esempio). Un costruttore." },
+    { "t": "list", "items": [
+      "**Distanza tra i coni**: quanto sono distanti i possibili siti dei coni.",
+      "**Altezza dei coni**: quanto sono alti.",
+      "**Densità dei coni**: quanti siti fanno crescere un cono. Bassa dà pochi vulcani sparsi. Alta dà un campo affollato.",
+      "**Raggio dei coni**: quanto è larga l'impronta di ogni cono, come quota della distanza. Oltre circa il 100 per cento si toccano e si fondono in un'unica massa grumosa.",
+      "**Raggio della caldera**: quanto è grande il cratere, come quota del cono.",
+      "**Profondità della caldera**: quanto è profondo il cratere. Al 100 per cento arriva alla base del cono. Valori più alti scavano sotto la pianura, per una vera fossa."
+    ] },
+    { "t": "h", "text": "Terrazze" },
+    { "t": "p", "text": "Pendii a gradini, come le risaie scavate dai contadini o le banchine lasciate da un fiume che cambia spesso idea. Il terreno è quantizzato in ripiani piatti con brevi alzate tra l'uno e l'altro. È utile tanto per paesaggi stilizzati e adatti ai giochi quanto per l'agricoltura. Un ondeggiatore." },
+    { "t": "list", "items": [
+      "**Dimensione delle forme**: quanto sono grandi le colline su cui si trovano le terrazze.",
+      "**Rilievo**: l'altezza totale del pendio.",
+      "**Altezza del gradino**: l'altezza di ogni terrazza, in metri. Il rilievo diviso per questo dà il numero di gradini.",
+      "**Morbidezza delle alzate**: quanto sono nette le bordature dei gradini. Bassa è un'alzata verticale e dura. Alta è una rampa dolce, così le terrazze si confondono di nuovo in un pendio."
+    ] },
+    { "t": "h", "text": "Stratovulcano" },
+    { "t": "p", "text": "Il vulcano classico: un cono alto con pendii ripidi vicino alla cima che si addolciscono in un lungo e dolce manto alla base (il monte Fuji, il Rainier). A differenza di tutti gli altri tipi, questo è un **punto di riferimento**, non una texture: un solo livello crea **una montagna**, collocata esattamente dove dici tu. Lungo i fianchi corrono burroni come raggi di una ruota, un cratere sta in cima e piccoli coni di cenere si raggruppano alla base. Un costruttore. Più livelli fanno una catena." },
+    { "t": "list", "items": [
+      "**Raggio della base**: quanto è larga la montagna in fondo. La pendenza del cono dipende da questo e dall'altezza.",
+      "**Altezza della cima**: quanto si erge, in metri.",
+      "**Centro X** e **Centro Z**: dove va, come percentuale attraverso il mondo. 50 e 50 la mettono al centro.",
+      "**Raggio del cratere**: la dimensione del cratere, come quota del raggio della base.",
+      "**Profondità del cratere**: quanto è profonda la conca.",
+      "**Burroni**: quanto sono profondi i solchi sui fianchi. Zero dà un cono liscio. Valori alti danno un cono molto eroso.",
+      "**Coni di cenere**: quanti piccoli coni satelliti circondano la montagna. Zero è una cima isolata."
+    ] },
+    { "t": "h", "text": "Appiattirlo in un livello vero" },
+    { "t": "p", "text": "Mentre un livello rumore è dinamico, le sue impostazioni possono cambiare. Quando sei soddisfatto e vuoi disegnarci sopra, premi **Appiattisci per precalcolare** nelle impostazioni del rumore, così la forma viene fissata. Appiattire è il modo in cui il rumore diventa terreno normale e modificabile. Una volta appiattito, i cursori scompaiono, ma Annulla li riporta indietro." },
+    { "t": "banter", "text": "Ogni seme è il pianeta natale di qualcuno. Ritira con giudizio." }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "id": "obj-collision",
+  "group": "surface",
+  "order": 42,
+  "title": "Kolizja i fizyka",
+  "blurb": "W co uderza idąca postać, po czym może wejść i co o tym decyduje mały silnik.",
+  "blocks": [
+    {"t": "p", "text": "Widzisz skałę. Gra musi wiedzieć, czym skała **jest**: czymś z bryłą, przez co nie da się przejść. Ładny model z 80 000 trójkątów to okropna rzecz do uderzenia, więc każdy obiekt ma też drugi, ukryty kształt, który robi to uderzanie. W świecie jest niewidoczny, a zakładka **Kolizja** to miejsce, gdzie go widzisz i kształtujesz."},
+    {"t": "h", "text": "Silnik fizyki"},
+    {"t": "p", "text": "Silnik to **Rapier**, biblioteka fizyki napisana w Ruście i skompilowana do WebAssembly, więc działa w przeglądarce. Edytor wczytuje go za pierwszym razem, gdy jest potrzebny (około 1,6 MB, tylko raz). To ten sam silnik, którego używa gotowy świat."},
+    {"t": "p", "text": "Ma jedno zadanie: **odpowiadać na pytania**. Ciało postaci to kapsuła (wysoka pigułka). W każdej chwili postać pyta rzeczy w rodzaju „jeśli postawię tu stopę, czy jestem w czymś?” albo „co jest pod moimi stopami?”, a silnik mówi, dokąd wypchnąć ciało albo na czym stanąć. Nic nie jest symulowane: obiekty nie spadają, nie przewracają się, nie są popychane ani nie podskakują. Skała pozostaje skałą."},
+    {"t": "fig", "id": "physics-pipeline", "caption": "Pytanie przechodzi przez dwa etapy. Pierwszy jest tani i nasz; drugi jest dokładny i należy do Rapiera.", "labels": {"alt": "Postać zadaje pytanie, siatka przestrzenna znajduje pobliskie obiekty, Rapier sprawdza dokładne kształty, a odpowiedzią jest miejsce do stania", "ask": "Postać pyta", "ask2": "„Czy mogę tu wejść?”", "grid": "Pobliskie obiekty", "grid2": "szybkie przeszukanie siatki", "rapier": "Rapier", "rapier2": "dokładny test kształtu", "answer": "Odpowiedź", "answer2": "stań albo wypchnij", "ours": "nasz kod", "theirs": "silnik", "note": "Kształty powstają na żądanie, w pobliżu postaci,", "note2": "i są zapominane, gdy nikt na nie nie patrzy."}},
+    {"t": "p", "text": "Po co dwa etapy? Las ma tysiące drzew i pytanie o każde z nich w każdej chwili byłoby powolne. Dlatego najpierw prosta siatka komórek wybiera garstkę obiektów w zasięgu, a dopiero je przekazuje Rapierowi. Dzięki temu możesz mieć puszczę z dziesięcioma tysiącami drzew i wciąż przechodzić przez nią gładko."},
+    {"t": "p", "text": "Sam grunt nie jest zadaniem Rapiera. Teren odpowiada za siebie, a obiekty są nałożone na wierzch: możesz stanąć na skale leżącej na wzgórzu."},
+    {"t": "h", "text": "Zakładka Kolizja, wycieczka"},
+    {"t": "p", "text": "Otwórz obiekt przyciskiem **Konfiguruj import**, a potem wciśnij **Kolizja**. Duży podgląd pokazuje model jako przezroczystego ducha z narysowanym na nim kształtem kolizji. Prawa kolumna ma trzy sekcje: **Koliduje**, **Kształt** i **Chodzenie**."},
+    {"t": "fig", "id": "collision-tab-map", "caption": "Zakładka Kolizja. Podgląd służy do oglądania; kolumna po prawej do decydowania.", "labels": {"alt": "Zakładka Kolizja: podgląd z zielonym i czerwonym kształtem po lewej, a po prawej sekcje Koliduje, Kształt i Chodzenie", "preview": "model, jako duch", "colours": "zielony niesie · czerwony zatrzymuje", "collides": "Koliduje", "shape": "Kształt", "walking": "Chodzenie", "gen": "Pudełko / Kadłub / Elementy"}},
+    {"t": "p", "text": "Kolory to cały język. **Zielone** ściany są na tyle płaskie, by na nich stanąć. **Czerwone** są za strome, więc to ściany. Wszystko w podglądzie podąża za suwakiem **Nachylenie chodzenia**, gdy go przesuwasz."},
+    {"t": "h", "text": "Koliduje: tak, nie, albo decyduje folder"},
+    {"t": "p", "text": "Pierwsze pytanie brzmi, czy ten obiekt w ogóle koliduje."},
+    {"t": "fig", "id": "collides-rule", "caption": "Każdy obiekt ma ustawienie Koliduje. Większość pozwala decydować folderowi.", "labels": {"alt": "Ustawienie Koliduje może być Pełny, Folder albo Fantom; Folder oddaje decyzję znacznikowi folderu", "collides": "Koliduje", "solid": "Pełny", "folder": "Folder · …", "phantom": "Fantom", "solidr": "zawsze uderza", "phantomr": "przechodzi na wylot", "tag": "znacznik folderu", "t1": "Auto: drzewa i skały tak,", "t2": "trawa i drobiazgi nie", "t3": "albo Pełny / Fantom"}},
+    { "t": "table", "head": ["Ustawienie", "Co robi"], "rows": [
+      ["**Folder**", "Podąża za folderem, w którym leży obiekt. Kliknij mały znacznik obok nazwy folderu w bibliotece, aby go zmienić. Wszystko w folderze się do tego stosuje, chyba że ma własne ustawienie. Folder **Trawa** ustawiony na Fantom oznacza, że nigdy więcej nie myślisz o trawie."],
+      ["**Pełny**", "Zawsze koliduje, używając kształtu wybranego poniżej. Nawet trawa. Nawet stokrotka, jeśli bardzo chcesz."],
+      ["**Fantom**", "Przechodzisz na wylot. Sekcje Kształt i Chodzenie są wyszarzone, bo nie ma już czego kształtować."]
+    ] },
+    {"t": "p", "text": "Znacznik folderu ma jeszcze jeden wybór, **Auto**. To folder, który sam ocenia: skały i ściany kolidują jako same siebie, drzewa kolidują jako pień, a trawa, krzaki i wszystko drobne jest przepuszczane. (Kołysząca się roślina liczy się jako drzewo tylko wtedy, gdy jej pień jest smukły w porównaniu z szerokością; trawa to sama korona, więc nigdy nie koliduje.) Na samym obiekcie Koliduje to po prostu Folder, Pełny albo Fantom; gdy wybierzesz Pełny, sekcja Kształt poniżej decyduje, czym jest ten obiekt jako bryła."},
+    {"t": "h", "text": "Kształt: jako co koliduje"},
+    {"t": "fig", "id": "collision-shapes", "caption": "Cztery kształty. Duch to model; kolor to kształt, który uderza.", "labels": {"alt": "Cztery kształty kolizji: Auto, czyli otoczka skały; prymitywy na chatce; słup pnia drzewa; wieloczęściowa siatka na łuku", "auto": "Auto", "auto2": "otoczka modelu", "prim": "Prymityw", "prim2": "kształty, które stawiasz", "trunk": "Pień", "trunk2": "słup, tak wysoki jak on", "mesh": "Siatka", "mesh2": "twoje własne części"}},
+    { "t": "table", "head": ["Kształt", "Czym jest"], "rows": [
+      ["**Auto**", "Obrys modelu, który widzisz, ciasno owinięty jak folia spożywcza, albo pień dla kołyszącego się drzewa. Idealny dla skały: zatrzymuje cię przy skale, a jej łagodne boki możesz wejść. Wypełnia zagłębienia, więc łuk staje się grudą (patrz Elementy niżej)."],
+      ["**Prymityw**", "Lista prostych kształtów, które sam ustawiasz: **Pudełko**, **Płaszczyzna**, **Walec**, **Kapsuła** albo **Kula**. Świetne do chatek, płotów i wszystkiego, co ma proste krawędzie."],
+      ["**Pień**", "Słup tak wysoki jak model. Przeciągnij uchwyt ● pierścienia w podglądzie albo użyj suwaka **Promień**; **Zmierz** przywraca zmierzony promień. Właściwy wybór dla drzewa, gdzie chcesz uderzać w pień, a nie w całą koronę."],
+      ["**Siatka**", "Model kolizji zrobiony gdzie indziej, z przyciskami **Zastąp…** i **Wyczyść** pod spodem. Koliduje jako jedna pełna bryła, bez szczelin, **na każdą część**, więc dziurawy lub łukowaty kształt potrzebuje kilku części. Kliknij przycisk Siatka, aby wysłać plik (`.glb`, `.gltf` lub `.fbx`)."]
+    ] },
+    {"t": "p", "text": "Linia pod przyciskami mówi, w co naprawdę uderzysz, na przykład „3 prymitywy — 11 z 14 ścian po których można chodzić.”"},
+    {"t": "h", "text": "Prymitywy"},
+    { "t": "list", "items": [
+      "Kliknij kształt w podglądzie albo jego wiersz na liście, aby go zaznaczyć. **+ Dodaj prymityw** dodaje pudełko, rozwijana lista w wierszu zmienia jego typ, a × go usuwa.",
+      "Przeciągnij jego narożniki ▢ i uchwyty ● ścian, aby zmienić rozmiar, ◆ w środku, aby go przesunąć, a kolorowe pierścienie, aby go obrócić (przytrzymaj [[Shift]], aby obracać co 15°). Suwaki pod spodem robią to samo, ale liczbami.",
+      "**Płaszczyzna** to cienka płyta, która koliduje z obu stron. Ustaw ją pochyło na schodach, a będziesz po niej wchodzić jak po rampie, więc jedna płaszczyzna to dla twoich stóp cała klatka schodowa."
+    ] },
+    {"t": "h", "text": "Generuj: niech edytor zrobi pierwszy szkic"},
+    {"t": "p", "text": "Przeciąganie pudełek na zamek nie jest niczyim pomysłem na dobre popołudnie. Wybierz metodę obok **Generuj** i wciśnij ją. Wypełni listę prymitywów z modelu; lista, którą zastępuje, znika, ale wszystko, co powstanie, można edytować, dodawać i usuwać."},
+    { "t": "table", "head": ["Metoda", "Co dostajesz"], "rows": [
+      ["**Pudełko**", "Jedno pudełko dookoła całego modelu."],
+      ["**Kadłub**", "Jeden kształt owinięty wokół modelu, jak Auto, ale jako część, którą można edytować."],
+      ["**Elementy**", "Kilka kształtów, które podążają za wklęsłościami. Łuk zachowuje swoje przejście; misa zachowuje wnętrze. Suwak **Elementy** (od 2 do 32) to liczba, do której dąży. To cel, a nie obietnica: silnik może dać kilka więcej. Przy ciężkim modelu może to chwilę potrwać."]
+    ] },
+    {"t": "h", "text": "Chodzenie: nachylenie"},
+    {"t": "fig", "id": "walk-slope", "caption": "Ściana płasksza niż Nachylenie chodzenia niesie cię. Bardziej stroma jest ścianą.", "labels": {"alt": "Skała z płaskimi ścianami w kolorze zielonym i stromymi w czerwonym, obok diagramu kąta", "you": "ty", "angle": "Nachylenie chodzenia", "limit": "bardziej strome = ściana", "carry": "niesie cię", "block": "zatrzymuje cię", "key": "domyślnie 50°, tyle co grunt"}},
+    {"t": "p", "text": "**Nachylenie chodzenia** to najbardziej strome zbocze, na którym możesz stanąć, od 10° do 89°. Domyślnie jest 50°, tak jak w gruncie, więc skała czuje się jak część wzgórza. Obniż je, a skała stanie się trudniejsza do wejścia; podnieś je, a wspinasz się jak kozica."},
+    {"t": "h", "text": "Chodź po tym: zdanie siatki nawigacyjnej"},
+    {"t": "p", "text": "Jest drugie, osobne pytanie, które mieszka w zakładce **Opcje importu**: **Chodź po tym**. Kolizja to to, w co twoje ciało uderza **właśnie teraz**, gdy idziesz. **Siatka nawigacyjna** to mapa gruntu, po którym można chodzić, z której postacie planują, dokąd mogą pójść. **Chodź po tym** mówi, co zapiekanie siatki nawigacyjnej może umieścić na tej mapie."},
+    { "t": "table", "head": ["Ustawienie", "Co robi"], "rows": [
+      ["**Nie**", "Zwykła przeszkoda. Siatka nawigacyjna omija ją i nigdy nie prowadzi po niej."],
+      ["**Górna część pudełka**", "Płaska góra jego pudełka ograniczającego liczy się jako grunt (platformy, płaskie dachy, stół)."],
+      ["**Siatka kolizji**", "Każda skierowana w górę ściana wgranej siatki kolizji się liczy, więc dachy spadziste i schody są prawdziwe. Wymaga siatki kolizji."]
+    ] },
+    {"t": "tip", "text": "Wejście na skałę ręcznie wymaga tylko zakładki Kolizja. Chodź po tym ma znaczenie, gdy coś **planuje** swój spacer po obiekcie i gdy zapiekasz siatkę nawigacyjną."},
+    {"t": "banter", "text": "Silnik fizyki nie wie, czym jest drzewo. Wie, że jest słupek. Słupki to jego konik."}
+  ]
+}

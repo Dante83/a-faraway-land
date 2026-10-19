@@ -1,0 +1,99 @@
+{
+  "id": "troubleshooting",
+  "group": "reference",
+  "order": 30,
+  "title": "Armadilhas e avisos",
+  "blurb": "As coisas que o editor vai avisar, e as que não vai, até você perguntar aqui antes.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "As alturas são limitadas"
+    },
+    {
+      "t": "warn",
+      "text": "Toda altura fica dentro da faixa de elevação que você escolheu para o projeto. Pincéis, ruído e bakes são limitados nos extremos dela. Exportar mapa de altura avisa claramente: alturas fora da faixa serão limitadas."
+    },
+    {
+      "t": "p",
+      "text": "Mudar a faixa em **Propriedades do projeto** reescreve todos os azulejos de altura. Se o seu chão ficaria cortado, você é avisado de quanto (porcentagem do mapa, e quantos metros) e recebe a opção **Nivelar e aplicar**."
+    },
+    {
+      "t": "h",
+      "text": "O tamanho do mundo é para sempre"
+    },
+    {
+      "t": "p",
+      "text": "Largura e profundidade são definidas ao criar o projeto e não podem ser mudadas depois. Crie um mundo de teste primeiro se tiver dúvida."
+    },
+    {
+      "t": "h",
+      "text": "Estradas assentadas errado"
+    },
+    {
+      "t": "p",
+      "text": "Se uma estrada foi editada depois que o chão embaixo dela mudou, seu entalhe pode ficar desatualizado, e a compilação a desenharia flutuando ou afundada. A Compilar Land avisa com uma contagem de estradas desatualizadas."
+    },
+    {
+      "t": "steps",
+      "items": [
+        "Clique em **Salvar e compilar novamente** no aviso. O editor refaz o entalhe das estradas e as verifica.",
+        "Se algumas ainda não alcançarem o seu chão, elas são listadas com quanto estão desalinhadas e onde."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bakes parciais ou com falha"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Bake falhou**: os azulejos na compilação são os que já estão no disco, não novos. O erro é mostrado.",
+        "**Parcial**: o bake terminou com algumas partes que falharam. As partes com falha são nomeadas."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "A iluminação baked fica na memória"
+    },
+    {
+      "t": "warn",
+      "text": "Um bake de iluminação existe só na memória do editor até você compilar. Faça o bake da iluminação e compile na mesma sessão, sem recarregar a página, ou a compilação dirá Sem iluminação de bake."
+    },
+    {
+      "t": "p",
+      "text": "A qualidade da iluminação troca tempo por beleza: Rascunho leva segundos, Médio cerca de 40 segundos, Alto de dois a três minutos, Ultra cerca de cinco."
+    },
+    {
+      "t": "h",
+      "text": "Meu modelo importado está preto ou sem textura"
+    },
+    {
+      "t": "list",
+      "items": [
+        "O editor não consegue decodificar texturas **TGA**. Elas passam pelo seletor de arquivos, mas saem pretas. Converta para PNG ou JPG.",
+        "Alguns marketplaces entregam as texturas como um segundo download, numa pasta irmã. Procure por ela.",
+        "Modelos que referenciam arquivos externos (.bin, texturas) que o importador não consegue encontrar não serão importados."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Nada flutua no editor"
+    },
+    {
+      "t": "p",
+      "text": "Objetos flutuantes só balançam no mundo em execução, não no editor, que não tem superfície de água viva para eles."
+    },
+    {
+      "t": "tip",
+      "text": "Salve com frequência. Uma queda só pode lhe custar o que você fez desde o último salvamento."
+    },
+    {
+      "t": "banter",
+      "text": "Toda armadilha desta página já foi uma surpresa para alguém. Geralmente para nós."
+    },
+    {
+      "t": "banter",
+      "text": "Antes de relatar um bug, confirme que não é o ganso."
+    }
+  ]
+}

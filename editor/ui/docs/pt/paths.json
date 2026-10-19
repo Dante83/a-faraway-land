@@ -1,0 +1,57 @@
+{
+  "id": "paths",
+  "group": "surface",
+  "order": 30,
+  "title": "Estradas e caminhos",
+  "blurb": "Clique em alguns pontos e surge uma estrada. O chão é nivelado, a superfície é pintada e a malha é assentada.",
+  "blocks": [
+    { "t": "h", "text": "Desenhando uma rota" },
+    { "t": "p", "text": "Mude para o modo **Caminhos** e escolha {{Road}}**Estrada / Trilha**." },
+    { "t": "steps", "items": [
+      "Clique para soltar pontos da rota ao longo do caminho que você quer percorrer.",
+      "Clique duas vezes ou pressione [[Enter]] para terminar. [[Esc]] cancela.",
+      "Arraste um ponto para remodelar a rota.",
+      "[[Shift]]+clique em um ponto para apagar a rota inteira."
+    ] },
+    { "t": "p", "text": "Feche uma rota sobre si mesma para fazer um laço, ou termine-a em outra rota para fazer um entroncamento." },
+    { "t": "h", "text": "O que uma rota faz com a terra" },
+    { "t": "fig", "id": "road-carve", "caption": "Uma estrada numa encosta corta o lado de cima e constrói o lado de baixo.",
+      "labels": { "alt": "Seção transversal de uma estrada cortada numa encosta", "road": "superfície da estrada", "cut": "corte", "fill": "aterro", "orig": "terreno original" } },
+    { "t": "h", "text": "Opções" },
+    { "t": "table", "head": ["Opção", "O que faz"], "rows": [
+      ["**Largura**", "Quão larga é a estrada."],
+      ["**Superfície**", "**Textura** pinta o chão, **Malha** assenta uma estrada 3D, **Ambos** faz as duas coisas."],
+      ["**Material do caminho** e **Girar textura**", "Qual textura pintar, e para que lado corre o veio dela."],
+      ["**Kit**", "O conjunto de peças de malha usado na estrada. Um kit é montado ali mesmo, nas opções da ferramenta, com modelos que você já importou, então não há arquivo separado para trazer. Veja Objetos em Superfície para importar modelos."],
+      ["**Inclinação máx.**", "A encosta mais íngreme que a rota pode ter antes de ser nivelada."],
+      ["**Recortar ▸ Preencher**", "Inclina a estrada para cavar no morro ou para construir por cima dele."],
+      ["**Altura da superfície**", "Eleva um pouco a superfície da estrada acima do chão nivelado."],
+      ["**Ombro**", "Até onde o chão se mescla para fora da borda da estrada."],
+      ["**Fim do fade**", "Suaviza as extremidades da rota na paisagem."],
+      ["**Afundar**", "Pressiona a estrada para baixo, contra o chão."],
+      ["**Escadas**", "O Auto transforma trechos íngremes demais em degraus. **Elevação do degrau** define a altura do degrau."],
+      ["**Pontes**", "O Auto coloca tabuleiros onde o chão cai, se o kit tiver peças de Ponte. **Máx. tabuleiro** limita o comprimento do tabuleiro. Desligado por padrão."],
+      ["**Mesclar**", "Como a estrada se combina com o terreno de baixo."]
+    ] },
+    { "t": "h", "text": "Escadas" },
+    { "t": "p", "text": "{{Stairs}}**Escadas** desenha uma rota do mesmo jeito, mas o conjunto inteiro vira um único lance de degraus. Ele começa e termina no chão onde você clicou e é cortado na encosta entre esses pontos. **Elevação do degrau** define a altura de cada degrau. Uma Estrada / Trilha com Escadas em Auto só cria degraus onde o chão fica íngreme demais. Esta ferramenta cria degraus em tudo." },
+    { "t": "p", "text": "No kit, as peças de **Escadas** são assentadas uma por degrau e esticadas para caber nele. Um kit sem peças de Escadas assenta as peças de Estrada sobre os degraus." },
+    { "t": "h", "text": "Pontes" },
+    { "t": "p", "text": "{{Bridge}}**Ponte**: clique em uma margem e depois na outra. Adicione pontos no meio se quiser que ela faça uma curva. O tabuleiro segue reto de margem a margem e deixa o chão embaixo dele em paz, então o rio ou a ravina continuam sendo rio ou ravina." },
+    { "t": "list", "items": [
+      "As peças de **Ponte** se esticam para caber no tabuleiro. Defina o papel de uma peça como **início** ou **fim** para ter um encontro em cada margem.",
+      "Defina o papel de uma peça como **pilar** e ela fica embaixo do tabuleiro a cada **Espaçamento de pilares**, indo do tabuleiro até o chão. Não há pilares onde o tabuleiro está quase sem folga do chão.",
+      "Um kit sem peças de Ponte assenta as peças de Estrada sobre o tabuleiro. Uma ponte precisa de um kit: sem ele, não há nada para pisar."
+    ] },
+    { "t": "h", "text": "Montando as peças de um kit" },
+    { "t": "p", "text": "Um kit tem três conjuntos de peças: **Estrada**, **Escadas** e **Ponte**. Escolha um kit em **Kit de malha**, ou pressione **＋** para um novo kit vazio, e depois escolha qual conjunto você está editando com a chave **Bits**. As ferramentas Escadas e Ponte abrem já no seu próprio conjunto." },
+    { "t": "steps", "items": [
+      "Clique em um modelo na faixa de objetos para adicioná-lo ao conjunto atual.",
+      "Clique em uma peça para alternar o papel dela: **repetir**, **início**, **fim** e, para peças de Ponte, **pilar**.",
+      "[[Shift]]+clique em uma peça para tirá-la do kit."
+    ] },
+    { "t": "tip", "text": "Mudou de ideia? Selecione a rota e troque o seu **Tipo** entre Estrada, Escadas e Ponte no painel da rota. Escadas mostram **Elevação do degrau** e pontes mostram **Espaçamento de pilares**. Inclinação máx., Recortar ▸ Preencher e as escadas e pontes Auto são exclusivas de Estrada. Um laço é sempre uma Estrada, então o Tipo fica oculto nos laços." },
+    { "t": "tip", "text": "Se uma estrada parecer flutuando ou afundada depois que você mudou o terreno ali perto, o editor vai avisar ao Compilar que a rota está desatualizada. Salve e compile de novo para corrigir." },
+    { "t": "banter", "text": "Todas as estradas levam a algum lugar. As suas levam aonde você clicar." }
+  ]
+}

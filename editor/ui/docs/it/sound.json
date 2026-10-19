@@ -1,0 +1,34 @@
+{
+  "id": "sound",
+  "group": "world",
+  "order": 30,
+  "title": "Suono e ambiente",
+  "blurb": "Un mondo che sembra bellissimo ma non suona affatto è una fotografia molto costosa.",
+  "blocks": [
+    { "t": "h", "text": "Due modi per fare rumore" },
+    { "t": "fig", "id": "sound-range", "caption": "Gli emettitori stanno in un punto e svaniscono con la distanza. I fondi riempiono un'area dipinta a un livello costante: silenziosi fuori, e sfumano dentro solo lungo il suo bordo morbido.",
+      "labels": { "alt": "Un emettitore con anelli di portata e un'area di ambiente dipinta con un buco", "emitter": "Emettitore: udibile entro la sua portata", "bed": "Fondo: udibile dentro l'area dipinta", "hole": "radura cancellata" } },
+    { "t": "h", "text": "Importare suoni" },
+    { "t": "p", "text": "I suoni vivono nella **Libreria suoni**. Aprila dagli strumenti Suono e premi **Importa…** per aggiungere file: **OGG**, **MP3**, **WAV**, **M4A**, **AAC**, **FLAC**, **WebM** o **Opus**. Puoi aggiungerne più di uno alla volta. Tutto ciò che posizioni, emettitori e fondi, poi sceglie i suoni dalla libreria." },
+    { "t": "h", "text": "Emettitori (modalità Suono)" },
+    { "t": "list", "items": [
+      "{{PointEmit}}**Emettitore puntuale**: clicca per posizionarlo. Un anello mostra la sua portata udibile.",
+      "{{Line}}**Emettitore Linea / Spline**: suono lungo un percorso, come la riva di un ruscello. Scegli Dritto o Curva.",
+      "Entrambi prendono una **Clip**, un **Volume** (da 0 a 200%), un **Innesco** e delle **Condizioni** (ora del giorno, meteo, acqua)."
+    ] },
+    { "t": "tip", "text": "Volume e portata appartengono alla **clip** nella Libreria suoni, non all'emettitore. Se un suono è troppo piano o arriva troppo lontano, sistemalo sulla clip." },
+    { "t": "h", "text": "Fondi ambiente (modalità Ambiente)" },
+    { "t": "p", "text": "Un **fondo** è un livello di suono o musica di sottofondo riprodotto da una **playlist** riutilizzabile. Gli strumenti Ambiente dipingono dove è udibile:" },
+    { "t": "table", "head": ["Strumento", "Cosa fa"], "rows": [
+      ["{{Brush}}**Dipingi**", "Dipingi dove il fondo è udibile. Fuori dalla pittura è silenzioso. Dentro suona a un livello uniforme, e un bordo morbido del pennello lo fa sfumare in pochi metri. [[Maiusc]]-trascina per cancellare."],
+      ["{{Bucket}}**Riempi**", "Rende il fondo udibile ovunque, come un tema di titoli. [[Maiusc]]-clic lo svuota."],
+      ["{{Eraser}}**Cancella**", "Riporta indietro la regione. Cancella vince sempre sulla pittura, così puoi ricavare una radura da un fondo di foresta."]
+    ] },
+    { "t": "p", "text": "Un fondo **non ha attenuazione con la distanza**. Non suona da un punto del mondo: dentro l'area dipinta suona in modo costante vicino alle tue orecchie, ovunque ti trovi, e fuori non suona affatto. Per un suono che si propaga su una distanza, come una cascata, usa un emettitore. Vento e oceano arrivano già con il mondo, quindi i fondi servono per tutto il resto: grilli in un prato, gabbiani sulla costa, il brusio di una foresta. Le playlist sono asset con un nome che puoi riutilizzare tra i fondi. Usa la libreria Ambiente per gestirle, e la sezione **Riproduce** di un livello fondo per sceglierne una." },
+    { "t": "h", "text": "Ascolto e acustica" },
+    { "t": "p", "text": "La sezione **Ascolto e acustica** ti permette di camminare nel mondo con le orecchie accese. Senza un precalcolo è un'anteprima basata solo sulla distanza. **Precalcola acustica** aggiunge l'effetto di terreno e oggetti che bloccano e riflettono il suono. Quando cambi il terreno, un chip **precalcolo obsoleto** ti dice di ricalcolare." },
+    { "t": "h", "text": "Voci di vento e acqua" },
+    { "t": "p", "text": "Vento e acqua hanno un suono proprio, generato in tempo reale dalla forma del terreno e dal meteo invece che da clip fisse. Arrivano con il mondo e non richiedono alcuna configurazione. La loro qualità segue il tuo precalcolo." },
+    { "t": "banter", "text": "Da qualche parte un uccellino canta per nessuno. Dipingigli sopra un fondo sonoro e trovagli un pubblico." }
+  ]
+}

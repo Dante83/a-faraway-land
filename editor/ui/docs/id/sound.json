@@ -1,0 +1,34 @@
+{
+  "id": "sound",
+  "group": "world",
+  "order": 30,
+  "title": "Suara dan ambience",
+  "blurb": "Dunia yang tampak indah tetapi tidak berbunyi hanyalah foto yang sangat mewah.",
+  "blocks": [
+    { "t": "h", "text": "Dua cara membuat suara" },
+    { "t": "fig", "id": "sound-range", "caption": "Pemancar berada di satu titik dan memudar seiring jarak. Bed mengisi area yang dilukis dengan tingkat yang stabil: senyap di luarnya, dan memudar masuk hanya di sepanjang tepi lembutnya.",
+      "labels": { "alt": "Sebuah pemancar dengan cincin jangkauan, dan area ambience yang dilukis dengan lubang di tengahnya", "emitter": "Pemancar: terdengar dalam jangkauannya", "bed": "Bed: terdengar di dalam area yang dilukis", "hole": "area terbuka yang dihapus" } },
+    { "t": "h", "text": "Mengimpor suara" },
+    { "t": "p", "text": "Suara disimpan di **Pustaka Suara**. Bukalah dari alat Suara dan tekan **Impor…** untuk menambahkan berkas: **OGG**, **MP3**, **WAV**, **M4A**, **AAC**, **FLAC**, **WebM**, atau **Opus**. Anda bisa menambahkan beberapa sekaligus. Semua yang Anda tempatkan, baik pemancar maupun bed, lalu memilih suaranya dari pustaka." },
+    { "t": "h", "text": "Pemancar (mode Suara)" },
+    { "t": "list", "items": [
+      "{{PointEmit}}**Pemancar Titik**: klik untuk menempatkan. Sebuah cincin menunjukkan jangkauan terdengarnya.",
+      "{{Line}}**Pemancar Garis/Spline**: suara di sepanjang jalur, seperti tepi sungai. Pilih Lurus atau Kurva.",
+      "Keduanya memakai **Klip**, **Volume** (0 sampai 200%), **Pemicu**, dan **Kondisi** (waktu dalam sehari, cuaca, air)."
+    ] },
+    { "t": "tip", "text": "Kekerasan dan jangkauan melekat pada **klip** di Pustaka Suara, bukan pada pemancar. Jika suara terlalu pelan atau terdengar terlalu jauh, perbaiki pada klipnya." },
+    { "t": "h", "text": "Bed ambience (mode Ambience)" },
+    { "t": "p", "text": "**Bed** adalah lapisan suara latar atau musik yang diputar dari **daftar putar** yang bisa dipakai ulang. Alat Ambience melukis tempat ia terdengar:" },
+    { "t": "table", "head": ["Alat", "Fungsinya"], "rows": [
+      ["{{Brush}}**Lukis**", "Lukis tempat bed terdengar. Di luar lukisan ia senyap. Di dalam lukisan ia diputar dengan level yang rata, dan tepi kuas yang lembut memudarkannya masuk dalam beberapa meter. [[Shift]]-seret untuk menghapus."],
+      ["{{Bucket}}**Isi**", "Buat bed terdengar di mana-mana, seperti lagu tema judul. [[Shift]]-klik untuk mengosongkannya."],
+      ["{{Eraser}}**Hapus**", "Potong area itu kembali. Hapus selalu menang atas lukis, jadi Anda bisa memahat area terbuka dari bed hutan."]
+    ] },
+    { "t": "p", "text": "Bed **tidak punya peredupan berdasarkan jarak**. Ia tidak berbunyi dari satu titik di dunia: di dalam area yang dilukis ia diputar dengan stabil dekat telinga Anda, di mana pun Anda berdiri, dan di luarnya ia sama sekali tidak diputar. Untuk suara yang terdengar dari jarak jauh, seperti air terjun, gunakan pemancar. Angin dan laut sudah datang bersama dunia, jadi bed untuk semua yang lain: jangkrik di padang rumput, camar di pantai, riuh hutan. Daftar putar adalah aset bernama yang bisa Anda pakai ulang di berbagai bed. Gunakan pustaka Ambience untuk mengelolanya, dan bagian **Diputar** pada lapisan bed untuk memilih salah satunya." },
+    { "t": "h", "text": "Mendengarkan dan akustik" },
+    { "t": "p", "text": "Bagian **Dengarkan & akustik** memungkinkan Anda berjalan di dunia dengan telinga terbuka. Tanpa bake, ini hanya pratinjau berdasarkan jarak. **Bake akustik** menambahkan efek medan dan objek yang menghalangi serta memantulkan suara. Saat Anda mengubah daratan, sebuah chip **bake usang** memberi tahu Anda untuk melakukan bake ulang." },
+    { "t": "h", "text": "Suara angin dan air" },
+    { "t": "p", "text": "Angin dan air mendapatkan suara sendiri, dibuat secara langsung dari bentuk daratan dan cuaca, bukan dari klip yang tetap. Keduanya datang bersama dunia dan tidak perlu pengaturan. Kualitasnya mengikuti bake Anda." },
+    { "t": "banter", "text": "Di suatu tempat, seekor burung bernyanyi untuk tidak seorang pun. Lukis sebuah bed di atasnya, dan beri dia penonton." }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "id": "nav",
+  "group": "basics",
+  "order": 20,
+  "title": "Poruszanie się",
+  "blurb": "Światy są duże. Oto jak przejść przez któryś bez bardzo długiego spaceru.",
+  "blocks": [
+    { "t": "h", "text": "Latanie kamerą" },
+    { "t": "keys", "rows": [
+      ["[[W]] [[A]] [[S]] [[D]]", "Lot do przodu, w lewo, do tyłu i w prawo."],
+      ["[[Q]] [[E]]", "W dół i w górę."],
+      ["Przeciągnięcie prawym przyciskiem myszy", "Robi to, co aktualnie ustawia tryb nawigacji: rozglądanie się, przesuwanie albo zoom (patrz niżej)."],
+      ["Przeciągnięcie środkowym przyciskiem myszy", "To samo, dla tych, którym lepiej służy środkowy przycisk."]
+    ] },
+    { "t": "h", "text": "Elementy sterowania widokiem" },
+    { "t": "p", "text": "Nad widokiem 3D unoszą się dwa małe paski. Ten w lewym górnym rogu steruje tym, jak **widzisz** świat. Ten w prawym dolnym rogu steruje tym, jak się po nim **poruszasz**." },
+    { "t": "fig", "id": "viewport-tour", "caption": "Dwa paski, tak jak pojawiają się nad widokiem.",
+      "labels": { "alt": "Lewy górny pasek widoku i prawy dolny widżet nawigacji", "viewMode": "tryb widoku", "snap": "przyciąganie do siatki", "camera": "typ kamery", "fly": "Lot", "pan": "Przesuwanie", "zoom": "Zoom", "snapshot": "Migawka", "fullscreen": "Pełny ekran" } },
+    { "t": "h", "text": "Widżet nawigacji (prawy dolny)" },
+    { "t": "p", "text": "Wybierz jeden z pierwszych trzech. Ten, który się świeci, decyduje, co robi przeciąganie prawym i środkowym przyciskiem myszy. Pasek stanu pokazuje, który jest aktywny." },
+    { "t": "icons", "items": [
+      { "icon": "Fly", "title": "Lot", "text": "Przeciągnij, by się rozglądać, a [[W]] [[A]] [[S]] [[D]] oraz [[Q]] [[E]] służą do poruszania się. Ten będziesz używać najczęściej." },
+      { "icon": "Pan", "title": "Przesuwanie", "text": "Przeciągnij, by przesunąć kamerę na boki oraz w górę i w dół, bez obracania." },
+      { "icon": "Zoom", "title": "Zoom", "text": "Przeciągnij, by przybliżać i oddalać wzdłuż kierunku patrzenia." },
+      { "icon": "Camera", "title": "Migawka", "text": "Zapisuje na dysku zdjęcie widoku. Wydaje odgłos migawki, bo oczywiście." },
+      { "icon": "Fullscreen", "title": "Pełny ekran", "text": "Wypełnia ekran widokiem. Naciśnij [[Esc]], aby wrócić." }
+    ] },
+    { "t": "h", "text": "Górny pasek (lewy górny)" },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Tryb widoku", "text": "Sposób rysowania świata: **Siatka drucianka**, **Pełny** (glina), **Tekstura**, **Podgląd** (pełne oświetlenie i niebo), **Otoczenie** (namalowane podkłady dźwiękowe) albo **Maski** (wybrana maska na czerwono). Menu ma też dwa przełączniki: **Wyświetlaj wodę** i **Wyświetlaj maski**." },
+      { "icon": "Snap", "title": "Przyciąganie do siatki", "text": "Wybierz **Krok** (Swobodnie, 0,5, 1, 5 lub 10 m) i **Przesunięcie**, a umieszczone rzeczy przeskoczą na siatkę. Na początku ustawione jest **Swobodnie**." },
+      { "icon": "Camera", "title": "Kamera", "text": "**Perspektywa** (z ogniskową, na start 50 mm) albo **Ortogonalna**, płaska i bez perspektywy, przydatna do wyrównywania rzeczy." }
+    ] },
+    { "t": "tip", "text": "W widoku ortogonalnym używaj Przesuwania i Zoomu, by ustawić widok. Zostaje na miejscu, dopóki nie przełączysz z powrotem na perspektywę." },
+    { "t": "h", "text": "Minimapa" },
+    { "t": "p", "text": "Na górze prawego panelu, opisany jako **Podgląd**, znajduje się mapa całego świata z lotu ptaka, z kropką oznaczającą Twoją kamerę." },
+    { "t": "fig", "id": "minimap-tour", "caption": "Minimapa i trzy rzeczy, które potrafi.",
+      "labels": { "alt": "Minimapa podglądu", "click": "kliknij, by tam polecieć", "fold": "zwiń", "toggle": "ta warstwa albo wszystkie warstwy" } },
+    { "t": "list", "items": [
+      "**Kliknij gdziekolwiek na niej**, a kamera poleci tam, zachowując wysokość i kierunek patrzenia.",
+      "**Kliknij strzałkę** obok słowa Podgląd, by zwinąć mapę, i znowu, by ją przywrócić. Edytor zapamiętuje Twój wybór.",
+      "**Warstwa / Wszystkie** przełącza między pokazywaniem tylko wybranej warstwy a pokazywaniem wszystkiego."
+    ] },
+    { "t": "icons", "items": [
+      { "icon": "Chev", "title": "Strzałka zwijania", "text": "Mała, ale oszczędza sporo miejsca w prawym panelu, gdy chcesz więcej przestrzeni na warstwy." }
+    ] },
+    { "t": "h", "text": "Inne drobiazgi" },
+    { "t": "list", "items": [
+      "**Uchwyt osi i wyświetlacz współrzędnych (HUD)**: w którą stronę jest północ i gdzie jest kursor, w metrach."
+    ] },
+    { "t": "tip", "text": "Zgubiłeś się? Kliknij minimapę, by się odnaleźć, albo po prostu poleć w górę. Z dużej wysokości cały świat mieści się na ekranie." },
+    { "t": "banter", "text": "Żaden świat nie jest za duży, by go przejść. Niektóre są po prostu za duże, by przejść je pieszo, dlatego możesz latać." }
+  ]
+}

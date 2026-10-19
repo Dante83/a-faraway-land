@@ -1,0 +1,57 @@
+{
+  "id": "paths",
+  "group": "surface",
+  "order": 30,
+  "title": "Caminos y senderos",
+  "blurb": "Haz clic en algunos puntos y obtendrás un camino. El terreno se nivela, la superficie se pinta y se coloca la malla.",
+  "blocks": [
+    { "t": "h", "text": "Dibujar una ruta" },
+    { "t": "p", "text": "Cambia al modo **Caminos** y elige {{Road}}**Camino / Sendero**." },
+    { "t": "steps", "items": [
+      "Haz clic para colocar puntos de ruta a lo largo del camino que quieres seguir.",
+      "Haz doble clic o pulsa [[Intro]] para terminar. [[Esc]] cancela.",
+      "Arrastra un punto para remodelar la ruta.",
+      "[[Mayús]] + clic en un punto para borrar la ruta entera."
+    ] },
+    { "t": "p", "text": "Une una ruta consigo misma para hacer un bucle, o termínala en otra ruta para hacer un cruce." },
+    { "t": "h", "text": "Lo que una ruta hace al terreno" },
+    { "t": "fig", "id": "road-carve", "caption": "Un camino en una pendiente corta el lado cuesta arriba y levanta el lado cuesta abajo.",
+      "labels": { "alt": "Corte transversal de un camino excavado en una ladera", "road": "superficie del camino", "cut": "corte", "fill": "relleno", "orig": "terreno original" } },
+    { "t": "h", "text": "Opciones" },
+    { "t": "table", "head": ["Opción", "Qué hace"], "rows": [
+      ["**Ancho**", "Lo ancho que es el camino."],
+      ["**Superficie**", "**Textura** pinta el suelo, **Malla** coloca un camino 3D, **Ambos** hace las dos cosas."],
+      ["**Material del camino** y **Rot. textura**", "Qué textura pintar, y hacia dónde va la veta."],
+      ["**Kit**", "El conjunto de piezas de malla que usa el camino. Un kit se construye directamente en las opciones de la herramienta con modelos que ya has importado, así que no hay ningún archivo aparte que traer. Consulta Objetos, en el grupo Superficie, para importar modelos."],
+      ["**Pendiente máx.**", "La pendiente más empinada que puede tener la ruta antes de nivelarse."],
+      ["**Cortar ▸ Relleno**", "Inclina el camino hacia excavar en la colina o construir encima de ella."],
+      ["**Altura de superficie**", "Eleva la superficie del camino un poco por encima del terreno nivelado."],
+      ["**Hombro**", "Hasta dónde se mezcla el terreno fuera del borde del camino."],
+      ["**Desvanecer al final**", "Suaviza los extremos de la ruta hacia el paisaje."],
+      ["**Hundimiento**", "Hunde el camino en el suelo."],
+      ["**Escaleras**", "Auto convierte los tramos demasiado empinados en escalones. **Altura del escalón** define la altura de cada uno."],
+      ["**Puentes**", "Auto coloca tableros donde el terreno cae, si el kit tiene piezas de Puente. **Tablero máx.** limita la longitud del tablero. Desactivado por defecto."],
+      ["**Mezcla**", "Cómo se combina el camino con el terreno de debajo."]
+    ] },
+    { "t": "h", "text": "Escaleras" },
+    { "t": "p", "text": "{{Stairs}}**Escaleras** dibuja una ruta igual, pero todo el conjunto se convierte en un solo tramo de escalones. Empieza y termina en el suelo donde hiciste clic, y se excava en la pendiente entre medias. **Altura del escalón** define lo alta que es cada escalón. Un Camino / Sendero con Escaleras en Auto solo crea escalones donde el terreno se vuelve demasiado empinado. Esta herramienta convierte todo el recorrido en escalones." },
+    { "t": "p", "text": "En el kit, las piezas de **Escaleras** se colocan una por escalón y se estiran para encajar. Un kit sin piezas de Escaleras coloca sus piezas de Camino sobre los escalones." },
+    { "t": "h", "text": "Puentes" },
+    { "t": "p", "text": "{{Bridge}}**Puente**: haz clic en una orilla y luego en la otra. Añade puntos intermedios si quieres que curve. El tablero va recto de orilla a orilla y no toca el terreno bajo él, así que el río o la barranca siguen siendo un río o una barranca." },
+    { "t": "list", "items": [
+      "Las piezas de **Puente** se estiran para encajar en el tablero. Pon el papel de una pieza en **inicio** o **final** para un estribo en cada orilla.",
+      "Pon el papel de una pieza en **pilar** y se alzará bajo el tablero cada **Separación de pilares**, desde el tablero hasta el suelo. No se colocan pilares donde el tablero apenas está por encima del suelo.",
+      "Un kit sin piezas de Puente coloca sus piezas de Camino sobre el tablero. Un puente necesita un kit: sin él no hay nada sobre lo que caminar."
+    ] },
+    { "t": "h", "text": "Construir las piezas de un kit" },
+    { "t": "p", "text": "Un kit tiene tres conjuntos de piezas: **Camino**, **Escaleras** y **Puente**. Elige un kit en **Kit de malla**, o pulsa **＋** para uno nuevo vacío, y luego elige qué conjunto editas con el interruptor **Bits**. Las herramientas de Escaleras y Puente se abren directamente en su conjunto." },
+    { "t": "steps", "items": [
+      "Haz clic en un modelo de la tira de objetos para añadirlo al conjunto actual.",
+      "Haz clic en una pieza para cambiar su papel: **repetir**, **inicio**, **final** y, para las piezas de Puente, **pilar**.",
+      "[[Mayús]] + clic en una pieza para sacarla del kit."
+    ] },
+    { "t": "tip", "text": "¿Has cambiado de opinión? Selecciona la ruta y cambia su **Tipo** entre Camino, Escaleras y Puente en el panel de la ruta. Las escaleras muestran **Altura del escalón** y los puentes muestran **Separación de pilares**. Pendiente máx., Cortar ▸ Relleno y las escaleras y puentes automáticos son solo de Camino. Un bucle siempre es un Camino, así que Tipo queda oculto en los bucles." },
+    { "t": "tip", "text": "Si un camino parece flotar o hundirse después de cambiar el terreno cercano, el editor te avisará al compilar de que la ruta está desactualizada. Guarda y compila de nuevo para arreglarlo." },
+    { "t": "banter", "text": "Todos los caminos llevan a algún sitio. Los tuyos llevan adonde hagas clic." }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "id": "select",
+  "group": "terrain",
+  "order": 30,
+  "title": "Auswahl und Transformationen",
+  "blurb": "Zieh eine Grenze, dann nimm alles innerhalb davon auf und setz es woanders hin. Oder verhindere einfach, dass dein Pinsel ausbricht.",
+  "blocks": [
+    { "t": "h", "text": "Auswählen" },
+    { "t": "list", "items": [
+      "{{Marquee}}**Auswahlrahmen**: ein Rechteck ziehen.",
+      "{{Lasso}}**Lasso**: eine beliebige Form frei zeichnen.",
+      "**Weiche Kante** weicht den Rand der Auswahl auf, und **Glätten** rundet ein Lasso ab."
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Umschalt]] + Auswählen", "Zur Auswahl hinzufügen."],
+      ["[[Strg]] + Auswählen", "Aus der Auswahl entfernen."],
+      ["[[Esc]]", "Auswahl aufheben."]
+    ] },
+    { "t": "p", "text": "Pinsel und Füllungen bleiben **innerhalb** der Auswahl, solange es eine gibt, daher funktioniert sie auch als Schablone." },
+    { "t": "tip", "text": "Ohne Auswahl wirken die Transformationswerkzeuge auf die ganze Ebene. Eine leere Auswahl bedeutet: alles auswählen." },
+    { "t": "h", "text": "Transformieren" },
+    { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
+      ["{{Move}}**Verschieben**", "Ziehen, um das zu verschieben, was die Auswahl umfasst. Nutze **Einrasten** und **Achse**, um es einzuschränken."],
+      ["{{Rotate}}**Drehen**", "Drehen. **Am Winkel einrasten**, **Winkelschritt** und **Startwinkel** machen es exakt."],
+      ["{{Scale}}**Skalieren**", "Vergrößern oder verkleinern. **Skalierungsachsen** können es auf eine Richtung beschränken, etwa nur auf die Höhe."]
+    ] },
+    { "t": "h", "text": "Der Pivot" },
+    { "t": "p", "text": "Drehen und Skalieren wirken um die Mitte der Auswahl, außer du verschiebst den **Pivot**. [[Umschalt]] + Klick auf den Boden setzt den bernsteinfarbenen Pivot-Cursor, dann drehst oder vergrößerst du um ihn herum. Stell **Pivot** jederzeit wieder auf Mitte." },
+    { "t": "h", "text": "Ebenenbezogen" },
+    { "t": "p", "text": "Eine Transformation wirkt nur auf die Bearbeitungen der **aktiven Ebene**, nicht auf das fertige Gesamtbild. Wählst du eine andere Ebene, verschiebt dieselbe Auswahl einen anderen Haufen von Änderungen. Der Boden, den eine Verschiebung zurücklässt, wird nicht zu einem Loch: Er übernimmt die Höhe rund um seinen Rand." },
+    { "t": "h", "text": "Kopieren, Ausschneiden und Einfügen" },
+    { "t": "p", "text": "[[Strg]] [[C]], [[Strg]] [[X]] und [[Strg]] [[V]] wirken auf eine Auswahl im Modus Geometrie. Das ist **nicht** ebenenbezogen wie Verschieben, also lohnt sich eine Minute Aufmerksamkeit:" },
+    { "t": "list", "items": [
+      "**Kopieren** macht ein Bild des Bodens **so, wie du ihn siehst**: jede Ebene und die Basis-Höhenkarte, zusammengerechnet. Nicht nur die aktive Ebene.",
+      "**Einfügen** setzt dieses Bild am Cursor ab, als neue Bearbeitungen auf der **aktiven Ebene**.",
+      "**Ausschneiden** ist ein Kopieren, und danach wird der Boden aus der Auswahl ausgegraben. Das Ausgraben wird ebenfalls auf der **aktiven Ebene** festgehalten."
+    ] },
+    { "t": "p", "text": "Angenommen, ein Hügel stammt von deiner Modellieren-Ebene, und deine Rauschebene ist gerade die aktive. Kopierst du den Hügel, bekommst du den ganzen Hügel, nicht nur die Unebenheiten aus dem Rauschen. Fügst du ihn ein, landet die Kopie auf der Rauschebene." },
+    { "t": "warn", "text": "Ausschneiden ist eine Bearbeitung auf der aktiven Ebene, keine Löschung aus den Ebenen, die den Hügel gebaut haben. Blendest du diese Ebene aus oder löschst sie, kommt der ausgeschnittene Boden zurück. Wenn du nur die eigenen Änderungen einer einzelnen Ebene mitnehmen willst, nimm stattdessen **Verschieben**. Das ist ebenenbezogen." },
+    { "t": "tip", "text": "**Willst du nur die Änderungen einer Ebene?** Blende zuerst die anderen Ebenen mit ihren Augen aus ({{EyeOff}}), dann kopiere, schneide aus oder füge ein, und blende sie danach wieder ein. Kopieren und Ausschneiden sehen nur, was sichtbar ist, daher bleiben die ausgeblendeten Ebenen außen vor. Denk daran, dass die Basis-Höhenkarte ebenfalls eine Ebene ist." },
+    { "t": "tip", "text": "Im Modus Malen kopieren und fügen dieselben Tasten die gemalte Abdeckung der aktiven Ebene ein. Im Modus Geometrie nehmen Kopien die Farbe mit der Höhe gleich mit. Mit ausgewählten Objekten, im Modus Objekte, kopieren sie die Objekte." },
+    { "t": "banter", "text": "Einen Hügel zu drehen ist im strengsten Sinne ein Akt der Geologie. Du bist ein sehr ungeduldiger Kontinent." }
+  ]
+}

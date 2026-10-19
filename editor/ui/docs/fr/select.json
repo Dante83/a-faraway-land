@@ -1,0 +1,44 @@
+{
+  "id": "select",
+  "group": "terrain",
+  "order": 30,
+  "title": "Sélection et transformations",
+  "blurb": "Tracez une limite, puis prenez tout ce qui se trouve à l'intérieur pour le déposer ailleurs. Ou empêchez simplement votre pinceau de s'échapper.",
+  "blocks": [
+    { "t": "h", "text": "Sélectionner" },
+    { "t": "list", "items": [
+      "{{Marquee}}**Rectangle de sélection** : faites glisser un rectangle.",
+      "{{Lasso}}**Lasso** : tracez n'importe quelle forme à main levée.",
+      "**Adoucissement** adoucit le bord de la sélection, et **Lisser** arrondit un lasso."
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Maj]] + sélection", "Ajouter à la sélection."],
+      ["[[Ctrl]] + sélection", "Retirer de la sélection."],
+      ["[[Échap]]", "Effacer la sélection."]
+    ] },
+    { "t": "p", "text": "Les pinceaux et les remplissages restent **à l'intérieur** de la sélection tant qu'elle existe, donc elle sert aussi de pochoir." },
+    { "t": "tip", "text": "Sans rien de sélectionné, les outils de transformation agissent sur tout le calque. Une sélection vide signifie tout sélectionner." },
+    { "t": "h", "text": "Transformer" },
+    { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [
+      ["{{Move}}**Déplacer**", "Faites glisser pour emporter ce que couvre la sélection. Utilisez **Accrocher** et **Axe** pour la contraindre."],
+      ["{{Rotate}}**Pivoter**", "La tourne. **Accrocher à l'angle**, **Pas d'angle** et **Angle de départ** permettent de tomber juste."],
+      ["{{Scale}}**Échelle**", "L'agrandit ou la réduit. **Axes** peut la limiter à une seule direction, comme la hauteur seule."]
+    ] },
+    { "t": "h", "text": "Le pivot" },
+    { "t": "p", "text": "Pivoter et Mettre à l'échelle travaillent autour du centre de la sélection, sauf si vous déplacez le **pivot**. [[Maj]] + clic sur le sol pose le curseur de pivot ambre, puis tournez ou agrandissez autour de lui. Remettez **Pivot** sur Centre à tout moment." },
+    { "t": "h", "text": "Limité au calque" },
+    { "t": "p", "text": "Une transformation n'affecte que les **modifications du calque actif**, pas le rendu final composite. Sélectionnez un autre calque, et la même sélection déplace un autre tas de modifications. Le sol laissé derrière un déplacement n'est pas un trou : il prend la hauteur de ses bords." },
+    { "t": "h", "text": "Copier, couper et coller" },
+    { "t": "p", "text": "[[Ctrl]] [[C]], [[Ctrl]] [[X]] et [[Ctrl]] [[V]] agissent sur une sélection en mode Géométrie. Celui-ci n'est **pas** limité au calque comme l'est Déplacer, donc prenez une minute pour le comprendre :" },
+    { "t": "list", "items": [
+      "**Copier** prend une image du sol **telle que vous la voyez** : chaque calque et la carte d'altitude de base, additionnés. Pas seulement le calque actif.",
+      "**Coller** dépose cette image au curseur sous forme de nouvelles modifications sur le **calque actif**.",
+      "**Couper** est une copie, puis le sol est creusé dans la sélection. Le creusement est lui aussi enregistré sur le **calque actif**."
+    ] },
+    { "t": "p", "text": "Disons qu'une colline vient de votre calque Sculpter, et que votre calque Bruit est le calque actif. Copiez la colline, et vous obtenez toute la colline, pas seulement les bosses du Bruit. Collez-la, et la copie atterrit sur le calque Bruit." },
+    { "t": "warn", "text": "Une coupe est une modification sur le calque actif, pas une suppression depuis les calques qui ont construit la colline. Masquez ou supprimez ce calque-là, et le sol coupé revient. Si vous voulez n'emporter que les modifications propres à un calque, utilisez plutôt **Déplacer** : il est limité au calque." },
+    { "t": "tip", "text": "**Vous ne voulez que les modifications d'un seul calque ?** Masquez d'abord les autres calques avec leur œil ({{EyeOff}}), puis copiez, coupez ou collez, et réaffichez-les ensuite. Copier et Couper ne voient que ce qui est affiché, donc les calques masqués restent en dehors. N'oubliez pas que la carte d'altitude de base est aussi un calque." },
+    { "t": "tip", "text": "En mode Peindre, les mêmes touches copient et collent la couverture peinte du calque actif, et les copies en Géométrie emportent la peinture avec la hauteur. Avec des objets sélectionnés, en mode Objets, elles copient les objets." },
+    { "t": "banter", "text": "Faire pivoter une colline est, au sens strict, un acte de géologie. Vous êtes un continent très impatient." }
+  ]
+}

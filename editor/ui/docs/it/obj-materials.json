@@ -1,0 +1,31 @@
+{
+  "id": "obj-materials",
+  "group": "surface",
+  "order": 41,
+  "title": "Materiali degli oggetti",
+  "blurb": "Sistema l'aspetto di un modello senza lasciare l'editor: consegnagli le mappe giuste, un materiale alla volta.",
+  "blocks": [
+    {"t": "p", "text": "A volte un modello arriva con un aspetto sbagliato. Grigio dove dovrebbe essere verde. Nero dove dovrebbe essere qualsiasi altro colore. Una foglia che è un rettangolo pieno. La scheda **Materiali** è l'officina di riparazione: apri la finestra **Configura importazione** di un oggetto, premi **Materiali**, e consegna a ogni parte del modello i file immagine che dovrebbe indossare."},
+    {"t": "h", "text": "Slot, non facce"},
+    {"t": "p", "text": "Chi ha creato il modello ha già sistemato le sue facce in gruppi, uno per materiale: le pareti, il tetto, il vetro. Questi gruppi si chiamano **slot**, e la scheda ti dà **una scheda per slot**. Non dipingi mai singole facce. Riordinare le facce vorrebbe dire ricostruire il modello, e questo è compito di un programma di modellazione."},
+    {"t": "fig", "id": "material-slots", "caption": "Il tetto e le pareti sono due slot, quindi ottengono due schede. Ogni scheda ha le stesse quattro caselle per le mappe.", "labels": {"alt": "Una piccola capanna il cui tetto e le cui pareti sono slot di materiale separati, ciascuno con la propria scheda di mappe", "model": "il modello", "slot1": "Tetto", "slot2": "Pareti", "albedo": "Albedo", "normal": "Normale", "surface": "Superficie", "emissive": "Bagliore", "faces": "Facce: Auto"}},
+    {"t": "p", "text": "Ogni scheda mostra il nome del materiale, quanti triangoli lo indossano e a quali parti del modello appartiene. L'anteprima a sinistra resta ferma mentre lavori, così puoi vedere il modello cambiare man mano che scegli i file. Se il modello ha portato con sé alcune mappe, compaiono già nelle caselle, contrassegnate come **dal file importato**."},
+    {"t": "h", "text": "Le quattro mappe"},
+    { "t": "table", "head": ["Mappa", "Cos'è"], "rows": [
+      ["**Albedo**", "Il colore di base, senza illuminazione dipinta. Se ha trasparenza, le parti trasparenti diventano la forma (foglie, fili d'erba): così funzionano i ritagli. Letto come sRGB."],
+      ["**Normale**", "Falsi rilievi. Fa sì che una faccia piatta catturi la luce come se fosse scolpita. Una volta inserita una mappa normale, compare un interruttore **GL +Y / DX −Y**. Se i rilievi sembrano spinti dentro dove dovrebbero sporgere, invertilo (le mappe fatte per i motori DirectX richiedono −Y)."],
+      ["**Superficie**", "Un'immagine, tre compiti: **R** è l'occlusione ambientale (il buio delle fessure), **G** è la rugosità (da lucido a opaco) e **B** è la metallicità. Piccoli chip sotto la mappa indicano quali canali prendere da essa. L'editor legge l'immagine e li imposta per te: un'immagine grigia semplice viene trattata come sola rugosità, una colorata come tutti e tre. Clicca un chip per sovrascrivere."],
+      ["**Bagliore**", "Ciò che brilla da solo: finestre illuminate, braci, funghi magici."]
+    ] },
+    {"t": "p", "text": "Clicca una casella per scegliere un file (**PNG, JPG, WebP, BMP o GIF**; i `.tga` non possono essere letti). Cliccala di nuovo per sostituirlo, e premi la ✕ per togliere una mappa. Le mappe compaiono subito; non c'è nulla da applicare."},
+    {"t": "p", "text": "Se la mappa Superficie non fornisce un canale, al suo posto c'è un cursore piatto: **Rugosità** e **Metallicità**, da 0 a 1. Se invece ne fornisce uno, il cursore si nasconde da solo, perché il cursore moltiplicherebbe soltanto la mappa che hai appena scelto rendendola più scura. Nessuno lo vuole, quindi l'editor ti risparmia il mistero."},
+    {"t": "tip", "text": "I file FBX non hanno affatto uno slot per la rugosità, quindi una mappa di rugosità può arrivare qui solo a mano. Se la scheda Opzioni di importazione dice che alcune texture non sono state trovate, questo è il posto per restituirle."},
+    {"t": "h", "text": "Facce: fronte, retro, entrambe"},
+    {"t": "p", "text": "Normalmente viene disegnato solo l'esterno di una faccia, il che è giusto per una capanna piena e sbagliato per una foglia, che è una scheda piatta visibile da entrambi i lati. Ogni scheda ha un interruttore **Facce**: **Auto** (l'editor decide in base alla texture), **Solo fronte** o **Entrambi**. Se metà della tua erba scompare a seconda da dove guardi, impostalo su **Entrambi**."},
+    {"t": "h", "text": "Livelli di dettaglio"},
+    {"t": "p", "text": "Se hai allegato modelli ridotti in Configura importazione (vedi il capitolo Oggetti), in cima alla scheda compare una riga di pulsanti **LOD0, LOD1…**. Ogni livello è una mesh propria con i propri materiali, e una scheda impostore ha un'immagine completamente diversa dal modello reale. Un livello che non hai toccato è contrassegnato come **ereditato**: prende in prestito le mappe del livello sotto, perché LOD0 e LOD1 sono normalmente la stessa pianta. La prima modifica che fai dà a quel livello una copia tutta sua."},
+    {"t": "h", "text": "Dove viene salvato"},
+    {"t": "p", "text": "Le mappe che assegni vengono conservate come normali file immagine dentro il tuo progetto, accanto all'oggetto, e vengono sovrapposte al modello ogni volta che si carica. Non vengono incorporate nel file del modello, quindi il file originale del modello resta intatto."},
+    {"t": "banter", "text": "Un modello nero non è un umore cupo. È una texture che non è mai arrivata. Vai a cercarla."}
+  ]
+}

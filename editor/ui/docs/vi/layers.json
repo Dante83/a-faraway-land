@@ -1,0 +1,74 @@
+{
+  "id": "layers",
+  "group": "terrain",
+  "order": 10,
+  "title": "Các lớp",
+  "blurb": "Không có gì trong Vùng đất xa lạ được vẽ trực tiếp lên thế giới. Mọi thứ được xếp chồng lên nhau, từng lớp một, giống như những chiếc bánh kếp đầy tham vọng.",
+  "blocks": [
+    { "t": "h", "text": "Danh sách lớp" },
+    { "t": "p", "text": "Bảng bên phải có một tab **Lớp**. **Địa hình** và **Kết cấu** mỗi loại có một **thư mục gốc**, được đánh dấu bằng biểu tượng riêng. Thư mục này không thể đổi tên, xóa, ẩn hoặc di chuyển, và các lớp thuộc loại đó của bạn nằm bên trong nó. Một dự án mới bắt đầu với một lớp **Điêu khắc** và một lớp **Bản đồ độ cao gốc** trong Địa hình." },
+    { "t": "fig", "id": "layer-stack", "caption": "Các lớp kết hợp từ dưới lên. Lớp ở trên cùng có tiếng nói cuối cùng.",
+      "labels": { "alt": "Một chồng gồm ba lớp", "top": "Điêu khắc đỉnh đồi", "topMode": "Thêm", "mid": "Thung lũng sông", "midMode": "Chỉ hạ", "base": "Bản đồ độ cao gốc", "baseMode": "Thay thế", "order": "áp dụng sau cùng", "first": "áp dụng trước tiên", "note": "Kéo các hàng để sắp xếp lại." } },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Mắt", "text": "Lớp đang hiển thị. Nhấn để ẩn." },
+      { "icon": "EyeOff", "title": "Mắt, bị gạch chéo", "text": "Lớp đang bị ẩn, như thể nó không tồn tại. Không mất gì cả. Nhấn để hiện lại." }
+    ] },
+    { "t": "list", "items": [
+      "**Nhấp đúp vào tên** để đổi tên. Kéo một hàng để sắp xếp lại.",
+      "**Nhấn một lớp** và thanh bên trái sẽ nhảy đến chế độ tương ứng.",
+      "**Nhấp đúp vào một lớp kết cấu** để mở vật liệu của nó."
+    ] },
+    { "t": "h", "text": "Thanh công cụ" },
+    { "t": "p", "text": "Nằm phía trên danh sách. Các nút tác động lên lớp đang được chọn." },
+    { "t": "icons", "items": [
+      { "icon": "ArrowUp", "title": "Chuyển lên", "text": "Đưa lớp lên một vị trí, để nó có tiếng nói cuối cùng với nhiều phần của chồng hơn." },
+      { "icon": "ArrowDown", "title": "Chuyển xuống", "text": "Đưa lớp xuống một vị trí." },
+      { "icon": "Folder", "title": "Nhóm con mới", "text": "Thêm một thư mục bên cạnh lớp đang chọn, cùng loại lớp. Kéo các lớp vào đó để gọn gàng hơn." },
+      { "icon": "Duplicate", "title": "Nhân đôi", "text": "Tạo một bản sao của lớp hoặc thư mục đang chọn." },
+      { "icon": "More", "title": "Thêm", "text": "Các công cụ nâng cao cho lớp địa hình đang chọn. Chỉ dành cho Địa hình. Xem **Menu ⋯** bên dưới." },
+      { "icon": "Plus", "title": "Lớp mới", "text": "Thêm một lớp cùng loại với loại bạn đang làm việc." }
+    ] },
+    { "t": "p", "text": "Ở bên trái thanh công cụ là **chế độ pha trộn** (chỉ dành cho lớp địa hình, xem bên dưới). Bên dưới nó, mọi lớp hoặc thư mục không phải gốc đều có thanh trượt **Độ mờ đục**." },
+    { "t": "h", "text": "Chế độ pha trộn" },
+    { "t": "p", "text": "Một lớp địa hình quyết định cách độ cao của nó gặp gỡ những gì nằm bên dưới. Ở đây, mặt đất bên dưới là một gò đất rộng. Nó được gặp bởi một lớp chứa một **ngọn đồi**, và một lớp chứa một **hố**. Lớp được vẽ đè lên chỉ ở phần giữa, và mờ dần ở mép của vùng đã vẽ." },
+    { "t": "fig", "id": "blend-modes", "caption": "Xám: mặt đất bên dưới. Nét đứt: bề mặt riêng của lớp. Màu nhấn: kết quả.",
+      "labels": { "alt": "Mỗi chế độ pha trộn, được áp dụng bởi một lớp đồi và một lớp hố", "hillTitle": "Một lớp chứa ngọn đồi", "pitTitle": "Một lớp chứa hố", "layer": "Lớp", "add": "Thêm", "replace": "Thay thế", "raise": "Chỉ nâng", "lower": "Chỉ hạ", "key": "Độ mờ đục làm kết quả mờ dần về phía mặt đất xám. Chỉ vùng đã vẽ bị ảnh hưởng." } },
+    { "t": "table", "head": ["Chế độ", "Tác dụng", "Một ngọn đồi", "Một cái hố"], "rows": [
+      ["**Thêm**", "Cộng thay đổi độ cao của lớp này vào mặt đất bên dưới. Thay đổi âm sẽ lấy bớt độ cao.", "Xây thêm", "Đào sâu"],
+      ["**Thay thế**", "Ở những chỗ lớp này có nét vẽ, mặt đất trở thành bề mặt riêng của lớp. Những gì ở bên dưới bị thay thế, không phải cộng thêm.", "Thành ngọn đồi", "Thành cái hố"],
+      ["**Chỉ nâng**", "Chỉ nâng mặt đất, và chỉ ở chỗ lớp cao hơn những gì bên dưới. Nó không bao giờ cắt.", "Xây ở chỗ cao hơn", "Bỏ qua"],
+      ["**Chỉ hạ**", "Chỉ cắt mặt đất, và chỉ ở chỗ lớp thấp hơn những gì bên dưới. Nó không bao giờ nâng.", "Bỏ qua", "Đào ở chỗ thấp hơn"]
+    ] },
+    { "t": "h", "text": "Độ mờ đục" },
+    { "t": "p", "text": "Độ mờ đục đi từ 0% (lớp không làm gì cả) đến 100% (lớp làm mọi việc nó nói). “Ít hơn” nghĩa là gì tùy thuộc vào loại lớp. Những loại không được liệt kê ở đây sẽ có thanh trượt bị làm mờ, vì nó sẽ không thay đổi gì." },
+    { "t": "icons", "items": [
+      { "icon": "Geometry", "title": "Lớp địa hình", "text": "Điều chỉnh bao nhiêu phần thay đổi độ cao được áp dụng. Ở mức 50%, **Thêm** xây được nửa ngọn đồi. **Thay thế** chỉ đi được nửa đường từ mặt đất cũ đến độ cao của lớp." },
+      { "icon": "Paint", "title": "Lớp kết cấu", "text": "Điều chỉnh mức độ vật liệu hiển thị đè lên các kết cấu bên dưới. Ở mức 50%, mặt đất là sự pha trộn giữa vật liệu này và thứ nằm bên dưới." },
+      { "icon": "AreaEmit", "title": "Lớp âm thanh môi trường", "text": "Điều chỉnh mức độ vùng đã vẽ được tính, nên đây là cách bạn làm mờ âm thanh của một lớp nền xuống hoặc tắt hẳn. 0% là im lặng." },
+      { "icon": "Folder", "title": "Thư mục (Địa hình và Kết cấu)", "text": "Điều chỉnh mọi thứ bên trong cùng một lúc. Xem **Thư mục** bên dưới." }
+    ] },
+    { "t": "h", "text": "Thư mục" },
+    { "t": "p", "text": "Một thư mục có thể gom các lớp lại và có độ mờ đục và mặt nạ riêng. Cài đặt **Ghép** của nó rất quan trọng:" },
+    { "t": "list", "items": [
+      "**Xuyên qua**: các lớp bên trong pha trộn lần lượt lên những gì nằm bên dưới. Thư mục chỉ điều chỉnh độ mờ đục của chúng.",
+      "**Cô lập**: các lớp trước tiên kết hợp với nhau, và kết quả pha trộn vào thông qua độ mờ đục và mặt nạ của thư mục."
+    ] },
+    { "t": "tip", "text": "**Hãy nghĩ thế này.** **Xuyên qua** giống như một ngăn kéo: nó giữ các lớp của bạn gọn gàng, nhưng mỗi lớp bên trong vẫn tự tác động lên thế giới. **Cô lập** giống như một máy photocopy: thư mục ép các lớp của nó thành một bức hình hoàn chỉnh trước, rồi mới phủ bức hình đó lên thế giới." },
+    { "t": "p", "text": "Bạn sẽ thấy sự khác biệt với hai lớp **Thay thế** trong một thư mục ở mức 50%. Khi xuyên qua, mỗi lớp đi nửa đường một mình, nên lớp dưới vẫn lộ qua lớp trên. Khi cô lập, cặp lớp được ép thành một bức hình trước (lớp trên cùng thắng), rồi bức hình đó đi nửa đường, một lần. Cô lập cũng là thứ bạn cần khi muốn làm mờ hoặc che một nhóm như thể nó là một lớp duy nhất." },
+    { "t": "tip", "text": "Một thư mục có mặt nạ luôn cô lập. Bảng thuộc tính sẽ cho bạn biết điều đó." },
+    { "t": "h", "text": "Menu ⋯" },
+    { "t": "p", "text": "Nút **⋯** chỉ có trên các lớp **Địa hình**. Ba mục đầu thay đổi lớp đang chọn, nên chúng bị làm mờ cho đến khi một lớp nội dung (không phải thư mục) được chọn. Ba mục cuối tạo ra thứ gì đó mới." },
+    { "t": "table", "head": ["Tùy chọn", "Tác dụng"], "rows": [
+      ["**Làm mượt…**", "Làm mềm toàn bộ lớp đang chọn. Chọn độ lan của việc làm mượt và bạn muốn bao nhiêu phần của nó."],
+      ["**Nâng / Hạ…**", "Di chuyển lớp đang chọn lên hoặc xuống một số mét, nhưng chỉ ở chỗ nó có nét vẽ."],
+      ["**Xóa**", "Làm trống lớp đang chọn. Bạn có thể hoàn tác."],
+      ["**Bake xói mòn…**", "Phong hóa địa hình bằng mưa mô phỏng và đá trượt, rồi đặt kết quả vào một lớp mới."],
+      ["**Lớp nhiễu**", "Thêm một lớp địa hình mới được tạo từ nhiễu ngẫu nhiên, mà bạn có thể tiếp tục chỉnh."],
+      ["**Bake bờ…**", "Tạo hình bãi biển và vùng nước nông nơi đất gặp biển hoặc hồ, trong một lớp mới."]
+    ] },
+    { "t": "p", "text": "Chi tiết nằm trong các chương Bộ tạo nhiễu của Địa hình và Bù, làm mượt và bake." },
+    { "t": "h", "text": "Hoàn tác, theo từng lớp" },
+    { "t": "p", "text": "Mỗi lớp giữ lịch sử chỉnh sửa riêng. Khi một lớp đang được chọn, [[Ctrl]] [[Z]] sẽ hoàn tác chỉnh sửa cuối cùng của lớp đó trước khi làm bất cứ việc gì khác." },
+    { "t": "banter", "text": "Lớp là một lời hứa: bạn luôn có thể bóc lại điều cuối cùng vừa làm. Hãy hứa thật nhiều." }
+  ]
+}

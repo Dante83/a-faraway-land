@@ -1,0 +1,63 @@
+{
+  "id": "offset",
+  "group": "terrain",
+  "order": 70,
+  "title": "Desplazar, suavizar y precálculos",
+  "blurb": "El menú ⋯ de la barra de capas. Pequeñas herramientas potentes para toda la capa de una vez.",
+  "blocks": [
+    { "t": "p", "text": "Abre el menú {{More}} sobre la lista de capas (solo existe para las capas de Terreno). Los tres primeros elementos cambian la **capa seleccionada**. Los tres que van debajo de la línea **crean una capa nueva**." },
+    { "t": "h", "text": "Elevar / Descender…" },
+    { "t": "p", "text": "Sube o baja la capa seleccionada una cantidad de metros, pero **solo donde tiene algo dibujado**. Así hundes un mapa de alturas importado que llegó demasiado alto." },
+    { "t": "list", "items": [
+      "**Desplazamiento**: cuántos metros mover.",
+      "**Umbral de corte**: los puntos donde la capa movió el terreno menos de esto no cuentan. Súbelo para recortar los bordes blandos del pincel.",
+      "**Difuminado**: funde el desplazamiento desde el borde del dibujo, a lo largo de esta distancia.",
+      "Las importaciones siempre cuentan enteras."
+    ] },
+    { "t": "p", "text": "Se actualiza en vivo mientras arrastras. Haz clic fuera para conservar el cambio, [[Esc]] para cancelarlo. Es un solo paso de deshacer, y la opacidad de la capa sigue escalándolo." },
+    { "t": "h", "text": "Suavizar…" },
+    { "t": "p", "text": "Suaviza toda la capa seleccionada, y añade el suavizado como una sola edición sobre esa capa." },
+    { "t": "list", "items": [
+      "**Resolución**: 512², 1024², 2048² o Nativa. Más alta es más lenta, y conserva más detalle fino.",
+      "**Ancho (alcance)**: hasta dónde se extiende el suavizado. Cuenta pasadas de desenfoque, y cada pasada es una celda de la resolución que elijas, así que **el mismo Ancho llega más lejos con una resolución más baja**. Si no suavizó lo suficiente, sube el Ancho o baja la resolución.",
+      "**Cantidad**: cuánto del terreno suavizado quieres. Al 100% la capa se convierte en la versión suavizada. Al 50% queda a medio camino entre las dos."
+    ] },
+    { "t": "h", "text": "Borrar" },
+    { "t": "p", "text": "Vacía la capa seleccionada. Se puede deshacer." },
+    { "t": "h", "text": "Precálculo de erosión…" },
+    { "t": "p", "text": "Erosiona todo el terreno con lluvia simulada y roca que se desmorona, y deja el resultado en una **capa nueva**. Como es una capa, puedes desvanecerla, enmascararla a una sola región u ocultarla para comparar. No es lo mismo que el pincel Erosionar. Mira **Dos tipos de erosión** en el capítulo de Esculpir del Terreno." },
+    { "t": "table", "head": ["Control", "Qué hace"], "rows": [
+      ["**Resolución**", "El tamaño de la rejilla sobre la que se simula la erosión: 512², 1024², 2048² o Nativa. Cambia el **aspecto** además de la velocidad. Mira más abajo."],
+      ["**Lluvia (intensidad)**", "Cuánta agua cae. Más lluvia significa más gotas, así que más barrancos."],
+      ["**Intensidad (tallado)**", "Lo agresivamente que el agua corta y se lleva la tierra. Súbelo para barrancos más profundos."],
+      ["**Profundidad del canal**", "Lo hondos que son los barrancos."],
+      ["**Tallado de valle**", "Valles grandes y ramificados, tallados encauzando el agua cuesta abajo, en metros. Cuanto más profundo, más se hondean y ensanchan los ríos a medida que avanzan. Cero significa solo gotas, sin grandes valles."],
+      ["**Ángulo de talud**", "La pendiente más empinada que puede sostener la roca suelta."],
+      ["**Pasadas térmicas**", "Cuántas veces se desmorona la roca suelta. Más pasadas redondean los barrancos."],
+      ["**Semilla**", "Una lluvia aleatoria distinta."]
+    ] },
+    { "t": "h", "text": "La resolución es más que velocidad" },
+    { "t": "p", "text": "Más grande es más lento, sí. Pero la resolución también cambia **qué tipo de erosión obtienes**, porque el corte de cada gota se reparte sobre el mismo pequeño número de celdas de la rejilla. Así que el tamaño de la celda decide cuán ancho puede ser un cauce:" },
+    { "t": "table", "head": ["Resolución", "Lo que tiendes a obtener"], "rows": [
+      ["**512² y 1024²**", "Cauces anchos y audaces, y valles amplios con un drenaje grande y sencillo. Los cañones son rotundos y dramáticos. Rápido, así que puedes probar cosas."],
+      ["**2048²**", "Un buen punto medio: mucha ramificación y detalle. Es donde empieza el diálogo."],
+      ["**Nativa**", "El corte más fino: barrancos estrechos e intrincados y muchos afluentes. Lento, a menudo minutos para un mundo grande."]
+    ] },
+    { "t": "p", "text": "Los cauces más estrechos que una celda no pueden existir en absoluto, así que una resolución baja nunca puede hacer barrancos finos. La misma semilla y los mismos ajustes pueden dar cañones bastante distintos en resoluciones distintas. No es un error. Es una forma gratuita de conseguir otro estilo." },
+    { "t": "tip", "text": "Prueba primero a **1024²** y mira qué te parece. Elige el estilo que te guste y luego sube a 2048² o Nativa para el precálculo final si quieres más detalle fino. Espera que se vea un poco distinto, no solo más nítido." },
+    { "t": "h", "text": "Capa de ruido" },
+    { "t": "p", "text": "La **Capa de ruido** también vive en este menú, pero tiene un capítulo entero para ella, porque se cree especial. Para ser justos, lo es. Todos los demás elementos de aquí son herramientas de un solo uso. Una capa de ruido se mantiene **en vivo**, así que puedes seguir cambiando su tipo y sus controles deslizantes. Mira el capítulo del Generador de ruido en Terreno." },
+    { "t": "h", "text": "Precálculo de orilla…" },
+    { "t": "p", "text": "Arregla la orilla del agua, allí donde el terreno cruza el agua, y deja el resultado en una **capa nueva**. Necesita una línea de agua: elige el **Océano** (define antes un nivel del mar en Propiedades del proyecto) o uno de los lagos que hayas colocado. Tiene el mismo control de Resolución que los demás." },
+    { "t": "list", "items": [
+      "**Ancho de playa** y **Pendiente de playa**: la arena, y lo empinada que sube.",
+      "**Ancho de la plataforma** y **Profundidad de la plataforma**: los bajos que descienden mar adentro antes del desnivel.",
+      "**Sedimento del fondo marino** y **Suavizado de sedimento**: cuánto se acumula y se suaviza el lecho marino.",
+      "**Suavidad**: lo suavemente que todo se funde con la tierra de alrededor.",
+      "**Material de playa**: opcionalmente pinta la franja de la orilla con un material como capa de textura propia."
+    ] },
+    { "t": "p", "text": "Los lagos y el océano parten de preajustes distintos: un lago tiene una orilla más estrecha y empinada que una playa oceánica." },
+    { "t": "tip", "text": "Los precálculos no son en vivo. Ejecuta uno, mira, y usa Deshacer si no te gusta. La semilla te da una tirada nueva, y el Precálculo de orilla hay que volver a ejecutarlo después de remodelar la costa." },
+    { "t": "banter", "text": "La erosión normalmente tarda unos cuantos millones de años. Aquí tarda más o menos lo que una taza de té." }
+  ]
+}

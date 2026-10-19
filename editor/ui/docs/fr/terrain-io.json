@@ -1,0 +1,62 @@
+{
+  "id": "terrain-io",
+  "group": "terrain",
+  "order": 75,
+  "title": "Importer et exporter le terrain",
+  "blurb": "Faites entrer une carte de hauteur depuis un autre outil, ou envoyez la vôtre vers un autre. Une carte de hauteur, c'est une chaîne de montagnes aplatie pour le voyage.",
+  "blocks": [
+    { "t": "h", "text": "Importer une carte de hauteur" },
+    { "t": "p", "text": "Choisissez **Fichier ▸ Importer ▸ Carte de hauteur…**. Une fenêtre s'ouvre avec une carte carrée de votre monde, vide et pleine d'espoir, avec sa taille en haut. Vous pouvez en importer plusieurs à la fois : chaque fichier devient une **tuile** que vous placez sur la carte." },
+    { "t": "steps", "items": [
+      "Appuyez sur **+ Ajouter des fichiers…** et choisissez vos cartes de hauteur. Chacune apparaît sur la carte sous la forme d'une petite image, et dans la liste à côté.",
+      "**Faites glisser chaque tuile à sa place.** Un pixel vaut un mètre : une image de 1024 sur 1024 couvre donc un kilomètre carré.",
+      "Si les fichiers ne sont pas déjà en mètres, réglez **Noir** et **Blanc** : la hauteur en mètres que représentent les pixels noirs et les pixels blancs.",
+      "Appuyez sur **Importer**. Le logiciel indique combien de calques il va créer."
+    ] },
+    { "t": "p", "text": "Les types de fichiers reconnus sont **RAW**, **R16**, **PNG**, **BMP**, **TIFF** et **EXR**, ainsi que les fichiers **RAW** de Second Life et OpenSim." },
+    { "t": "h", "text": "Placer les tuiles" },
+    { "t": "list", "items": [
+      "Les tuiles sont des bêtes timides, et **Ajuster à la grille** (activé par défaut) est la manière douce de les aligner en rang. Elle les accroche aux cellules de la taille de la première tuile ajoutée, ce qui est exactement ce qu'il faut pour des tuiles issues d'un même export. Déposez une tuile sur une autre et les deux **échangent** leur place.",
+      "Désactivez **Ajuster à la grille** pour placer les tuiles librement. Elles peuvent alors se chevaucher, et celle sur laquelle vous avez cliqué en dernier passe au-dessus.",
+      "La liste à côté affiche une vignette pour chaque tuile, et une corbeille pour la retirer. Cliquez sur un nom pour amener cette tuile au premier plan."
+    ] },
+    { "t": "fig", "id": "heightmap-tiles", "caption": "Faites glisser une tuile dans une cellule et elle s'y encastre. Déposez-la sur une autre tuile et les deux échangent leur place.",
+      "labels": { "alt": "La fenêtre d'import : trois tuiles placées en grille, une en train d'être glissée vers la cellule vide, et deux tuiles qui échangent leur place", "world": "Votre monde, en cellules", "empty": "cellule vide", "drag": "faites-la glisser", "swap": "déposer sur une tuile : échange", "key": "Ajuster à la grille aligne les tuiles sur les cellules." } },
+    { "t": "h", "text": "Noir et Blanc" },
+    { "t": "p", "text": "Certains fichiers stockent des **hauteurs en mètres** (les formats à virgule flottante : TIFF, EXR, RAW 32 bits et RAW de Second Life). Ils n'ont besoin d'aucune aide. D'autres ne stockent que des **nuances de gris**, et ces nuances ne veulent rien dire tant que vous n'avez pas indiqué quelle hauteur correspond au noir et laquelle au blanc. C'est à cela que servent les cases **Noir** et **Blanc**. Elles n'apparaissent que lorsque vous avez ajouté un fichier qui en a besoin." },
+    { "t": "fig", "id": "heightmap-greys", "caption": "Une carte de hauteur n'est qu'une image de nuances. Noir et Blanc indiquent les hauteurs que représentent ces nuances.",
+      "labels": { "alt": "Une image de carte de hauteur en gris, une rampe du blanc au noir annotée de hauteurs, et le profil vallonné qui en résulte", "picture": "Le fichier", "white": "Blanc : 500 m", "black": "Noir : 0 m", "top": "500 m", "zero": "0 m", "profile": "Le sol", "key": "Dites-le mal, et la même image donne une montagne différente." } },
+    { "t": "p", "text": "Et maintenant, un petit intermède poétique, très important." },
+    { "t": "story", "title": "Une courte ode à une montagne aplatie", "paras": [
+      "Une montagne, un peu tassée,\narriva toute grise un jour ;\nelle demanda, presque angoissée :\n« Quelle est ma taille, à mon tour ? »",
+      "Dites-lui : le noir, c'est zéro,\nle blanc, cinq cents mètres, c'est haut.\nElle s'étire, d'un tressaut,\nse dresse, fière, et c'est très beau.",
+      "Si tu perds les chiffres, ami,\nle nom du fichier s'en souvient ;\nil les glisse au bout, tout blotti,\ncomme un secret qu'il retient.",
+      "Salut à chaque tuile prête,\nglissée à sa place en douceur :\nun pixel vaut un mètre ; la fête\nrend aux monts leur air rêveur.",
+      "— Claude"
+    ] },
+    { "t": "tip", "text": "Si le terrain arrive trop haut ou trop plat, vous vous êtes presque sûrement trompé dans Noir ou Blanc. Annulez, et recommencez. Les fichiers exportés depuis cet éditeur ont les bons nombres dans leur nom, par exemple `island-heightmap_0_340m.png`." },
+    { "t": "h", "text": "Ce que vous obtenez" },
+    { "t": "p", "text": "**Chaque tuile devient un calque à part entière**, si bien qu'un export de seize tuiles fait seize calques, regroupés en une seule étape d'annulation. Pas de panique : ce sont des calques très sages, qui se rangent sans bruit. Chacun utilise le mélange **Remplacer** : à l'intérieur de son emprise, le sol importé devient le sol, et il se place juste au-dessus de la **Carte d'altitude de base**, si bien que tout ce que vous sculptez ensuite reste par-dessus." },
+    { "t": "p", "text": "Comme ce sont des calques de terrain ordinaires, vous pouvez les masquer, les estomper avec l'Opacité, ou leur appliquer un masque. Si un import est arrivé à la mauvaise hauteur, utilisez **Relever / Abaisser…** depuis le menu {{More}} de ce calque. Le chapitre Décalage, lissage et précalculs contient tous les détails." },
+    { "t": "fig", "id": "layer-stack", "caption": "Les tuiles importées se placent juste au-dessus de la Carte d'altitude de base, pour que votre sculpture tombe toujours par-dessus.",
+      "labels": { "alt": "Une pile : votre sculpture, une tuile importée, la Carte d'altitude de base", "top": "Votre sculpture", "topMode": "Ajouter", "mid": "Tuile importée", "midMode": "Remplacer", "base": "Carte d'altitude de base", "baseMode": "plancher", "order": "appliqué en dernier", "first": "appliqué en premier", "note": "Un export de seize tuiles, ce sont seize calques du milieu." } },
+    { "t": "h", "text": "Exporter une carte de hauteur" },
+    { "t": "p", "text": "**Fichier ▸ Exporter la carte de hauteur…** lit le terrain fini, avec tous les calques additionnés en pleine finesse, et l'écrit dans un fichier. Le premier passage est le plus lent : l'éditeur parcourt tout votre monde pour compter chaque colline, avec une barre de progression. Ensuite, changer les options est instantané." },
+    { "t": "table", "head": ["Format", "Idéal pour"], "rows": [
+      ["PNG · 16 bits", "Usage général. Hauteurs relatives."],
+      ["RAW · 16 bits", "Unity et Unreal. Hauteurs relatives."],
+      ["RAW · flottant 32 bits", "Hauteurs exactes en mètres."],
+      ["TIFF · flottant 32 bits", "Outils SIG. Mètres exacts."],
+      ["EXR · flottant 32 bits", "Compositing et outils graphiques. Mètres exacts."],
+      ["Second Life / OpenSim RAW", "Ces mondes. Hauteurs limitées de 0 à 508 m."]
+    ] },
+    { "t": "list", "items": [
+      "**Taille** : le nombre de pixels du fichier. **Native** correspond à un pixel par mètre. Certains formats proposent d'autres tailles.",
+      "**Plage de hauteur** (formats 16 bits) : **Ajuster au terrain** utilise vos points les plus bas et les plus hauts, pour le plus de détail. **Plage de hauteur du monde** utilise toute la plage autorisée par votre monde, qui reste la même d'un export à l'autre."
+    ] },
+    { "t": "p", "text": "Pour les formats 16 bits, la fenêtre affiche les hauteurs de **Noir** et de **Blanc** en mètres. Elles sont aussi glissées dans le nom du fichier. Vous en aurez besoin pour importer correctement le fichier ailleurs, ou ici." },
+    { "t": "warn", "text": "Dans le format Second Life / OpenSim, les hauteurs sous 0 m ou au-dessus de 508 m seront bornées. La fenêtre vous prévient lorsque votre terrain le fait." },
+    { "t": "tip", "text": "Tout ce que cet éditeur exporte peut être réimporté : une carte de hauteur est donc un moyen pratique de transporter du terrain d'un projet à l'autre, ou de sauvegarder une forme avant une expérience." },
+    { "t": "banter", "text": "Personne ne pense jamais à noter les hauteurs du noir et du blanc. Personne. Le nom du fichier, lui, s'en souvient pour vous." }
+  ]
+}

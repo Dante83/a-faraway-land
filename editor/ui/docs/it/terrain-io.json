@@ -1,0 +1,62 @@
+{
+  "id": "terrain-io",
+  "group": "terrain",
+  "order": 75,
+  "title": "Importare ed esportare il terreno",
+  "blurb": "Porta una mappa altezze da un altro strumento, oppure mandane una tua a uno strumento esterno. Una mappa altezze è una catena montuosa che è stata appiattita per il viaggio.",
+  "blocks": [
+    { "t": "h", "text": "Importare una mappa altezze" },
+    { "t": "p", "text": "Scegli **File ▸ Importa ▸ Mappa altezze…**. Si apre una finestra con una mappa quadrata del tuo mondo, vuota e piena di speranza, con la sua dimensione in alto. Puoi importare più file in una volta, e ognuno diventa una **tessera** da posizionare sulla mappa." },
+    { "t": "steps", "items": [
+      "Premi **+ Aggiungi file…** e scegli le tue mappe altezze. Ognuna compare sulla mappa come una piccola immagine, e nella lista a lato.",
+      "**Trascina ogni tessera al suo posto.** Un pixel vale un metro, quindi un'immagine di 1024 per 1024 copre un chilometro quadrato.",
+      "Se i file non sono già in metri, imposta **Nero** e **Bianco**: l'altezza in metri che rappresentano i pixel neri e i pixel bianchi.",
+      "Premi **Importa**. Ti dice quanti livelli creerà."
+    ] },
+    { "t": "p", "text": "Sono riconosciuti questi tipi di file: **RAW**, **R16**, **PNG**, **BMP**, **TIFF** e **EXR**, e i file **RAW** di Second Life e OpenSim." },
+    { "t": "h", "text": "Posizionare le tessere" },
+    { "t": "list", "items": [
+      "Le tessere sono creature timide, e **Adatta alla griglia** (attivo di default) è il modo gentile per farle allineare in fila. Le fa scattare in celle grandi quanto la prima tessera che hai aggiunto, esattamente ciò che serve per tessere uscite da una stessa esportazione. Rilascia una tessera sopra un'altra e le due **si scambiano** di posto.",
+      "Disattiva **Adatta alla griglia** per posizionare le tessere liberamente. Potranno allora sovrapporsi, e quella che hai cliccato per ultima sta sopra.",
+      "La lista a lato ha una miniatura per ogni tessera, e un cestino per rimuoverla. Clicca un nome per portare quella tessera in primo piano."
+    ] },
+    { "t": "fig", "id": "heightmap-tiles", "caption": "Trascina una tessera in una cella e scatta dentro. Rilasciala su un'altra tessera e le due si scambiano di posto.",
+      "labels": { "alt": "La finestra di importazione: tre tessere disposte in griglia, una trascinata nella cella vuota, e due tessere che si scambiano di posto", "world": "Il tuo mondo, in celle", "empty": "cella vuota", "drag": "trascinala dentro", "swap": "rilascia su una tessera: scambio", "key": "Adatta alla griglia aggancia le tessere alle celle." } },
+    { "t": "h", "text": "Nero e Bianco" },
+    { "t": "p", "text": "Alcuni file memorizzano le **altezze in metri** (i formati in virgola mobile: TIFF, EXR, RAW a 32 bit e RAW di Second Life). Non hanno bisogno di aiuto. Altri memorizzano solo **sfumature di grigio**, e le sfumature non significano nulla finché non dici quale altezza è il nero e quale il bianco. È a questo che servono le caselle **Nero** e **Bianco**. Compaiono solo quando hai aggiunto un file che ne ha bisogno." },
+    { "t": "fig", "id": "heightmap-greys", "caption": "Una mappa altezze è solo un'immagine di sfumature. Nero e Bianco dicono quali altezze rappresentano le sfumature.",
+      "labels": { "alt": "Un'immagine a sfumature di grigio, una rampa dal bianco al nero con le altezze indicate, e il profilo collinare che ne risulta", "picture": "Il file", "white": "Bianco: 500 m", "black": "Nero: 0 m", "top": "500 m", "zero": "0 m", "profile": "Il terreno", "key": "Sbagliare il valore dà alla stessa immagine una montagna diversa." } },
+    { "t": "p", "text": "E ora, un intermezzo per una poesiola molto importante." },
+    { "t": "story", "title": "Breve ode a una montagna appiattita", "paras": [
+      "Una montagna, stretta per la posta,\narrivò grigia, senza più colore.\n«Quanto sono alta?» chiese. E la risposta\nnessuno gliel'ha detta, con calore.",
+      "Allora dille: il nero vale zero,\nil bianco cinquecento metri in alto.\nSi stira, sospira, poi, leggero,\ns'alza al cielo d'un salto.",
+      "Se perdi i numeri, amico mio,\nil nome del file li sa a memoria:\nli scrive in coda, come un addio,\ne li conserva come una storia.",
+      "Un brindisi a ogni tessera allineata,\ntrascinata piano al suo posto:\nun metro a pixel, e la montagna è nata\ncol suo volto, come un sole d'agosto.",
+      "— Claude"
+    ] },
+    { "t": "tip", "text": "Se il terreno viene troppo alto o troppo piatto, probabilmente hai scritto il Nero o il Bianco sbagliato. Annulla e riprova. I file esportati da questo editor hanno i numeri giusti nel nome, come `island-heightmap_0_340m.png`." },
+    { "t": "h", "text": "Cosa ottieni" },
+    { "t": "p", "text": "**Ogni tessera diventa un livello a sé**, quindi un'esportazione di sedici tessere sono sedici livelli, registrati come un unico passo di annullamento. Non farti prendere dal panico. Sono livelli molto ben educati, e si sistemano senza far rumore. Ognuno usa la fusione **Sostituisci**, quindi dentro la sua area il terreno importato diventa il terreno, e si trova appena sopra la **Heightmap Base**, così tutto ciò che scolpirai dopo resta sopra di esso." },
+    { "t": "p", "text": "Essendo livelli di terreno normali, puoi nasconderli, sfumarli con l'**Opacità** o mascherarli. Se un'importazione è finita all'altezza sbagliata, usa **Alza / Abbassa…** dal menu {{More}} su di essa. Il capitolo **Offset, levigatura e precalcoli** del terreno ne spiega i dettagli." },
+    { "t": "fig", "id": "layer-stack", "caption": "Le tessere importate stanno appena sopra la Heightmap Base, così la tua scultura atterra sempre sopra.",
+      "labels": { "alt": "Una pila: la tua scultura, una tessera importata, la Heightmap Base", "top": "La tua scultura", "topMode": "Aggiungi", "mid": "Tessera importata", "midMode": "Sostituisci", "base": "Heightmap Base", "baseMode": "pavimento", "order": "applicato per ultimo", "first": "applicato per primo", "note": "Un'esportazione di sedici tessere sono sedici del livello centrale." } },
+    { "t": "h", "text": "Esportare una mappa altezze" },
+    { "t": "p", "text": "**File ▸ Esporta mappa altezze…** legge il terreno finito, con tutti i livelli sommati a piena risoluzione, e lo scrive in un file. Il primo passaggio è quello lento, perché l'editor percorre tutto il mondo contando ogni collina, con una barra di avanzamento. Dopo, cambiare le opzioni è immediato." },
+    { "t": "table", "head": ["Formato", "Adatto a"], "rows": [
+      ["PNG · 16 bit", "Uso generale. Altezze relative."],
+      ["RAW · 16 bit", "Unity e Unreal. Altezze relative."],
+      ["RAW · 32 bit in virgola mobile", "Altezze esatte in metri."],
+      ["TIFF · 32 bit in virgola mobile", "Strumenti GIS. Metri esatti."],
+      ["EXR · 32 bit in virgola mobile", "Programmi di compositing e grafica. Metri esatti."],
+      ["RAW di Second Life / OpenSim", "Quei mondi. Altezze da 0 a 508 m."]
+    ] },
+    { "t": "list", "items": [
+      "**Dimensione**: quanti pixel ha il file. **Nativa** è un pixel per metro. Alcuni formati offrono anche altre dimensioni.",
+      "**Intervallo di altezza** (formati a 16 bit): **Adatta al terreno** usa il punto più basso e quello più alto, per il massimo dettaglio. **Intervallo di altezza del mondo** usa l'intero intervallo consentito dal mondo, che resta lo stesso da un'esportazione all'altra."
+    ] },
+    { "t": "p", "text": "Per i formati a 16 bit la finestra stampa le altezze di **Nero** e **Bianco** in metri. Sono anche nascoste nel nome del file. Ti servono per importare il file correttamente altrove, o qui." },
+    { "t": "warn", "text": "Nel formato Second Life / OpenSim, le altezze sotto 0 m o sopra 508 m verranno portate al limite. La finestra ti avvisa quando il tuo terreno lo fa." },
+    { "t": "tip", "text": "Tutto ciò che questo editor esporta può essere reimportato, quindi una mappa altezze è un modo comodo per spostare il terreno tra progetti, o per salvare una forma prima di un esperimento." },
+    { "t": "banter", "text": "Nessuno si ricorda mai di scrivere le altezze del nero e del bianco. Nessuno. Il nome del file se ne ricorda per te." }
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "id": "io",
+  "group": "output",
+  "order": 30,
+  "title": "Import et export",
+  "blurb": "Tout ce qui entre ou sort, et le chapitre qui vous explique comment.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Chaque type d'élément s'importe là où vous l'utilisez, et son chapitre donne les détails. Cette page est la carte."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Quoi",
+        "Où le trouver",
+        "Fichiers",
+        "Pour en savoir plus"
+      ],
+      "rows": [
+        [
+          "{{Geometry}}**Cartes de hauteur**, en entrée",
+          "**Fichier ▸ Importer ▸ Carte de hauteur…**",
+          "RAW, R16, PNG, BMP, TIFF, EXR, Second Life RAW",
+          "Terrain : Import et export du terrain"
+        ],
+        [
+          "{{Geometry}}**Cartes de hauteur**, en sortie",
+          "**Fichier ▸ Exporter la carte de hauteur…**",
+          "PNG, R16, RAW float, TIFF, EXR, Second Life RAW",
+          "Terrain : Import et export du terrain"
+        ],
+        [
+          "{{Paint}}**Matériaux**",
+          "**Fichier ▸ Importer ▸ Textures…**",
+          "Fichiers image pour chaque carte (pas de TGA)",
+          "Surface : Textures et matériaux"
+        ],
+        [
+          "{{Objects}}**Modèles**",
+          "**Fichier ▸ Importer ▸ Objet…**",
+          "GLB, glTF, FBX, OBJ avec MTL",
+          "Surface : Objets"
+        ],
+        [
+          "{{Brush}}**Pointes de pinceau**",
+          "Le bouton {{Import}} à côté de la pointe de pinceau, dans les options d'outil",
+          "Images en niveaux de gris",
+          "Terrain : Sculpture ; Surface : Peinture"
+        ],
+        [
+          "{{Sound}}**Sons**",
+          "**Importer…** dans la Bibliothèque sonore",
+          "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
+          "Monde : Son et ambiance"
+        ],
+        [
+          "{{Lighting}}**Cookies de lumière**",
+          "La bibliothèque de cookies",
+          "PNG, JPG, WebP, GIF",
+          "Monde : Éclairage et ciel"
+        ],
+        [
+          "{{Road}}**Kits de route**",
+          "Construits dans les options d'outil à partir de modèles que vous avez déjà importés. Aucun fichier séparé.",
+          "Aucun",
+          "Surface : Routes et chemins"
+        ],
+        [
+          "{{Bake}}**Le monde fini**",
+          "**Fichier ▸ Compiler le terrain…**",
+          "Un dossier prêt à être livré",
+          "Sortie : Compiler le terrain"
+        ]
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "L'éditeur ne peut pas lire les textures TGA : elles se chargent en noir. Convertissez-les d'abord en PNG. Certains packs d'assets livrent leurs textures dans un second téléchargement, dans un dossier à côté du modèle : vérifiez là si un modèle semble sans texture."
+    },
+    {
+      "t": "tip",
+      "text": "Les modèles, sons et cookies atterrissent d'abord dans une **bibliothèque**, et vous choisissez dans la bibliothèque quand vous les placez. L'import unique ne sert qu'à remplir les étagères."
+    },
+    {
+      "t": "banter",
+      "text": "La bibliothèque est un vestiaire pour vos fichiers. Déposez-les une fois, et récupérez autant d'exemplaires que vous voulez."
+    }
+  ]
+}

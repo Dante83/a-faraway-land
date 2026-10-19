@@ -1,0 +1,104 @@
+{
+  "id": "world",
+  "group": "terrain",
+  "order": 50,
+  "title": "Espacio de mundo",
+  "blurb": "Aleja la vista del todo y pinta continentes con un pincel en blanco y negro. No solo colinas: también suelo, pintura, sonido y máscaras.",
+  "blocks": [
+    { "t": "h", "text": "La idea" },
+    { "t": "p", "text": "Cambia a **Mundo** en la barra de menú y la vista 3D se sustituye por un mapa plano de todo tu mundo. Está pensado para trazos grandes y amplios que tardarían una eternidad desde una cámara 3D." },
+    { "t": "p", "text": "No es solo para alturas. El espacio de Mundo trabaja con cuatro tipos de cosas, y cada una tiene sus propias herramientas, que son las mismas que conoces de la vista 3D:" },
+    { "t": "table", "head": ["Pintas", "Cómo se ve en el mapa", "Herramientas"], "rows": [
+      ["Capas de **terreno**", "Tonos de gris: **blanco es terreno alto, negro es bajo**.", "Las herramientas de Esculpir, más tres exclusivas de Mundo."],
+      ["Capas de **textura**", "Blanco y negro: el blanco es donde está pintado el material.", "Las herramientas de Pintar."],
+      ["Lechos de **ambiente**", "Blanco y negro: el blanco es donde el lecho se puede oír.", "Las herramientas de Ambiente."],
+      ["**Máscaras**", "Rojo sobre el terreno: el rojo deja pasar las capas, lo oscuro las oculta.", "Las herramientas de Máscara."]
+    ] },
+    { "t": "fig", "id": "workspaces", "caption": "Lo que pintas aquí se convierte en capas reales cuando sales.",
+      "labels": { "alt": "Espacios de Terreno y de Mundo", "terrain": "Terreno: esculpe en 3D", "world": "Mundo: pinta el mapa entero", "push": "al salir" } },
+    { "t": "h", "text": "Elegir qué pintar" },
+    { "t": "p", "text": "El panel derecho cambia aquí a una lista **Pintar en**. **La capa que elijas decide qué herramientas muestra la barra izquierda.** Si eliges una capa de terreno, obtienes las herramientas de Esculpir. Si eliges una capa de textura, obtienes las de Pintar. Si eliges un lecho de ambiente, obtienes las de Ambiente. Si eliges una máscara (están en una lista propia al final), obtienes las de Máscara. Si llegas con algo seleccionado que no se puede pintar, se elige por ti la capa superior que sí se puede pintar." },
+    { "t": "p", "text": "La lista es **más corta que la pestaña Capas**. Solo muestra las capas que son de verdad un mapa pintado, y las carpetas que las contienen (haz clic en la flecha de una carpeta para abrirla). Puedes pintar en:" },
+    { "t": "list", "items": [
+      "**Capas de terreno esculpidas a mano**",
+      "**Capas de textura pintadas**",
+      "**Lechos de ambiente**",
+      "**Máscaras de biblioteca**"
+    ] },
+    { "t": "p", "text": "Y estas quedan fuera:" },
+    { "t": "table", "head": ["Fuera", "Por qué"], "rows": [
+      ["El **Mapa de alturas base**", "Es el suelo sobre el que construyes, no algo que se pinta. Añade una capa de Esculpir encima."],
+      ["La **textura base**", "Lo mismo: es el suelo."],
+      ["Capas de terreno creadas por una **Capa de ruido** en vivo", "El ruido sobrescribiría tu pintura la próxima vez que se regenere. Pulsa **Aplanar para precalcular** y se convierte en una capa normal que puedes pintar."],
+      ["Capas de terreno y de textura creadas por **carreteras**", "Se reconstruyen desde la ruta cada vez que cambia la ruta."],
+      ["Capas de Objetos, Sonido, Agua, Caminos, Iluminación y Malla de navegación", "Colocan cosas, no pintan, así que no hay mapa sobre el que pintar."]
+    ] },
+    { "t": "tip", "text": "Si falta la capa que quieres, casi siempre es por una de estas razones. Crea una capa nueva de ese tipo, o aplana el generador, y aparecerá." },
+    { "t": "h", "text": "Herramientas" },
+    { "t": "p", "text": "Todos los pinceles y rellenos de abajo también respetan una selección, así que puedes mantener un trazo dentro de una forma." },
+    { "t": "h", "text": "Terreno" },
+    { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
+      ["{{Raise}}**Elevar**, {{Lower}}**Descender**, {{Smooth}}**Suavizar**, {{Flatten}}**Aplanar**, {{Ridge}}**Cresta**, {{Erode}}**Erosionar**, {{Noise}}**Ruido**, {{Stamp}}**Clonar**", "Los mismos pinceles que en 3D, funcionando sobre el mapa. Mira el capítulo Esculpir de Terreno."],
+      ["{{HeightBrush}}**Pincel de altura**", "Pinta una altura. El control deslizante **Altura** (con campos de rango en blanco y negro, en metros) decide cuál."],
+      ["{{Bucket}}**Relleno de altura**", "Rellena la selección con el valor de Altura. Sin nada seleccionado, rellena el área conectada dentro de la **Tolerancia** de donde hagas clic."],
+      ["{{Dropper}}**Cuentagotas**", "Haz clic en el mapa para tomar una altura."]
+    ] },
+    { "t": "h", "text": "Textura" },
+    { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
+      ["{{Brush}}**Pincel**", "Pinta el material de la capa de textura activa."],
+      ["{{Bucket}}**Relleno**", "Rellena la selección. Sin nada seleccionado, rellena el área conectada de cobertura parecida. [[Mayús]] + clic la vacía en su lugar."],
+      ["{{Eraser}}**Borrador**", "Quita el material."],
+      ["{{Blur}}**Desenfocar**", "Suaviza los bordes de las áreas pintadas."]
+    ] },
+    { "t": "p", "text": "Mira el capítulo Pintura de Superficie para Tamaño, Intensidad, Flujo y consejos de pincel." },
+    { "t": "h", "text": "Ambiente" },
+    { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
+      ["{{Brush}}**Pintar**", "Pinta donde se oye el lecho. [[Mayús]] + arrastrar borra."],
+      ["{{Bucket}}**Relleno**", "Hace audible la selección (o un área conectada). [[Mayús]] + clic lo borra."],
+      ["{{Eraser}}**Borrar**", "Recorta el lecho, así que puedes tallar un claro en un bosque de sonido."]
+    ] },
+    { "t": "p", "text": "Son las herramientas de Ambiente del capítulo Sonido y ambiente de Mundo, pero sobre todo el mapa. **El viento y el océano ya vienen con el mundo** cuando precalculas, así que no necesitas un lecho para eso. Los lechos son para los extras: un campo de grillos, una bandada de gaviotas sobre la costa, el murmullo de todo un bosque. El mapa es la forma más rápida de colocarlos." },
+    { "t": "h", "text": "Máscaras" },
+    { "t": "table", "head": ["Herramienta", "Normal", "Con Shift"], "rows": [
+      ["{{Brush}}**Pincel**", "Pinta de rojo: las capas que usan esta máscara pasan.", "Pinta de oscuro."],
+      ["{{Bucket}}**Relleno**", "Rellena de rojo, dentro de la selección si hay una.", "Rellena de oscuro."],
+      ["{{Eraser}}**Borrador**", "Pinta de oscuro: las capas quedan ocultas.", "Pinta de rojo."]
+    ] },
+    { "t": "p", "text": "Mira el capítulo Máscaras de Terreno para saber qué hace una máscara a una capa." },
+    { "t": "h", "text": "Selecciones" },
+    { "t": "p", "text": "Cada tipo tiene las herramientas de selección, y la pintura se queda dentro de la selección." },
+    { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
+      ["{{Marquee}}**Marco**, {{Lasso}}**Lazo**", "Hacen una selección."],
+      ["{{Move}}**Mover**, {{Rotate}}**Rotar**, {{Scale}}**Escala**", "Transforman lo que cubre la selección. En terreno, el suelo que deja un movimiento toma la altura de su borde."]
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Mayús]] + clic", "Toma la altura bajo el cursor (Pincel de altura, Relleno de altura, Aplanar)."],
+      ["[[Space]] + arrastrar", "Desplaza el mapa."],
+      ["[[Mayús]] + arrastrar (Rotar)", "Ajusta en pasos de 15°."],
+      ["[[Esc]]", "Quita la selección."]
+    ] },
+    { "t": "h", "text": "¿Qué tan fino es el mapa?" },
+    { "t": "p", "text": "El mapa sobre el que pintas es una rejilla de **4 metros por celda**, de hasta 2048 por 2048 celdas, así que un mundo realmente enorme tiene celdas más grandes. Todos los tipos usan la misma rejilla. Es una vista del mundo, no el mundo en sí. Lo que la llena depende del tipo:" },
+    { "t": "list", "items": [
+      "El **terreno** se lee de una copia más gruesa de la altura que sigue cargada. En un mundo de 4 km, también son 4 m por celda. El terreno real es más fino, y lo que no pintes conserva su detalle fino.",
+      "La **textura, el ambiente y las máscaras** se reconstruyen a partir de tus propios trazos de pincel, no se leen de una imagen, así que no están limitados por el detalle del terreno. Donde pintes aquí, espera bordes suaves de aproximadamente una celda. Pintar en la vista 3D es más fino."
+    ] },
+    { "t": "p", "text": "Piénsalo como un pincel muy grande y blando para dar forma y distribuir el mundo entero. Para lo pequeño, vuelve a la vista 3D." },
+    { "t": "h", "text": "Salir del espacio de trabajo" },
+    { "t": "p", "text": "Nada del mundo 3D cambia mientras pintas aquí. Cuando vuelves a Terreno, lo que pintaste se archiva en las capas, un cambio por cada capa que tocaste, como un único paso de deshacer. El Historial lo llama **Pintura del mundo**." },
+    { "t": "list", "items": [
+      "El **terreno** solo recibe la **diferencia** que pintaste, suavizada para que las celdas de 4 m nunca dejen arrugas. El detalle fino que no pintaste se deja en paz.",
+      "La **textura y el ambiente** solo se escriben donde realmente pintaste, así que un trazo aquí no puede borrar pintura en una parte del mapa que no estabas mirando.",
+      "Las **máscaras** van a su propio historial, con su propio deshacer, porque las máscaras no forman parte de ninguna capa concreta."
+    ] },
+    { "t": "tip", "text": "Las alturas del mundo vienen de una versión gruesa del terreno. Genial para dar forma a toda la tierra, no para el detalle fino. Vuelve a Terreno para eso." },
+    { "t": "story", "title": "Pip, desde gran altura", "paras": [
+      "Pip, a quien quizá recuerdes, se había cansado de hacer montañas una por una. «Tiene que haber una forma más rápida», dijo Pip, «de hacerlas todas.» Así que voló hacia arriba, y arriba, y arriba, hasta que el mundo entero fue un único rectángulo gris y plano. Pip se mareó un poco, y se sintió muy poderoso.",
+      "Pip mojó un pincel en blanco, porque blanco, había aprendido Pip, significa arriba. Un trazo después había un continente. Pip mojó el pincel en negro, y el continente se encontró de pronto junto a un océano. Había tardado once segundos. Allá abajo, en el mundo real, no se movió nada. «Solo es un dibujo», dijo Pip, encantado, «hasta que me vaya.»",
+      "Mayor, el ganso, llegó a pie y se paró en una celda. «Este cuadrado tiene cuatro metros de ancho», observó Mayor, «y yo soy bastante más pequeño que cuatro metros.» «Sí», dijo Pip. «Desde aquí arriba, eres un error de redondeo.» Mayor aprobó una ley contra los errores de redondeo. No se pudo hacer cumplir, por ser él mismo un error de redondeo.",
+      "En el mapa de Ambiente, Pip pintó un prado de blanco y fue informado, por un ruidito muy pequeño, de que ahora contenía grillos. Nadie había invitado a los grillos. Estaban encantados. El viento y el mar habían aparecido solos, como siempre hacen.",
+      "Cuando Pip por fin bajó, el mundo se puso al día de golpe, y escribió «Pintura del mundo» en el historial por si alguien preguntaba. Había cuatro montañas, una más de las que había y una menos de las planeadas. Había una tetería, más o menos en el sitio correcto, es decir, en algún lugar dentro de una celda. «La moveré luego», dijo Pip. «Primero tengo que averiguar dónde va el sol, y luego…»"
+    ] },
+    { "t": "banter", "text": "Desde aquí arriba, una cordillera entera es un borrón pequeño y seguro de sí mismo." }
+  ]
+}

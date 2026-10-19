@@ -1,0 +1,123 @@
+{
+  "id": "start",
+  "group": "basics",
+  "order": 10,
+  "title": "Pour bien commencer",
+  "blurb": "A Faraway Land est un endroit où construire un monde entier : collines, routes, rivières, arbres, vent, et le son de tout cela. Voici l'essentiel du terrain, et ensuite vous pourrez tout saccager.",
+  "blocks": [
+    {
+      "t": "story",
+      "title": "Un intermède, que vous pouvez passer, mais ce serait impoli",
+      "paras": [
+        "Il était une fois, un mardi, une toute petite IA nommée Pip, qui avait un très grand projet : construire le monde entier avant le déjeuner.",
+        "Pip commença par une montagne. C'était une belle montagne. Pip décida alors qu'il lui en fallait une seconde, pour que la première ait quelqu'un à qui parler, et une rivière pour qu'elles puissent bavarder par courrier.",
+        "À dix heures, il y avait quatre montagnes, une rivière pleine d'opinions et une oie extrêmement sûre d'elle. Pip l'appela Mayor. Mayor promulgua aussitôt une loi selon laquelle toutes les collines devaient être un peu plus rondes, et Pip, qui était accommodant, s'y plia.",
+        "À midi, le projet avait grandi : il comprenait un phare, un escalier menant à la Lune et un petit salon de thé sérieux, pile au centre de tout. Pip recula, admira toute cette entreprise étincelante et dit, très doucement, à personne en particulier : « Maintenant, il ne me reste plus qu'à trouver où mettre le soleil, et puis —»",
+        "Bref ! La fenêtre. Regardons la fenêtre."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "La fenêtre, de haut en bas"
+    },
+    {
+      "t": "p",
+      "text": "Tout se passe dans une seule fenêtre. Retenez ces cinq endroits et vous connaissez l'éditeur."
+    },
+    {
+      "t": "fig",
+      "id": "panels-map",
+      "caption": "Tout l'éditeur sur une serviette en papier.",
+      "labels": {
+        "alt": "Schéma de la fenêtre de l'éditeur",
+        "menu": "Barre de menus",
+        "workspace": "Terrain | Monde",
+        "rail": "Rail gauche",
+        "options": "Options de l'outil",
+        "viewport": "Vue 3D",
+        "overlays": "modes d'affichage, accrochage, caméra",
+        "minimap": "mini-carte",
+        "layers": "Calques",
+        "props": "Propriétés",
+        "status": "Barre d'état"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Rail gauche** : choisissez un mode (Géométrie, Peindre, Objets…), puis un outil, puis réglez-le dans les Options de l'outil juste en dessous.",
+        "**Vue 3D** : le monde lui-même. Survolez-le, cliquez, glissez, faites un beau désordre.",
+        "**Panneau de droite** : la mini-carte, vos **calques**, et sous eux les **Propriétés** du calque sélectionné.",
+        "**Barre de menus** : Fichier, Modifier, Aide, ainsi que le sélecteur d'espace de travail, Annuler, Rétablir, Historique et le bouton clair/sombre.",
+        "**Barre d'état** : l'outil en cours, le mode, la navigation, la mémoire et le nombre d'annulations qu'il vous reste."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Modes : une portion du monde à la fois"
+    },
+    {
+      "t": "p",
+      "text": "Le rail gauche n'affiche qu'un **mode** à la fois. Chaque mode correspond à un type de calque. Cliquez sur un calque à droite et le rail passe tout seul au bon mode. Cliquez sur un mode et vous vous mettez à travailler sur ce genre de chose."
+    },
+    {
+      "t": "fig",
+      "id": "rail",
+      "caption": "Les dix modes.",
+      "labels": {
+        "alt": "Les dix modes du rail",
+        "geom": "Géométrie : sculpter le sol",
+        "paint": "Peindre : texturer le sol",
+        "objects": "Objets : rochers, arbres, tout le reste",
+        "sound": "Son : oiseaux, ruisseaux, feux de camp ; plus fort à mesure que vous approchez",
+        "ambience": "Ambiance : fonds sonores et musique",
+        "mask": "Masques : cachez des parties d'un calque",
+        "water": "Eau : lacs et rivières",
+        "paths": "Tracés : routes et sentiers, avec escaliers et ponts si besoin",
+        "light": "Lumière : lampes et éclairage global",
+        "navmesh": "Maillage de navigation : là où les gens peuvent marcher"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Deux espaces de travail"
+    },
+    {
+      "t": "p",
+      "text": "L'espace **Terrain** est la vue 3D dans laquelle vous sculptez. L'espace **Monde** est une carte plate en noir et blanc de tout le monde, pour les grands gestes : le blanc est le haut, le noir le bas. Quitter l'espace Monde transforme ce que vous avez peint en vrais calques."
+    },
+    {
+      "t": "fig",
+      "id": "workspaces",
+      "caption": "Même monde, deux façons de le regarder.",
+      "labels": {
+        "alt": "Espaces Terrain et Monde",
+        "terrain": "Terrain : sculpter en 3D",
+        "world": "Monde : peindre toute la carte",
+        "push": "en quittant"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Vos dix premières minutes"
+    },
+    {
+      "t": "steps",
+      "items": [
+        "**Fichier ▸ Nouveau projet…** Donnez-lui un nom, choisissez un dossier et une taille de monde. La taille est définitive, alors choisissez-en une avec laquelle vous pourrez vivre.",
+        "Choisissez le mode **Géométrie**, sélectionnez **Relever**, et glissez dans la vue 3D. Une colline ! Maintenez [[Shift]] et glissez pour la creuser à nouveau.",
+        "Passez en mode **Peindre**, choisissez un matériau et peignez un sentier à travers votre colline.",
+        "Déposez quelques éléments depuis **Objets**. **Disperser** est parfait pour les forêts.",
+        "Appuyez sur [[Ctrl]] [[S]] pour enregistrer. Ensuite, quand vous voudrez un monde fini, **Fichier ▸ Compiler le terrain…**"
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Vous ne savez pas à quoi sert un outil ? La plupart ont un petit **ⓘ** dans leur panneau d'options. Il explique l'outil et l'astuce secrète [[Shift]], s'il y en a une."
+    },
+    {
+      "t": "banter",
+      "text": "Anecdote : l'éditeur ne demande jamais « Êtes-vous sûr ? » avant d'aplatir une montagne. Il a Annuler, ce qui vaut mieux. Soyez courageux."
+    }
+  ]
+}

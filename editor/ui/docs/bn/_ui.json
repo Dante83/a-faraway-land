@@ -1,0 +1,20 @@
+{
+  "title": "ডকুমেন্টেশন",
+  "search": "বইয়ের মধ্যে খুঁজুন",
+  "noMatch": "কোনো অধ্যায় মেলেনি।",
+  "goose": "Mayor মন্তব্য করতে অস্বীকার করেছেন।",
+  "choose": "বাম দিক থেকে একটি অধ্যায় বেছে নিন।",
+  "prev": "আগের",
+  "next": "পরের",
+  "close": "বন্ধ করুন",
+  "onThisPage": "এই পাতায়",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "মৌলিক",
+    "terrain": "ভূখণ্ড",
+    "surface": "পৃষ্ঠ",
+    "world": "বিশ্ব",
+    "output": "আউটপুট",
+    "reference": "তথ্যসূত্র"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "id": "prefs",
+  "group": "output",
+  "order": 40,
+  "title": "Preferencias",
+  "blurb": "Dos mandos: el idioma en el que lees y las teclas que pulsas.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Abre **Archivo ▸ Preferencias…**. La lista de la izquierda tiene dos secciones."
+    },
+    {
+      "t": "h",
+      "text": "Idioma"
+    },
+    {
+      "t": "p",
+      "text": "Elige el idioma del editor y de este libro, y se recuerda en este navegador. El editor está traducido a todos los idiomas de abajo. El libro también se está traduciendo, y cualquier capítulo que todavía no lo esté se muestra en inglés. El editor habla:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**English** (inglés)",
+        "**Bahasa Indonesia** (indonesio)",
+        "**Deutsch** (alemán)",
+        "**Español** (español)",
+        "**Français** (francés)",
+        "**Italiano** (italiano)",
+        "**Polski** (polaco)",
+        "**Português** (portugués)",
+        "**Tiếng Việt** (vietnamita)",
+        "**Русский** (ruso)",
+        "**اردو** (urdu)",
+        "**العربية** (árabe)",
+        "**हिन्दी** (hindi)",
+        "**বাংলা** (bengalí)",
+        "**ไทย** (tailandés)",
+        "**中文** (chino)",
+        "**日本語** (japonés)",
+        "**한국어** (coreano)"
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Un idioma que solo está parcialmente traducido sigue funcionando. Lo que falte vuelve al inglés, cadena por cadena."
+    },
+    {
+      "t": "h",
+      "text": "Atajos de teclado"
+    },
+    {
+      "t": "p",
+      "text": "Una lista de cada acción y su atajo, con un cuadro de búsqueda. Haz clic en un atajo y luego pulsa las teclas nuevas. Si otra acción ya las usa, la pierde, y un aviso dice cuál. **Retroceso** borra un atajo, **Esc** cancela, la flecha junto a un atajo cambiado devuelve ese atajo a su valor original, y **Restablecer todo** restaura todos los valores por defecto. Tus elecciones se recuerdan en este navegador y siguen ahí la próxima vez que abras el editor. Los atajos en sí aparecen en el capítulo de Atajos de teclado y teclas modificadoras."
+    },
+    {
+      "t": "tip",
+      "text": "Los demás ajustes están donde los usas: el nivel del mar y el rango de elevación están en Propiedades del proyecto, el límite de deshacer está en la barra de estado, y el tema claro u oscuro es un botón en la barra de menús."
+    },
+    {
+      "t": "banter",
+      "text": "Preferencias es una habitación muy pequeña, y cada tecla que hay en ella es tuya para reordenarla."
+    }
+  ]
+}

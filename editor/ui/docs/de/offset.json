@@ -1,0 +1,63 @@
+{
+  "id": "offset",
+  "group": "terrain",
+  "order": 70,
+  "title": "Versatz, Glätten und Einbacken",
+  "blurb": "Das ⋯-Menü in der Ebenen-Werkzeugleiste. Kleine Profi-Werkzeuge für die ganze Ebene auf einmal.",
+  "blocks": [
+    { "t": "p", "text": "Öffne das {{More}}-Menü über der Ebenenliste (es gibt es nur für Gelände-Ebenen). Die ersten drei Einträge ändern die **gewählte Ebene**. Die drei unter der Linie **erstellen eine neue Ebene**." },
+    { "t": "h", "text": "Anheben / Absenken…" },
+    { "t": "p", "text": "Verschiebt die gewählte Ebene um eine Anzahl Meter nach oben oder unten, aber **nur dort, wo etwas gemalt ist**. So senkst du eine importierte Höhenkarte ab, die zu hoch geraten ist." },
+    { "t": "list", "items": [
+      "**Versatz**: um wie viele Meter verschoben wird.",
+      "**Schwelle**: Stellen, an denen die Ebene den Boden um weniger als diesen Wert verschoben hat, zählen nicht. Erhöhe sie, um weiche Pinselkanten zu entfernen.",
+      "**Weiche Kante**: blendet die Verschiebung über diese Distanz von der Kante der Zeichnung her ein.",
+      "Importe zählen immer ganz."
+    ] },
+    { "t": "p", "text": "Die Änderung wird beim Ziehen live aktualisiert. Außerhalb klicken, um sie zu behalten, [[Esc]] zum Abbrechen. Es ist ein Rückgängig-Schritt, und die Deckkraft der Ebene skaliert sie weiterhin." },
+    { "t": "h", "text": "Glätten…" },
+    { "t": "p", "text": "Weicht die ganze gewählte Ebene auf und hängt das Weichzeichnen als eine Bearbeitung an diese Ebene an." },
+    { "t": "list", "items": [
+      "**Auflösung**: 512², 1024², 2048² oder Nativ. Höher ist langsamer und behält mehr feine Details.",
+      "**Breite (Reichweite)**: wie weit sich das Glätten ausbreitet. Sie zählt Weichzeichner-Durchgänge, und jeder Durchgang ist eine Zelle der gewählten Auflösung, daher **reicht dieselbe Breite bei niedrigerer Auflösung weiter**. Wenn nicht genug geglättet wurde, erhöhe die Breite oder wähle eine niedrigere Auflösung.",
+      "**Stärke**: wie viel des geglätteten Bodens du willst. Bei 100 % wird die Ebene zur geglätteten Version. Bei 50 % liegt sie genau halbwegs zwischen beiden."
+    ] },
+    { "t": "h", "text": "Leeren" },
+    { "t": "p", "text": "Leert die gewählte Ebene. Das kann rückgängig gemacht werden." },
+    { "t": "h", "text": "Erosion einbacken…" },
+    { "t": "p", "text": "Verwittert das ganze Gelände mit simuliertem Regen und abrutschendem Gestein und legt das Ergebnis in einer **neuen Ebene** ab. Weil es eine Ebene ist, kannst du sie ausblenden, auf eine Region maskieren oder verbergen, um zu vergleichen. Es ist nicht dasselbe wie das Erodieren-Pinsel. Siehe **Zwei Arten von Erosion** im Kapitel Modellieren des Geländes." },
+    { "t": "table", "head": ["Regler", "Was er tut"], "rows": [
+      ["**Auflösung**", "Die Größe des Rasters, auf dem die Erosion simuliert wird: 512², 1024², 2048² oder Nativ. Sie ändert das **Aussehen** ebenso wie die Geschwindigkeit. Siehe unten."],
+      ["**Regen (Intensität)**", "Wie viel Wasser fällt. Mehr Regen bedeutet mehr Tropfen, also mehr Rinnen."],
+      ["**Stärke (Schnitt)**", "Wie aggressiv das Wasser schneidet und Erde abtransportiert. Erhöhe sie für tiefere Schluchten."],
+      ["**Kanaltiefe**", "Wie tief die Rinnen gehen."],
+      ["**Talschnitt**", "Große, verzweigte Täler, die geschnitten werden, indem das Wasser bergab geleitet wird, in Metern. Je tiefer, desto mehr vertiefen und verbreitern sich die Flüsse auf ihrem Weg. Null bedeutet nur Tropfen, ohne große Täler."],
+      ["**Schuttwinkel**", "Die steilste Neigung, die lockeres Gestein halten kann."],
+      ["**Thermische Durchgänge**", "Wie oft lockeres Gestein abrutscht. Mehr Durchgänge runden die Rinnen ab."],
+      ["**Seed**", "Ein anderer Zufalls-Regen."]
+    ] },
+    { "t": "h", "text": "Auflösung ist mehr als Geschwindigkeit" },
+    { "t": "p", "text": "Größer ist ja langsamer. Aber die Auflösung ändert auch **welche Art von Erosion du bekommst**, denn der Schnitt jedes Tropfens verteilt sich auf dieselbe kleine Anzahl Rasterzellen. Die Größe der Zelle bestimmt also, wie breit ein Kanal sein kann:" },
+    { "t": "table", "head": ["Auflösung", "Was du meist bekommst"], "rows": [
+      ["**512² und 1024²**", "Breite, kräftige Kanäle und weite Täler, mit großer, einfacher Entwässerung. Die Cañons sind klobig und dramatisch. Schnell, also kannst du Dinge ausprobieren."],
+      ["**2048²**", "Eine gute Mitte: viel Verzweigung und Detail. Hier beginnt der Dialog."],
+      ["**Nativ**", "Der feinste Schnitt: schmale, verschlungene Rinnen und viele Nebenflüsse. Langsam, oft Minuten bei einer großen Welt."]
+    ] },
+    { "t": "p", "text": "Kanäle, die schmaler als eine Zelle sind, können überhaupt nicht entstehen. Eine niedrige Auflösung kann also nie feine Rinnen erzeugen. Dieselben Seeds und Einstellungen können bei verschiedenen Auflösungen ganz unterschiedlich aussehende Cañons ergeben. Das ist kein Fehler. Es ist eine kostenlose Möglichkeit, einen anderen Stil zu bekommen." },
+    { "t": "tip", "text": "Probiere zuerst **1024²** aus und schau, was du davon hältst. Wähle den Stil, der dir gefällt, und geh dann für das endgültige Einbacken auf 2048² oder Nativ, wenn du feinere Details willst. Erwarte, dass es ein wenig anders aussieht, nicht nur schärfer." },
+    { "t": "h", "text": "Rauschebene" },
+    { "t": "p", "text": "**Rauschebene** steht ebenfalls in diesem Menü, bekommt aber ein eigenes Kapitel, weil sie sich für etwas Besonderes hält. Um ehrlich zu sein, ist sie es auch. Jeder andere Eintrag hier ist ein einmaliges Werkzeug. Eine Rauschebene bleibt **live**, sodass du weiter ihren Typ und ihre Regler ändern kannst. Siehe das Kapitel Rauschgenerator des Geländes." },
+    { "t": "h", "text": "Ufer einbacken…" },
+    { "t": "p", "text": "Gestaltet den Wasserrand dort, wo das Gelände das Wasser kreuzt, und legt das Ergebnis in einer **neuen Ebene** ab. Es braucht eine Wasserlinie: wähle den **Ozean** (lege vorher einen Meeresspiegel in den Projekteigenschaften fest) oder einen der Seen, die du platziert hast. Es hat dieselbe Auflösungs-Einstellung wie die anderen." },
+    { "t": "list", "items": [
+      "**Strandbreite** und **Strandneigung**: der Sand und wie steil er ansteigt.",
+      "**Schelfbreite** und **Schelftiefe**: die Flachwasserzone, die vor dem Abbruch sanft zur offenen See abfällt.",
+      "**Meeresbodenschlick** und **Schlickglättung**: wie stark der Meeresboden aufgebaut und geglättet wird.",
+      "**Weichheit**: wie sanft sich das alles in das umliegende Land einfügt.",
+      "**Strandmaterial**: malt optional das Uferband mit einem Material als eigene Textur-Ebene."
+    ] },
+    { "t": "p", "text": "Seen und der Ozean beginnen mit unterschiedlichen Voreinstellungen: Ein See bekommt ein schmaleres, steileres Ufer als ein Meeresstrand." },
+    { "t": "tip", "text": "Einbacken ist nicht live. Führe es aus, schau es dir an, und nutze Rückgängig, wenn es dir nicht gefällt. Der Seed gibt dir einen neuen Wurf, und Ufer einbacken muss nach jeder Umgestaltung der Küste erneut ausgeführt werden." },
+    { "t": "banter", "text": "Erosion dauert normalerweise ein paar Millionen Jahre. Hier dauert sie ungefähr so lange wie eine Tasse Tee." }
+  ]
+}

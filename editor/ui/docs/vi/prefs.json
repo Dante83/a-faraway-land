@@ -1,0 +1,64 @@
+{
+  "id": "prefs",
+  "group": "output",
+  "order": 40,
+  "title": "Tùy chọn",
+  "blurb": "Hai núm: ngôn ngữ bạn đọc, và các phím bạn nhấn.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Mở **Tệp ▸ Tùy chọn…**. Danh sách bên trái có hai mục."
+    },
+    {
+      "t": "h",
+      "text": "Ngôn ngữ"
+    },
+    {
+      "t": "p",
+      "text": "Chọn ngôn ngữ của trình chỉnh sửa và của cuốn sách này, và được ghi nhớ trong trình duyệt này. Trình chỉnh sửa đã được dịch sang mọi ngôn ngữ dưới đây. Cuốn sách cũng đang được dịch, và chương nào chưa dịch sẽ hiện bằng tiếng Anh. Trình chỉnh sửa hỗ trợ:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**English**",
+        "**Bahasa Indonesia** (Indonesian)",
+        "**Deutsch** (German)",
+        "**Español** (Spanish)",
+        "**Français** (French)",
+        "**Italiano** (Italian)",
+        "**Polski** (Polish)",
+        "**Português** (Portuguese)",
+        "**Tiếng Việt** (Vietnamese)",
+        "**Русский** (Russian)",
+        "**اردو** (Urdu)",
+        "**العربية** (Arabic)",
+        "**हिन्दी** (Hindi)",
+        "**বাংলা** (Bengali)",
+        "**ไทย** (Thai)",
+        "**中文** (Chinese)",
+        "**日本語** (Japanese)",
+        "**한국어** (Korean)"
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Một ngôn ngữ chỉ được dịch một phần vẫn hoạt động. Phần nào thiếu sẽ rơi về tiếng Anh, từng chuỗi một."
+    },
+    {
+      "t": "h",
+      "text": "Phím tắt"
+    },
+    {
+      "t": "p",
+      "text": "Một danh sách mọi hành động và phím tắt của nó, có ô tìm kiếm. Nhấp vào một phím tắt, rồi nhấn tổ hợp mới. Nếu một hành động khác đang dùng chúng, nó sẽ mất chúng, và một thông báo sẽ cho biết. **Backspace** xóa một phím tắt, **Esc** hủy, mũi tên cạnh một phím tắt đã đổi sẽ trả nó về mặc định, và **Đặt lại tất cả** khôi phục mọi mặc định. Các lựa chọn của bạn được ghi nhớ trong trình duyệt này và vẫn còn đó lần sau bạn mở trình chỉnh sửa. Bản thân các phím tắt được liệt kê trong chương Phím tắt và phím bổ trợ."
+    },
+    {
+      "t": "tip",
+      "text": "Các cài đặt khác nằm ngay nơi bạn dùng chúng: mực biển và khoảng cao độ nằm trong Thuộc tính dự án, giới hạn hoàn tác nằm trên thanh trạng thái, và chế độ sáng/tối là một nút trên thanh menu."
+    },
+    {
+      "t": "banter",
+      "text": "Tùy chọn là một căn phòng rất nhỏ, và mọi phím trong đó đều là của bạn để sắp xếp lại."
+    }
+  ]
+}

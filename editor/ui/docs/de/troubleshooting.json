@@ -1,0 +1,99 @@
+{
+  "id": "troubleshooting",
+  "group": "reference",
+  "order": 30,
+  "title": "Stolperfallen und Warnungen",
+  "blurb": "Die Dinge, vor denen der Editor warnt, und die, vor denen er nicht warnt, bis du hier zuerst nachgesehen hast.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Höhen werden begrenzt"
+    },
+    {
+      "t": "warn",
+      "text": "Jede Höhe liegt innerhalb des Höhenbereichs, den du für das Projekt gewählt hast. Pinsel, Rauschen und Einbacken werden alle an seinen Grenzen begrenzt. Höhenkarte exportieren sagt es klipp und klar: Höhen außerhalb des Bereichs werden begrenzt."
+    },
+    {
+      "t": "p",
+      "text": "Ein Wechsel des Bereichs in **Projekteigenschaften** schreibt jede Höhenkachel neu. Würde dein Boden abgeschnitten, wird dir gesagt, wie viel (Prozent der Karte und wie viele Meter), und dir wird **Abflachen und anwenden** angeboten."
+    },
+    {
+      "t": "h",
+      "text": "Die Weltgröße ist für immer"
+    },
+    {
+      "t": "p",
+      "text": "Breite und Tiefe werden beim Erstellen des Projekts festgelegt und können später nicht geändert werden. Erstelle zuerst eine Testwelt, wenn du dir unsicher bist."
+    },
+    {
+      "t": "h",
+      "text": "Straßen, die falsch sitzen"
+    },
+    {
+      "t": "p",
+      "text": "Wenn eine Straße bearbeitet wurde, nachdem sich der Boden darunter geändert hat, kann ihr Schnitt veraltet sein, und der Build würde sie schwebend oder versunken zeichnen. Land kompilieren warnt dich mit einer Anzahl veralteter Straßen."
+    },
+    {
+      "t": "steps",
+      "items": [
+        "Klick in der Warnung auf **Erneut speichern & kompilieren**. Der Editor schneidet die Straßen neu und prüft sie.",
+        "Wenn einige immer noch nicht auf ihrem Boden sitzen, listet er sie auf, mit der Entfernung, wie weit sie danebenliegen, und wo."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Teilweise oder fehlgeschlagene Einbacken"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Einbacken fehlgeschlagen**: Die Kacheln im Build sind die, die schon auf der Festplatte liegen, nicht neue. Der Fehler wird angezeigt.",
+        "**Teilweise**: Das Einbacken ist fertig, aber einige Teile sind fehlgeschlagen. Die fehlgeschlagenen Teile werden benannt."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Eingebackene Beleuchtung bleibt im Speicher"
+    },
+    {
+      "t": "warn",
+      "text": "Eine Beleuchtungsberechnung lebt nur im Speicher des Editors, bis du kompilierst. Berechne die Beleuchtung und kompiliere in derselben Sitzung, ohne die Seite neu zu laden, sonst sagt der Build „Keine eingebackene Beleuchtung“."
+    },
+    {
+      "t": "p",
+      "text": "Die Beleuchtungsqualität tauscht Zeit gegen Schönheit: Entwurf dauert Sekunden, Mittel etwa 40 Sekunden, Hoch zwei bis drei Minuten, Ultra etwa fünf Minuten."
+    },
+    {
+      "t": "h",
+      "text": "Mein importiertes Modell ist schwarz oder ohne Textur"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Der Editor kann **TGA**-Texturen nicht dekodieren. Sie lassen sich über den Dateiwähler auswählen, erscheinen aber schwarz. Wandle sie in PNG oder JPG um.",
+        "Manche Marktplätze liefern die Texturen als zweiten Download in einem Geschwisterordner aus. Prüf, ob es ihn gibt.",
+        "Modelle, die auf externe Dateien (.bin, Texturen) verweisen, die der Importer nicht findet, schlagen beim Import fehl."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Im Editor schwimmt nichts"
+    },
+    {
+      "t": "p",
+      "text": "Schwimmfähige Objekte wippen nur in der laufenden Welt, nicht im Editor, der keine lebende Wasseroberfläche für sie hat."
+    },
+    {
+      "t": "tip",
+      "text": "Speichere oft. Ein Absturz kann dich nur kosten, was du seit dem letzten Speichern getan hast."
+    },
+    {
+      "t": "banter",
+      "text": "Jede Stolperfalle auf dieser Seite war einmal für jemanden eine Überraschung. Meistens für uns."
+    },
+    {
+      "t": "banter",
+      "text": "Bevor du einen Fehler meldest, prüf, ob es nicht die Gans war."
+    }
+  ]
+}

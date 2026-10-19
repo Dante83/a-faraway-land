@@ -1,0 +1,43 @@
+{
+  "id": "water",
+  "group": "world",
+  "order": 10,
+  "title": "Woda",
+  "blurb": "Mówisz, gdzie woda chce być. Grawitacja załatwia papierkową robotę.",
+  "blocks": [
+    {"t": "h", "text": "Idea: intencje, potem Rozwiąż"},
+    {"t": "p", "text": "Rzek się nie rysuje. Stawiasz **intencje** (jezioro tutaj, źródło tam), a potem naciskasz **Rozwiąż wodę**. Solver wylicza zasięg, przepływ i progi. Poziom morza ustawisz we **Właściwościach projektu**."},
+    {"t": "fig", "id": "lake-level", "caption": "Jezioro napełnia się do swojego poziomu. To, czego nie zmieści, wylewa się jako rzeka.", "labels": {"alt": "Jezioro w niecce z rzeką wypływającą z niego", "level": "poziom jeziora", "lake": "Jezioro", "river": "rzeka"}},
+    {"t": "h", "text": "Narzędzia wodne"},
+    { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
+      ["{{Lake}}**Jezioro**", "Kliknij, aby postawić jezioro. **Gdzie** klikniesz, wybiera nieckę, którą wypełni; **Poziom wody** ustawia, jak wysoko stoi woda, jako wysokość w metrach na tej samej skali co poziom morza. Przeciągnij suwak, a woda wzniesie się lub opadnie na żywo. Poziom zawsze wygrywa: jeśli niecka nie zmieści wody, nadmiar przelewa się przez niskie krawędzie jako rzeki. Znacznik jest **niebieski**, gdy jezioro się mieści, i **bursztynowy**, gdy się przelewa. Kliknij znacznik, aby go dostroić, przeciągnij, aby go przesunąć, [[Shift]] + kliknięcie, aby go usunąć. Lista **Ustawienia** (Spokojne oczko, Mętny staw, Czyste jezioro) nie jest jeszcze podłączona: wybór czegoś niczego nie zmienia, więc możesz to zignorować."],
+      ["{{Brush}}**Malowanie jeziora**", "Maluj kształt jeziora ręcznie, gdy sam poziom nie daje ci kształtu, jakiego chcesz. Woda nie może wyjść poza namalowany obszar. Jedno namalowane jezioro na warstwę wody: najpierw je namaluj, potem wstaw znacznik **Jezioro** w jego środku, by ustawić poziom. Tam, gdzie namalowana krawędź opada poniżej tego poziomu, wylewają się rzeki. [[Shift]] + przeciągnięcie (albo tryb **Wymaż**) ściera je."],
+      ["{{Spring}}**Źródło wody**", "Źródło albo dopływ, płynący bez końca. **Objętość przepływu** to główne pokrętło (około 20% to strumyk, 50% potok, 100% rzeka o przepływie 100 m³/s). Solver puszcza wodę w dół, zbiera ją w rozlewiska i zaznacza progi oraz bystrza. Dalej: Kierunek, Szerokość, Wysokość, Głębokość, Czas życia cząstek, Rozbryzg."],
+      ["{{Eraser}}**Strefa sucha**", "Maluj miejsca, gdzie stojąca woda nie ma prawa stać: zarówno ocean, jak i jeziora. Użyj jej, by ukryć morze w dolinach leżących poniżej poziomu morza (patrz niżej) albo by osuszyć zatokę pasem w poprzek jej ujścia. Rzeki nadal przez nią płyną. **Ukryj wodę** maluje, **Przywróć** (albo [[Shift]] + przeciągnięcie) przywraca wodę. **Rozwiąż wodę** ją stosuje, a morze aktualizuje się na żywo."]
+    ] },
+    {"t": "tip", "text": "Nie ma narzędzia do rzek i nie jest ci potrzebne. Rzeki biorą się ze **Źródeł wody** i z **jezior**, które się przelewają. Rozwiąż wodę puszcza je w dół samo z siebie."},
+    {"t": "h", "text": "Strefa sucha: dolina pod morzem"},
+    {"t": "p", "text": "Morze ma jeden poziom wszędzie. Więc dolina, która schodzi poniżej tego poziomu, nawet daleko w głębi lądu, napełnia się oceanem, jakby morze wdrapało się na wzgórze. To jest poprawne, ale nie tego chciałeś. Namaluj **Strefę suchą** nad niskim gruntem, a stojąca tam woda zostanie ukryta."},
+    {"t": "fig", "id": "dry-zone", "caption": "Po lewej: dno doliny leży pod poziomem morza, więc się zalewa. Po prawej: Strefa sucha nad nim ukrywa wodę; sam grunt jest nietknięty.", "labels": {"alt": "Dolina poniżej poziomu morza zalana po lewej i osuszona strefą suchą po prawej", "without": "Bez strefy suchej", "with": "Ze strefą suchą", "sea": "poziom morza", "valley": "dno doliny poniżej poziomu morza", "zone": "Strefa sucha"}},
+    {"t": "p", "text": "Ukrywa tylko stojącą wodę: morze, ale i jeziora, więc znacznik Jezioro postawiony w Strefie suchej nie będzie widoczny. Płynącą wodę ignoruje. Rzeka płynąca przez Strefę suchą nadal ją przecina, więc możesz osuszyć dolinę i zachować jej strumień."},
+    {"t": "h", "text": "Rozwiąż wodę"},
+    {"t": "p", "text": "W panelu Właściwości warstwy wody **Rozwiąż wodę** uruchamia hydrologię. Przycisk ⚙ otwiera jej ustawienia:"},
+    { "t": "list", "items": [
+      "**Rozdzielczość rozwiązania**: jak drobno solver patrzy. Wyżej to wolniej, ale ostrzej.",
+      "**Szerokość rzeki**: jak szeroka staje się rzeka przy danym przepływie. Szerokość to czynnik razy pierwiastek kwadratowy z przepływu.",
+      "**Meander**: pozwala korytom odchodzić od prostej, najbardziej stromej drogi w dół, dzięki czemu równoległe strumienie mogą się łączyć.",
+      "**Spływ deszczowy (opady)**: deszcz pada na każdy kilometr kwadratowy i zasila rzeki, nawet bez postawionych źródeł. Ustaw 0, jeśli chcesz wodę tylko z postawionych elementów.",
+      "**Wchłanianie rzek**: jak szybko rzeki wsiąkają w grunt na swojej długości.",
+      "**Auto-jeziora w zagłębieniach**: pozwala zagłębieniom w gruncie napełnić się samoistnie."
+    ] },
+    {"t": "tip", "text": "Kompilacja terenu przelicza wodę w rozdzielczości twojego ostatniego rozwiązania, więc ustaw ustawienia, zanim skompilujesz."},
+    {"t": "h", "text": "Rzeczy, które pływają"},
+    {"t": "p", "text": "Łodzie, boje i bardzo odważne kaczki są omówione w rozdziale Wyporność, zaraz po tym."},
+    {"t": "story", "title": "Oda do poziomu morza", "paras": [
+      "Jestem kreską, gdzie ląd się kończy,\nzerem, które wszyscy znają.\nWzgórza dumnie nade mną stoją,\na doliny spać nie przestają.",
+      "Podnieś mnie — brzegi cofną się w ląd,\nobniż — i plaże wyjdą jak rząd.\nNie ruszam się, dopóki nie chcesz,\na wtedy zalewam. (Ty wiesz.)",
+      "Ustaw mnie raz, i ustaw dobrze,\na resztę zostaw. Ja wiem, co trzeba.\nPlaże i płycizny wiedzą same,\ngdzie spotkać morze — więcej nie potrzeba."
+    ]},
+    {"t": "banter", "text": "Jezioro, które się przelewa, nie jest błędem. To po prostu rzeka, której jeszcze nikt ci nie przedstawił."}
+  ]
+}

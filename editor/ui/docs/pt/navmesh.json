@@ -1,0 +1,132 @@
+{
+  "id": "navmesh",
+  "group": "world",
+  "order": 40,
+  "title": "Navmesh",
+  "blurb": "Onde uma pessoa realmente pode andar? O navmesh sabe, e você tem o direito de discutir com ele.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "O **navmesh** é o mapa do chão andável que os personagens usam para se movimentar. Ele é construído a partir do terreno, das suas estradas e dos seus objetos, e depois ajustado à mão com três ferramentas de pintura."
+    },
+    {
+      "t": "warn",
+      "text": "A Faraway Land **não tem sistema de avatar nem de personagem**. Nada aqui anda sozinho. O navmesh é um mapa para um personagem que **você** traz ou constrói: ele responde “posso ficar em pé aqui, e quão escorregadio é?”, e o seu personagem decide o que fazer com isso. Se você está só fazendo um mundo para olhar, pode pular este capítulo."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Ferramenta",
+        "O que faz"
+      ],
+      "rows": [
+        [
+          "{{Walk}}**Pintura andável**",
+          "Força uma área a ser andável."
+        ],
+        [
+          "{{Block}}**Pintura em bloco**",
+          "Força uma área a ficar proibida, como uma linha de cerca que você não modelou."
+        ],
+        [
+          "{{Footprint}}**Pintura de afundamento**",
+          "Marca o chão como afundável, como lama ou neve. Defina a **Profundidade de afundamento**."
+        ],
+        [
+          "{{Pin}}**Surgimento**",
+          "Posiciona pontos de surgimento. Ativa ou desativa os rótulos."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "As ferramentas de pintura compartilham Tamanho, Força e Pincel. Segure [[Shift]] para fazer o oposto."
+    },
+    {
+      "t": "h",
+      "text": "Os objetos andam por conta própria"
+    },
+    {
+      "t": "p",
+      "text": "Você não pinta ao redor dos objetos. Cada objeto carrega a própria forma de colisão, e o motor de física responde por ela: um personagem para numa parede, sobe pelo lado suave de uma rocha e fica em pé sobre um telhado. O navmesh cobre o **chão** e deixa os objetos para a física. Para saber como moldar isso, veja o capítulo **Colisão e física**."
+    },
+    {
+      "t": "h",
+      "text": "Faça o bake"
+    },
+    {
+      "t": "p",
+      "text": "Nas Propriedades da camada Navmesh, **Bake do Navmesh** constrói a malha. Em geral você não precisa apertá-lo: **Compilar Land** refaz o bake para você se o mundo tiver qualquer autoria de navmesh. Aperte você mesmo para olhar as sobreposições, que mostram o que a malha decidiu. Se você mudar o terreno depois, a linha mostra que o bake está desatualizado."
+    },
+    {
+      "t": "tip",
+      "text": "Estradas e pontes são andáveis pela superfície, não pelo chão embaixo delas. Se alguém parecer andar sob uma estrada, refaça o bake depois de corrigir a estrada."
+    },
+    {
+      "t": "h",
+      "text": "Perguntando ao navmesh (avançado)"
+    },
+    {
+      "t": "p",
+      "text": "Esta parte é para quem escreve o próprio controlador de personagem. O mundo responde a perguntas sobre um ponto pelo seu componente **land-terrain**, depois que carregou. A principal é `getGroundAt`: passe onde você está e, opcionalmente, a altura dos seus pés."
+    },
+    {
+      "t": "code",
+      "text": "const land = document.querySelector('[land-terrain]');\nconst api = land.components['land-terrain'].api;\n\n// Onde eu fico em pé? fromY são meus pés, então uma ponte acima da minha cabeça é ignorada.\nconst g = api.getGroundAt(x, z, { fromY: feetY });\nif (g) {\n  feetY = g.y;                        // a altura do chão aqui\n  if (g.zone === 3) { /* BLOQUEADO: recusa o passo */ }\n  const speed = walkSpeed * g.traction;   // 0 a 1: quanto as botas aderem\n}\n\n// Perdido, ou largado num lugar ruim? Encontre o ponto mais próximo onde você pode ficar em pé.\nconst safe = api.nearestSafePoint(x, z, { maxRadiusM: 30 });   // { x, y, z } ou null\n\n// Onde este mundo quer que eu comece?\nconst start = api.getSpawnPoint();    // ou getSpawnPoint('id')"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Você recebe",
+        "Significado"
+      ],
+      "rows": [
+        [
+          "`y`, `normal`",
+          "A altura e a direção para a qual o chão está voltado."
+        ],
+        [
+          "`zone`",
+          "`0` andar, `1` vadear, `2` nadar, `3` bloqueado, `4` afundamento profundo."
+        ],
+        [
+          "`traction`",
+          "Quanto os pés aderem, de 0 a 1. Lama e gelo ficam baixos."
+        ],
+        [
+          "`slide`, `slideKind`",
+          "Se e em que direção o chão empurra você morro abaixo: `none`, `slide`, `tumble` ou `fall`."
+        ],
+        [
+          "`sinkM`",
+          "Quão fundo você afunda, em metros."
+        ],
+        [
+          "`animTag`",
+          "O tipo de chão, para escolher um som de passo ou uma animação."
+        ],
+        [
+          "`surfaceId`",
+          "`'terrain'`, ou o objeto ou a estrada em que você está."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Também existe `getNavmeshAt(x, z)`, que lê só o chão, e `resolveBody(x, z, { radius, fromY, height })`, que empurra um corpo para fora dos objetos ao redor e devolve onde ficar em pé. Cada uma responde `null` quando não tem nada a dizer, então verifique antes de usar. Se um mundo nunca foi preparado com bake, as respostas são calculadas ao vivo."
+    },
+    {
+      "t": "story",
+      "title": "Ode ao Navmesh",
+      "paras": [
+        "Ó navmesh, mapa manso e mudo,\ntu sabes onde o pé vai andar:\no prado é firme, a lama é lenta,\ne o penhasco não quer nem tentar.",
+        "Tu pintas cerca que não existe,\npintas um brejo só por pintar;\nninguém te agradece o trabalho\n— até alguém cair e afundar.",
+        "Então, um brinde a ti, sem nome,\nsob a bota de cada herói:\nfazes as contas pra que ninguém\nse afunde, tropece, ou dói."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "O navmesh nunca ganha uma estátua. Ganha algo melhor: ninguém nunca repara nele."
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "id": "select",
+  "group": "terrain",
+  "order": 30,
+  "title": "Selección y transformaciones",
+  "blurb": "Dibuja un límite, luego recoge todo lo que hay dentro y ponlo en otro sitio. O simplemente evita que tu pincel se escape.",
+  "blocks": [
+    { "t": "h", "text": "Seleccionar" },
+    { "t": "list", "items": [
+      "{{Marquee}}**Marco**: arrastra un rectángulo.",
+      "{{Lasso}}**Lazo**: dibuja cualquier forma a mano alzada.",
+      "**Difuminado** suaviza el borde de la selección, y **Suavizar** redondea un lazo."
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Mayús]] + seleccionar", "Añadir a la selección."],
+      ["[[Ctrl]] + seleccionar", "Restar de la selección."],
+      ["[[Esc]]", "Borrar la selección."]
+    ] },
+    { "t": "p", "text": "Los pinceles y los rellenos se quedan **dentro** de la selección mientras exista una, así que también sirve como plantilla." },
+    { "t": "tip", "text": "Sin nada seleccionado, las herramientas de transformación actúan sobre toda la capa. Una selección vacía significa seleccionar todo." },
+    { "t": "h", "text": "Transformar" },
+    { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
+      ["{{Move}}**Mover**", "Arrastra para llevar lo que cubre la selección. Usa **Ajuste** y **Eje** para restringirlo."],
+      ["{{Rotate}}**Rotar**", "Gírala. **Ajustar al ángulo**, **Paso de ángulo** e **Ángulo inicial** la hacen exacta."],
+      ["{{Scale}}**Escala**", "Hazla crecer o encoger. **Ejes de escala** puede limitarla a una sola dirección, como solo la altura."]
+    ] },
+    { "t": "h", "text": "El pivote" },
+    { "t": "p", "text": "Rotar y Escalar trabajan alrededor del centro de la selección, a menos que muevas el **pivote**. [[Mayús]] + clic en el suelo para soltar el cursor de pivote ámbar, y luego gira o crece alrededor de él. Vuelve a poner **Pivote** en Centro cuando quieras." },
+    { "t": "h", "text": "Limitado a la capa" },
+    { "t": "p", "text": "Una transformación afecta solo a las ediciones de la **capa activa**, no a la composición final. Selecciona otra capa y la misma selección mueve un montón distinto de cambios. El suelo que deja un movimiento no queda como un agujero: toma la altura de su borde." },
+    { "t": "h", "text": "Copiar, cortar y pegar" },
+    { "t": "p", "text": "[[Ctrl]] [[C]], [[Ctrl]] [[X]] y [[Ctrl]] [[V]] funcionan sobre una selección en modo Geometría. Esto **no** está limitado a la capa como lo está Mover, así que merece un minuto:" },
+    { "t": "list", "items": [
+      "**Copiar** toma una foto del suelo **tal como lo ves**: todas las capas y el mapa de alturas base, sumados. No solo la capa activa.",
+      "**Pegar** coloca esa foto en el cursor como ediciones nuevas en la **capa activa**.",
+      "**Cortar** es una copia, y luego el suelo se excava de la selección. La excavación también se registra en la **capa activa**."
+    ] },
+    { "t": "p", "text": "Digamos que una colina viene de tu capa de Esculpir, y tu capa de Ruido es la activa. Copia la colina y obtendrás la colina entera, no solo las irregularidades de Ruido. Pégala y la copia cae en la capa de Ruido." },
+    { "t": "warn", "text": "Un corte es una edición en la capa activa, no una eliminación de las capas que construyeron la colina. Oculta o borra esa capa y el suelo cortado vuelve. Si solo quieres llevar las ediciones propias de una capa, usa **Mover**. Está limitada a la capa." },
+    { "t": "tip", "text": "**¿Quieres solo los cambios de una capa?** Oculta primero las otras capas con sus ojos ({{EyeOff}}), luego copia, corta o pega, y vuelve a mostrarlas después. Copiar y Cortar solo ven lo que se muestra, así que las capas ocultas quedan fuera. Recuerda que el mapa de alturas base también es una capa." },
+    { "t": "tip", "text": "En modo Pintura, las mismas teclas copian y pegan la cobertura pintada de la capa activa, y las copias de Geometría llevan la pintura junto con la altura. Con objetos seleccionados, en modo Objetos, copian los objetos." },
+    { "t": "banter", "text": "Girar una colina es, en el sentido más estricto, un acto de geología. Eres un continente muy impaciente." }
+  ]
+}

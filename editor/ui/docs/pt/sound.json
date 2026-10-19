@@ -1,0 +1,34 @@
+{
+  "id": "sound",
+  "group": "world",
+  "order": 30,
+  "title": "Som e ambiência",
+  "blurb": "Um mundo lindo que não soa como nada é uma fotografia muito sofisticada.",
+  "blocks": [
+    { "t": "h", "text": "Duas formas de fazer barulho" },
+    { "t": "fig", "id": "sound-range", "caption": "Emissores ficam num ponto e enfraquecem com a distância. Bases preenchem uma região pintada num nível constante: silenciosas do lado de fora, e entrando aos poucos só na borda suave.",
+      "labels": { "alt": "Um emissor com anéis de alcance, e uma região de ambiência pintada com um buraco", "emitter": "Emissor: audível dentro do seu alcance", "bed": "Base: audível dentro da área pintada", "hole": "clareira apagada" } },
+    { "t": "h", "text": "Importando sons" },
+    { "t": "p", "text": "Os sons ficam na **Biblioteca de sons**. Abra-a pelas ferramentas de Som e aperte **Importar…** para adicionar arquivos: **OGG**, **MP3**, **WAV**, **M4A**, **AAC**, **FLAC**, **WebM** ou **Opus**. Você pode adicionar vários de uma vez. Tudo o que você posiciona, emissores e bases igualmente, então escolhe seus sons a partir da biblioteca." },
+    { "t": "h", "text": "Emissores (modo Som)" },
+    { "t": "list", "items": [
+      "{{PointEmit}}**Emissor pontual**: clique para posicionar. Um anel mostra seu alcance audível.",
+      "{{Line}}**Emissor de linha/spline**: som ao longo de um caminho, como a margem de um riacho. Escolha Reto ou Curva.",
+      "Ambos recebem um **Clipe**, um **Volume** (0 a 200%), um **Gatilho** e uma **Condição** (hora do dia, clima, água)."
+    ] },
+    { "t": "tip", "text": "Volume e alcance pertencem ao **clipe** na Biblioteca de sons, não ao emissor. Se um som estiver baixo demais ou alcançar longe demais, corrija no clipe." },
+    { "t": "h", "text": "Bases de ambiência (modo Ambiência)" },
+    { "t": "p", "text": "Uma **base** é uma camada de som de fundo ou música tocada a partir de uma **playlist** reutilizável. As ferramentas de Ambiência pintam onde ela é audível:" },
+    { "t": "table", "head": ["Ferramenta", "O que faz"], "rows": [
+      ["{{Brush}}**Pintar**", "Pinte onde a base é audível. Fora da pintura ela fica em silêncio. Dentro dela toca em nível uniforme, e uma borda macia do pincel a faz entrar aos poucos ao longo de alguns metros. [[Shift]] + arrastar apaga."],
+      ["{{Bucket}}**Preencher**", "Torna a base audível em toda parte, como um tema de título. [[Shift]] + clique limpa."],
+      ["{{Eraser}}**Apagar**", "Recorta a região de volta. Apagar sempre vence pintar, então você pode esculpir uma clareira numa base de floresta."]
+    ] },
+    { "t": "p", "text": "Uma base **não tem queda por distância**. Ela não soa de um ponto no mundo: dentro da área pintada toca de forma constante perto dos seus ouvidos, onde quer que você esteja, e fora dela não toca. Para um som que se propaga pela distância, como uma cachoeira, use um emissor. Vento e o oceano já vêm com o mundo, então bases são para o resto: grilos num campo, gaivotas na costa, o burburinho de uma floresta. Playlists são recursos nomeados que você pode reutilizar entre bases. Use a biblioteca de Ambiência para gerenciá-las, e a seção **Toca** de uma camada de base para escolher uma." },
+    { "t": "h", "text": "Ouvir e acústica" },
+    { "t": "p", "text": "A seção **Ouvir e acústica** deixa você andar pelo mundo com os ouvidos abertos. Sem um bake ela é uma prévia só de distância. **Bake de acústica** acrescenta o efeito de terreno e objetos bloqueando e ecoando o som. Quando você mudar a terra, um aviso de **bake desatualizado** diz para refazer o bake." },
+    { "t": "h", "text": "Vozes de vento e água" },
+    { "t": "p", "text": "Vento e água têm som próprio, produzido ao vivo a partir da forma da terra e do clima, em vez de clipes fixos. Eles vêm com o mundo e não precisam de configuração. A qualidade acompanha o seu bake." },
+    { "t": "banter", "text": "Em algum lugar um pássaro canta para ninguém. Pinte uma base sobre ele e dê a ele uma plateia." }
+  ]
+}

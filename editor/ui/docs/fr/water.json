@@ -1,0 +1,43 @@
+{
+  "id": "water",
+  "group": "world",
+  "order": 10,
+  "title": "Eau",
+  "blurb": "Vous indiquez où l'eau veut être. La gravité fait la paperasse.",
+  "blocks": [
+    {"t": "h", "text": "L'idée : des intentions, puis Calculer"},
+    {"t": "p", "text": "Vous ne dessinez pas de rivières. Vous placez des **intentions** (un lac ici, une source là-bas), puis appuyez sur **Calculer l'eau**. Le solveur détermine l'étendue, le débit et les chutes. Le niveau de la mer se règle dans les **Propriétés du projet**."},
+    {"t": "fig", "id": "lake-level", "caption": "Un lac se remplit jusqu'à son niveau. Ce qu'il ne peut pas contenir déborde en rivière.", "labels": {"alt": "Un lac dans un bassin, avec une rivière qui en sort", "level": "niveau du lac", "lake": "Lac", "river": "rivière"}},
+    {"t": "h", "text": "Les outils d'eau"},
+    { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [
+      ["{{Lake}}**Lac**", "Cliquez pour placer un lac. **Où** vous cliquez choisit le bassin qu'il remplit ; **Niveau d'eau** règle la hauteur de l'eau, en mètres, sur la même échelle que le niveau de la mer. Faites glisser le curseur et l'eau monte et descend en direct. Le niveau l'emporte toujours : si le bassin ne peut pas le contenir, le trop-plein se déverse par les bords bas en rivières. Le repère est **bleu** quand le lac est contenu et **ambre** quand il déborde. Cliquez sur un repère pour le recaler, faites-le glisser pour le déplacer, [[Shift]]-clic pour le supprimer. La liste **Réglages** (Tarn calme, Mare trouble, Lac limpide) n'est pas encore branchée : en choisir une ne change rien, vous pouvez l'ignorer."],
+      ["{{Brush}}**Peinture de lac**", "Peignez la forme d'un lac à la main, pour les cas où un niveau seul ne donne pas la forme voulue. L'eau ne peut pas sortir de la zone peinte. Un lac peint par calque d'eau : peignez-le d'abord, puis déposez un repère **Lac** à l'intérieur pour fixer le niveau. Là où le bord peint descend sous ce niveau, des rivières s'écoulent. [[Shift]]-glisser (ou le mode **Gomme**) l'efface."],
+      ["{{Spring}}**Source d'eau**", "Une source ou un apport, qui coule à jamais. **Volume d'écoulement** est le réglage principal (environ 20 % un ruisseau, 50 % un petit cours d'eau, 100 % une rivière de 100 m³/s). Le solveur la fait descendre la pente, la fait stagner et marque les chutes et les rapides. Également : Direction, Largeur, Hauteur, Profondeur, Durée de vie des particules, Jet."],
+      ["{{Eraser}}**Zone sèche**", "Peignez les endroits où l'eau stagnante n'a pas le droit de rester : l'océan comme les lacs. Servez-vous-en pour cacher la mer dans les vallées qui descendent sous le niveau de la mer (voir plus bas), ou pour assécher une baie avec une bande en travers de son embouchure. **Masquer l'eau** peint, **Restaurer** (ou [[Shift]]-glisser) rend l'eau. **Calculer l'eau** l'applique, et la mer se met à jour en direct."]
+    ] },
+    {"t": "tip", "text": "Il n'y a pas d'outil rivière, et vous n'en avez pas besoin. Les rivières viennent des **Sources d'eau** et des **Lacs** qui débordent. Calculer l'eau les fait descendre la pente toute seule."},
+    {"t": "h", "text": "Zone sèche : la vallée sous la mer"},
+    {"t": "p", "text": "La mer se tient à un seul niveau partout. Donc une vallée qui descend sous ce niveau, même loin dans les terres, se remplit d'océan comme si la mer avait grimpé la colline. C'est logique, mais ce n'est pas ce que vous vouliez. Peignez une **Zone sèche** sur le sol bas, et l'eau stagnante y est masquée."},
+    {"t": "fig", "id": "dry-zone", "caption": "À gauche : le fond de la vallée est sous le niveau de la mer, donc il s'inonde. À droite : une Zone sèche par-dessus masque l'eau ; le terrain n'est pas touché.", "labels": {"alt": "Une vallée sous le niveau de la mer, inondée à gauche et asséchée par une zone sèche à droite", "without": "Sans Zone sèche", "with": "Avec une Zone sèche", "sea": "niveau de la mer", "valley": "fond de vallée sous le niveau de la mer", "zone": "Zone sèche"}},
+    {"t": "p", "text": "Elle ne masque que l'eau stagnante : la mer, mais aussi les lacs, donc un repère Lac posé dans une Zone sèche ne s'affichera pas. L'eau courante l'ignore. Une rivière qui traverse une Zone sèche la traverse quand même, donc vous pouvez assécher une vallée et garder son ruisseau."},
+    {"t": "h", "text": "Calculer l'eau"},
+    {"t": "p", "text": "Dans le panneau Propriétés d'un calque d'eau, **Calculer l'eau** lance l'hydrologie. Le bouton ⚙ ouvre ses réglages :"},
+    { "t": "list", "items": [
+      "**Résolution du calcul** : à quel point finement le solveur regarde. Plus haut, c'est plus lent et plus net.",
+      "**Largeur de la rivière** : la largeur d'une rivière pour un débit donné. La largeur est le facteur multiplié par la racine carrée du débit.",
+      "**Méandre** : laisse les chenaux s'écarter du chemin droit de la descente la plus raide, pour que des cours parallèles puissent se rejoindre.",
+      "**Ruissellement ambiant (pluie)** : la pluie tombe sur chaque kilomètre carré et alimente les rivières même sans source placée. Mettez-le à 0 pour une eau uniquement placée à la main.",
+      "**Absorption de la rivière** : la vitesse à laquelle les rivières s'infiltrent dans le sol le long de leur cours.",
+      "**Lacs automatiques dans les dépressions** : laisse les creux du sol se remplir d'eux-mêmes."
+    ] },
+    {"t": "tip", "text": "Compiler le terrain recalcule à la résolution de votre dernier calcul, donc réglez vos paramètres avant de compiler."},
+    {"t": "h", "text": "Ce qui flotte"},
+    {"t": "p", "text": "Bateaux, bouées et canards très courageux sont traités dans le chapitre Flottabilité, juste après celui-ci."},
+    {"t": "story", "title": "Ode au niveau de la mer", "paras": [
+      "Je suis la ligne où le sol se rend,\nle zéro que chacun attend.\nLes collines me toisent, là-haut,\nles vallées dorment sous l'eau.",
+      "Si je monte, les côtes se retirent,\nsi je descends, les plages s'étirent.\nJe ne bouge que si l'on me prie,\net puis j'inonde : c'est ma folie.",
+      "Réglez-moi une fois, et bien,\nle reste, c'est à moi, ne craignez rien.\nLes plages et le sable, eux, savent\noù la mer s'arrête, juste devant."
+    ]},
+    {"t": "banter", "text": "Un lac qui déborde n'est pas une erreur. C'est une rivière qui ne vous a pas encore été présentée."}
+  ]
+}

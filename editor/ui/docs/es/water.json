@@ -1,0 +1,43 @@
+{
+  "id": "water",
+  "group": "world",
+  "order": 10,
+  "title": "Agua",
+  "blurb": "Tú dices dónde quiere estar el agua. La gravedad hace el papeleo.",
+  "blocks": [
+    {"t": "h", "text": "La idea: intenciones y luego Calcular"},
+    {"t": "p", "text": "No dibujas ríos. Colocas **intenciones** (un lago aquí, un manantial allá) y luego pulsas **Calcular agua**. El solucionador calcula la extensión, el caudal y las caídas. El nivel del mar se define en **Propiedades del proyecto**."},
+    {"t": "fig", "id": "lake-level", "caption": "Un lago se llena hasta su nivel. Lo que no pueda contener se derrama como río.", "labels": {"alt": "Un lago en una cuenca con un río que sale de él", "level": "nivel del lago", "lake": "Lago", "river": "río"}},
+    {"t": "h", "text": "Las herramientas de agua"},
+    { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
+      ["{{Lake}}**Lago**", "Haz clic para colocar un lago. **Dónde** haces clic elige la cuenca que llena; **Nivel de agua** define lo alto que está el agua, como una altura en metros en la misma escala que el nivel del mar. Arrastra el deslizador y el agua sube y baja en vivo. El nivel siempre gana: si la cuenca no puede contenerlo, el desbordamiento cae por los bordes bajos como ríos. El marcador es **azul** cuando el lago está contenido y **ámbar** cuando desborda. Haz clic en un marcador para reajustarlo, arrástralo para moverlo y [[Mayús]] + clic para borrarlo. El desplegable **Ajustes** (Laguna tranquila, Estanque turbio, Lago cristalino) aún no está conectado: si eliges uno no cambia nada, así que puedes ignorarlo."],
+      ["{{Brush}}**Pintar lago**", "Pinta la forma de un lago a mano, para cuando un nivel por sí solo no da la forma que quieres. El agua no puede salir de la zona pintada. Un lago pintado por capa de agua: píntalo primero y luego coloca un marcador de **Lago** dentro para definir el nivel. Donde el borde pintado baja por debajo de ese nivel, los ríos salen en cascada. [[Mayús]] + arrastre (o el modo **Borrar**) lo borra."],
+      ["{{Spring}}**Fuente de agua**", "Un manantial o una entrada de agua, que fluye para siempre. **Volumen de caudal** es el mando principal (alrededor del 20 % es un arroyo, 50 % un riachuelo, 100 % un río de 100 m³/s). El solucionador la hace bajar cuesta abajo, la acumula en charcos y marca caídas y rápidos. También: Dirección, Ancho, Altura, Profundidad, Vida de partículas y Pulverizar."],
+      ["{{Eraser}}**Zona seca**", "Pinta donde el agua quieta no puede quedarse: el océano y los lagos por igual. Úsala para ocultar el mar en los valles que caen por debajo del nivel del mar (ver abajo), o para drenar una bahía con una franja en su boca. Los ríos siguen fluyendo a través de ella. **Ocultar agua** pinta, **Restaurar** (o [[Mayús]] + arrastre) devuelve el agua. **Calcular agua** la aplica, y el mar se actualiza en vivo."]
+    ] },
+    {"t": "tip", "text": "No hay herramienta de río, y no la necesitas. Los ríos vienen de las **Fuentes de agua** y de los **Lagos** que desbordan. Calcular agua los hace bajar cuesta abajo por sí solo."},
+    {"t": "h", "text": "Zona seca: el valle bajo el mar"},
+    {"t": "p", "text": "El mar está a un único nivel en todas partes. Así que un valle que cae por debajo de ese nivel, incluso uno muy al interior, se llena de océano como si el mar hubiera subido por la colina. Eso es correcto y no es lo que querías. Pinta una **Zona seca** sobre el terreno bajo y el agua quieta de allí se oculta."},
+    {"t": "fig", "id": "dry-zone", "caption": "A la izquierda: el fondo del valle está bajo el nivel del mar, así que se inunda. A la derecha: una Zona seca sobre él oculta el agua; el terreno no cambia.", "labels": {"alt": "Un valle bajo el nivel del mar inundado a la izquierda, y drenado por una zona seca a la derecha", "without": "Sin zona seca", "with": "Con zona seca", "sea": "nivel del mar", "valley": "fondo del valle bajo el nivel del mar", "zone": "Zona seca"}},
+    {"t": "p", "text": "Solo oculta el agua quieta: el mar, pero también los lagos, así que un marcador de Lago colocado dentro de una Zona seca no se verá. El agua en movimiento la ignora. Un río que atraviesa una Zona seca sigue cruzándola, así que puedes drenar un valle y conservar su arroyo."},
+    {"t": "h", "text": "Calcular agua"},
+    {"t": "p", "text": "En el panel de Propiedades de una capa de agua, **Calcular agua** ejecuta la hidrología. El botón ⚙ abre sus ajustes:"},
+    { "t": "list", "items": [
+      "**Resolución de cálculo**: lo fino que mira el solucionador. Más alta es más lenta y más nítida.",
+      "**Ancho del río**: lo ancho que se vuelve un río para un caudal dado. El ancho es el factor multiplicado por la raíz cuadrada del caudal.",
+      "**Meandro**: permite que los canales se aparten de la trayectoria recta de máxima pendiente para que los arroyos paralelos puedan unirse.",
+      "**Escorrentía ambiental (lluvia)**: la lluvia cae sobre cada kilómetro cuadrado y alimenta los ríos aunque no haya fuentes colocadas. Ponla en 0 para tener solo agua creada por ti.",
+      "**Absorción del río**: lo rápido que los ríos se filtran al suelo a lo largo de su recorrido.",
+      "**Lagos automáticos en depresiones**: deja que las hondonadas del terreno se llenen por sí solas."
+    ] },
+    {"t": "tip", "text": "Compilar terreno vuelve a calcular con la resolución de tu último cálculo, así que ajusta tus ajustes antes de compilar."},
+    {"t": "h", "text": "Cosas que flotan"},
+    {"t": "p", "text": "Barcos, boyas y patos muy valientes están cubiertos en el capítulo Flotación, justo después de este."},
+    {"t": "story", "title": "Oda a la línea cero", "paras": [
+      "Soy el cero de tu mapa,\nla raya donde el suelo se va rindiendo;\nlas colinas se alzan altivas,\ny los valles se van durmiendo.",
+      "Súbeme, y la costa se aleja;\nbájame, y el agua va a avanzar.\nNunca me muevo si no lo pides,\ny entonces inundo el lugar.",
+      "Ajústame una vez, y bien,\ny deja el resto sin pesar:\nlas playas y los bajíos sabrán\ndónde la playa besa el mar."
+    ]},
+    {"t": "banter", "text": "Un lago que desborda no es un error. Es un río al que todavía no te han presentado."}
+  ]
+}

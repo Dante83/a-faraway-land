@@ -1,0 +1,132 @@
+{
+  "id": "navmesh",
+  "group": "world",
+  "order": 40,
+  "title": "Maillage de navigation",
+  "blurb": "Où une personne peut-elle vraiment marcher ? Le maillage de navigation le sait, et vous pouvez en discuter avec lui.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Le **maillage de navigation** est la carte des sols praticables que les personnages utilisent pour se déplacer. Il est construit à partir du terrain, de vos routes et de vos objets, puis ajusté à la main avec trois outils de peinture."
+    },
+    {
+      "t": "warn",
+      "text": "A Faraway Land n'a **pas de système d'avatar ni de personnage**. Rien ici ne marche tout seul. Le maillage de navigation est une carte pour un personnage que **vous** apportez ou construisez : il répond à « puis-je me tenir ici, et ce sol est-il glissant ? », et votre personnage décide quoi en faire. Si vous ne faites qu'un monde à regarder, vous pouvez sauter ce chapitre."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Outil",
+        "Ce qu'il fait"
+      ],
+      "rows": [
+        [
+          "{{Walk}}**Peinture praticable**",
+          "Force une zone à être praticable."
+        ],
+        [
+          "{{Block}}**Peinture par blocs**",
+          "Force une zone à être interdite, comme une ligne de clôture que vous n'avez pas modélisée."
+        ],
+        [
+          "{{Footprint}}**Peinture d'enfoncement**",
+          "Marque un sol qui s'enfonce, comme de la boue ou de la neige. Réglez la **Profondeur d'enfoncement**."
+        ],
+        [
+          "{{Pin}}**Apparition**",
+          "Place les points d'apparition. Affichez ou masquez leurs étiquettes."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Les outils de peinture partagent Taille, Force et Pinceau. Maintenez [[Maj]] pour faire l'inverse."
+    },
+    {
+      "t": "h",
+      "text": "Les objets se débrouillent seuls"
+    },
+    {
+      "t": "p",
+      "text": "Vous ne peignez pas autour des objets. Chaque objet porte sa propre forme de collision, et le moteur physique répond pour lui : un personnage s'arrête contre un mur, grimpe sur le flanc doux d'un rocher et se tient sur un toit. Le maillage de navigation couvre le **sol** et laisse les objets à la physique. Pour savoir comment les façonner, voir le chapitre **Collisions et physique**."
+    },
+    {
+      "t": "h",
+      "text": "Le précalculer"
+    },
+    {
+      "t": "p",
+      "text": "Dans les Propriétés du calque Maillage de navigation, **Précalculer le maillage de navigation** construit le maillage. Vous n'avez généralement pas besoin de l'appuyer : **Compiler le terrain** le précalcule pour vous si le monde contient des réglages de navigation. Appuyez-le vous-même pour examiner les superpositions, qui montrent ce que le maillage a décidé. Si vous modifiez ensuite le terrain, la ligne indique que le précalcul est périmé."
+    },
+    {
+      "t": "tip",
+      "text": "Les routes et les ponts sont praticables à leur surface, et non au sol qui se trouve dessous. Si quelqu'un semble marcher sous une route, précalculez à nouveau après avoir corrigé la route."
+    },
+    {
+      "t": "h",
+      "text": "Interroger le maillage de navigation (avancé)"
+    },
+    {
+      "t": "p",
+      "text": "Cette partie s'adresse aux personnes qui écrivent leur propre contrôleur de personnage. Le monde répond aux questions sur un point par son composant **land-terrain**, une fois chargé. La principale est `getGroundAt` : vous lui donnez l'endroit où vous êtes et, facultativement, la hauteur de vos pieds."
+    },
+    {
+      "t": "code",
+      "text": "const land = document.querySelector('[land-terrain]');\nconst api = land.components['land-terrain'].api;\n\n// Où me tenir ? fromY, ce sont mes pieds : un pont au-dessus de ma tête est ignoré.\nconst g = api.getGroundAt(x, z, { fromY: feetY });\nif (g) {\n  feetY = g.y;                        // la hauteur du sol ici\n  if (g.zone === 3) { /* BLOQUÉ : refuser le pas */ }\n  const speed = walkSpeed * g.traction;   // 0 à 1 : l'adhérence des chaussures\n}\n\n// Perdu, ou tombé en mauvais endroit ? Trouver le point le plus proche où se tenir.\nconst safe = api.nearestSafePoint(x, z, { maxRadiusM: 30 });   // { x, y, z } ou null\n\n// Par où ce monde veut-il que je commence ?\nconst start = api.getSpawnPoint();    // ou getSpawnPoint('id')"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Vous obtenez",
+        "Signification"
+      ],
+      "rows": [
+        [
+          "`y`, `normal`",
+          "La hauteur et la direction vers laquelle le sol fait face."
+        ],
+        [
+          "`zone`",
+          "`0` marcher, `1` patauger, `2` nager, `3` bloqué, `4` enfoncement profond."
+        ],
+        [
+          "`traction`",
+          "L'adhérence des pieds, de 0 à 1. La boue et la glace sont basses."
+        ],
+        [
+          "`slide`, `slideKind`",
+          "Si le sol vous pousse en bas de la pente, et de quelle façon : `none`, `slide`, `tumble` ou `fall`."
+        ],
+        [
+          "`sinkM`",
+          "De combien vous vous enfoncez, en mètres."
+        ],
+        [
+          "`animTag`",
+          "La nature du sol, pour choisir un bruit de pas ou une animation."
+        ],
+        [
+          "`surfaceId`",
+          "`'terrain'`, ou l'objet ou la route sur lequel vous vous tenez."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Il existe aussi `getNavmeshAt(x, z)`, qui lit seulement le sol, et `resolveBody(x, z, { radius, fromY, height })`, qui repousse un corps hors des objets qui l'entourent et renvoie où se tenir. Chacune répond `null` quand elle n'a rien à dire, alors vérifiez avant de l'utiliser. Si un monde n'a jamais été précalculé, les réponses sont calculées à la volée à la place."
+    },
+    {
+      "t": "story",
+      "title": "Ode au maillage de navigation",
+      "paras": [
+        "Ô maillage, muet et sage,\ntu sais chaque pas du voyage.\nLa prairie : oui ; la vase : peu.\nLa falaise dit : « Non, c'est mieux ! »",
+        "Tu peins un mur qui n'est pas là,\nun marais de décor, voilà !\nPersonne ne te dit merci\n(sauf quand on y tombe ici).",
+        "Voici pour toi, sous chaque pied,\ntoi qu'on n'a jamais remercié.\nTu fais les comptes sans vacarme,\npour que nul n'y perde ses larmes."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Le maillage de navigation n'aura jamais de statue. Il a mieux : que personne ne le remarque jamais."
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "obj",
+  "group": "surface",
+  "order": 40,
+  "title": "Đối tượng",
+  "blurb": "Cây cối, đá, nhà gỗ, cột đèn. Nhập một mô hình, rồi đặt một cái, hoặc mười nghìn cái.",
+  "blocks": [
+    {"t": "p", "text": "Đối tượng là các mô hình 3D đặt trên mặt đất: cây, đá, nhà gỗ, cột đèn, và một chú gnome sân vườn rất nghiêm túc. Bạn đưa mỗi mô hình vào **thư viện** một lần, cho trình chỉnh sửa biết nó nên hoạt động thế nào, rồi đặt bao nhiêu bản sao tùy thích. Các bản sao đã đặt thuộc về lớp đang hoạt động trong nhóm **Đối tượng**, nên hãy chọn một lớp Đối tượng trước. Dự án mới bắt đầu với một lớp, tên là Rải. Các chủ đề lớn có chương riêng: **Vật liệu đối tượng** (mô hình trông ra sao), **Va chạm và vật lý** (nó va vào cái gì) và **Đặt và di chuyển đối tượng** (các công cụ)."},
+    {"t": "h", "text": "Thư viện đối tượng"},
+    {"t": "p", "text": "Mở bằng **Tệp ▸ Nhập ▸ Đối tượng…**, hoặc nhấn nút **Thư viện đối tượng** trong tùy chọn của bất kỳ công cụ đặt nào. Thư viện hoạt động giống thư viện vật liệu: **thư mục** và **nhóm** ở bên trái, các thẻ ở giữa, và phần xem trước ở bên phải mà bạn có thể kéo để xoay và cuộn để phóng to."},
+    { "t": "list", "items": [
+      "**Nhập** nhận **GLB** và **glTF**, **FBX** và **OBJ**. Một tệp OBJ không mang vật liệu riêng, nên hãy chọn tệp **MTL** và các kết cấu của nó trong cùng một lần chọn. Kết cấu có thể là PNG, JPG, WebP, BMP hoặc GIF. Các mô hình không phải glTF sẽ được chuyển đổi và giữ lại dưới dạng GLB trong dự án của bạn.",
+      "Mỗi thẻ hiển thị số tam giác, và phần xem trước ghi kích thước tính bằng mét, số vật liệu, và việc mô hình có được gắn xương hay có đoạn hoạt ảnh hay không. Chọn một đoạn và nhấn phát để xem.",
+      "**Nhấp đúp** vào một thẻ, hoặc nhấn **Cấu hình nhập…**, để thiết lập đối tượng. **Dùng đối tượng** chọn nó cho công cụ bạn vừa mở. Dấu ✕ trên thẻ sẽ xóa nó khỏi thư viện.",
+      "**Thư mục** giúp sắp xếp thư viện. Nhấn **Thư mục** để thêm một thư mục và nhấp đúp vào một thư mục để đổi tên. Ô tìm kiếm sẽ tìm trong mọi thư mục.",
+      "Mỗi thư mục có một mặc định **Va chạm**: **Tự động**, **Đặc** hoặc **Ảo**. Nhấp vào nhãn bên cạnh tên thư mục để đổi. Mọi thứ trong thư mục đều theo mặc định đó trừ khi bạn đặt **Va chạm** trên chính đối tượng, và các đối tượng bạn nhập khi một thư mục đang mở sẽ vào thư mục đó. Một thư mục **Cỏ** đặt thành Ảo nghĩa là bạn không bao giờ phải nghĩ về cỏ nữa.",
+      "**Nhóm** là các tập đối tượng có tên. Nhấn **Nhóm**, nhấp các đối tượng bạn muốn, rồi **Tạo nhóm**. Một nhóm có thể đưa vào bảng rải như một khối, nên một nét cọ có thể rải cả một khu rừng."
+    ] },
+    {"t": "warn", "text": "Kết cấu `.tga` không thể giải mã, và kết cấu bị thiếu sẽ hiện thành một mô hình đen. Nếu mô hình của bạn trông chưa có kết cấu, hãy kiểm tra thư mục kết cấu đi kèm (các gói tài nguyên thường gửi bản đồ như một tải xuống thứ hai) hoặc chuyển các bản đồ sang PNG."},
+    {"t": "h", "text": "Cấu hình nhập"},
+    {"t": "p", "text": "Thiết lập một đối tượng một lần, và mỗi bản sao bạn đặt sẽ kế thừa nó. Có các tab **Tùy chọn nhập**, **Vật liệu** và **Va chạm**, và tab **Lực nổi** xuất hiện nếu bạn đánh dấu **Có lực nổi**. Chương này nói về Tùy chọn nhập; các tab khác có chương riêng."},
+    { "t": "table", "head": ["Cài đặt", "Tác dụng"], "rows": [
+      ["**Tỷ lệ thực tế**", "Chọn một mốc tham chiếu (Hộp, Người, Cây hoặc Nhà) hoặc nhập chiều cao mục tiêu, và mô hình được đổi kích thước cho khớp. Đây là cách một mô hình quá lớn được nhập vào với kích cỡ hợp lý."],
+      ["**Va chạm**", "Một dòng mô tả những gì nhân vật đi bộ va vào. **Sửa trong Va chạm** mở tab Va chạm (xem Va chạm và vật lý)."],
+      ["**Trục xoay**", "Điểm mà đối tượng được giữ khi bạn đặt nó: Tâm, Đáy (chân chạm đất) hoặc Gốc (gốc riêng của mô hình)."],
+      ["**Trục lên**", "Y hoặc Z. Đổi nếu mô hình đang nằm ngửa. Xem trước cập nhật ngay lập tức."],
+      ["**Mức chi tiết**", "LOD đơn vẽ cùng một lưới ở mọi khoảng cách. Tùy chỉnh cho phép gắn các phiên bản giảm bớt; chúng thay thế khi đối tượng nhỏ dần trên màn hình, mỗi phiên bản có kích thước chuyển đổi riêng. Tự động tạo chưa có sẵn."],
+      ["**Thư mục**", "Thư mục thư viện nơi nó được lưu. Mặc định Va chạm của thư mục áp dụng khi Va chạm được đặt là Theo thư mục."]
+    ] },
+    {"t": "h", "text": "Đứng trên mặt đất"},
+    { "t": "list", "items": [
+      "**Tiếp xúc mặt đất.** Mặc định, một đối tượng là cứng: nó rơi từ một điểm, nên trên dốc nó lơ lửng ở phía dốc xuống và lún ở phía dốc lên. Chuyển sang **Ôm theo mặt đất** và đáy lưới sẽ uốn theo địa hình thật, mờ dần qua **Chiều cao pha trộn**. Dùng cho cỏ, rễ, đá vụn và bất cứ thứ gì mà chân nó nên tan vào mặt đất.",
+      "**Lún vào mặt đất** đẩy cả đối tượng xuống vài centimét. Việc chọn, navmesh và bake ánh sáng đều thấy đối tượng đã lún, không chỉ các điểm ảnh.",
+      "**Tạo hình mặt đất** cho phép đối tượng thay đổi đất xung quanh nó. **Gò** nâng một chỗ nhô mượt (một cái cây ở đế rễ, một tảng đá) và **San** làm phẳng đất (một ngôi nhà, một cái chuồng). **Phạm vi** là khoảng nó lan ra, còn **Tăng** hoặc **Đào / đắp tối đa** là lượng đào hoặc đắp. Đây là dữ liệu địa hình thật, nên nước, xói mòn và navmesh đều nhìn thấy."
+    ] },
+    {"t": "tip", "text": "Để Tạo hình mặt đất ở None cho mọi thứ bạn rải hàng loạt. Mười nghìn cái gò nhỏ xíu là một khối lượng lớn chỉnh sửa địa hình."},
+    {"t": "h", "text": "Tán lá, gió và độ trong suốt"},
+    { "t": "list", "items": [
+      "**Tán lá · gió** làm đối tượng uốn theo gió. Mức độ phụ thuộc vào chiều cao của nó: cỏ rung rinh, cây non đung đưa, thân cây trưởng thành hầu như không động. **Cành di chuyển riêng** tìm các cành và cho mỗi cành xoay quanh trục của chính nó, để tán không cứng nhắc theo thân. **Độ cứng** làm nó mềm hơn hoặc cứng hơn so với chiều cao gợi ý, và **Nghe như** chọn âm thanh gió tạo ra từ nó (lá kim, lá rộng, cọ, cỏ, tán lá, gỗ, hoặc im lặng).",
+      "**Độ trong suốt** quyết định cách đọc kênh alpha của ảnh. **Tự động** tự quyết định theo kết cấu. **Cắt hình** coi alpha là hình dạng (lá, cỏ, lưới mắt cáo), nên hãy dùng nếu tán lá nhập vào thành các hình chữ nhật đặc. **Pha trộn** là xuyên thấu (kính, khói). **Đục** bỏ qua alpha. Với cắt hình, **Ngưỡng cắt** đặt vị trí đường viền, và **Cạnh** chọn Khử răng cưa hoặc Cứng. Thiết lập này có tác dụng ngay, nên bạn có thể xem các cạnh thay đổi."
+    ] },
+    {"t": "h", "text": "Các hệ thống khác xử lý nó thế nào"},
+    {"t": "p", "text": "Các cài đặt này cho các hệ thống khác biết nên xử lý đối tượng ra sao. (**Đi trên nó**, dành cho navmesh, nằm trong Va chạm và vật lý, cạnh các điều khác về bàn chân.)"},
+    { "t": "table", "head": ["Cài đặt", "Tác dụng"], "rows": [
+      ["**Chặn ánh sáng**", "Những gì bake ánh sáng dò theo. **Đặc** là một hộp đục (tòa nhà, đá). **Tán lá** cho ánh sáng lọt qua lốm đốm (cây, bụi rậm). **Không** bỏ qua nó (cỏ, đạo cụ nhỏ)."],
+      ["**Nghe như**", "Bề mặt mà bake âm thanh coi nó là. Một loại bề mặt cho nó độ hấp thụ, tán xạ và truyền dẫn của vật liệu đó. **Trong suốt** loại bỏ nó như một chướng ngại đối với âm thanh."],
+      ["**Có lực nổi**", "Thêm tab **Lực nổi**, với một hộp va chạm, các mức mật độ có sẵn, một **Mặt nạ nước** giữ biển ra khỏi thân tàu (xem Lực nổi) và xem trước gió. Một đối tượng nổi sẽ nổi trên biển của a-water. Trình chỉnh sửa không có biển, nên nó chỉ nổi trong một thế giới đã được dựng."]
+    ] },
+    {"t": "h", "text": "Tách một đối tượng"},
+    {"t": "p", "text": "Một số mô hình đến dưới dạng một khối lớn: cả một ngôi làng trong một tệp. **Tách thành các tài nguyên riêng** cắt một mô hình thành nhiều phần. Chọn **Đối tượng riêng (theo độ gần)**, **Theo nút** hoặc **Lưới không gian**, rồi nhấn **Tách**. Tính năng này bị tắt với các mô hình có xương, vì việc tách sẽ làm hỏng bộ khung. Nó cũng ngược lại với việc gắn LOD, vốn thêm các mức chi tiết vào một đối tượng."},
+    {"t": "banter", "text": "Mô hình là một lời hứa. Thư viện là nơi bạn biết nó đã giữ lời hay chưa."}
+  ]
+}

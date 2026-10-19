@@ -1,0 +1,57 @@
+{
+  "id": "masks",
+  "group": "terrain",
+  "order": 60,
+  "title": "Máscaras",
+  "blurb": "Una máscara dice dónde se le permite pasar algo. El rojo deja pasar; lo oscuro dice que no.",
+  "blocks": [
+    { "t": "h", "text": "Lo que hace una máscara" },
+    { "t": "fig", "id": "mask-gate", "caption": "Una capa, multiplicada por una máscara, te da solo la parte que querías. Invierte la máscara y obtienes todo lo demás.",
+      "labels": { "alt": "Una capa multiplicada por una máscara, y por la misma máscara invertida", "layer": "Capa", "mask": "Máscara", "maskInv": "Máscara, invertida", "result": "Resultado", "resultInv": "Resultado, invertido", "key": "Rojo = pasa. Oscuro = oculto." } },
+    { "t": "p", "text": "Las máscaras son una **biblioteca** reutilizable, en su propia sección al final de la lista de capas. Una máscara puede estar vinculada a muchas capas y carpetas. Edítala una vez y todas la siguen. Las capas y carpetas de terreno, textura y objetos pueden llevar máscara." },
+    { "t": "p", "text": "**Una máscara es roja donde deja pasar las cosas y oscura donde no lo hace.** Lo ves sobre el suelo mientras trabajas en una máscara, en el modo de vista **Máscaras**, y en el espacio de trabajo Mundo. En la miniatura pequeña de la máscara en la lista es el mismo mapa en blanco y negro, siendo el blanco las partes rojas." },
+    { "t": "h", "text": "Construir una máscara" },
+    { "t": "p", "text": "Una máscara es una lista de **pasos**. Cada paso es algo generado a partir del mundo o algo que has pintado, y los pasos se combinan con **Añadir, Rest., Mult., Máx., Mín.** o **Fijar**. Haz clic en **+ Generar** para ver el menú. [[Mayús]] + clic en un generador para restarlo." },
+    { "t": "table", "head": ["Generador", "Lee"], "rows": [
+      ["**Ruido**", "Un patrón con semilla."],
+      ["**Altura**", "Lo alto que está el suelo."],
+      ["**Pendiente**", "Lo empinado que es."],
+      ["**Orientación**", "Hacia dónde mira."],
+      ["**Curvatura**", "Crestas frente a hondonadas."],
+      ["**Insolación**", "Cuánto sol recibe. **Necesita un precálculo.**"],
+      ["**Exposición al viento**", "Lo batido por el viento que está."],
+      ["**Línea de costa**", "Cercanía al borde del mar. **Necesita un nivel del mar.**"],
+      ["**Bajo el agua**", "Si está bajo el mar. **Necesita un nivel del mar.**"],
+      ["**Relleno sólido**", "Un valor constante."]
+    ] },
+    { "t": "warn", "text": "**La insolación necesita un precálculo.** No usa un ángulo de sol inventado. Calcula minutos reales de sol a partir de un lugar y una fecha, con sombras, y eso lo calcula un precálculo. El paso tiene su propio botón **Precalcular** (y **Ajustes…** para el lugar y la fecha). Hasta que lo precalcules no hay un sol real que leer, así que no te fíes. Si después remodelas el terreno, **Recalcular**." },
+    { "t": "warn", "text": "**La línea de costa y Bajo el agua necesitan un nivel del mar.** No se precalculan. Miden contra el nivel del mar que pusiste en **Propiedades del proyecto**, y sin nivel del mar enmascaran todo **hacia fuera**, así que el paso parece que no hace nada. Solo cuenta el mar: los lagos hechos con las herramientas de Agua no se leen." },
+    { "t": "p", "text": "Los pasos que leen el terreno tienen un mínimo y un máximo, un difuminado y un interruptor de invertir. Las máscaras también tienen carpetas y se pueden duplicar." },
+    { "t": "tip", "text": "Roca en las pendientes empinadas, hierba en las suaves, arena cerca del agua: son tres máscaras y ningún pintado a mano." },
+    { "t": "h", "text": "Pintar una máscara" },
+    { "t": "p", "text": "Pintar una máscara lleva unos pasos para empezar. Aquí están en orden:" },
+    { "t": "steps", "items": [
+      "**Crea la máscara.** La forma rápida: elige una capa o carpeta, abre la sección **Máscara** de sus propiedades y elige **Nueva máscara (negra)** o **Nueva máscara (blanca)**. Eso crea la máscara, la vincula a esta capa y te lleva directo a pintar. La negra empieza sin nada pasando, así que pintas de rojo donde quieres la capa. La blanca empieza con todo pasando, así que pintas de oscuro donde quieres ocultarla. La forma más lenta: haz clic en la fila **Máscaras** al final de la lista de capas y pulsa {{Plus}} **Nueva máscara**. También te lleva directo a pintar, pero todavía no está vinculada a ninguna capa.",
+      "**Píntala.** Una vez seleccionada una máscara, la barra izquierda pasa al modo **Máscaras**, con las herramientas de Pintar apuntando a la máscara, y el suelo se vuelve rojo donde la máscara deja pasar las cosas.",
+      "**Termina.** Pulsa **Listo** en las propiedades de la máscara, o pulsa [[Esc]], o elige una capa.",
+      "**Vincúlala,** si la creaste desde la biblioteca: elígela en la sección **Máscara** de la capa que debe usarla."
+    ] },
+    { "t": "table", "head": ["Herramienta", "Normal", "Con Mayús"], "rows": [
+      ["{{Brush}}**Pincel**", "Pinta de rojo: las capas pasan.", "Pinta de oscuro."],
+      ["{{Eraser}}**Borrador**", "Pinta de oscuro: las capas quedan ocultas.", "Pinta de rojo."],
+      ["{{Bucket}}**Relleno**", "Rellena de rojo. Tiene una opción de Degradado.", "Rellena de oscuro."]
+    ] },
+    { "t": "p", "text": "Dos botones en las propiedades de la máscara merecen tu atención. **Duplicar** copia la máscara entera, pasos y pintura, y te deja pintando la copia, que es la forma rápida de hacer una variante sin estropear el original. **Listo** termina de editar la máscara y devuelve las herramientas de capa." },
+    { "t": "tip", "text": "Las máscaras que construyes con pasos y luego pintas encima son las más útiles: deja que los pasos hagan el trabajo general (digamos, roca en las pendientes empinadas) y luego retoca a mano algún punto suelto." },
+    { "t": "h", "text": "Vincular" },
+    { "t": "p", "text": "Elige una capa o carpeta y usa la sección **Máscara** de sus propiedades para vincular una máscara de la biblioteca. Junto a la máscara encontrarás:" },
+    { "t": "list", "items": [
+      "**Invertir**: usa la máscara al revés solo para esta capa. El rojo pasa a oscuro y el oscuro a rojo, así que la capa aparece en todas partes excepto donde la máscara la deja pasar. La máscara en sí no cambia, y las otras capas que la usan no se ven afectadas.",
+      "**Cantidad**: cuánto se aplica la máscara, de 0% (como si no hubiera máscara) a 100%.",
+      "**Hacer único**: aparece cuando varias capas comparten una máscara. Le da a esta capa su propia copia para cambiar.",
+      "**Editar**: selecciona la máscara para que puedas pintarla o cambiar sus pasos."
+    ] },
+    { "t": "p", "text": "Para ver una máscara mientras trabajas en una capa que la usa, activa **Mostrar máscaras** en el menú de vista del visor. Al seleccionar la capa aparece una versión roja tenue de la máscara tal como la aplica esa capa." },
+    { "t": "banter", "text": "Una máscara es solo una plantilla muy obstinada. Tiene opiniones muy fuertes sobre las pendientes." }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "undo",
+  "group": "basics",
+  "order": 40,
+  "title": "Annuler, rétablir et historique",
+  "blurb": "Le filet de sécurité qui rend tout le reste courageux.",
+  "blocks": [
+    { "t": "keys", "rows": [
+      ["[[Ctrl]] [[Z]]", "Annuler."],
+      ["[[Ctrl]] [[Maj]] [[Z]] ou [[Ctrl]] [[Y]]", "Rétablir."]
+    ] },
+    { "t": "p", "text": "Sur Mac, utilisez [[⌘]] à la place de [[Ctrl]]. Les boutons {{Undo}}Annuler et {{Redo}}Rétablir de la barre de menus font la même chose." },
+    { "t": "h", "text": "Annuler sait où vous êtes" },
+    { "t": "p", "text": "Annuler va d'abord vers ce sur quoi vous travaillez de plus précis : l'espace Monde, puis un masque que vous éditez, puis le calque sélectionné, puis l'historique général du projet. Donc si vous peignez un masque, Annuler annule le coup de pinceau sur le masque, et non quelque chose d'il y a dix minutes." },
+    { "t": "h", "text": "Panneau Historique" },
+    { "t": "p", "text": "Ouvrez {{History}}**Historique** depuis la barre de menus pour voir la liste des opérations. La barre d'état affiche `UNDO n/limit` : cliquez dessus pour changer la limite (200 par défaut)." },
+    { "t": "tip", "text": "Après une annulation qui touche beaucoup de terrain, une superposition de progression peut apparaître pendant la reconstruction du terrain. Patientez un instant." },
+    { "t": "banter", "text": "Annuler n'est pas un défaut de caractère. Servez-vous-en sans compter." },
+    { "t": "banter", "text": "Mayor a déposé une plainte officielle contre vos quatorze derniers Ctrl+Z. Ils ont été annulés." }
+  ]
+}

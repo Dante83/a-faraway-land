@@ -1,0 +1,132 @@
+{
+  "id": "navmesh",
+  "group": "world",
+  "order": 40,
+  "title": "Navmesh",
+  "blurb": "Di mana seseorang benar-benar bisa berjalan? Navmesh tahu, dan Anda boleh berdebat dengannya.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**Navmesh** adalah peta tanah yang dapat dilalui yang dipakai karakter untuk bergerak. Ia dibangun dari daratan, jalan, dan objek Anda, lalu disesuaikan dengan tangan menggunakan tiga alat cat."
+    },
+    {
+      "t": "warn",
+      "text": "A Faraway Land **tidak punya sistem avatar atau karakter**. Tidak ada yang berjalan sendiri di sini. Navmesh adalah peta untuk karakter yang **Anda** bawa atau buat: ia menjawab “apakah saya bisa berdiri di sini, dan seberapa licin tempat ini?”, dan karakter Anda yang memutuskan apa yang harus dilakukan. Jika Anda hanya membuat dunia untuk dilihat, Anda boleh melewati bab ini."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Alat",
+        "Fungsinya"
+      ],
+      "rows": [
+        [
+          "{{Walk}}**Cat yang Dapat Dilalui**",
+          "Paksa suatu area menjadi dapat dilalui."
+        ],
+        [
+          "{{Block}}**Blok Lukis**",
+          "Paksa suatu area menjadi terlarang, seperti garis pagar yang tidak Anda modelkan."
+        ],
+        [
+          "{{Footprint}}**Lukis Tenggelam**",
+          "Tandai tanah sebagai tenggelam, seperti lumpur atau salju. Atur **Kedalaman Tenggelam**."
+        ],
+        [
+          "{{Pin}}**Titik kemunculan**",
+          "Tempatkan titik kemunculan. Nyalakan atau matikan labelnya."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Alat cat berbagi Ukuran, Kekuatan, dan Kuas. Tahan [[Shift]] untuk melakukan kebalikannya."
+    },
+    {
+      "t": "h",
+      "text": "Objek berjalan sendiri"
+    },
+    {
+      "t": "p",
+      "text": "Anda tidak perlu melukis di sekitar objek. Setiap objek membawa bentuk tabrakannya sendiri, dan mesin fisika yang menjawabnya: karakter berhenti di dinding, menaiki sisi landai sebuah batu, dan berdiri di atap. Navmesh menangani **tanah** dan membiarkan objek kepada fisika. Untuk cara membentuknya, lihat bab **Tabrakan dan fisika**."
+    },
+    {
+      "t": "h",
+      "text": "Bake-nya"
+    },
+    {
+      "t": "p",
+      "text": "Di Properties lapisan Navmesh, **Bake Navmesh** membangun mesh-nya. Anda biasanya tidak perlu menekannya: **Kompilasi Daratan** mem-bake ulang untuk Anda jika dunia punya authoring navmesh. Tekan sendiri untuk melihat overlay, yang menunjukkan keputusan mesh. Jika Anda mengubah daratan setelahnya, baris itu menunjukkan bahwa bake sudah usang."
+    },
+    {
+      "t": "tip",
+      "text": "Jalan dan jembatan dapat dilalui di permukaannya, bukan di tanah di bawahnya. Jika seseorang tampak berjalan di bawah jalan, bake ulang setelah memperbaiki jalannya."
+    },
+    {
+      "t": "h",
+      "text": "Bertanya kepada navmesh (lanjutan)"
+    },
+    {
+      "t": "p",
+      "text": "Bagian ini untuk orang yang menulis pengendali karakter mereka sendiri. Dunia menjawab pertanyaan tentang suatu titik melalui komponen **land-terrain**-nya, setelah ia dimuat. Yang utama adalah `getGroundAt`: berikan posisi Anda dan, jika mau, tinggi kaki Anda."
+    },
+    {
+      "t": "code",
+      "text": "const land = document.querySelector('[land-terrain]');\nconst api = land.components['land-terrain'].api;\n\n// Di mana saya berdiri? fromY adalah kaki saya, jadi jembatan di atas kepala diabaikan.\nconst g = api.getGroundAt(x, z, { fromY: feetY });\nif (g) {\n  feetY = g.y;                        // tinggi tanah di sini\n  if (g.zone === 3) { /* TERBLOKIR: tolak langkah */ }\n  const speed = walkSpeed * g.traction;   // 0 sampai 1: seberapa baik sepatu mencengkeram\n}\n\n// Tersesat, atau jatuh di tempat buruk? Temukan titik terdekat tempat Anda bisa berdiri.\nconst safe = api.nearestSafePoint(x, z, { maxRadiusM: 30 });   // { x, y, z } atau null\n\n// Di mana dunia ini ingin saya mulai?\nconst start = api.getSpawnPoint();    // atau getSpawnPoint('id')"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Anda dapat",
+        "Artinya"
+      ],
+      "rows": [
+        [
+          "`y`, `normal`",
+          "Tinggi dan arah permukaan tanah menghadap."
+        ],
+        [
+          "`zone`",
+          "`0` berjalan, `1` mengarungi, `2` berenang, `3` terblokir, `4` tenggelam dalam."
+        ],
+        [
+          "`traction`",
+          "Seberapa baik kaki mencengkeram, 0 sampai 1. Lumpur dan es rendah."
+        ],
+        [
+          "`slide`, `slideKind`",
+          "Apakah dan ke arah mana tanah mendorong Anda menuruni lereng: `none`, `slide`, `tumble` atau `fall`."
+        ],
+        [
+          "`sinkM`",
+          "Seberapa dalam Anda tenggelam, dalam meter."
+        ],
+        [
+          "`animTag`",
+          "Jenis tanahnya, untuk memilih suara langkah atau animasi."
+        ],
+        [
+          "`surfaceId`",
+          "`'terrain'`, atau objek atau jalan yang sedang Anda pijak."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Ada juga `getNavmeshAt(x, z)`, yang hanya membaca tanah, dan `resolveBody(x, z, { radius, fromY, height })`, yang mendorong sebuah badan keluar dari objek di sekitarnya dan mengembalikan di mana harus berdiri. Masing-masing menjawab `null` jika tidak ada yang perlu dikatakan, jadi periksa dulu sebelum dipakai. Jika sebuah dunia belum pernah di-bake, jawabannya dihitung langsung sebagai gantinya."
+    },
+    {
+      "t": "story",
+      "title": "Ode untuk Navmesh",
+      "paras": [
+        "Wahai navmesh, peta sunyi nan gemilang,\nkau tahu di mana kaki boleh berjalan dengan tenang:\npadang rumput yang lapang, rawa yang berat menghadang,\ntebing menggeleng, “Tidak, makasih,” lalu menghilang.",
+        "Kau lukis pagar yang memang tak ada,\nkau lukis rawa sekadar untuk dipandang;\ntak seorang pun berterima kasih atas kerjamu,\n(sampai mereka jatuh. Oh, malang.)",
+        "Maka salam untukmu, yang tak kelihatan,\ndi bawah tiap sepatu pahlawan berjalan.\nKau hitung semua agar tak ada yang tersangkut\ndi akar pohon, di lumpur yang lengket dan kusut."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Navmesh tidak pernah mendapat patung. Ia mendapat sesuatu yang lebih baik: tak seorang pun pernah menyadarinya sama sekali."
+    }
+  ]
+}

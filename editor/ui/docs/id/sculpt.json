@@ -1,0 +1,121 @@
+{
+  "id": "sculpt",
+  "group": "terrain",
+  "order": 20,
+  "title": "Memahat",
+  "blurb": "Mode Geometri: angkat tanah, remas, lalu letakkan di tempat lain.",
+  "blocks": [
+    { "t": "h", "text": "Kuas-kuasnya" },
+    { "t": "p", "text": "Setiap kuas pahat melukis ke **lapisan medan yang aktif**, jadi pilih lapisannya dulu. Tidak ada yang Anda lakukan di sini yang bersifat permanen: semuanya adalah suntingan pada sebuah lapisan, dan lapisan bisa disembunyikan, diberi masker, dipudarkan, atau dihapus." },
+    { "t": "table", "head": ["Alat", "Fungsinya"], "rows": [
+      ["{{Raise}}**Naikkan**", "Membangun tanah ke atas. Bukit dan gundukan."],
+      ["{{Lower}}**Turunkan**", "Menggali tanah ke bawah. Parit, dasar sungai, kawah."],
+      ["{{Smooth}}**Haluskan**", "Meratakan tonjolan. **Iterasi** menentukan seberapa keras."],
+      ["{{Flatten}}**Ratakan**", "Menarik tanah ke ketinggian target. Lihat di bawah."],
+      ["{{Ridge}}**Punggung**", "Mencubit punggung bukit. **Ketajaman** menentukan seberapa setajam pisau."],
+      ["{{Erode}}**Erosi**", "Meluncurkan tanah curam ke bawah. Bukan bake erosi, lihat di bawah."],
+      ["{{Noise}}**Noise**", "Membuat kasar dengan noise. Lihat di bawah."],
+      ["{{Stamp}}**Kloning**", "Menyalin medan dari satu tempat ke tempat lain."]
+    ] },
+    { "t": "h", "text": "Opsi kuas" },
+    { "t": "p", "text": "Sebagian besar kuas memakai kontrol yang sama." },
+    { "t": "list", "items": [
+      "**Ukuran**: jari-jari kuas, dalam meter.",
+      "**Kekuatan**: untuk Naikkan, Turunkan, Punggung dan Noise, ini berarti meter per sentuhan, jadi perubahan tingginya nyata.",
+      "**Aliran**: seberapa cepat goresan menumpuk saat Anda menyeret. Aliran rendah memberi bangunan yang lembut. Aliran tinggi cepat sampai.",
+      "**Ujung kuas**: bentuk kuasnya. Lihat di bawah."
+    ] },
+    { "t": "h", "text": "Ujung kuas" },
+    { "t": "p", "text": "Ujung kuas menentukan bentuk yang ditinggalkan setiap sentuhan. Ujung kuas adalah gambar di bagian bawah opsi alat, dan jalur di bawahnya memuat ujung-ujung yang bisa Anda pilih." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Kuas yang lebih lembut menyatu dengan tanah. Yang lebih keras meninggalkan tepi.",
+      "labels": { "alt": "Peluruhan kuas untuk kuas lembut, sedang, dan keras", "soft": "Lembut", "medium": "Sedang", "hard": "Keras" } },
+    { "t": "table", "head": ["Ujung", "Yang Anda dapatkan"], "rows": [
+      ["**Bulat**", "Kuas biasa. **Kekerasan** menentukan seberapa lembut tepinya (gambar di atas). **Kesegian sudut** mendorong lingkaran menjadi persegi, untuk tebing, bantalan, dan apa pun yang buatan manusia."],
+      ["**Percikan**, **Tebing**, **Retakan**", "Ujung yang dibuat dari gambar, bukan lingkaran, sehingga setiap sentuhan meninggalkan bentuk yang compang-camping, pecah, dan tampak alami. Coba Retakan untuk rekahan dan Tebing untuk permukaan berbatu."]
+    ] },
+    { "t": "p", "text": "Ujung yang dibuat dari gambar bisa **Diputar** dengan sudut tetap, dan **Jitter rotasi** memutar setiap sentuhan dengan jumlah acak, sehingga goresan tidak terlihat seperti dicap." },
+    { "t": "h", "text": "Buat ujung Anda sendiri" },
+    { "t": "p", "text": "Tekan tombol impor ({{Import}}) di sebelah ujung kuas untuk menambahkan gambar Anda sendiri. Gunakan gambar **hitam putih** (skala abu-abu): **putih mendorong paling keras, hitam tidak mendorong sama sekali**, dan abu-abu berada di antaranya. Gambar hitam putih tentang bebatuan, goresan, sisik, atau naga kecil akan meninggalkan bentuk itu persis di tanah." },
+    { "t": "p", "text": "Sebuah ujung dibaca dari **kecerahannya**: putih mendorong paling keras, hitam tidak sama sekali, dan warna dihitung sebagai abu-abu yang tampak dari warna itu. Bagian transparan pada PNG dihitung sebagai hitam. Ujung impor disimpan bersama proyek, dan {{Trash}} menghapus yang sedang dipilih." },
+    { "t": "p", "text": "Jika Anda membuka berkas ujung bawaan Percikan, Tebing, dan Retakan, tampilannya seperti derau berwarna. Itu disengaja. Di dalam tiga saluran warna itu tersembunyi tangga abu-abu yang jauh lebih halus, sehingga tepinya meluruh tanpa langkah yang terlihat. Gambar abu-abu buatan Anda memiliki 256 tingkat sebagai gantinya, dan itu sudah cukup untuk sebagian besar bentuk." },
+    { "t": "tip", "text": "Melukis punya kumpulan ujung sendiri, terpisah, karena ujung medan yang bagus dan ujung tekstur yang bagus jarang berupa gambar yang sama." },
+    { "t": "h", "text": "Shift membalikkannya" },
+    { "t": "p", "text": "[[Shift]] adalah aksi alternatif. Dengan kuas, ia membalikkan goresan: Naikkan menjadi Turunkan, dan sebaliknya. Sebagian besar pekerjaan memilih juga memakainya." },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + seret", "Membalikkan goresan."],
+      ["[[Shift]] + klik (Ratakan)", "Mengambil ketinggian tanah di bawah kursor sebagai target."],
+      ["[[Shift]] + klik (Kloning)", "Menetapkan sumber, ditandai bidikan silang biru."]
+    ] },
+    { "t": "h", "text": "{{Flatten}}Ratakan" },
+    { "t": "p", "text": "Ratakan menarik tanah menuju sebuah target. Dua pilihan menentukan apa yang dilakukannya." },
+    { "t": "table", "head": ["Pengaturan", "Pilihan"], "rows": [
+      ["**Target**: meratakan ke mana", "**Rata-rata** adalah rata-rata ketinggian di bawah kuas, sehingga area itu diratakan di sekitar keadaan yang sudah ada. **Tinggi** adalah ketinggian tetap dalam meter yang Anda ketik, atau Anda ambil dari tanah dengan pipet ({{Dropper}}) atau [[Shift]] + klik."],
+      ["**Arah**: apa yang boleh dilakukannya", "**Keduanya** menarik tanah ke target dari atas maupun bawah. **Turunkan saja** hanya memotong, jadi ia mengikis puncak dan tidak pernah mengisi. **Naikkan saja** hanya mengisi, jadi ia mengisi cekungan dan tidak pernah memotong."]
+    ] },
+    { "t": "p", "text": "Kombinasinya adalah tempat ia menjadi berguna:" },
+    { "t": "table", "head": ["Saya ingin...", "Gunakan"], "rows": [
+      ["Meratakan landasan bangunan di lereng", "**Tinggi** (diambil dari titik yang Anda inginkan) dengan **Keduanya**. Potong dan isi, dalam satu goresan."],
+      ["Memotong tebing atau teras ke sisi bukit", "**Tinggi** dengan **Turunkan saja**. Ia mengikis bukit sampai ke tebing dan membiarkan semua yang lebih rendah tetap utuh."],
+      ["Mengisi cekungan atau lubang", "**Rata-rata** dengan **Naikkan saja**."],
+      ["Memangkas puncak area bergelombang tanpa membuat lubang", "**Rata-rata** dengan **Turunkan saja**."],
+      ["Membuat anak tangga", "Beberapa goresan **Tinggi** dengan **Keduanya**, memilih ketinggian baru untuk setiap anak tangga."]
+    ] },
+    { "t": "h", "text": "{{Stamp}}Kloning" },
+    { "t": "steps", "items": [
+      "[[Shift]] + klik pada tanah yang ingin Anda salin. Bidikan silang biru menandainya.",
+      "Seret ke tempat Anda ingin salinannya muncul.",
+      "Mengganti alat menghapus sumbernya."
+    ] },
+    { "t": "h", "text": "{{Noise}}Noise" },
+    { "t": "p", "text": "Noise menambahkan keberbentolan: gumpalan di lereng bukit, permukaan kasar di gunung, tampilan tidak rata yang tidak pernah dimiliki tanah datar. Noise-nya selalu sama, ditentukan oleh **Seed**, sehingga melukis tempat yang sama dua kali menumpuk dalam pola yang sama, alih-alih diacak ulang. Ubah seed untuk pola yang berbeda. [[Shift]] mengurangi tonjolan yang sama dengan yang akan ditambahkannya, dan itu menjadi anti-noise yang lumayan." },
+    { "t": "p", "text": "**Kekuatan** adalah seberapa tinggi tonjolannya, dalam meter. Setengah meter memberi ketidakrataan yang lembut. Dua puluh meter memberi lanskap tandus. Medan diambil sampelnya sekitar sekali per meter, jadi tonjolan yang lebarnya kurang dari beberapa meter tidak bisa muncul. Kerikil, batu kali, dan retakan adalah urusan tekstur dan relief bawaan material, bukan ketinggian." },
+    { "t": "p", "text": "**Frekuensi** menentukan seberapa besar tonjolannya, dan **Oktaf** menentukan berapa ukuran tonjolan yang ditumpuk satu di atas yang lain. Dua hal inilah yang layak dipahami." },
+    { "t": "table", "head": ["Frekuensi", "Ukuran tonjolan", "Tampak seperti"], "rows": [
+      ["1 sampai 4", "sekitar 60 sampai 250 m", "Gelombang lebar dan bukit panjang yang santai."],
+      ["5 sampai 12", "sekitar 20 sampai 50 m", "Pedesaan yang bergelombang. Bawaan adalah 12."],
+      ["13 sampai 32", "sekitar 8 sampai 20 m", "Tanah yang berbenjol-benjol. Gundukan dan cekungan kecil."],
+      ["33 sampai 64", "sekitar 4 sampai 8 m", "Yang terhalus yang bisa dilakukan kuas ini: tanah yang bergerigi, tampak tergores, dan berbenjol kalau dilihat dari dekat."]
+    ] },
+    { "t": "table", "head": ["Oktaf", "Yang Anda dapatkan"], "rows": [
+      ["1", "Gumpalan halus yang bulat dengan satu ukuran. Tampak seperti bentuk awan dalam tanah liat."],
+      ["2 sampai 3", "Gelombang lembut yang tampak alami. Bagus untuk tanah yang tidak seharusnya menarik perhatian."],
+      ["4 (bawaan)", "Tonjolan yang punya tonjolan lebih kecil di atasnya. Inilah tampilan kebanyakan tanah sungguhan."],
+      ["5 sampai 8", "Berbatu dan lapuk. Setiap oktaf berukuran setengah dari yang sebelumnya, jadi setelah sekitar 5 Anda kebanyakan hanya menambahkan detail yang terlalu kecil untuk terlihat dari jarak normal."]
+    ] },
+    { "t": "tip", "text": "Ukuran tonjolan terbesar ditentukan oleh **Frekuensi**, dan yang terkecil oleh **Frekuensi dan Oktaf bersama-sama**. Pilih frekuensi dulu untuk bentuk utamanya, lalu tambahkan oktaf sampai tidak lagi tampak seperti gumpalan. Untuk seluruh lanskap, bukan sekadar area kasar, gunakan **lapisan Noise**. Lihat bab generator Noise pada Medan." },
+    { "t": "h", "text": "Dua jenis erosi" },
+    { "t": "p", "text": "Ada dua hal di editor yang namanya mengandung erosi, dan keduanya hampir sama mirip seperti tukang kebun dan gletser. Salah pilih, dan Anda akan menunggu bake yang bukan hasil yang Anda mau, atau memandangi kuas Anda yang hampir tidak melakukan apa-apa. Jadi:" },
+    { "t": "story", "title": "Si tukang kebun dan si gletser", "paras": [
+      "**Kuas Erosi** adalah si tukang kebun. Ia tinggal di tangan Anda. Anda berjalan ke lereng yang curam dan terlalu percaya diri, mengayunkannya, dan batu lepas meluncur turun bukit lalu menumpuk di bawah, karena gravitasi berkata begitu. Tidak ada air di dalamnya dan tidak ada hujan. Ia hanya tahu satu trik: ini terlalu curam, jadi ia roboh. Ia bekerja di tempat Anda melukis, bekerja saat ini juga, dan ia hanyalah satu goresan kuas lagi pada lapisan Anda.",
+      "**Bake erosi** adalah si gletser. (Atau sungai, atau hujan. Cukup mirip.) Ia tidak peduli di mana Anda berdiri. Ia membaca **seluruh dunia**, menjatuhkan begitu banyak tetesan hujan kecil di atasnya, membiarkan setiap tetes mengalir menuruni bukit sambil memungut tanah dan meletakkannya kembali, lalu membiarkan batu lepas meluncur di atasnya. Parit-parit muncul. Lembah-lembah makin dalam. Butuh waktu, dan ketika selesai, ia menyerahkan **lapisan baru** yang sudah berisi hasilnya, lalu kembali menjadi batu.",
+      "Si tukang kebun merapikan. Si gletser memutuskan lanskap itu tentang apa. Anda biasanya menginginkan keduanya, dengan urutan itu: bake dulu, rapikan kemudian."
+    ] },
+    { "t": "table", "head": ["", "{{Erode}}Kuas Erosi", "{{More}}Bake erosi"], "rows": [
+      ["**Letaknya di mana**", "Alat pahat, panel kiri.", "Menu ⋯ di atas daftar lapisan. Hanya lapisan medan."],
+      ["**Yang disimulasikan**", "Hanya peluruhan: lereng curam melepaskan batu ke bawah. Tanpa air.", "Hujan yang mengalir menuruni bukit, membawa tanah dan menjatuhkannya, ditambah peluruhan. Ia bisa memahat seluruh lembah."],
+      ["**Jangkauan**", "Di bawah kuas.", "Seluruh dunia sekaligus."],
+      ["**Kecepatan**", "Seketika.", "Hitungan detik pada resolusi rendah, hitungan menit pada Native."],
+      ["**Ke mana hasilnya pergi**", "Ke dalam lapisan aktif sebagai goresan biasa.", "Ke dalam **lapisan baru** tersendiri."],
+      ["**Kontrol**", "**Ukuran**, **Kekuatan**, **Sedimen**.", "Sebuah dialog: **Resolusi**, **Hujan**, **Kekuatan**, **Kedalaman saluran**, **Pahatan lembah**, **Sudut talus**, **Lintasan termal**, **Seed**."],
+      ["**Membatalkannya**", "[[Ctrl]] [[Z]], atau hapus goresannya.", "Sembunyikan, hapus, atau pudarkan lapisan, atau beri masker hanya pada area yang Anda suka."],
+      ["**Paling cocok untuk**", "Melembutkan lereng yang tajam dan tampak baru. Membuat tebing tampak sudah lama berdiri.", "Membuat medan yang tampak punya sejarah. Gunung yang pernah kehujanan."]
+    ] },
+    { "t": "h", "text": "Kuas Erosi" },
+    { "t": "list", "items": [
+      "**Sedimen**: seberapa banyak bagian yang terlalu curam ikut meluncur pada setiap sentuhan. Rendah berarti mengigit sedikit, tinggi berarti tanah longsor.",
+      "**Kekuatan** dan **Aliran** menentukan seberapa banyak setiap sentuhan bekerja, dan seberapa cepat goresan menumpuk.",
+      "[[Shift]] hanya mengendapkan, sehingga material menumpuk tanpa ada yang terpotong. Ini cara yang baik untuk membangun lereng rendah berpuing di kaki tebing."
+    ] },
+    { "t": "p", "text": "Ia hanya menggerakkan bagian yang lebih curam daripada sudut istirahat, sehingga tanah yang landai dibiarkan saja. Medan yang landai hampir tidak berubah. Itulah intinya." },
+    { "t": "h", "text": "Bake erosi" },
+    { "t": "p", "text": "Buka menu {{More}} di atas daftar lapisan dan pilih **Bake erosi…**. Daftar lengkap pengaturannya ada di bab Offset, haluskan, dan bake pada Medan. Ada empat hal yang layak diketahui sebelum Anda menekan tombolnya:" },
+    { "t": "list", "items": [
+      "**Ia memperkuat apa yang sudah ada.** Tetesan hujan membuat bukit dan lereng yang sudah ada lebih dramatis, tetapi tidak bisa menciptakan ngarai di tanah datar. Untuk itu, naikkan **Pahatan lembah**, atau mulai dengan sedikit relief (lapisan Noise cocok untuk ini).",
+      "**Lebih banyak lintasan termal membuat parit lebih halus.** Peluruhan mengisi celah-celah, jadi gunakan satu atau dua lintasan untuk parit yang tajam, dan lebih banyak untuk tampilan yang aus dan membulat.",
+      "**Resolusi yang lebih rendah memotong lebih berani.** Native adalah yang paling halus dan paling lambat. Resolusi yang lebih rendah memberi saluran yang lebih dalam dan lebih dramatis dalam sebagian kecil waktu, jadi mulailah dari rendah dan lihat hasilnya.",
+      "**Ia adalah sebuah lapisan, jadi ia mengikuti aturan lapisan.** Pudarkan dengan Opasitas, beri masker pada satu bagian dunia, atau sembunyikan untuk membandingkan."
+    ] },
+    { "t": "tip", "text": "Terjebak dengan tepi yang kasar? Haluskan. Terjebak dengan gumpalan yang lembek? Ganti ke kuas yang lebih keras atau Punggung. Terjebak dengan medan yang tampak baru dibuat kemarin? Bake sedikit erosi, lalu rapikan bagian terburuknya dengan kuas Erosi." },
+    { "t": "banter", "text": "Konon gunung pertama yang pernah dibuat dengan editor ini adalah kecelakaan. Jangan biarkan itu menghentikan Anda." }
+  ]
+}

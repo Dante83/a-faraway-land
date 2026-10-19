@@ -1,0 +1,105 @@
+{
+  "id": "tex",
+  "group": "surface",
+  "order": 10,
+  "title": "Texturen und Materialien",
+  "blurb": "Gras, Fels, Schlamm, Schnee. Ein Material ist ein Satz Bildkarten; eine Texturebene entscheidet, wo es auf dem Boden erscheint.",
+  "blocks": [
+    { "t": "h", "text": "Materialien und Texturebenen" },
+    { "t": "p", "text": "Zwei Ideen, und es lohnt sich, sie auseinanderzuhalten. Ein **Material** ist das Aussehen einer Oberfläche: eine Reihe von Bildern (Farbe, Unebenheiten, Glanz) plus ein paar Einstellungen. Eine **Texturebene** ist ein Ort: eine gemalte Abdeckungskarte, die festlegt, wo auf dem Boden ein Material zu sehen ist. Materialien leben in der Bibliothek. Ebenen zeigen nur auf eines." },
+    { "t": "p", "text": "Wenn das abstrakt klingt: Ein Material ist eine Farbdose, und eine Ebene ist eine Schablone. Du kannst hundert Schablonen für eine Farbdose haben. Eine Schablone, die zugleich eine Farbdose ist, gibt es nicht, und der Editor lässt dich es auch gar nicht erst versuchen." },
+    { "t": "h", "text": "Texturebenen" },
+    { "t": "p", "text": "Im rechten Panel enthält die Gruppe **Textur** deine Texturebenen. Ein neues Projekt startet mit dreien: **Fels** an steilen Hängen, **Erde** im tiefen Gelände und **Gras** als Grundboden überall sonst. Die ersten beiden sind maskiert, erscheinen also nur dort, wo die Maske sie durchlässt. Siehe dazu das Kapitel Masken unter Gelände." },
+    { "t": "list", "items": [
+      "**Doppelklicke** eine Texturebene, um ihr Material aus der Bibliothek auszuwählen.",
+      "Ebenen werden von unten nach oben gefaltet, also malt eine Ebene weiter oben über die darunterliegenden.",
+      "Gibst du einer Ebene eine **Maske**, erscheint das Material nur dort, wo die Maske rot ist.",
+      "Die **Deckkraft** einer Ebene skaliert, wie stark ihr Material über dem zu sehen ist, was darunterliegt."
+    ] },
+    { "t": "fig", "id": "layer-stack", "caption": "Höhere Ebenen gewinnen. Die Grundebene zeigt sich überall dort, wo nichts darüber gemalt wurde.", "labels": {"alt": "Gestapelte Texturebenen", "top": "Schnee", "topMode": "Maske: hohes Gelände", "mid": "Fels", "midMode": "Maske: steile Hänge", "base": "Gras", "baseMode": "Grundebene", "order": "zuletzt gemalt", "first": "zuerst gemalt", "note": "Jede Ebene ist ein Material + eine Abdeckungskarte."} },
+    { "t": "h", "text": "Wie das Mischen hier funktioniert" },
+    { "t": "p", "text": "Wenn du aus einem Bildbearbeitungsprogramm kommst, vergiss Transparenz. Hier liegt nichts als durchsichtiges Bild über einem anderen Bild. Stattdessen merkt sich jede Stelle des Bodens ein kurzes Rezept: \"so viel Gras, so viel Erde, eine Prise Fels\". Ebenen mischen keine Pixel. Sie legen das Rezept fest." },
+    { "t": "list", "items": [
+      "**Von oben nach unten.** Die oberste Ebene nimmt ihren Anteil an jeder Stelle (wie viel du gemalt hast, mal die Deckkraft, mal die Maske). Was übrig bleibt, fällt an die Ebene darunter weiter, und so weiter nach unten. Die Grundebene ist der Boden: Sie nimmt, was übrig bleibt.",
+      "**Eine voll gemalte Ebene verdeckt alles darunter.** Dann bleibt nichts zum Durchfallen. Halb gemalte Stellen teilen sich auf.",
+      "**Gleiches Material, gleicher Topf.** Zwei Ebenen mit demselben Material addieren einfach ihre Anteile.",
+      "**Materialien werden gemischt, nicht Bilder.** Der Boden wird mit dem vollständigen Kartensatz jedes Materials (Farbe, Unebenheiten, Glanz) gezeichnet, und die Ergebnisse werden nach dem Rezept gemischt. Halb Fels und halb Gras ergibt eine echte Zwischenoberfläche, die weiterhin korrekt beleuchtet wird, und keinen Geisterfels über Gras.",
+      "**Keine Mischmodi für Texturen.** Multiplizieren, Negativ-Multiplizieren und Co. gibt es für Texturebenen nicht. Nur Geländeebenen haben Mischmodi.",
+      "**Acht gleichzeitig.** Ein Projekt darf so viele Materialien haben, wie du willst, aber an einer einzelnen Stelle können bis zu acht zusammentreffen. Wollen mehr hinein, fallen die schwächsten heraus. Niemand wird es je bemerken."
+    ] },
+    { "t": "h", "text": "Höhenmischung" },
+    { "t": "p", "text": "Eine schlichte Mischung zweier Materialien sieht verschmiert aus. Hat ein Material eine Verschiebungskarte, werden die Stellen, an denen zwei Materialien aufeinandertreffen, stattdessen von ihren Höhen bestimmt: Steine ragen aus der Erde heraus, und Erde setzt sich in die Ritzen zwischen ihnen. Das ist die Einstellung **Höhenmischung**, und sie ist für jedes Material mit Höhenkarte automatisch eingeschaltet. Setze sie bei einem Material auf 0, um die schlichte, glatte Mischung zurückzubekommen." },
+    { "t": "tip", "text": "Deckkraft bei einer Texturebene heißt, dass sie weniger von der Stelle nimmt. Eine Ebene mit 50 % lässt die Hälfte der Stelle dem, was darunterliegt. Das Ergebnis ist eine Mischung aus zwei Materialien, keine verblasste Kopie von einem davon." },
+    { "t": "h", "text": "Die Materialbibliothek" },
+    { "t": "p", "text": "Es gibt drei Wege hinein:" },
+    { "t": "list", "items": [
+      "**Doppelklick auf eine Texturebene.** Die Bibliothek öffnet sich mit dieser Ebene als Ziel. Wähle ein Material und drücke **Zu Ebene zuweisen**, oder doppelklicke die Karte.",
+      "**Datei ▸ Importieren ▸ Texturen…** öffnet dieselbe Bibliothek ohne Ziel. Hier doppelklickst du eine Karte, um sie zu bearbeiten, oder drückst **Neu**, um ein Material hinzuzufügen.",
+      "Die Kachel **…** am Ende eines Materialstreifens, in den Optionen des Malwerkzeugs oder beim Oberflächenmaterial des Straßenwerkzeugs, öffnet sie ebenfalls."
+    ] },
+    { "t": "p", "text": "Links liegen deine **Ordner**. Drücke **Ordner**, um einen hinzuzufügen, doppelklicke einen, um ihn umzubenennen, und benutze sein ✕, um ihn zu löschen. **Alle Materialien** zeigt alles. Das Suchfeld durchsucht alle Ordner auf einmal. In der Mitte stehen die Materialkarten, die jeweils ihre Kachelung und die Angabe zeigen, ob sie eine Höhenkarte haben. Rechts liegt eine Live-Vorschaukugel, die du zum Drehen ziehen und mit dem Scrollrad zoomen kannst, darunter **Material bearbeiten…** und **Material löschen…**." },
+    { "t": "warn", "text": "Ein Material zu löschen nummeriert jedes nachfolgende Material neu, und diese Nummern stehen in den gemalten Boden selbst geschrieben. Löschen schreibt also die Materialdaten der ganzen Welt um, was eine Weile dauern kann, und der Editor wartet, bis es fertig ist. Es ist der eine Knopf in diesem Fenster, der die ganze Welt umsortiert, deshalb fragt er vorher nach. Sei nett zu ihm und tu es mit Absicht." },
+    { "t": "h", "text": "Ein neues Material anlegen" },
+    { "t": "p", "text": "Drücke in der Bibliothek auf **Neu**. Gib dem Material einen **Namen** (der lässt sich danach nicht mehr ändern), dann klicke unten auf einen Steckplatz, um eine Bilddatei dafür auszuwählen. Nur die Farbkarte ist Pflicht. Alles, was du weglässt, bekommt einen vernünftigen neutralen Standard." },
+    { "t": "table", "head": ["Steckplatz", "Was er enthält"], "rows": [
+      ["**Albedo**", "Die Grundfarbe. **Pflicht.** Wird als sRGB gelesen."],
+      ["**Normal**", "Kleine Unebenheiten und Dellen, als Tangentenraum-Karte. Linear."],
+      ["**ORM gepackt**", "Umgebungsverdeckung, Rauheit und Metallizität, gepackt in den roten, grünen und blauen Kanal eines Bildes. Linear."],
+      ["**Verschiebung**", "Eine Höhenkarte: wie hoch jeder Punkt der Oberfläche sitzt. Linear. Damit sehen Pflastersteine wie Pflastersteine aus."],
+      ["**Emission**", "Leuchten. sRGB. Schwarz leuchtet gar nicht, und helle Farben leuchten in ihrer eigenen Farbe, bei Tag oder Nacht, im Schatten oder nicht. **Leuchten** legt fest, wie hell in Nits: leer bedeutet 100, ein Handybildschirm ein paar hundert, glühende Lava ein paar tausend. Bei Tageslicht ist ein schwaches Leuchten leicht zu übersehen, so wie es auch sein sollte."]
+    ] },
+    { "t": "p", "text": "Die Vorschaukugel und die kleinen Kästchen **Karten**, **Gesch. VRAM** und **Auflösung** aktualisieren sich, während du Karten hinzufügst. Die Punkte darunter zeigen, welche Karten das Material hat." },
+    { "t": "h", "text": "Einstellungen für Normal und ORM" },
+    { "t": "list", "items": [
+      "**GL +Y / DX −Y** steht unter dem Steckplatz Normal. Der Standard ist GL. Wirken deine Unebenheiten nach innen gestülpt, mit Hügeln, wo Dellen sein sollten, stammt deine Normal Map aus einem Universum, in dem Y in die andere Richtung zeigt. Schalte auf DX um.",
+      "Die Chips **R▸AO, G▸Rough, B▸Metal** unter ORM sagen, welcher Farbkanal deines Bildes welche Eigenschaft speist. Die Standardreihenfolge ist schon eingestellt. Klicke auf einen Chip, um ihn durch R, G und B zu schalten, falls deine Datei die Kanäle anders packt."
+    ] },
+    { "t": "h", "text": "Die Einstellungen oben" },
+    { "t": "table", "head": ["Einstellung", "Was sie tut"], "rows": [
+      ["**Kachelung**", "Wie viele **Meter Boden eine Kopie des Bildes abdeckt**. Zu klein, und dein Hang sieht aus wie ein Badezimmerboden. Zu groß, und jeder Kiesel ist so groß wie eine Kuh. Der Standard ist 4."],
+      ["**Relief**", "Wie tief die Oberfläche in Metern wirkt, wenn sie eine Verschiebungskarte hat. Der Standard ist 0,15."],
+      ["**Höhenmischung**", "Wie sehr die eigene Höhenkarte des Materials seine Kanten bestimmt: Pflastersteine, die aus der Erde ragen, Mörtel, der darunter versinkt. Lass das Feld leer für **auto**, das bei einem Material mit Höhenkarte an und bei einem ohne aus ist. Eine Zahl von 0 bis 1 legt es von Hand fest, und 0 erzwingt eine schlichte Überblendung."],
+      ["**Ordner**", "In welchem Bibliotheksordner das Material abgelegt wird."]
+    ] },
+    { "t": "h", "text": "Klang" },
+    { "t": "p", "text": "Unter den Karten gibt es einen Bereich **Klang**. Er ist am Material befestigt, weil der gemalte Boden ohnehin schon weiß, welches Material wo liegt, sodass du ihn nie separat malen musst." },
+    { "t": "list", "items": [
+      "**Klang: Oberflächenakustik.** Wähle einen **Oberflächentyp** (Fels, Schnee, Holz und so weiter), und Echos verhalten sich entsprechend: Weiche Oberflächen wie Schnee und Moos schlucken sie, harte werfen sie zurück. Derselbe Typ bestimmt auch, wie Wind über dem Boden klingt. Setze das Häkchen bei den eigenen Optionen, um Absorption und Durchlass pro Band (tief, mittel, hoch) von Hand einzustellen. **Streuung** lässt sich automatisch aus der Verschiebungskarte ableiten."
+    ] },
+    { "t": "h", "text": "Bewegung", "hidden": true },
+    { "t": "p", "text": "Materialien tragen auch Bewegungswerte (wie viel Halt sie geben, wie tief ein Fuß einsinkt, Fußabdrücke). Der Editor dafür ist vorerst verborgen, bis eine Figur, die sie nutzt, fertig ist.", "hidden": true },
+    { "t": "list", "items": [
+      "**Bewegung: unter den Füßen.** Derselbe Oberflächentyp legt auch fest, wie sich ein Körper darauf bewegt. Setze das Häkchen bei **Eigene Bewegung**, um die Werte des Typs zu überschreiben. Unten steht, welche davon etwas bewirken."
+    ], "hidden": true },
+    { "t": "p", "text": "Das Land beschreibt nur den Boden. Die Figur, die darauf geht, entscheidet, was sie mit den Werten macht, daher sind manche Regler heute wirksam und manche warten auf eine Figur, die sie nutzt.", "hidden": true },
+    { "t": "table", "head": ["Regler", "Status"], "rows": [
+      ["**Halt**, **Gleitreibung**", "Wirksam. Sie formen den begehbaren und rutschigen Boden. Ein steiler Hang wird zur Rutschpartie, sobald er den Haltwinkel überschreitet."],
+      ["**Einsinken**, **Einsinken endet bei**", "Wirksam. Weicher Boden ist tiefer zum Durchwaten, und ein Sumpf hält dich auf seinem Grund an."],
+      ["**Widerstand**", "Wirksam für Figuren, die ihn anwenden. Er bremst dich im Verhältnis dazu, wie tief du einsinkst."],
+      ["**Abdrucktiefe**, **Erholung der Abdrücke**", "Wirksam. Echte Fußabdrücke werden in den Boden gedrückt und füllen sich langsam wieder auf: Schnee hält sie eine Stunde, Gras springt in Sekunden zurück. Starrer Boden (Erholung 0) druckt nie. Abdrücke erscheinen nur dort, wo eine Figur sie setzt, und nur in ihrer Nähe."],
+      ["**Animation / Foley-Tag**", "Wirksam. Er wählt die Schrittgeräusche und den Gang aus."],
+      ["**Sog**, **Aufprallsprung**, **Benetzt**, **Verschmutzt**", "Werden gespeichert und an die Figur übergeben, aber noch nutzt sie niemand. Sie sind Anschlüsse für Figuren, die darauf reagieren wollen."]
+    ], "hidden": true },
+    { "t": "p", "text": "Drücke **Erstellen**, um das Material in die Bibliothek aufzunehmen, oder **Aktualisieren**, wenn du eines bearbeitest. Von da an wählst du es einfach aus der Bibliothek." },
+    { "t": "h", "text": "Die Startmaterialien sind Platzhalter" },
+    { "t": "p", "text": "Die Materialien, die ein neues Projekt mitbringt, sind, freundlich gesagt, eine traurige Ausrede für Texturen. Es sind winzige 64-mal-64-Muster aus einfacher Farbe, nur damit der Boden am ersten Tag nicht unsichtbar ist. Behandle sie als Gerüst. Such dir echte: Es gibt kostenlose, großzügig lizenzierte Bibliotheken mit PBR-Materialien im Netz (ambientCG und Poly Haven sind gute Anlaufstellen, und prüfe immer die Lizenz). Jeder Download kommt als Satz Karten, die zu den Steckplätzen oben passen." },
+    { "t": "warn", "text": "Wähle einen Stil und bleib dabei. Ein fotorealistischer Fels neben handgemaltem Cartoon-Gras sieht aus wie zwei verschiedene Spiele, die sich um einen Hügel streiten. Mischt du realistische und stilisierte Materialien, rettet dich auch keine Maske mehr." },
+    { "t": "h", "text": "Was Texturen kosten" },
+    { "t": "p", "text": "Materialien sind nicht umsonst, und die Rechnung kommt an zwei Stellen: beim Download und bei der Grafikkarte." },
+    { "t": "list", "items": [
+      "**Speicher und Download.** Jede Karte wird als eigene PNG in ihrer ursprünglichen Größe im Ordner `materials` des Projekts gespeichert, ein Ordner pro Material. **Land kompilieren** kopiert alle in den Build, und der Browser jedes Besuchers lädt alle herunter. Ein 2048-mal-2048-Material mit vier Karten sind in unserer eigenen Testwelt etwa 10 MB. Zehn davon, und dein Besucher wartet auf 100 MB Dreck.",
+      "**Speicher auf der Grafikkarte.** Beim Laden werden alle deine Materialien in einen gemeinsamen Stapel aus Ebenen gepackt, eine Ebene pro Material, und jede Ebene hat dieselbe Größe. Diese Größe legt die **größte Karte im ganzen Projekt** fest. Kleinere Karten werden auf dieses Maß gestreckt, was Speicher kostet, ohne Detail hinzuzufügen.",
+      "**Es gibt keine Standardgröße.** Der Editor skaliert nichts für dich. Was du importierst, bekommst du so, und der größte Import setzt die Größe für alle. Die eine harte Grenze ist 4096 mal 4096, die als Bremse für \"das hast du wohl nicht gewollt\" dient."
+    ] },
+    { "t": "table", "head": ["Kartengröße", "Grafikspeicher pro Material (ca.)"], "rows": [
+      ["512 × 512", "5 MB"],
+      ["1024 × 1024", "21 MB"],
+      ["2048 × 2048", "85 MB"],
+      ["4096 × 4096", "340 MB"]
+    ] },
+    { "t": "tip", "text": "Wähle eine Größe und verwende sie für alles. 1024 ist ein bequemer Ausgangspunkt, und 2048 ist die Wahl unserer Testwelt für Boden, den du aus der Nähe siehst. Weil die größte Karte die Größe für alle festlegt, zahlt jedes andere Material still und heimlich für einen einzigen 4096er-Import. Lass Karten weg, die ein Material nicht braucht (eine Emissionskarte auf Gras ist reine Verschwendung: Der Boden leistet zusätzliche Arbeit für jedes Material, das leuchtet), und denk daran, dass auch die Startmuster auf das Maß gestreckt werden. Ersetze sie also, bevor du viele weitere hinzufügst." },
+    { "t": "warn", "text": "`.tga`-Bilder lassen sich im Dateiauswahldialog auswählen, aber nicht dekodieren, und erscheinen deshalb schwarz. Konvertiere sie vorher in PNG. Manche Asset-Pakete liefern ihre Karten als zweiten Download (ein Ordner `Textures` neben dem Modell). Schau nach, ob es einen gibt." },
+    { "t": "tip", "text": "Texturkacheln werden nachgeladen, wenn du dich ihnen näherst. Wenn der weit entfernte Boden nach einem großen Kamerasprung eine Sekunde lang verschwommen wirkt, kommen eben gerade die Kacheln an." },
+    { "t": "banter", "text": "Fünfzig Grünschattierungen sind ein durchaus respektables Projektziel." }
+  ]
+}

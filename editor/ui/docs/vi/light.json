@@ -1,0 +1,400 @@
+{
+  "id": "light",
+  "group": "world",
+  "order": 20,
+  "title": "Chiếu sáng và bầu trời",
+  "blurb": "Mặt trời thì miễn phí. Mọi thứ còn lại là một cây đèn bạn đặt, một bề mặt phát sáng bạn bake, và một lần bake khiến chúng trông như thể chúng nghiêm túc.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Hai loại vật thể ánh sáng"
+    },
+    {
+      "t": "p",
+      "text": "Một **Đèn thời gian thực** là một cây đèn. Nó chiếu sáng thế giới ngay lập tức khi bạn di chuyển quanh đó, và có thể đổ bóng. Một **Nguồn GI** là một bề mặt phát sáng. Khi bạn chỉnh sửa, nó không phát ra ánh sáng nào (chỉ có điểm đánh dấu của nó hiển thị), và chỉ có tác dụng khi bạn **Bake ánh sáng**: lúc đó nó nhuộm nền đất và đồ vật gần đó bằng thứ ánh sáng mềm có màu. Đèn dùng cho những gì bạn đang thấy được chiếu sáng ngay bây giờ. Nguồn GI dùng cho ánh sáng dịu mà một bề mặt sáng hắt sang các vật xung quanh: một hồ dung nham, một ô cửa kính màu, một biển neon."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Công cụ",
+        "Đó là gì"
+      ],
+      "rows": [
+        [
+          "{{Lighting}}**Đèn thời gian thực**",
+          "Một đèn Điểm, Đèn rọi hoặc Vùng, có cường độ, màu sắc và tầm chiếu. Hoạt động ngay trong trình chỉnh sửa và trong thế giới hoàn thiện."
+        ],
+        [
+          "{{GiSource}}**Nguồn GI**",
+          "(“Nguồn chiếu sáng toàn cục”.) Một Cầu, Hình chữ nhật, Đĩa hoặc một mô hình riêng của bạn phát sáng. Chỉ dành cho bake: không hiện gì cho đến khi ánh sáng được bake."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Nhấp để đặt một trong hai loại. Đèn mới sẽ lơ lửng cách mặt đất 3 m. Nhấp vào điểm đánh dấu đã đặt để chọn và kéo nó, và dùng các công cụ Di chuyển, Xoay và Nhân đôi như với mọi đối tượng khác. {{Link}}**Gắn** dính đèn vào một đối tượng: chọn đèn, rồi nhấp vào đối tượng, và đèn sẽ đi theo nó như chiếc đèn lồng trên cột."
+    },
+    {
+      "t": "h",
+      "text": "Đèn thời gian thực"
+    },
+    {
+      "t": "p",
+      "text": "Mọi đèn thời gian thực đều dùng chung các thiết lập vật lý. Chúng dùng đơn vị thực, nên con số có nghĩa đúng như nó nói."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Tùy chọn",
+        "Tác dụng"
+      ],
+      "rows": [
+        [
+          "**Loại**",
+          "**Điểm** chiếu theo mọi hướng, như một bóng đèn. **Đèn rọi** chiếu theo hình nón, như đèn pin hoặc đèn sân khấu. **Vùng** là một tấm sáng phẳng chiếu sáng bề mặt phía trước nó, như cửa sổ hoặc đèn thanh. Các tùy chọn bên dưới sẽ thay đổi theo."
+        ],
+        [
+          "**Cài sẵn**",
+          "Điểm khởi đầu: nó tự điền **Cường độ** và **Nhiệt** cho bạn, và bạn có thể chỉnh lại cả hai sau đó. Xem bảng bên dưới."
+        ],
+        [
+          "**Cường độ**",
+          "Độ sáng. **cd** (candela) cho Điểm và Đèn rọi: 1 cd là một ngọn nến, khoảng 100 cd là một bóng đèn gia đình. Với đèn Vùng, đơn vị là **nt** (nit), độ sáng của bề mặt tấm đèn. Khoảng từ 0 đến 5000."
+        ],
+        [
+          "**Nhiệt**",
+          "Màu của ánh sáng tính theo nhiệt độ bằng kelvin. Thấp là ấm và cam (2000 K là ánh lửa), khoảng 5200 K là trắng ban ngày, cao là lạnh và xanh (10000 K). Khoảng từ 2000 đến 10000."
+        ],
+        [
+          "**Sắc thái**",
+          "Một màu phủ lên nhiệt độ, khi bạn muốn một ngọn đèn xanh lá hay hồng. Trắng thì giữ nguyên nhiệt độ."
+        ],
+        [
+          "**Tầm chiếu**",
+          "Ánh sáng với tới bao xa, tính bằng mét (1 đến 200). Ánh sáng tự suy giảm theo khoảng cách, còn Tầm chiếu là nơi nó bị cắt hẳn. Tầm chiếu nhỏ hơn thì nhẹ hơn và ngăn một ngọn đèn sáng chiếu sáng những vật ở xa. Đèn Vùng bỏ qua tùy chọn này."
+        ],
+        [
+          "**Bóng**",
+          "Việc các vật thể có chặn đèn này hay không. Xem Bóng, bên dưới."
+        ],
+        [
+          "**GI**",
+          "**Tĩnh** hoặc **Động**: bake có biết về đèn này hay không. Xem Đèn nằm ở đâu, bên dưới."
+        ],
+        [
+          "**Điều kiện**",
+          "Cổng theo giờ trong ngày, thời tiết, nước và gió. Được lưu cùng đèn, nhưng chưa được áp dụng. Xem bên dưới."
+        ]
+      ]
+    },
+    {
+      "t": "table",
+      "head": [
+        "Cài sẵn",
+        "Cường độ",
+        "Nhiệt",
+        "Giống"
+      ],
+      "rows": [
+        [
+          "**Nến**",
+          "1 cd",
+          "1850 K",
+          "một ngọn lửa đơn"
+        ],
+        [
+          "**Đuốc**",
+          "12 cd",
+          "2100 K",
+          "một cây đuốc treo tường: cam và chập chờn"
+        ],
+        [
+          "**Bóng đèn**",
+          "100 cd",
+          "2700 K",
+          "một đèn gia đình"
+        ],
+        [
+          "**Đèn lồng**",
+          "250 cd",
+          "3200 K",
+          "một đèn lồng cắm trại hoặc trên tàu"
+        ],
+        [
+          "**Đèn đường**",
+          "800 cd",
+          "4000 K",
+          "một vỉa hè sáng đèn"
+        ],
+        [
+          "**Đèn pha**",
+          "5000 cd",
+          "5600 K",
+          "một sân vận động: gắt và trắng"
+        ],
+        [
+          "**Tia trăng**",
+          "30 cd",
+          "7500 K",
+          "một luồng sáng bạc lạnh"
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Đèn rọi"
+    },
+    {
+      "t": "p",
+      "text": "Đèn rọi chiếu dọc theo hướng nó chỉ. Kéo đầu điểm đánh dấu của nó để ngắm, hoặc chọn nó và dùng **Góc nghiêng ngắm** (thẳng xuống là −89°, phẳng là 0°) cùng công cụ Xoay để chỉnh hướng ngang."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Góc nón** là độ rộng đầy đủ của chùm sáng, từ 1° đến 90°. Nón hẹp là chùm đuốc, nón rộng là đèn pha.",
+        "**Vùng bán bóng** là độ mềm của mép nón, tính theo tỷ lệ của nón đo vào từ mép. 0% là một đĩa sáng cứng, 100% mờ dần từ giữa ra tận ngoài.",
+        "**Cookie** đặt một hình ảnh trước chùm sáng. Xem Cookie, bên dưới."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Đèn vùng"
+    },
+    {
+      "t": "p",
+      "text": "Đèn Vùng là một tấm sáng phẳng có **Chiều rộng** × **Độ cao** (mỗi chiều từ 1 đến 50 m). Nó chiếu sáng những gì ở phía trước và không chiếu gì ở phía sau. **Hình dạng** chọn **Hình chữ nhật** hoặc **Đĩa**; **Góc nghiêng ngắm** và công cụ Xoay hướng nó, còn **Cuộn** xoay nó quanh chính mặt trước của nó. Vì đây là một bề mặt thật, ánh sáng của nó mềm: tấm rộng tạo ra bóng rộng và êm khi bake."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Khi chạy trực tiếp, đèn Vùng không thể đổ bóng.** Ánh sáng của nó xuyên thẳng qua đồi và tường. Vì vậy, đèn Vùng tĩnh sẽ được bake, và bản trực tiếp của nó bị bỏ. Bake vẽ bóng mềm thật sự cho nó, và đó chính là lý do bạn bake một đèn Vùng.",
+        "Một **Đĩa** chiếu sáng như một hình chữ nhật trong bản xem trước trực tiếp. Bake biết nó tròn.",
+        "Độ sáng của nó tính bằng **nit**, không phải candela: là độ sáng của chính bề mặt, nên một tấm lớn hơn phát ra nhiều ánh sáng hơn với cùng một con số."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bóng"
+    },
+    {
+      "t": "p",
+      "text": "**Bóng** mặc định tắt, vì bóng tốn nhiều tài nguyên. **Bật** cho phép các vật thể và địa hình chặn ánh sáng đó trực tiếp, với đèn Điểm và Đèn rọi. **Chất lượng bóng** là độ phân giải của bóng: **Thấp** 512 px, **Trung bình** 1024 px, **Cao** 2048 px. Cao hơn thì sắc nét hơn và nặng hơn."
+    },
+    {
+      "t": "warn",
+      "text": "Chỉ một số ít đèn hoạt động cùng lúc, để thế giới chạy nhanh. Mặc định, 8 đèn điểm và 4 đèn rọi gần máy quay nhất được bật, và chỉ 2 đèn gần nhất trong số đó có bật Bóng mới thật sự đổ bóng. Đi xa một đèn và nó lặng lẽ tắt; quay lại và nó bật trở lại. Nếu thiếu bóng của một đèn, hãy đếm các đèn có bóng khác gần bạn."
+    },
+    {
+      "t": "h",
+      "text": "Đèn nằm ở đâu"
+    },
+    {
+      "t": "p",
+      "text": "Một đèn hoặc nằm trong cảnh trực tiếp, hoặc trong bake, hoặc cả hai, và không bao giờ được tính hai lần. **GI: Tĩnh / Động** và loại đèn quyết định việc đó:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Đèn",
+        "Trực tiếp",
+        "Bake",
+        "Ghi chú"
+      ],
+      "rows": [
+        [
+          "**Điểm hoặc Đèn rọi, Tĩnh**",
+          "Có: chiếu sáng trực tiếp, với bóng thật",
+          "Chỉ phần nảy của nó",
+          "Mặc định. Bake thêm phần ánh sáng mềm mà tường và nền đất hắt lại; phần sáng trực tiếp có bóng vẫn ở trạng thái trực tiếp, nên không có gì được chiếu hai lần."
+        ],
+        [
+          "**Điểm hoặc Đèn rọi, Động**",
+          "Có",
+          "Không",
+          "Dành cho đèn di chuyển hoặc bật tắt. Không có phần nảy."
+        ],
+        [
+          "**Vùng, Tĩnh**",
+          "Trước khi bake",
+          "Toàn bộ, với bóng mềm",
+          "Khi ánh sáng đã được bake, tấm đèn trực tiếp bị bỏ."
+        ],
+        [
+          "**Vùng, Động**",
+          "Có",
+          "Không",
+          "Trực tiếp và không có bóng, nên ánh sáng xuyên qua tường."
+        ],
+        [
+          "**Nguồn GI**",
+          "Không bao giờ",
+          "Toàn bộ",
+          "Nó chỉ tồn tại cho bake."
+        ],
+        [
+          "**Đèn bất kỳ có Điều kiện**",
+          "Xem bên dưới",
+          "Không",
+          "Bake bỏ qua nó."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Một cảnh chỉ có đèn điểm thì có rất ít thứ để bake. Ánh sáng trực tiếp của chúng đã sẵn sàng, nên bake chỉ thêm phần nảy mờ nhạt của chúng. Nếu bạn muốn một ngọn đèn tự chiếu sáng cả căn phòng, hãy dùng đèn Vùng hoặc Nguồn GI."
+    },
+    {
+      "t": "h",
+      "text": "Điều kiện"
+    },
+    {
+      "t": "p",
+      "text": "**Điều kiện** cho phép giới hạn một đèn theo giờ trong ngày, loại thời tiết, vùng nước hoặc tốc độ gió. Chúng được lưu cùng đèn, nhưng chưa có gì đọc chúng: đèn vẫn bật theo bất cứ thời tiết nào đang diễn ra, và bake bỏ qua mọi đèn có điều kiện. Để trống các ô nếu đèn luôn bật."
+    },
+    {
+      "t": "h",
+      "text": "Cookie"
+    },
+    {
+      "t": "p",
+      "text": "**Cookie** là một hình ảnh mà đèn rọi chiếu xuyên qua, giống như cửa sổ, tán lá hay khuôn stencil làm vỡ chùm sáng. Nó được gọi là cookie vì các ê-kíp chiếu sáng vẫn luôn gọi như vậy. Chỗ hình màu trắng thì ánh sáng lọt qua. Chỗ màu đen thì ánh sáng bị chặn. Phần giữa đen và trắng bị làm mờ một phần, và một hình màu sẽ **nhuộm** ánh sáng."
+    },
+    {
+      "t": "fig",
+      "id": "spot-cookie",
+      "caption": "Cookie là một hình ảnh đặt trước đèn. Ánh sáng lọt qua chỗ trắng và dừng lại ở chỗ đen, nên chùm sáng chạm đất thành chính hình ảnh đó.",
+      "labels": {
+        "alt": "Một cookie hình cửa sổ, hình chiếu từ bên hông của một đèn rọi chiếu xuyên qua nó, và hoa văn ánh sáng để lại trên mặt đất",
+        "cookie": "cookie",
+        "cookieNote": "màu trắng cho ánh sáng lọt qua",
+        "spot": "đèn rọi",
+        "plate": "cookie",
+        "ground": "mặt đất",
+        "side": "nhìn từ bên hông",
+        "pool": "ánh sáng, nhìn từ trên",
+        "poolNote": "hình nón chính là vòng tròn"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Chỉ dành cho đèn rọi.** Cookie được chiếu qua hình nón của chùm sáng, nên đèn Điểm, vốn không có hướng, không có gì để chiếu qua, và đèn Vùng cũng không làm được. Chọn Loại: **Đèn rọi** thì ô **Cookie** sẽ hiện ra.",
+        "**Hình ảnh lấp đầy hình vuông của nón.** Nó được kéo giãn theo chiều rộng của chùm sáng, nên hình tròn vừa khít vòng tròn của nón, và hình có tâm sáng sẽ tạo ra điểm sáng mạnh. Hãy làm nó vuông để có kết quả tốt nhất. Phần ngoài không bị ảnh hưởng.",
+        "**Vẫn hoạt động khi Bóng tắt.** Vùng bán bóng vẫn làm mềm mép nón như bình thường.",
+        "**Chỉ khi chạy trực tiếp.** Bake coi đèn rọi là một hình nón thường, nên cookie hiện trong đèn thời gian thực và không xuất hiện trong phần nảy được bake.",
+        "**Hình ảnh đẹp:** lá lốm đốm, ô cửa kính, rèm chớp, bức tường nứt, các vòng của ngọn đuốc. Độ tương phản cao dễ đọc nhất. Giữ đơn giản, và tối bằng với bóng bạn muốn."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Cookie nằm trong thư viện riêng. Mở bằng **Thư viện Cookie** trong tùy chọn của đèn Rọi, rồi **Nhập…** ảnh của bạn ở dạng **PNG**, **JPG**, **WebP** hoặc **GIF**. Một GIF động chỉ hiện khung đầu tiên. Xóa một cookie khỏi thư viện thì mọi đèn rọi đang dùng nó sẽ quay về ánh sáng thường."
+    },
+    {
+      "t": "h",
+      "text": "Nguồn GI"
+    },
+    {
+      "t": "p",
+      "text": "Nguồn GI là một bề mặt phát sáng, chỉ dành cho bake. Khi bạn **Bake ánh sáng**, ánh sáng rời khỏi bề mặt của nó, chạm vào nền đất và các vật thể gần đó, rồi lại nảy tiếp. Ánh sáng mềm có màu khi đó đọng lại trên các vật lân cận, và đó là một phần lớn của việc khiến một cảnh trông như được chiếu sáng, còn một ngọn đèn đơn lẻ không thể làm điều đó. Nó không phát ánh sáng trực tiếp, nên bạn sẽ không thấy ánh sáng của nó cho đến khi bake xong."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Tùy chọn",
+        "Tác dụng"
+      ],
+      "rows": [
+        [
+          "**Hình dạng**",
+          "**Cầu** phát sáng đều theo mọi hướng, như quả cầu dung nham hay chiếc đèn lồng. **Hình chữ nhật** và **Đĩa** là các tấm phẳng chiếu sáng về phía chúng đối diện, như cửa sổ hay biển hiệu. **Lưới tùy chỉnh** cho bạn chọn một trong các đối tượng của mình, và **mọi bản sao đã đặt** của nó đều phát sáng."
+        ],
+        [
+          "**Màu sắc**",
+          "Màu của ánh sáng."
+        ],
+        [
+          "**Phát sáng**",
+          "Bề mặt sáng đến mức nào, tính bằng nit (0 đến 1000). Độ sáng nhân với màu."
+        ],
+        [
+          "**Nảy GI**",
+          "Phần ánh sáng của nó mà bake cho phép nảy lại, như một tỷ lệ: 100% là vật lý, 200% là nhiều gấp đôi, 0% là tắt hẳn."
+        ],
+        [
+          "**Điều kiện**",
+          "Như với đèn: được lưu, chưa được áp dụng, và bake bỏ qua nguồn có điều kiện."
+        ]
+      ]
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Chỉnh kích thước bằng công cụ Tỷ lệ.** Bán kính của quả cầu, hoặc chiều rộng và độ cao của tấm, chính là kích thước của nó. Nguồn lớn hơn chiếu sáng nhiều hơn.",
+        "**Hướng một tấm** bằng Góc nghiêng ngắm, công cụ Xoay và Cuộn. Một tấm chỉ chiếu sáng phía mà nó đối diện.",
+        "**Lưới tùy chỉnh** coi mỗi bản sao đã đặt như một quả cầu phát sáng ở giữa hộp của nó, với bán kính bằng nửa kích thước trung bình của hộp. Điều này thô. Nó đúng về màu và độ suy giảm, nhưng không đúng về hình dạng."
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "Nguồn GI mặc định là một quả cầu 1 m với 100 nt. Điều đó gần như không đưa ánh sáng nào đến nền đất cách vài chục mét, nên một Nguồn GI mới trông như thể bake không làm gì cả. Hãy tăng **Phát sáng** và làm nó **lớn hơn**. Hãy xem báo cáo trên console của bake, nó liệt kê mọi đèn đã dùng và mọi đèn đã bỏ qua."
+    },
+    {
+      "t": "h",
+      "text": "Mặt trời"
+    },
+    {
+      "t": "p",
+      "text": "Bảng Thuộc tính của lớp chiếu sáng có các mục **Mặt trời** và **Bóng mặt trời**. Vị trí mặt trời theo bầu trời; ở đây bạn chỉnh cách nó trông và cách bóng của nó hoạt động."
+    },
+    {
+      "t": "h",
+      "text": "Bake ánh sáng"
+    },
+    {
+      "t": "p",
+      "text": "**Bake ánh sáng** lấp đầy thế giới bằng các probe ánh sáng và dữ liệu che khuất môi trường, để ánh sáng nảy và các góc khuất bóng trông đúng. Chọn một chất lượng:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Chất lượng",
+        "Thời gian",
+        "Dùng cho"
+      ],
+      "rows": [
+        [
+          "Bản nháp",
+          "vài giây",
+          "Đặt và hướng đèn. Địa hình thô (8 m), ít tia."
+        ],
+        [
+          "Trung bình",
+          "khoảng 40 s",
+          "Mặc định. Địa hình 4 m, số tia cân bằng."
+        ],
+        [
+          "Cao",
+          "2 đến 3 phút",
+          "Phần nảy sạch hơn, vùng bán bóng mềm hơn. Địa hình 2 m."
+        ],
+        [
+          "Cực cao",
+          "khoảng 5 phút",
+          "Toàn bộ ngân sách tia: 3 lần nảy, 96 tia bán cầu, 128 mẫu bóng."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Bạn không cần bake trước khi biên dịch: **Biên dịch Land** tự bake ánh sáng ở chất lượng bạn đã chọn, và tái sử dụng bản bake vẫn còn mới. Hãy tự bake để xem kết quả, hoặc để chỉnh."
+    },
+    {
+      "t": "tip",
+      "text": "Một đèn điểm hoặc đèn rọi tĩnh vẫn là đèn trực tiếp và cũng để lại phần nảy của nó trong bake. Một đèn **Vùng** tĩnh được bake hoàn toàn và bản trực tiếp của nó bị bỏ. Xem **Đèn nằm ở đâu**, ở trên."
+    },
+    {
+      "t": "banter",
+      "text": "Cực cao mất năm phút. Đó là đủ thời gian để pha trà và tự hỏi liệu có ai nhận ra phần nảy thêm vào không. Họ sẽ không nhận ra. Bạn thì có."
+    }
+  ]
+}

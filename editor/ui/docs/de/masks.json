@@ -1,0 +1,57 @@
+{
+  "id": "masks",
+  "group": "terrain",
+  "order": 60,
+  "title": "Masken",
+  "blurb": "Eine Maske legt fest, wo etwas passieren darf. Rot lässt es durch; Dunkel sagt Nein.",
+  "blocks": [
+    { "t": "h", "text": "Was eine Maske tut" },
+    { "t": "fig", "id": "mask-gate", "caption": "Eine Ebene mal eine Maske ergibt nur den Teil, den du wolltest. Kehrst du die Maske um, bekommst du alles andere.",
+      "labels": { "alt": "Eine Ebene multipliziert mit einer Maske und mit derselben Maske umgekehrt", "layer": "Ebene", "mask": "Maske", "maskInv": "Maske, umgekehrt", "result": "Ergebnis", "resultInv": "Ergebnis, umgekehrt", "key": "Rot = durchgelassen. Dunkel = verborgen." } },
+    { "t": "p", "text": "Masken sind eine wiederverwendbare **Bibliothek** in einem eigenen Bereich unten in der Ebenenliste. Eine Maske kann mit vielen Ebenen und Ordnern verknüpft werden. Änderst du sie einmal, folgen alle. Gelände-, Textur- und Objektebenen sowie ihre Ordner können alle maskiert werden." },
+    { "t": "p", "text": "**Eine Maske ist rot, wo sie Dinge durchlässt, und dunkel, wo nicht.** Das siehst du auf dem Boden, während du an einer Maske arbeitest, im Ansichtsmodus **Masken** und im Welt-Arbeitsbereich. In der kleinen Vorschau der Maske in der Liste ist es dieselbe Karte in Weiß und Schwarz, wobei Weiß die roten Stellen sind." },
+    { "t": "h", "text": "Eine Maske bauen" },
+    { "t": "p", "text": "Eine Maske ist eine Liste von **Schritten**. Jeder Schritt ist entweder etwas, das aus der Welt erzeugt wird, oder etwas, das du gemalt hast, und Schritte lassen sich mit **Hinzufügen, Sub, Mult., Max., Min.** oder **Festlegen** kombinieren. Klicke auf **+ Erzeugen** für das Menü. [[Umschalt]] + Klick auf einen Generator zieht ihn stattdessen ab." },
+    { "t": "table", "head": ["Generator", "Liest"], "rows": [
+      ["**Rauschen**", "Ein Muster mit Startwert."],
+      ["**Höhe**", "Wie hoch das Gelände ist."],
+      ["**Neigung**", "Wie steil es ist."],
+      ["**Seitenverhältnis**", "In welche Richtung es zeigt."],
+      ["**Krümmung**", "Grate gegenüber Mulden."],
+      ["**Insolation**", "Wie viel Sonne es bekommt. **Braucht eine Berechnung.**"],
+      ["**Windexposition**", "Wie stark es dem Wind ausgesetzt ist."],
+      ["**Uferlinie**", "Wie nah es an der Meereskante liegt. **Braucht einen Meeresspiegel.**"],
+      ["**Unter Wasser**", "Ob es unter dem Meer liegt. **Braucht einen Meeresspiegel.**"],
+      ["**Vollfarbe**", "Ein konstanter Wert."]
+    ] },
+    { "t": "warn", "text": "**Insolation braucht eine Berechnung.** Sie verwendet keinen erfundenen Sonnenwinkel. Sie errechnet aus einem Ort und einem Datum echte Sonnenminuten, mit Schatten, und das übernimmt eine Berechnung. Der Schritt hat seine eigene Schaltfläche **Einbacken** (und **Einstellungen…** für Ort und Datum). Bis du sie einbackst, gibt es keine echte Sonne zum Auslesen, vertrau ihr also nicht. Formst du das Land danach um, **Neu einbacken**." },
+    { "t": "warn", "text": "**Uferlinie und Unter Wasser brauchen einen Meeresspiegel.** Sie werden nicht eingebacken. Sie messen gegen den Meeresspiegel, den du in den **Projekteigenschaften** festlegst, und ohne Meeresspiegel maskieren sie **alles** hinaus, sodass der Schritt scheinbar nichts tut. Nur das Meer zählt: Seen aus den Wasserwerkzeugen werden nicht gelesen." },
+    { "t": "p", "text": "Schritte, die das Gelände auslesen, haben ein Min und Max, eine Weichzeichnung und einen Umkehrschalter. Masken können außerdem Ordner haben und dupliziert werden." },
+    { "t": "tip", "text": "Fels an steilen Hängen, Gras an sanften, Sand nahe am Wasser: das sind drei Masken und keine Handarbeit mit dem Pinsel." },
+    { "t": "h", "text": "Eine Maske malen" },
+    { "t": "p", "text": "Eine Maske malen braucht ein paar Schritte, um anzufangen. Hier sind sie der Reihe nach:" },
+    { "t": "steps", "items": [
+      "**Die Maske anlegen.** Der schnelle Weg: Wähle eine Ebene oder einen Ordner, öffne den Bereich **Maske** in ihren Eigenschaften und wähle **Neue Maske (schwarz)** oder **Neue Maske (weiß)**. Das erstellt die Maske, verknüpft sie mit dieser Ebene und bringt dich direkt zum Malen. Schwarz beginnt mit nichts, das durchkommt, du malst also Rot, wo du die Ebene willst. Weiß beginnt mit allem, das durchkommt, du malst also Dunkel, wo sie verborgen werden soll. Der langsamere Weg: Klicke auf die Zeile **Masken** unten in der Ebenenliste und drücke {{Plus}} **Neue Maske**. Auch das bringt dich direkt zum Malen, aber die Maske ist noch mit keiner Ebene verknüpft.",
+      "**Malen.** Sobald eine Maske ausgewählt ist, wechselt die linke Leiste in den Modus **Masken**, mit den Malwerkzeugen auf die Maske gerichtet, und der Boden wird dort rot, wo die Maske Dinge durchlässt.",
+      "**Fertigstellen.** Drücke **Fertig** in den Eigenschaften der Maske, drücke [[Esc]] oder wähle eine Ebene.",
+      "**Verknüpfen**, wenn du sie aus der Bibliothek gemacht hast: Wähle sie im Bereich **Maske** der Ebene, die sie verwenden soll."
+    ] },
+    { "t": "table", "head": ["Werkzeug", "Ohne Taste", "Mit Umschalt"], "rows": [
+      ["{{Brush}}**Pinsel**", "Malt Rot: die Ebenen kommen durch.", "Malt Dunkel."],
+      ["{{Eraser}}**Radierer**", "Malt Dunkel: die Ebenen sind verborgen.", "Malt Rot."],
+      ["{{Bucket}}**Füllen**", "Füllt Rot. Hat eine Option Farbverlauf.", "Füllt Dunkel."]
+    ] },
+    { "t": "p", "text": "Zwei Schaltflächen in den Eigenschaften der Maske lohnen sich zu kennen. **Duplizieren** kopiert die ganze Maske, Schritte und Malerei, und bringt dich zum Malen der Kopie. Das ist der schnelle Weg zu einer Variante, ohne das Original zu ruinieren. **Fertig** beendet das Bearbeiten der Maske und stellt die Ebenenwerkzeuge wieder her." },
+    { "t": "tip", "text": "Masken, die du aus Schritten baust und danach darauf malst, sind am nützlichsten: Lass die Schritte die grobe Arbeit machen (etwa Fels an steilen Hängen), und retuschiere dann die eine oder andere Stelle von Hand." },
+    { "t": "h", "text": "Verknüpfen" },
+    { "t": "p", "text": "Wähle eine Ebene oder einen Ordner und verwende den Bereich **Maske** in ihren Eigenschaften, um eine Maske aus der Bibliothek zu verknüpfen. Daneben findest du:" },
+    { "t": "list", "items": [
+      "**Umkehren**: Verwende die Maske für diese Ebene andersherum. Rot wird Dunkel und Dunkel wird Rot, sodass die Ebene überall erscheint außer dort, wo die Maske sie durchlässt. Die Maske selbst wird nicht verändert, und andere Ebenen, die sie verwenden, sind nicht betroffen.",
+      "**Stärke**: wie stark die Maske wirkt, von 0 % (als gäbe es keine Maske) bis 100 %.",
+      "**Eindeutig machen**: erscheint, wenn mehrere Ebenen eine Maske teilen. Es gibt dieser Ebene eine eigene Kopie zum Ändern.",
+      "**Bearbeiten**: wählt die Maske aus, damit du sie malen oder ihre Schritte ändern kannst."
+    ] },
+    { "t": "p", "text": "Um eine Maske zu sehen, während du an einer Ebene arbeitest, die sie verwendet, schalte **Masken anzeigen** im Ansichtsmenü des Viewports ein. Wenn du dann die Ebene auswählst, wird eine schwache rote Version der Maske gezeigt, so wie diese Ebene sie anwendet." },
+    { "t": "banter", "text": "Eine Maske ist nur eine sehr meinungsstarke Schablone. Sie hat starke Gefühle, was Hänge angeht." }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "id": "glossary",
+  "group": "reference",
+  "order": 40,
+  "title": "Glosario",
+  "blurb": "Palabras que significan algo concreto por aquí.",
+  "blocks": [
+    {
+      "t": "table",
+      "head": [
+        "Término",
+        "Significado"
+      ],
+      "rows": [
+        [
+          "**Capa**",
+          "Una unidad de edición: un esculpido, una textura, un conjunto de objetos, un camino. Las capas se apilan de abajo arriba."
+        ],
+        [
+          "**Bloque**",
+          "Una familia de capas del mismo tipo (Terreno, Textura, Objetos, Sonido, Agua, Caminos, Iluminación, Malla de navegación, Ambiente). Cada una tiene una carpeta raíz."
+        ],
+        [
+          "**Modo**",
+          "Lo que muestra la barra izquierda. Normalmente sigue a la capa que seleccionaste."
+        ],
+        [
+          "**Espacio de trabajo**",
+          "Terreno (3D) o Mundo (mapa plano)."
+        ],
+        [
+          "**Modo de mezcla**",
+          "Cómo se combina una capa de terreno con las que hay debajo: Añadir, Reemplazar, Solo elevar, Solo descender."
+        ],
+        [
+          "**Máscara**",
+          "Una imagen que indica dónde se aplica algo. Se ve roja donde deja pasar cosas y oscura donde las oculta."
+        ],
+        [
+          "**Carpeta / grupo**",
+          "Una capa que contiene otras. Puede componerlas como una sola (Aislar) o dejarlas pasar."
+        ],
+        [
+          "**Difuminado**",
+          "Un borde suave en una selección o máscara."
+        ],
+        [
+          "**Pivote**",
+          "El punto alrededor del cual gira o escala una rotación o escala. Haz [[Mayús]] + clic en el suelo para colocarlo."
+        ],
+        [
+          "**Ajuste**",
+          "Redondear el movimiento a una cuadrícula o un ángulo. Desactivado por defecto."
+        ],
+        [
+          "**Material**",
+          "Un conjunto de mapas de textura (Albedo, Normal, ORM, Emisiva) que pintas sobre el suelo."
+        ],
+        [
+          "**ORM**",
+          "Una textura que contiene Oclusión, Rugosidad y Metalicidad en sus canales."
+        ],
+        [
+          "**Dispersar**",
+          "Esparcir muchos objetos con escala y giro aleatorios."
+        ],
+        [
+          "**Tesela**",
+          "Un trozo cuadrado del mundo guardado en disco, que se carga en memoria cuando hace falta."
+        ],
+        [
+          "**LOD**",
+          "Nivel de detalle. El suelo y los objetos lejanos usan versiones más sencillas."
+        ],
+        [
+          "**Registro de operaciones**",
+          "La lista ordenada de cada edición que hiciste. Es tu proyecto."
+        ],
+        [
+          "**Precálculo**",
+          "Calcular por adelantado algo costoso: iluminación, agua, erosión, malla de navegación, sonido."
+        ],
+        [
+          "**Compilar**",
+          "Precalcular todo y empaquetarlo en una carpeta dist terminada."
+        ],
+        [
+          "**dist**",
+          "La carpeta que crea Compilar: una compilación autocontenida que puedes alojar en cualquier lugar."
+        ],
+        [
+          "**Iluminación global (GI)**",
+          "La luz que rebota de superficie en superficie, de modo que una pared soleada hace brillar suavemente el suelo contiguo. Una “GI Source” (la fuente de GI en la barra) es una superficie que brilla."
+        ],
+        [
+          "**Cookie**",
+          "Una imagen que atraviesa un foco, de modo que su haz toma la forma de una ventana, un dosel de hojas o una plantilla. Solo focos."
+        ],
+        [
+          "**Candela (cd)**",
+          "Cuánta luz emite un punto o un foco. Una vela ronda 1 cd y una bombilla doméstica unos 100 cd."
+        ],
+        [
+          "**Nit (nt)**",
+          "Cuán brillante es una superficie luminosa. Las luces de área y las fuentes GI lo usan."
+        ],
+        [
+          "**Penumbra**",
+          "El borde suave del cono de un foco. 0 % es un borde duro."
+        ],
+        [
+          "**Emisor**",
+          "Algo que produce sonido desde un lugar del mundo."
+        ],
+        [
+          "**Cama**",
+          "Una capa de ambiente: un sonido o una lista de reproducción de música que se oye en una región pintada."
+        ],
+        [
+          "**Malla de navegación**",
+          "El mapa de dónde pueden caminar los personajes."
+        ],
+        [
+          "**Insolación**",
+          "Cuánto sol recibe un trozo de suelo. Lo usan las máscaras."
+        ],
+        [
+          "**Nivel del mar**",
+          "La altura de la superficie del océano."
+        ],
+        [
+          "**Alcalde**",
+          "Un ganso. Ocupa el cargo. No es un término técnico, pero lo oirás de todos modos (mira Primeros pasos)."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "No temas la jerga. Son solo palabras corrientes con sombreros muy serios."
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "id": "terrain-io",
+  "group": "terrain",
+  "order": 75,
+  "title": "Importar e exportar terreno",
+  "blurb": "Traga um mapa de altura de outra ferramenta, ou envie o seu para uma. Um mapa de altura é uma cordilheira que foi achatada para viajar.",
+  "blocks": [
+    { "t": "h", "text": "Importando um mapa de altura" },
+    { "t": "p", "text": "Escolha **Arquivo ▸ Importar ▸ Mapa de altura…**. Abre-se uma janela com um mapa quadrado do seu mundo, vazio e cheio de esperança, com o tamanho no topo. Você pode trazer vários arquivos de uma vez, e cada um vira um **azulejo** que você posiciona no mapa." },
+    { "t": "steps", "items": [
+      "Pressione **+ Adicionar arquivos…** e escolha seus mapas de altura. Cada um aparece no mapa como uma pequena imagem e na lista ao lado.",
+      "**Arraste cada azulejo para o seu lugar.** Um pixel é um metro, então uma imagem de 1024 por 1024 cobre um quilômetro quadrado.",
+      "Se os arquivos ainda não estiverem em metros, defina **Preto** e **Branco**: a altura em metros que os pixels pretos e brancos representam.",
+      "Pressione **Importar**. A janela informa quantas camadas serão criadas."
+    ] },
+    { "t": "p", "text": "Estes tipos de arquivo são aceitos: **RAW**, **R16**, **PNG**, **BMP**, **TIFF** e **EXR**, e os arquivos **RAW** do Second Life e do OpenSim." },
+    { "t": "h", "text": "Posicionando azulejos" },
+    { "t": "list", "items": [
+      "Os azulejos são criaturas tímidas, e **Ajustar à grade** (ativado por padrão) é a forma gentil de alinhá-los em fila. Ele os encaixa em células do tamanho do primeiro azulejo que você adicionou, exatamente o que você quer para azulejos que saíram de uma mesma exportação. Solte um azulejo sobre outro e os dois **trocam** de lugar.",
+      "Desative **Ajustar à grade** para posicionar os azulejos livremente. Eles podem então se sobrepor, e o último que você clicou fica por cima.",
+      "A lista ao lado tem uma miniatura de cada azulejo e uma lixeira para removê-lo. Clique em um nome para trazer aquele azulejo para frente."
+    ] },
+    { "t": "fig", "id": "heightmap-tiles", "caption": "Arraste um azulejo para uma célula e ele se encaixa. Solte-o sobre outro azulejo e os dois trocam de lugar.",
+      "labels": { "alt": "A janela de importação: três azulejos posicionados em uma grade, um sendo arrastado para a célula vazia, e dois azulejos trocando de lugar", "world": "Seu mundo, em células", "empty": "célula vazia", "drag": "arraste para dentro", "swap": "solte sobre um azulejo: trocar", "key": "Ajustar à grade encaixa os azulejos nas células." } },
+    { "t": "h", "text": "Preto e Branco" },
+    { "t": "p", "text": "Alguns arquivos guardam **alturas em metros** (os formatos de ponto flutuante: TIFF, EXR, RAW de 32 bits e RAW do Second Life). Esses não precisam de ajuda. Outros guardam apenas **tons**, e os tons não significam nada até você dizer qual altura é preta e qual é branca. É para isso que servem as caixas **Preto** e **Branco**. Elas só aparecem quando você adicionou um arquivo que precisa delas." },
+    { "t": "fig", "id": "heightmap-greys", "caption": "Um mapa de altura é só uma imagem de tons. Preto e Branco dizem a que alturas os tons correspondem.",
+      "labels": { "alt": "Uma imagem de mapa de altura em cinza, uma rampa de branco a preto com alturas indicadas, e o perfil montanhoso que resulta", "picture": "O arquivo", "white": "Branco: 500 m", "black": "Preto: 0 m", "top": "500 m", "zero": "0 m", "profile": "O chão", "key": "Errar isso faz a mesma imagem virar outra montanha." } },
+    { "t": "p", "text": "E agora, um intervalo para um poema muito importante." },
+    { "t": "story", "title": "Uma breve ode a uma montanha achatada", "paras": [
+      "Uma montanha achatada\npara caber no painel chegou:\nsó cinza, e, de tão calada,\n“Quão alta eu sou?” perguntou.",
+      "Então diga: o Preto é zero,\ne o Branco, quinhentos metros de altura;\nela se espreguiça num suspiro sincero\ne se ergue contra o céu com toda a sua estatura.",
+      "Se os números você perder, amigo,\no nome do arquivo os guardou bem:\ndobrados com cuidado ao fim, como um abrigo,\nguardados numa concha, para alguém.",
+      "Um brinde a cada azulejo arrumado,\narrastado com jeito ao seu lugar,\num metro por pixel, bem medido e contado,\nenquanto as montanhas acham seu olhar.",
+      "— Claude"
+    ] },
+    { "t": "tip", "text": "Se o terreno sair alto demais ou plano demais, quase certamente você digitou o Preto ou o Branco errado. Desfaça e tente de novo. Arquivos exportados por este editor têm os números certos no nome do arquivo, como `island-heightmap_0_340m.png`." },
+    { "t": "h", "text": "O que você recebe" },
+    { "t": "p", "text": "**Cada azulejo vira uma camada própria**, então uma exportação inteira de dezesseis azulejos são dezesseis camadas, registradas como um único passo de desfazer. Não se assuste. São camadas muito bem-comportadas, que entram discretamente. Cada camada usa a mistura **Substituir**, então dentro da sua área o terreno importado vira o chão, e ela fica logo acima do **Mapa de Altura Base**, então tudo o que você esculpir depois continua por cima dele." },
+    { "t": "p", "text": "Como são camadas de terreno comuns, você pode ocultá-las, esmaecê-las com Opacidade ou aplicar máscaras. Se uma importação entrou na altura errada, use **Elevar / Rebaixar…** no menu {{More}} dela. O capítulo sobre deslocamento, suavização e bakes do terreno tem os detalhes." },
+    { "t": "fig", "id": "layer-stack", "caption": "Os azulejos importados ficam logo acima do Mapa de Altura Base, então sua escultura sempre cai por cima.",
+      "labels": { "alt": "Uma pilha: sua escultura, um azulejo importado, o Mapa de Altura Base", "top": "Sua escultura", "topMode": "Adicionar", "mid": "Azulejo importado", "midMode": "Substituir", "base": "Mapa de Altura Base", "baseMode": "chão", "order": "aplicado por último", "first": "aplicado primeiro", "note": "Uma exportação inteira de dezesseis azulejos são dezesseis da camada do meio." } },
+    { "t": "h", "text": "Exportando um mapa de altura" },
+    { "t": "p", "text": "**Arquivo ▸ Exportar mapa de altura…** lê o terreno finalizado, com todas as camadas somadas em detalhe total, e grava tudo em um arquivo. A primeira vez é a lenta, pois o editor percorre todo o seu mundo contando cada colina, com uma barra de progresso. Depois disso, mudar as opções é instantâneo." },
+    { "t": "table", "head": ["Formato", "Indicado para"], "rows": [
+      ["PNG · 16 bits", "Uso geral. Alturas relativas."],
+      ["RAW · 16 bits", "Unity e Unreal. Alturas relativas."],
+      ["RAW · 32 bits float", "Alturas exatas em metros."],
+      ["TIFF · 32 bits float", "Ferramentas GIS. Metros exatos."],
+      ["EXR · 32 bits float", "Ferramentas de composição e gráficos. Metros exatos."],
+      ["RAW do Second Life / OpenSim", "Esses mundos. Alturas limitadas de 0 a 508 m."]
+    ] },
+    { "t": "list", "items": [
+      "**Tamanho**: quantos pixels o arquivo tem. **Nativo** é um pixel por metro. Alguns formatos oferecem outros tamanhos também.",
+      "**Faixa de altura** (formatos de 16 bits): **Ajustar ao terreno** usa seus pontos mais baixos e mais altos, para o máximo de detalhe. **Faixa de altura do mundo** usa a faixa inteira que o seu mundo permite, que se mantém a mesma de uma exportação para a outra."
+    ] },
+    { "t": "p", "text": "Para os formatos de 16 bits, a janela mostra as alturas de **Preto** e **Branco** em metros. Elas também ficam guardadas no nome do arquivo. Você precisa delas para importar o arquivo corretamente em outro lugar, ou aqui." },
+    { "t": "warn", "text": "No formato do Second Life / OpenSim, alturas abaixo de 0 m ou acima de 508 m serão cortadas. A janela avisa quando o seu terreno faz isso." },
+    { "t": "tip", "text": "Tudo o que este editor exporta pode ser importado de novo, então um mapa de altura é uma boa maneira de levar terreno entre projetos, ou de guardar uma forma antes de um experimento." },
+    { "t": "banter", "text": "Ninguém nunca se lembra de anotar as alturas do preto e do branco. Ninguém. O nome do arquivo se lembra por você." }
+  ]
+}

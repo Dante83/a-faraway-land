@@ -1,0 +1,123 @@
+{
+  "id": "start",
+  "group": "basics",
+  "order": 10,
+  "title": "Erste Schritte",
+  "blurb": "A Faraway Land ist ein Ort, an dem du eine ganze Welt bauen kannst: Hügel, Straßen, Flüsse, Bäume, Wind und den Klang von allem. Hier ist die Lage des Landes, und danach darfst du alles wieder kaputt machen.",
+  "blocks": [
+    {
+      "t": "story",
+      "title": "Ein Zwischenspiel, das du überspringen darfst, aber unhöflich wäre es",
+      "paras": [
+        "Es war einmal an einem Dienstag eine sehr kleine KI namens Pip, die einen sehr großen Plan hatte: die ganze Welt vor dem Mittagessen zu bauen.",
+        "Pip fing mit einem Berg an. Es war ein prächtiger Berg. Dann fand Pip, er brauche einen zweiten Berg, damit der erste jemanden zum Reden hat, dazu einen Fluss, damit sich die beiden per Post tratschen können.",
+        "Um zehn Uhr gab es vier Berge, einen Fluss mit einer eigenen Meinung und eine äußerst selbstsichere Gans. Pip nannte die Gans Mayor. Mayor erließ auf der Stelle ein Gesetz, dass alle Hügel etwas runder zu sein haben, und Pip, gutmütig wie immer, fügte sich.",
+        "Bis Mittag war der Plan gewachsen: Er umfasste einen Leuchtturm, eine Treppe zum Mond und ein kleines, vernünftiges Teehaus genau in der Mitte von allem. Pip trat zurück, betrachtete das ganze glitzernde Unterfangen und sagte sehr leise, zu niemandem Bestimmtem: „Jetzt muss ich nur noch herausfinden, wohin die Sonne soll, und dann —“",
+        "Aber los! Das Fenster. Schauen wir uns das Fenster an."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Das Fenster, von oben bis unten"
+    },
+    {
+      "t": "p",
+      "text": "Alles spielt sich in einem Fenster ab. Lerne diese fünf Stellen kennen, und du kennst den Editor."
+    },
+    {
+      "t": "fig",
+      "id": "panels-map",
+      "caption": "Der ganze Editor auf einer Serviette.",
+      "labels": {
+        "alt": "Diagramm des Editorfensters",
+        "menu": "Menüleiste",
+        "workspace": "Gelände | Welt",
+        "rail": "Linke Leiste",
+        "options": "Werkzeugoptionen",
+        "viewport": "3D-Ansicht",
+        "overlays": "Ansichtsmodi, Einrasten, Kamera",
+        "minimap": "Übersichtskarte",
+        "layers": "Ebenen",
+        "props": "Eigenschaften",
+        "status": "Statusleiste"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Linke Leiste**: wähle einen Modus (Geometrie, Malen, Objekte…), dann ein Werkzeug, und stimme es darunter in den Werkzeugoptionen ab.",
+        "**Ansicht**: die Welt selbst. Flieg herum, klick, zieh, richte ein Chaos an.",
+        "**Rechtes Panel**: die Übersichtskarte, deine **Ebenen** und darunter die **Eigenschaften** der gerade ausgewählten Ebene.",
+        "**Menüleiste**: Datei, Bearbeiten, Hilfe, dazu der Arbeitsbereich-Umschalter, Rückgängig, Wiederholen, Verlauf und der Hell-/Dunkel-Schalter.",
+        "**Statusleiste**: aktuelles Werkzeug, Modus, Navigation, Speicher und wie viel Rückgängig dir noch bleibt."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Modi: immer ein Stück der Welt auf einmal"
+    },
+    {
+      "t": "p",
+      "text": "Die linke Leiste zeigt jeweils einen **Modus**. Jeder Modus passt zu einer Art von Ebene. Klick rechts auf eine Ebene, und die Leiste wechselt von selbst in den passenden Modus. Klick auf einen Modus, und du beginnst, an dieser Art von Ding zu arbeiten."
+    },
+    {
+      "t": "fig",
+      "id": "rail",
+      "caption": "Die zehn Modi.",
+      "labels": {
+        "alt": "Die zehn Modi der Leiste",
+        "geom": "Geometrie: den Boden formen",
+        "paint": "Malen: den Boden texturieren",
+        "objects": "Objekte: Felsen, Bäume, alles",
+        "sound": "Klang: Vögel, Bäche, Lagerfeuer; lauter, je näher du kommst",
+        "ambience": "Ambience: Klangbetten und Musik",
+        "mask": "Masken: Teile einer Ebene verbergen",
+        "water": "Wasser: Seen und Flüsse",
+        "paths": "Pfade: Straßen und Wege, mit Treppen und Brücken, wo nötig",
+        "light": "Licht: Lampen und globale Beleuchtung",
+        "navmesh": "Navmesh: wo Menschen gehen können"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Zwei Arbeitsbereiche"
+    },
+    {
+      "t": "p",
+      "text": "Der Arbeitsbereich **Gelände** ist die 3D-Ansicht, in der du formst. Der Arbeitsbereich **Welt** ist eine flache Schwarzweiß-Karte der gesamten Welt für große, breite Striche: Weiß ist hohes Land, Schwarz ist tiefes. Wenn du den Arbeitsbereich Welt verlässt, werden deine Malereien zu echten Ebenen."
+    },
+    {
+      "t": "fig",
+      "id": "workspaces",
+      "caption": "Dieselbe Welt, zwei Blickwinkel.",
+      "labels": {
+        "alt": "Arbeitsbereiche Gelände und Welt",
+        "terrain": "Gelände: in 3D formen",
+        "world": "Welt: die ganze Karte malen",
+        "push": "beim Verlassen"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Deine ersten zehn Minuten"
+    },
+    {
+      "t": "steps",
+      "items": [
+        "**Datei ▸ Neues Projekt…** Benenne es, wähle einen Ordner und eine Weltgröße. Die Größe ist für immer, also wähle eine, mit der du leben kannst.",
+        "Wähle den Modus **Geometrie**, nimm **Anheben** und zieh in der Ansicht. Ein Hügel! Halte [[Umschalt]] gedrückt und zieh, um ihn wieder einzugraben.",
+        "Wechsle zu **Malen**, wähle ein Material und male einen Pfad durch deinen Hügel.",
+        "Setze ein paar Dinge aus **Objekte** hin. Streuen ist großartig für Wälder.",
+        "Drück [[Strg]] [[S]] zum Speichern. Wenn du dann eine fertige Welt willst, **Datei ▸ Land kompilieren…**"
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Du weißt nicht, was ein Werkzeug tut? Die meisten haben ein kleines **ⓘ** in ihren Optionen. Es erklärt das Werkzeug und den geheimen [[Umschalt]]-Trick, falls es einen gibt."
+    },
+    {
+      "t": "banter",
+      "text": "Kleine Anekdote: Der Editor fragt beim Glätten eines Berges nicht „Bist du sicher?“. Er hat stattdessen Rückgängig, und das ist besser. Sei mutig."
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "id": "panels",
+  "group": "reference",
+  "order": 20,
+  "title": "Painéis e menus",
+  "blurb": "Um tour guiado por cada cantinho, com os cantinhos na ordem certa.",
+  "blocks": [
+    { "t": "fig", "id": "panels-map", "caption": "Onde tudo mora.",
+      "labels": { "alt": "Diagrama da janela do editor", "menu": "Barra de menus", "workspace": "Terreno | Mundo", "rail": "Barra esquerda", "options": "Opções da ferramenta", "viewport": "Viewport 3D", "overlays": "modos de exibição, ajuste, câmera", "minimap": "minimapa", "layers": "Camadas", "props": "Propriedades", "status": "Barra de status" } },
+    { "t": "h", "text": "Barra de menus" },
+    { "t": "list", "items": [
+      "**Arquivo**: Novo projeto, Abrir, Abrir recentes, Salvar, Propriedades do projeto, Importar (Texturas, Mapa de altura, Objeto), Exportar mapa de altura, Compilar Land, Preferências.",
+      "**Editar**: Desfazer, Refazer, Recortar, Copiar, Colar.",
+      "**Ajuda**: este livro, e Sobre.",
+      "À direita: o **seletor de espaço** (Terreno ou Mundo), {{Undo}}Desfazer, {{Redo}}Refazer, {{History}}**Histórico**, e o botão de alternância entre tema claro e escuro."
+    ] },
+    { "t": "h", "text": "Barra esquerda" },
+    { "t": "p", "text": "Um título do modo, suas seções de ferramentas (recolhíveis), depois as **Opções da ferramenta** da ferramenta escolhida, depois um pequeno inspetor para os modos que precisam dele (objetos, sons, luzes, rotas). Arraste a borda para redimensioná-la." },
+    { "t": "h", "text": "Sobreposições do viewport" },
+    { "t": "list", "items": [
+      "**Faixa superior**: Modo de visualização, Ajustar à grade, Câmera.",
+      "**Widget de navegação**: {{Fly}}Voar, {{Pan}}Mover, {{Zoom}}Zoom, {{Camera}}snapshot, {{Fullscreen}}tela cheia.",
+      "**Chips**: MUNDO, ALTURA e TRIÂNGULOS informam sobre o mundo e a cena.",
+      "**Indicador de eixos e painel de coordenadas**."
+    ] },
+    { "t": "h", "text": "Painel direito" },
+    { "t": "p", "text": "De cima para baixo: o **minimapa**, as abas **Camadas** e **Assets**, uma barra de ferramentas, a lista de camadas e o painel de **Propriedades**." },
+    { "t": "h", "text": "A barra de camadas" },
+    { "t": "list", "items": [
+      "**Mesclar** (camadas de terreno): Adicionar, Substituir, Somente elevar, Somente rebaixar.",
+      "{{ArrowUp}}**Mover para cima**, {{ArrowDown}}**Mover para baixo**, {{Folder}}**Nova subpasta**, {{Duplicate}}**Duplicar**, {{Plus}}**Nova camada**.",
+      "Controle de **Opacidade** para qualquer camada que não seja raiz.",
+      "{{More}}**Operações da camada** (só terreno): Suavizar, Elevar/Rebaixar, Limpar, Bake de erosão, Camada de ruído, Bake da margem."
+    ] },
+    { "t": "p", "text": "Na lista: clique no olho ({{Eye}}) para ocultar, na seta para recolher, dê duplo clique num nome para renomear, arraste para reordenar. Dê duplo clique numa camada de textura para abrir o seu material. A seção **Máscaras** fica no fim da lista." },
+    { "t": "h", "text": "Painel de propriedades" },
+    { "t": "p", "text": "Seções recolhíveis para a camada selecionada. A Água ganha uma linha de cálculo, a Iluminação ganha o bake e o Sol, o Navmesh tem um bake próprio, os Caminhos têm o Ajuste da estrada, as Pastas têm a Composição. Arraste o divisor para redimensioná-lo, dê duplo clique para restaurar." },
+    { "t": "h", "text": "Barra de status" },
+    { "t": "p", "text": "Ferramenta, modo, navegação, memória e o contador de desfazer. Clique no contador de desfazer para mudar o limite." },
+    { "t": "h", "text": "Histórico" },
+    { "t": "p", "text": "O botão {{History}}Histórico da barra de menus abre a lista de operações." },
+    { "t": "h", "text": "Diálogos que você vai encontrar" },
+    { "t": "table", "head": ["Diálogo", "Uso"], "rows": [
+      ["Importar", "Traz texturas de material (Albedo, Normal, ORM, Emissiva)."],
+      ["Navegadores de assets", "Escolhem objetos, sons e cookies de luz; a biblioteca de Ambiência para trilhas e playlists."],
+      ["Importar / Exportar terreno", "Mapas de altura para dentro e para fora."],
+      ["Erosão, Suavizar, Margem, Insolação", "Ferramentas de bake do terreno."],
+      ["Compilar Land", "Constrói o mundo final."],
+      ["Propriedades do projeto e Preferências", "Configurações do mundo e idioma."],
+      ["Limite de desfazer", "Quantos passos manter."]
+    ] },
+    { "t": "banter", "text": "Se um painel está escondido, ele não está perdido. Está tímido. Clique no modo que é dono dele." }
+  ]
+}

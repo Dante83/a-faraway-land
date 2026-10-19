@@ -1,0 +1,64 @@
+{
+  "id": "prefs",
+  "group": "output",
+  "order": 40,
+  "title": "Preferenze",
+  "blurb": "Due manopole: la lingua in cui leggi, e i tasti che premi.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Apri **File ▸ Preferenze…**. L'elenco a sinistra ha due sezioni."
+    },
+    {
+      "t": "h",
+      "text": "Lingua"
+    },
+    {
+      "t": "p",
+      "text": "Sceglie la lingua dell'editor e di questo libro, ed è ricordata in questo browser. L'editor è tradotto in tutte le lingue qui sotto. Anche il libro viene tradotto, e ogni capitolo non ancora pronto appare in inglese. L'editor parla:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**English** (Inglese)",
+        "**Bahasa Indonesia** (Indonesiano)",
+        "**Deutsch** (Tedesco)",
+        "**Español** (Spagnolo)",
+        "**Français** (Francese)",
+        "**Italiano**",
+        "**Polski** (Polacco)",
+        "**Português** (Portoghese)",
+        "**Tiếng Việt** (Vietnamita)",
+        "**Русский** (Russo)",
+        "**اردو** (Urdu)",
+        "**العربية** (Arabo)",
+        "**हिन्दी** (Hindi)",
+        "**বাংলা** (Bengalese)",
+        "**ไทย** (Thai)",
+        "**中文** (Cinese)",
+        "**日本語** (Giapponese)",
+        "**한국어** (Coreano)"
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Una lingua tradotta solo in parte funziona lo stesso. Ciò che manca ricade sull'inglese, una stringa alla volta."
+    },
+    {
+      "t": "h",
+      "text": "Scorciatoie"
+    },
+    {
+      "t": "p",
+      "text": "Un elenco di ogni azione e della sua scorciatoia, con una casella di ricerca. Clicca una scorciatoia, poi premi i nuovi tasti. Se un'altra azione li usa già, perde la sua assegnazione e un avviso dice quale. **Backspace** cancella una scorciatoia, **Esc** annulla, la freccia accanto a una scorciatoia modificata la riporta al valore originale, e **Ripristina tutto** ripristina ogni predefinito. Le tue scelte sono ricordate in questo browser e restano lì la prossima volta che apri l'editor. Le scorciatoie stesse sono elencate nel capitolo Scorciatoie e tasti modificatori."
+    },
+    {
+      "t": "tip",
+      "text": "Le altre impostazioni stanno dove le usi: il livello del mare e l'intervallo di altitudine sono in Proprietà del progetto, il limite di annullamento è nella barra di stato, e il tema chiaro/scuro è un pulsante nella barra dei menu."
+    },
+    {
+      "t": "banter",
+      "text": "Preferenze è una stanzetta molto piccola, e ogni tasto al suo interno è tuo da riordinare."
+    }
+  ]
+}

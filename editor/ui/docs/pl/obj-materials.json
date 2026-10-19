@@ -1,0 +1,31 @@
+{
+  "id": "obj-materials",
+  "group": "surface",
+  "order": 41,
+  "title": "Materiały obiektów",
+  "blurb": "Napraw wygląd modelu bez wychodzenia z edytora: podaj mu właściwe mapy, jeden materiał naraz.",
+  "blocks": [
+    {"t": "p", "text": "Czasem model przychodzi wyglądając źle. Szary tam, gdzie powinien być zielony. Czarny tam, gdzie powinien być czymkolwiek innym. Liść, który jest pełnym prostokątem. Zakładka **Materiały** to warsztat naprawczy: otwierasz okno **Konfiguruj import** obiektu, naciskasz **Materiały** i przekazujesz każdej części modelu pliki obrazów, które powinna nosić."},
+    {"t": "h", "text": "Sloty, nie ściany"},
+    {"t": "p", "text": "Ktoś, kto zrobił model, już posortował jego ściany w grupy, po jednej grupie na materiał: ściany, dach, szkło. Te grupy nazywają się **slotami**, a zakładka daje ci **jedną kartę na slot**. Nigdy nie malujesz pojedynczych ścian. Przesortowanie ścian oznaczałoby przebudowanie modelu, a to zadanie dla programu do modelowania."},
+    {"t": "fig", "id": "material-slots", "caption": "Dach i mury to dwa sloty, więc dostają dwie karty. Każda karta ma te same cztery pola na mapy.", "labels": {"alt": "Mała chata, której dach i mury są oddzielnymi slotami materiałów, każdy z własną kartą map", "model": "model", "slot1": "Dach", "slot2": "Mury", "albedo": "Albedo", "normal": "Normalna", "surface": "Powierzchnia", "emissive": "Poświata", "faces": "Ściany: Auto"}},
+    {"t": "p", "text": "Każda karta pokazuje nazwę materiału, ile trójkątów go nosi i do których części modelu należy. Podgląd po lewej zostaje na miejscu, gdy pracujesz, więc możesz patrzeć, jak model się zmienia, gdy wybierasz pliki. Jeśli model przywiózł ze sobą jakieś mapy, już pojawiają się w polach, oznaczone **z importowanego pliku**."},
+    {"t": "h", "text": "Cztery mapy"},
+    { "t": "table", "head": ["Mapa", "Czym jest"], "rows": [
+      ["**Albedo**", "Kolor bazowy, bez namalowanego oświetlenia. Jeśli ma przezroczystość, przezroczyste części stają się kształtem (liście, źdźbła trawy): tak działają wycinanki. Odczytywana jako sRGB."],
+      ["**Normalna**", "Udawane wypukłości. Sprawia, że płaska ściana łapie światło jak rzeźbiona. Gdy mapa normalnych jest już wczytana, pojawia się przełącznik **GL +Y / DX −Y**. Jeśli wypukłości wyglądają na wciśnięte tam, gdzie powinny wystawać, przełącz go (mapy zrobione dla silników DirectX potrzebują −Y)."],
+      ["**Powierzchnia**", "Jeden obraz, trzy zadania: **R** to okluzja otoczenia (ciemność szczelin), **G** to chropowatość (od błyszczącej do matowej), a **B** to metaliczność. Małe znaczniki pod mapą mówią, z których kanałów je wziąć. Edytor czyta obraz i ustawia je za ciebie: szary obraz traktowany jest jako sama chropowatość, kolorowy jako wszystkie trzy. Kliknij znacznik, by to nadpisać."],
+      ["**Poświata**", "To, co świeci samo z siebie: okna lamp, żarzące się węgielki, magiczne grzyby."]
+    ] },
+    {"t": "p", "text": "Kliknij pole, by wybrać plik (**PNG, JPG, WebP, BMP lub GIF**; `.tga` nie da się odczytać). Kliknij ponownie, by zastąpić, a ✕ usuwa mapę. Mapy pokazują się od razu; nie ma czego zatwierdzać."},
+    {"t": "p", "text": "Jeśli mapa Powierzchnia nie dostarcza kanału, zastępuje go płaski suwak: **Chropowatość** i **Metaliczność**, od 0 do 1. Jeśli go dostarcza, suwak sam się chowa, bo mnożyłby tylko mapę, którą właśnie wybrałeś, i czynił ją ciemniejszą. Nikt tego nie chce, więc edytor oszczędza ci tej zagadki."},
+    {"t": "tip", "text": "Pliki FBX w ogóle nie mają slotu chropowatości, więc mapę chropowatości da się tu wprowadzić tylko ręcznie. Jeśli zakładka opcji importu mówi, że niektórych tekstur nie znaleziono, to jest miejsce, by je oddać."},
+    {"t": "h", "text": "Ściany: przód, tył, oba"},
+    {"t": "p", "text": "Zwykle rysuje się tylko zewnętrzną stronę ściany, co jest słuszne dla litej chaty, a błędne dla liścia, który jest płaską kartą widoczną z obu stron. Każda karta ma przełącznik **Ściany**: **Auto** (edytor decyduje na podstawie tekstury), **Tylko przód** albo **Oba**. Jeśli połowa twojej trawy znika, zależnie od tego, gdzie stoisz, ustaw **Oba**."},
+    {"t": "h", "text": "Poziomy szczegółów"},
+    {"t": "p", "text": "Jeśli w Konfiguruj import dołączyłeś uproszczone modele (zobacz rozdział Obiekty), na górze zakładki pojawi się rząd przycisków **LOD0, LOD1…**. Każdy poziom to osobna siatka z własnymi materiałami, a karta-impostor ma zupełnie inny obraz niż prawdziwy model. Poziom, którego nie ruszałeś, jest oznaczony **dziedziczone**: pożycza mapy od poziomu niżej, bo LOD0 i LOD1 zwykle są tą samą rośliną. Pierwsza zmiana daje temu poziomowi własną kopię."},
+    {"t": "h", "text": "Gdzie to jest zapisane"},
+    {"t": "p", "text": "Przypisane mapy są zachowane jako zwykłe pliki obrazów w twoim projekcie, obok obiektu, i nakładane na model przy każdym wczytaniu. Nie są wbudowane w plik modelu, więc sam plik modelu pozostaje nietknięty."},
+    {"t": "banter", "text": "Czarny model to nie ponury nastrój. To tekstura, która nigdy nie dotarła. Idź ją poszukać."}
+  ]
+}

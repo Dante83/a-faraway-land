@@ -1,0 +1,90 @@
+{
+  "id": "io",
+  "group": "output",
+  "order": 30,
+  "title": "Importazione ed esportazione",
+  "blurb": "Tutto ciò che entra o esce, e quale capitolo ti dice come.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Ogni tipo di cosa si importa dove la usi, e il suo capitolo ne contiene i dettagli. Questa pagina è la mappa."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Cosa",
+        "Dove si trova",
+        "File",
+        "Leggi di più in"
+      ],
+      "rows": [
+        [
+          "{{Geometry}}**Mappe altezze**, in entrata",
+          "**File ▸ Importa ▸ Mappa altezze…**",
+          "RAW, R16, PNG, BMP, TIFF, EXR, Second Life RAW",
+          "Terreno: importa ed esporta il terreno"
+        ],
+        [
+          "{{Geometry}}**Mappe altezze**, in uscita",
+          "**File ▸ Esporta mappa altezze…**",
+          "PNG, R16, RAW float, TIFF, EXR, Second Life RAW",
+          "Terreno: importa ed esporta il terreno"
+        ],
+        [
+          "{{Paint}}**Materiali**",
+          "**File ▸ Importa ▸ Importa texture…**",
+          "File immagine per ciascuna mappa (non TGA)",
+          "Superficie: Texture e materiali"
+        ],
+        [
+          "{{Objects}}**Modelli**",
+          "**File ▸ Importa ▸ Oggetto…**",
+          "GLB, glTF, FBX, OBJ con MTL",
+          "Superficie: Oggetti"
+        ],
+        [
+          "{{Brush}}**Punte di pennello**",
+          "Il pulsante {{Import}} accanto alla punta del pennello, nelle opzioni dello strumento",
+          "Immagini in scala di grigi",
+          "Terreno: Scolpire e Superficie: Dipingere"
+        ],
+        [
+          "{{Sound}}**Suoni**",
+          "**Importa…** nella Libreria suoni",
+          "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
+          "Mondo: Suono e ambiente"
+        ],
+        [
+          "{{Lighting}}**Cookie di luce**",
+          "La libreria dei cookie",
+          "PNG, JPG, WebP, GIF",
+          "Mondo: Illuminazione e cielo"
+        ],
+        [
+          "{{Road}}**Kit stradali**",
+          "Costruiti nelle opzioni dello strumento a partire dai modelli che hai già importato. Nessun file separato.",
+          "Nessuno",
+          "Superficie: Strade e sentieri"
+        ],
+        [
+          "{{Bake}}**Il mondo finito**",
+          "**File ▸ Compila terreno…**",
+          "Una cartella pronta da distribuire",
+          "Output: Compila terreno"
+        ]
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "L'editor non può leggere le texture TGA: vengono caricate nere. Convertile prima in PNG. Alcuni pacchetti di asset distribuiscono le texture come secondo download in una cartella accanto al modello, quindi controlla lì se un modello sembra privo di texture."
+    },
+    {
+      "t": "tip",
+      "text": "Modelli, suoni e cookie finiscono tutti prima in una **libreria**, e scegli dalla libreria quando li posizioni. L'importazione una tantum serve solo a riempire gli scaffali."
+    },
+    {
+      "t": "banter",
+      "text": "La libreria è un guardaroba per i tuoi file. Consegnali una volta sola, e ritira tutte le copie che vuoi."
+    }
+  ]
+}

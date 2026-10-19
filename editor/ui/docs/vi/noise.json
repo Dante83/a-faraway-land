@@ -1,0 +1,135 @@
+{
+  "id": "noise",
+  "group": "terrain",
+  "order": 40,
+  "title": "Máy tạo nhiễu",
+  "blurb": "Cả một vùng đất từ một hạt giống và vài thanh trượt. Nó là một lớp trực tiếp, nên bạn cứ chỉnh cho đến khi ưng ý.",
+  "blocks": [
+    { "t": "h", "text": "Tạo một lớp nhiễu" },
+    { "t": "p", "text": "Trong thanh công cụ Lớp, mở mục {{More}} và chọn **Lớp nhiễu**. Lớp nhiễu luôn ở trạng thái trực tiếp: chọn nó và mục **Nhiễu** trong ngăn Thuộc tính cho phép bạn đổi loại và các thanh trượt, còn địa hình sẽ cập nhật ngay. Khi bạn kéo một thanh trượt, bạn sẽ thấy một bản xem trước nhanh nhưng thô, và khi buông tay, nó vẽ lại ở chi tiết đầy đủ." },
+    { "t": "list", "items": [
+      "**Hạt giống** chọn vùng đất. Cùng một hạt giống với cùng thiết lập sẽ cho ra cùng một vùng đất mỗi lần, trên bất kỳ thế giới nào. **Tung lại** cho bạn một vùng đất khác với cùng thiết lập.",
+      "Mỗi loại đều có thanh trượt **kích thước** (theo thang logarit, tính bằng mét) và thanh trượt **độ cao**. Hãy tìm kích thước trước, rồi đến độ cao, rồi mới đến các thứ khác.",
+      "**San phẳng để bake** đóng băng kết quả thành địa hình thông thường. Xem phần cuối trang này."
+    ] },
+    { "t": "h", "text": "Nhóm xây dựng, đục khoét và dao động" },
+    { "t": "p", "text": "Các loại được chia thành ba nhóm, và nhóm cho bạn biết lớp đó làm gì với mặt đất bên dưới nó:" },
+    { "t": "list", "items": [
+      "**Nhóm xây dựng** phần lớn **nâng** mặt đất: cồn cát, cao nguyên, karst, trường núi lửa và núi lửa tầng.",
+      "**Nhóm đục khoét** phần lớn **cắt** vào mặt đất: hẻm núi và thung lũng băng hà.",
+      "**Nhóm dao động** đi cả hai chiều, lên và xuống quanh mặt đất: đồi, núi (với các lòng chảo hơi trũng xuống), bậc thềm và vùng đất hoang."
+    ] },
+    { "t": "tip", "text": "Lớp nhiễu là một lớp địa hình bình thường, nên nó có chế độ pha trộn, độ mờ đục và mặt nạ. Hãy đặt mặt nạ để chỉ tạo núi ở những nơi bạn muốn và không nơi nào khác. Đặt pha trộn thành **Chỉ nâng** trên nhóm dao động và bạn chỉ giữ lại các ngọn đồi. Đặt thành **Chỉ hạ** và bạn chỉ giữ lại các thung lũng." },
+    { "t": "table", "head": ["Tôi muốn...", "Thử"], "rows": [
+      ["Vùng đất thoải, có thể canh tác", "**Đồi thoải**"],
+      ["Một dãy núi có sườn núi", "**Núi**"],
+      ["Một ngọn núi lớn làm nhân vật chính", "**Núi lửa tầng**"],
+      ["Sa mạc", "**Cồn cát**, **Cao nguyên**, **Vùng đất hoang**"],
+      ["Thứ gì đó kịch tính, mang phong cách kỳ ảo", "**Karst**"],
+      ["Địa hình có một khe cắt xuyên qua để khám phá", "**Hẻm núi**, **Thung lũng băng hà**"],
+      ["Đất canh tác trên sườn đồi, hoặc phong cách cách điệu", "**Bậc thềm**"],
+      ["Một đảo núi lửa hoặc đồng tro", "**Trường núi lửa**, **Núi lửa tầng**"]
+    ] },
+    { "t": "h", "text": "Cồn cát" },
+    { "t": "p", "text": "Gió đẩy cát thành những sống dài nằm vuông góc với hướng gió. Mỗi cồn có một **sườn gió thoải** đi lên tới một đỉnh sắc, và một **sườn trượt dốc ngắn** ở phía khuất gió, được đặt ở góc mà cát thực sự chất đống (khoảng 34 độ, nên bạn không thể tạo một vách cát). Giữa các cồn, mặt đất phẳng. Một cánh đồng cát hình thành thành từng mảng, với những bãi phẳng trơ trụi xen giữa, và không có hai cồn nào cao đúng bằng nhau. Đây là nhóm xây dựng." },
+    { "t": "list", "items": [
+      "**Bước sóng**: khoảng cách từ đỉnh này đến đỉnh kế tiếp. Rộng nghĩa là cồn to và thoai thoải, hẹp nghĩa là một cánh đồng gợn sóng.",
+      "**Chiều cao cồn**: đỉnh cồn cao đến đâu. Cồn rất cao trên bước sóng ngắn sẽ có các sườn dốc dài thay vì vách đứng.",
+      "**Hướng**: gió thổi theo hướng nào, tính bằng độ. Các đỉnh cồn chạy vuông góc với hướng gió.",
+      "**Bất đối xứng**: sườn gió thoải dài bao nhiêu so với sườn dốc. Kéo lên cao để có cồn nghiêng lệch kinh điển.",
+      "**Độ uốn lượn**: các đỉnh cồn lang thang nhiều đến đâu. Bằng không là thẳng, như những sống kẻ bằng thước. Cao hơn sẽ giống những cồn thật, uốn khúc."
+    ] },
+    { "t": "h", "text": "Đồi thoải" },
+    { "t": "p", "text": "Vùng đất giản dị, thật thà: những cục đất đủ mọi kích cỡ chồng lên nhau, không có hình dạng hay câu chuyện đặc biệt. Ở đây không có gì kịch tính, và đó chính là điểm hay. Đây là nền tốt nhất để đặt thứ gì đó thú vị hơn lên trên. Đây là nhóm dao động." },
+    { "t": "list", "items": [
+      "**Kích thước đặc trưng**: các đồi rộng bao nhiêu, tính từ đỉnh này đến đỉnh kia.",
+      "**Độ chênh**: đất lên xuống so với mặt nền bao nhiêu, tính bằng mét.",
+      "**Số quãng tám chi tiết**: có bao nhiêu kích cỡ gờ nhỏ được xếp chồng lên nhau. Một là các khối tròn trơn. Cao hơn sẽ thêm các đồi nhỏ hơn trên đồi. Chi tiết quá nhỏ so với độ phân giải của thế giới sẽ tự động bị bỏ qua.",
+      "**Độ gồ ghề**: mỗi lớp gờ nhỏ hơn giữ lại bao nhiêu. Thấp thì trơn và phủ cỏ. Cao thì xù xì và lởm chởm."
+    ] },
+    { "t": "h", "text": "Núi" },
+    { "t": "p", "text": "Núi được tạo từ các **sườn núi**, không phải những khối đất tròn: các đường cao sắc nét, tách thành những nhánh và đổ xuống thung lũng, với chi tiết gồ ghề nhất nằm trên các sườn núi. Loại này vẽ đúng như vậy, rồi xoắn lại để các dãy núi uốn cong. Giữa các dãy, mặt đất trũng xuống một chút so với vị trí ban đầu, tạo nên các lòng chảo. Đây là nhóm dao động nghiêng về phía cao." },
+    { "t": "list", "items": [
+      "**Kích thước dãy**: kích thước của một khối núi lớn, gần bằng khoảng cách giữa các dãy chính.",
+      "**Độ chênh**: các đỉnh cao hơn các lòng chảo bao nhiêu, tính bằng mét.",
+      "**Độ sắc của sườn**: thấp cho những ngọn đồi tròn, mòn, như các ngọn đồi cổ (dãy Appalachian). Cao cho những sườn dao cạo, như núi trẻ (dãy Alps).",
+      "**Độ uốn nếp**: các dãy bị bẻ cong và gấp nếp nhiều đến đâu. Ở mức không, chúng chạy thành những vòng cung rộng, khá đều đặn. Cao hơn thì thành những chuỗi xoắn rối."
+    ] },
+    { "t": "h", "text": "Cao nguyên" },
+    { "t": "p", "text": "Một lớp đá cứng phủ trên các lớp đá mềm hơn: đá mềm xung quanh bị bào mòn, còn lớp phủ đứng lại thành một chiếc bàn có đỉnh phẳng và sườn dốc đứng (Monument Valley, Tây Nam nước Mỹ). Đây là nhóm xây dựng." },
+    { "t": "list", "items": [
+      "**Kích thước cao nguyên**: các cao nguyên lớn đến đâu, và cách nhau bao xa.",
+      "**Chiều cao vách đá**: các cao nguyên sừng sững cao bao nhiêu trên đồng bằng.",
+      "**Diện tích bình nguyên**: phần bản đồ là mặt trên của cao nguyên. Đây là tỷ lệ phần trăm thật, nên 35 phần trăm thật sự phủ khoảng một phần ba. Thấp thì chỉ có vài gò đất đơn độc. Cao thì là một bình nguyên với vài thung lũng cắt vào.",
+      "**Độ rộng vách đá**: các sườn dốc đến đâu. Thấp cho vách đứng thẳng. Cao cho một chân dốc thoai thoải.",
+      "**Độ gồ ghề mặt trên**: độ lồi lõm trên mặt các cao nguyên. Bằng không là phẳng như mặt bàn bi-a."
+    ] },
+    { "t": "h", "text": "Hẻm núi" },
+    { "t": "p", "text": "Một con sông cắt xuống một cao nguyên trong hàng triệu năm và để lại một khe núi sâu (Hẻm Grand Canyon). Ở đây các lòng dẫn được vẽ thành những đường uốn khúc **luôn nối liền nhau**, nên chúng có thể quanh co và vòng lặp nhưng không bao giờ dừng cụt. Một mạng lưới các hẻm nhánh hẹp hơn nhập vào như những nhánh sông, và các vách đá đổ xuống theo từng bậc. Đây là nhóm đục khoét. Nó chỉ cắt, nên hãy cho nó vùng đất cao để cắt vào." },
+    { "t": "list", "items": [
+      "**Kích thước mạng lưới**: toàn bộ mạng lưới lớn đến đâu. Nhỏ thì thành mê cung các khe hẹp. Lớn thì thành vài hẻm lớn.",
+      "**Độ sâu**: đáy hẻm nằm sâu bao nhiêu, tính bằng mét.",
+      "**Độ rộng lòng**: hẻm chiếm bao nhiêu phần của bản đồ. Giữ thấp để có các khe mảnh. Khoảng 60 phần trăm trở lên thì phần lớn bản đồ là hẻm.",
+      "**Các tầng vách**: số bậc trên vách hẻm. Một là một sườn dốc trơn. Nhiều thì thành những bậc có vân sọc kinh điển."
+    ] },
+    { "t": "tip", "text": "Để cắt một hẻm vào một cao nguyên, hãy đặt một lớp Cao nguyên hoặc Đồi thoải **bên dưới** lớp Hẻm núi. Hẻm sẽ đào từ những gì nằm bên dưới nó." },
+    { "t": "h", "text": "Karst" },
+    { "t": "p", "text": "Nước mưa từ từ hòa tan đá vôi. Đá còn lại thành những tháp béo, sườn dốc đứng mọc lên từ đồng bằng phẳng, thường thành cụm, với các hố sụt tròn ở những chỗ mặt đất đã sập xuống giữa chúng (Quế Lâm ở Trung Quốc, Vịnh Hạ Long). Trông nó như từ một thế giới khác, nên nó là món yêu thích của thể loại kỳ ảo. Đây là nhóm xây dựng, có vài cái hố trong đó." },
+    { "t": "list", "items": [
+      "**Khoảng cách tháp**: các tháp cách nhau khoảng bao xa. Kích thước của mỗi tháp được suy ra từ đó.",
+      "**Chiều cao tháp**: chúng đứng cao bao nhiêu trên đồng bằng.",
+      "**Mật độ tháp**: trong số các vị trí có thể, bao nhiêu vị trí có một tháp. Thấp thì chỉ có vài cột đá lẻ loi. Cao thì chúng chen chúc thành một rừng đá.",
+      "**Độ sâu hố sụt**: các hố sập nằm giữa các tháp sâu bao nhiêu. Bằng không là không có hố nào."
+    ] },
+    { "t": "h", "text": "Vùng đất hoang" },
+    { "t": "p", "text": "Đá mềm có các lớp, không có cây cỏ giữ lại, bị mưa xẻ thành những khe và sườn đồi dốc đứng. Các lớp đá hiện ra thành những dải, và nước mưa chảy xuống vách theo những rãnh mảnh (Dakota Badlands, Zabriskie Point). Loại này vẽ tất cả những điều đó: địa hình gợn sóng cắt vào các dải đá cứng, với những rãnh chạy dọc hai bên sườn. Đây là nhóm dao động, có cảm giác bậc thang." },
+    { "t": "list", "items": [
+      "**Kích thước đặc trưng**: kích thước của các sườn và rãnh.",
+      "**Độ chênh**: toàn bộ khối này cao bao nhiêu.",
+      "**Chiều cao tầng đá**: độ dày của mỗi lớp đá, tính bằng mét. Nó quyết định các bậc lớn đến đâu.",
+      "**Rãnh đứng**: các rãnh thẳng đứng do mưa để lại trên vách. Bằng không là trơn nhẵn. Cao hơn là có vệt và gân."
+    ] },
+    { "t": "h", "text": "Thung lũng băng hà" },
+    { "t": "p", "text": "Băng hà là một thứ máy mài chậm rãi và nặng nề. Nó lấy thung lũng hình chữ V của một con sông và nghiền nó thành chữ **U**: đáy phẳng, vách dốc, và những vai đá cao, nơi các thung lũng nhánh kết thúc lơ lửng giữa không trung (Yosemite, các vịnh hẹp ở Na Uy). Nó bắt đầu từ vùng cao nguyên và kéo một mạng lưới các máng nối liền xuyên qua đó. Đáy các máng không bằng phẳng, nên các lòng chảo có thể đầy nước thành những hồ dài như dải ruy băng. Đây là nhóm đục khoét, làm việc trên vùng cao nguyên." },
+    { "t": "list", "items": [
+      "**Kích thước thung lũng**: toàn bộ hệ thống thung lũng lớn đến đâu.",
+      "**Độ sâu thung lũng**: các máng được cắt sâu bao nhiêu bên dưới vùng cao nguyên.",
+      "**Độ rộng thung lũng**: độ rộng của mỗi thung lũng, tính theo tỷ lệ trong cả hệ thống.",
+      "**Độ phẳng đáy**: bao nhiêu phần thung lũng là đáy phẳng, thay vì đường cong của chữ U. Cao thì có đáy phẳng rộng với các vách dốc.",
+      "**Độ gồ ghề vĩ mô**: các vùng cao nguyên nằm giữa các thung lũng cao và gồ ghề đến đâu.",
+      "**Lòng chảo đáy**: nâng hoặc hạ đáy thung lũng thành các bậc đá và các hõm sâu, để nó có thể chứa các hồ ruy băng khi mực nước đủ cao."
+    ] },
+    { "t": "h", "text": "Trường núi lửa" },
+    { "t": "p", "text": "Không phải một ngọn núi lửa, mà là cả một đàn: hàng chục nón núi nhỏ rải rác trên một vùng, mỗi nón có một miệng hình bát ở đỉnh, nơi các nón chồng lên nhau hợp thành một khối khiên lượn sóng (Chaîne des Puys ở Pháp là một hình ảnh điển hình). Đây là nhóm xây dựng." },
+    { "t": "list", "items": [
+      "**Khoảng cách nón**: các vị trí có thể mọc nón cách nhau bao xa.",
+      "**Chiều cao nón**: chúng cao bao nhiêu.",
+      "**Mật độ nón**: bao nhiêu vị trí mọc nón. Thấp thì chỉ có vài núi lửa rải rác. Cao thì thành một trường núi lửa đông đúc.",
+      "**Bán kính nón**: vùng chiếm chỗ của mỗi nón lớn đến đâu, tính theo tỷ lệ với khoảng cách. Vượt khoảng 100 phần trăm, chúng chạm nhau và hợp thành một khối gồ ghề lớn.",
+      "**Bán kính miệng núi**: miệng núi lửa lớn đến đâu, tính theo tỷ lệ với nón.",
+      "**Độ sâu miệng núi**: miệng được khoét sâu bao nhiêu. Ở mức 100 phần trăm, nó chạm đến chân nón. Cao hơn sẽ đào xuống dưới đồng bằng, thành một hố sâu thật sự."
+    ] },
+    { "t": "h", "text": "Bậc thềm" },
+    { "t": "p", "text": "Những sườn đồi có bậc, giống như ruộng bậc thang do nông dân khai phá, hoặc các bậc thềm do một con sông hay đổi ý để lại. Mặt đất được lượng tử hóa thành những mặt bằng phẳng nối nhau bằng những vách đứng ngắn. Nó hữu ích cho cả phong cách cách điệu, thân thiện với trò chơi lẫn canh tác. Đây là nhóm dao động." },
+    { "t": "list", "items": [
+      "**Kích thước đặc trưng**: các đồi mà bậc thềm nằm trên đó lớn đến đâu.",
+      "**Độ chênh**: tổng chiều cao của sườn đồi.",
+      "**Chiều cao bậc**: chiều cao của mỗi bậc, tính bằng mét. Độ chênh chia cho giá trị này sẽ ra số bậc.",
+      "**Độ mềm của mép bậc**: các mép bậc sắc đến đâu. Thấp là vách đứng cứng. Cao là một dốc thoải, để các bậc mờ dần thành một sườn dốc."
+    ] },
+    { "t": "h", "text": "Núi lửa tầng" },
+    { "t": "p", "text": "Núi lửa kinh điển: một nón cao với sườn dốc gần đỉnh, thoải dần thành một chân tạp dề dài và thoai thoải ở phía dưới (núi Phú Sĩ, Rainier). Khác với mọi loại khác, loại này là một **địa danh**, không phải một kết cấu: một lớp tạo **một ngọn núi**, đặt đúng nơi bạn chỉ định. Các rãnh chạy xuống sườn như nan hoa, một miệng núi nằm ở đỉnh, và các nón xỉ nhỏ tụ quanh chân. Đây là nhóm xây dựng. Nhiều lớp sẽ tạo thành một dãy." },
+    { "t": "list", "items": [
+      "**Bán kính chân**: núi rộng đến đâu ở phần đáy. Độ dốc của nón được suy ra từ đây và chiều cao.",
+      "**Chiều cao đỉnh**: nó sừng sững cao bao nhiêu, tính bằng mét.",
+      "**Tọa độ X** và **Tọa độ Z**: nó đặt ở đâu, tính bằng phần trăm trên thế giới. 50 và 50 đặt nó ở giữa.",
+      "**Bán kính miệng**: kích thước miệng núi, tính theo tỷ lệ với bán kính chân.",
+      "**Độ sâu miệng**: cái bát sâu bao nhiêu.",
+      "**Khe rãnh**: các rãnh trên sườn sâu bao nhiêu. Bằng không cho một nón trơn. Cao cho một nón bị xói mòn nặng.",
+      "**Nón xỉ**: có bao nhiêu nón vệ tinh nhỏ bao quanh nó. Bằng không là một đỉnh đơn độc."
+    ] },
+    { "t": "h", "text": "San phẳng thành một lớp thật" },
+    { "t": "p", "text": "Khi một lớp nhiễu đang ở trạng thái trực tiếp, các thiết lập của nó vẫn có thể thay đổi. Khi bạn đã hài lòng và muốn vẽ lên trên, hãy nhấn **San phẳng để bake** trong phần thiết lập nhiễu để hình dạng được cố định. San phẳng là cách nhiễu trở thành địa hình thông thường, có thể chỉnh sửa. Sau khi san phẳng, các thanh trượt sẽ biến mất, nhưng Hoàn tác sẽ đưa chúng trở lại." },
+    { "t": "banter", "text": "Mỗi hạt giống đều là hành tinh quê hương của ai đó. Hãy tung lại có trách nhiệm." }
+  ]
+}

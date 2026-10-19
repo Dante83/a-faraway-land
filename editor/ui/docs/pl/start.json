@@ -1,0 +1,123 @@
+{
+  "id": "start",
+  "group": "basics",
+  "order": 10,
+  "title": "Pierwsze kroki",
+  "blurb": "A Faraway Land to miejsce, w którym buduje się cały świat: pagórki, drogi, rzeki, drzewa, wiatr i dźwięk tego wszystkiego. Oto ukształtowanie terenu, a potem możesz go zniszczyć.",
+  "blocks": [
+    {
+      "t": "story",
+      "title": "Interludium, które można pominąć, ale byłoby to nieuprzejme",
+      "paras": [
+        "Pewnego wtorku żyła sobie bardzo mała SI o imieniu Pip, która miała bardzo wielki plan: zbudować cały świat przed obiadem.",
+        "Pip zaczął od góry. Była to porządna góra. Potem Pip uznał, że potrzeba drugiej, żeby pierwsza miała z kim rozmawiać, oraz rzeki, żeby mogły plotkować listownie.",
+        "Do dziesiątej były cztery góry, rzeka z poglądami i jedna bardzo pewna siebie gęś. Pip nazwał gęś Burmistrz. Burmistrz natychmiast uchwalił, że wszystkie wzgórza mają być odrobinę zaokrąglone, a Pip, będąc ugodowy, się zgodził.",
+        "Przed południem plan obejmował już latarnię morską, schody do księżyca i małą, rozsądną herbaciarnię dokładnie w środku wszystkiego. Pip cofnął się, podziwiał całe lśniące przedsięwzięcie i powiedział bardzo cicho, do nikogo w szczególności: „Teraz wystarczy tylko ustalić, gdzie jest słońce, i wtedy —”",
+        "No dobrze! Okno. Spójrzmy na okno."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Okno, od góry do dołu"
+    },
+    {
+      "t": "p",
+      "text": "Wszystko mieści się w jednym oknie. Poznaj te pięć miejsc, a będziesz znać edytor."
+    },
+    {
+      "t": "fig",
+      "id": "panels-map",
+      "caption": "Cały edytor na jednej serwetce.",
+      "labels": {
+        "alt": "Schemat okna edytora",
+        "menu": "Pasek menu",
+        "workspace": "Teren | Świat",
+        "rail": "Lewy pasek",
+        "options": "Opcje narzędzia",
+        "viewport": "Widok 3D",
+        "overlays": "tryby widoku, przyciąganie, kamera",
+        "minimap": "minimapa",
+        "layers": "Warstwy",
+        "props": "Właściwości",
+        "status": "Pasek stanu"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Lewy pasek**: wybierz tryb (Geometria, Maluj, Obiekty…), potem narzędzie, a potem dostrój je w Opcjach narzędzia pod spodem.",
+        "**Widok**: sam świat. Lataj po nim, klikaj, przeciągaj, narób bałaganu.",
+        "**Prawy panel**: minimapa, twoje **warstwy**, a pod nimi **Właściwości** zaznaczonej warstwy.",
+        "**Pasek menu**: Plik, Edytuj, Pomoc, a także przełącznik przestrzeni roboczej, Cofnij, Ponów, Historia i przełącznik jasny/ciemny.",
+        "**Pasek stanu**: bieżące narzędzie, tryb, nawigacja, pamięć i ile cofnięć ci zostało."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Tryby: jeden kawałek świata naraz"
+    },
+    {
+      "t": "p",
+      "text": "Lewy pasek pokazuje jeden **tryb** naraz. Każdy tryb odpowiada jednemu rodzajowi warstwy. Kliknij warstwę po prawej, a pasek sam przełączy się na właściwy tryb. Kliknij tryb, a zaczniesz pracować nad tym rodzajem rzeczy."
+    },
+    {
+      "t": "fig",
+      "id": "rail",
+      "caption": "Dziesięć trybów.",
+      "labels": {
+        "alt": "Dziesięć trybów paska",
+        "geom": "Geometria: rzeźbienie gruntu",
+        "paint": "Maluj: teksturowanie gruntu",
+        "objects": "Obiekty: skały, drzewa, cokolwiek",
+        "sound": "Dźwięk: ptaki, strumienie, ogniska; głośniej, im bliżej podejdziesz",
+        "ambience": "Otoczenie: podkłady i muzyka",
+        "mask": "Maski: ukrywanie części warstwy",
+        "water": "Woda: jeziora i rzeki",
+        "paths": "Ścieżki: drogi i szlaki, a tam, gdzie trzeba, schody i mosty",
+        "light": "Światło: lampy i globalne oświetlenie",
+        "navmesh": "Siatka nawigacyjna: gdzie ludzie mogą chodzić"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Dwie przestrzenie robocze"
+    },
+    {
+      "t": "p",
+      "text": "Przestrzeń **Teren** to widok 3D, w którym rzeźbisz. Przestrzeń **Świat** to płaska, czarno-biała mapa całego świata, do dużych, szerokich pociągnięć: biel to wysoki teren, czerń to nizina. Wyjście z przestrzeni Świat zamienia to, co namalowałeś, w prawdziwe warstwy."
+    },
+    {
+      "t": "fig",
+      "id": "workspaces",
+      "caption": "Ten sam świat, dwa sposoby patrzenia.",
+      "labels": {
+        "alt": "Przestrzenie Teren i Świat",
+        "terrain": "Teren: rzeźb w 3D",
+        "world": "Świat: maluj całą mapę",
+        "push": "przy wyjściu"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Pierwsze dziesięć minut"
+    },
+    {
+      "t": "steps",
+      "items": [
+        "**Plik ▸ Nowy projekt…** Nazwij go, wybierz folder i rozmiar świata. Rozmiar jest na zawsze, więc wybierz taki, z którym da się żyć.",
+        "Wybierz tryb **Geometria**, wybierz **Podnieś** i przeciągnij w widoku. Wzgórze! Przytrzymaj [[Shift]] i przeciągnij, żeby je z powrotem wykopać.",
+        "Przejdź do **Maluj**, wybierz materiał i namaluj ścieżkę przez swoje wzgórze.",
+        "Rzuć kilka rzeczy z **Obiektów**. Rozrzucanie świetnie nadaje się na lasy.",
+        "Naciśnij [[Ctrl]] [[S]], żeby zapisać. A kiedy chcesz gotowy świat, wybierz **Plik ▸ Kompiluj teren…**"
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Nie wiesz, co robi narzędzie? Większość ma małe **ⓘ** w panelu opcji. Wyjaśnia narzędzie i sekretną sztuczkę z [[Shift]], jeśli jakaś jest."
+    },
+    {
+      "t": "banter",
+      "text": "Ciekawostka: edytor nie pyta „na pewno?”, kiedy spłaszczasz górę. Ma za to Cofnij, co jest lepsze. Bądź odważny."
+    }
+  ]
+}

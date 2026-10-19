@@ -1,0 +1,57 @@
+{
+  "id": "paths",
+  "group": "surface",
+  "order": 30,
+  "title": "Đường và lối đi",
+  "blurb": "Nhấn vài điểm và bạn có một con đường. Mặt đất được san phẳng, bề mặt được sơn, và lưới được đặt xuống.",
+  "blocks": [
+    { "t": "h", "text": "Vẽ một tuyến" },
+    { "t": "p", "text": "Chuyển sang chế độ **Lối đi** và chọn {{Road}}**Đường / Đường mòn**." },
+    { "t": "steps", "items": [
+      "Nhấn để đặt các điểm tuyến dọc theo lối bạn muốn đi.",
+      "Nhấp đúp hoặc nhấn [[Enter]] để kết thúc. [[Esc]] để hủy.",
+      "Kéo một điểm để định hình lại tuyến.",
+      "[[Shift]] + nhấn một điểm để xóa cả tuyến."
+    ] },
+    { "t": "p", "text": "Nối một tuyến trở lại chính nó để tạo vòng lặp, hoặc kết thúc nó trên một tuyến khác để tạo ngã ba." },
+    { "t": "h", "text": "Tuyến làm gì với đất" },
+    { "t": "fig", "id": "road-carve", "caption": "Một con đường trên sườn dốc cắt vào phía dốc lên và đắp cao phía dốc xuống.",
+      "labels": { "alt": "Mặt cắt của một con đường cắt vào sườn đồi", "road": "mặt đường", "cut": "cắt", "fill": "đắp", "orig": "mặt đất gốc" } },
+    { "t": "h", "text": "Tùy chọn" },
+    { "t": "table", "head": ["Tùy chọn", "Tác dụng"], "rows": [
+      ["**Chiều rộng**", "Con đường rộng bao nhiêu."],
+      ["**Bề mặt**", "**Kết cấu** sơn mặt đất, **Lưới** đặt một con đường 3D, **Cả hai** làm cả hai việc."],
+      ["**Vật liệu lối đi** và **Xoay kết cấu**", "Kết cấu nào được sơn, và vân của nó chạy theo hướng nào."],
+      ["**Bộ tài nguyên**", "Bộ các mảnh lưới dùng cho con đường. Một bộ tài nguyên được xây ngay trong các tùy chọn công cụ từ những mô hình bạn đã nhập, nên không có tệp riêng nào cần mang vào. Xem phần Đối tượng của Bề mặt để biết cách nhập mô hình."],
+      ["**Độ dốc tối đa**", "Độ dốc lớn nhất mà tuyến được phép có trước khi bị san phẳng."],
+      ["**Cắt ▸ Tô**", "Nghiêng con đường về phía đào vào đồi hay đắp lên trên đỉnh."],
+      ["**Độ cao bề mặt**", "Nâng bề mặt đường lên một chút phía trên mặt đất đã san phẳng."],
+      ["**Vai**", "Mặt đất hòa dần ra khỏi mép đường đến đâu."],
+      ["**Làm mờ cuối**", "Làm các đầu tuyến hòa vào cảnh quan."],
+      ["**Lún**", "Ấn con đường xuống mặt đất."],
+      ["**Cầu thang**", "Tự động biến các đoạn quá dốc thành bậc. **Độ cao bậc** đặt chiều cao của mỗi bậc."],
+      ["**Cầu**", "Tự động đặt mặt cầu ở những chỗ mặt đất tụt xuống, nếu bộ tài nguyên có mảnh Cầu. **Chiều dài mặt cầu tối đa** giới hạn chiều dài của mặt cầu. Mặc định là tắt."],
+      ["**Pha trộn**", "Con đường kết hợp với địa hình bên dưới như thế nào."]
+    ] },
+    { "t": "h", "text": "Cầu thang" },
+    { "t": "p", "text": "{{Stairs}}**Cầu thang** vẽ một tuyến theo cùng cách, nhưng toàn bộ trở thành một dãy bậc. Nó bắt đầu và kết thúc trên mặt đất nơi bạn nhấn, và được cắt vào sườn dốc ở giữa. **Độ cao bậc** đặt chiều cao của mỗi bậc. Một Đường / Đường mòn có Cầu thang ở chế độ Tự động chỉ tạo bậc ở chỗ mặt đất quá dốc. Công cụ này tạo bậc cho toàn bộ tuyến." },
+    { "t": "p", "text": "Trong bộ tài nguyên, các mảnh **Cầu thang** được đặt mỗi bậc một mảnh và kéo giãn để vừa với bậc đó. Một bộ tài nguyên không có mảnh Cầu thang sẽ đặt các mảnh Đường của nó lên các bậc thay thế." },
+    { "t": "h", "text": "Cầu" },
+    { "t": "p", "text": "{{Bridge}}**Cầu**: nhấn một bờ, rồi bờ kia. Thêm các điểm ở giữa nếu bạn muốn nó cong. Mặt cầu chạy thẳng từ bờ này sang bờ kia và không làm thay đổi mặt đất bên dưới, nên con sông hay khe núi vẫn là sông hay khe núi." },
+    { "t": "list", "items": [
+      "Các mảnh **Cầu** được kéo giãn để vừa với mặt cầu. Đặt vai trò của một mảnh thành **đầu** hoặc **cuối** để làm mố ở mỗi bờ.",
+      "Đặt vai trò của một mảnh thành **trụ** và nó sẽ đứng dưới mặt cầu mỗi **Khoảng cách trụ**, vươn từ mặt cầu xuống đất. Không có trụ nào được đặt ở chỗ mặt cầu gần như vừa rời khỏi mặt đất.",
+      "Một bộ tài nguyên không có mảnh Cầu sẽ đặt các mảnh Đường của nó lên mặt cầu. Cầu cần có bộ tài nguyên: không có nó thì không có gì để đi lên."
+    ] },
+    { "t": "h", "text": "Xây các mảnh của một bộ tài nguyên" },
+    { "t": "p", "text": "Một bộ tài nguyên có ba nhóm mảnh: **Đường**, **Cầu thang** và **Cầu**. Chọn một bộ tài nguyên dưới **Bộ lưới**, hoặc nhấn **＋** để tạo một bộ trống mới, rồi chọn nhóm bạn đang chỉnh bằng công tắc **Mảnh**. Các công cụ Cầu thang và Cầu sẽ tự mở nhóm riêng của chúng." },
+    { "t": "steps", "items": [
+      "Nhấn một mô hình trong dải đối tượng để thêm nó vào nhóm hiện tại.",
+      "Nhấn một mảnh để đổi vai trò của nó theo vòng: **lặp lại**, **đầu**, **cuối**, và với mảnh Cầu thì thêm **trụ**.",
+      "[[Shift]] + nhấn một mảnh để gỡ nó khỏi bộ tài nguyên."
+    ] },
+    { "t": "tip", "text": "Đổi ý rồi? Chọn tuyến và đổi **Loại** của nó giữa Đường, Cầu thang và Cầu trong bảng tuyến. Cầu thang hiển thị **Độ cao bậc** và cầu hiển thị **Khoảng cách trụ**. Độ dốc tối đa, Cắt ▸ Tô và các tùy chọn Tự động cho cầu thang và cầu chỉ có ở Đường. Vòng lặp luôn là Đường, nên Loại bị ẩn trên các vòng lặp." },
+    { "t": "tip", "text": "Nếu một con đường trông như đang lơ lửng hoặc bị lún sau khi bạn thay đổi địa hình gần đó, trình chỉnh sửa sẽ cảnh báo khi bạn Biên dịch rằng tuyến đã lỗi thời. Lưu, rồi biên dịch lại để sửa." },
+    { "t": "banter", "text": "Mọi con đường đều dẫn đến một nơi nào đó. Của bạn dẫn đến bất cứ nơi nào bạn nhấn." }
+  ]
+}

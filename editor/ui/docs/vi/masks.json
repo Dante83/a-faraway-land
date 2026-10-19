@@ -1,0 +1,57 @@
+{
+  "id": "masks",
+  "group": "terrain",
+  "order": 60,
+  "title": "Mặt nạ",
+  "blurb": "Mặt nạ cho biết điều gì được phép xảy ra ở đâu. Đỏ cho đi qua; tối thì không.",
+  "blocks": [
+    { "t": "h", "text": "Mặt nạ làm gì" },
+    { "t": "fig", "id": "mask-gate", "caption": "Một lớp, nhân với một mặt nạ, cho bạn đúng phần bạn muốn. Đảo ngược mặt nạ và bạn có mọi phần còn lại.",
+      "labels": { "alt": "Một lớp nhân với một mặt nạ, và cùng mặt nạ đó đã đảo ngược", "layer": "Lớp", "mask": "Mặt nạ", "maskInv": "Mặt nạ, đảo ngược", "result": "Kết quả", "resultInv": "Kết quả, đảo ngược", "key": "Đỏ = đi qua. Tối = ẩn." } },
+    { "t": "p", "text": "Mặt nạ là một **thư viện** tái sử dụng, nằm trong mục riêng ở cuối danh sách lớp. Một mặt nạ có thể gắn với nhiều lớp và thư mục. Sửa nó một lần và tất cả đều theo. Các lớp và thư mục địa hình, kết cấu và đối tượng đều có thể được che bằng mặt nạ." },
+    { "t": "p", "text": "**Một mặt nạ có màu đỏ ở nơi nó cho phép mọi thứ đi qua, và tối ở nơi nó không cho phép.** Bạn thấy điều đó trên mặt đất khi làm việc với một mặt nạ, trong chế độ xem **Mặt nạ**, và trong không gian làm việc Thế giới. Trong ảnh thu nhỏ của mặt nạ ở danh sách, đó là cùng một bản đồ bằng trắng và đen, trong đó phần trắng chính là các phần đỏ." },
+    { "t": "h", "text": "Xây dựng một mặt nạ" },
+    { "t": "p", "text": "Một mặt nạ là danh sách các **bước**. Mỗi bước hoặc là thứ được sinh ra từ thế giới, hoặc là thứ bạn đã vẽ, và các bước kết hợp với nhau bằng **Thêm, Phụ, Nhân, Tối đa, Tối thiểu** hoặc **Đặt**. Nhấn **+ Tạo** để mở menu. [[Shift]] + nhấn một bộ sinh để trừ nó thay vì cộng." },
+    { "t": "table", "head": ["Bộ sinh", "Đọc"], "rows": [
+      ["**Nhiễu**", "Một mẫu có hạt giống."],
+      ["**Độ cao**", "Mặt đất cao bao nhiêu."],
+      ["**Độ dốc**", "Nó dốc bao nhiêu."],
+      ["**Hướng nhìn**", "Nó quay về hướng nào."],
+      ["**Độ cong**", "Sống núi so với lòng chảo."],
+      ["**Độ chiếu sáng**", "Nó nhận được bao nhiêu nắng. **Cần một bake.**"],
+      ["**Độ phơi gió**", "Nó bị gió quét mạnh đến mức nào."],
+      ["**Đường bờ**", "Gần mép biển đến đâu. **Cần mực biển.**"],
+      ["**Dưới nước**", "Có nằm dưới biển hay không. **Cần mực biển.**"],
+      ["**Tô đặc**", "Một giá trị không đổi."]
+    ] },
+    { "t": "warn", "text": "**Độ chiếu sáng cần một bake.** Nó không dùng góc mặt trời tự chế. Nó tính số phút nắng thật từ một địa điểm và một ngày, có bóng đổ, và việc đó do một bake thực hiện. Bước này có nút **Bake** riêng (và **Cài đặt…** cho địa điểm và ngày). Cho đến khi bạn bake, không có mặt trời thật nào để đọc, nên đừng tin nó. Nếu sau đó bạn định hình lại đất, hãy **Bake lại**." },
+    { "t": "warn", "text": "**Đường bờ và Dưới nước cần mực biển.** Chúng không được bake. Chúng đo theo mực biển bạn đặt trong **Thuộc tính dự án**, và nếu không có mực biển, chúng che **mọi thứ** đi, nên bước này trông như không làm gì cả. Chỉ biển được tính; các hồ tạo bằng công cụ Nước thì không được đọc." },
+    { "t": "p", "text": "Các bước đọc địa hình có giá trị min và max, một độ mờ viền và công tắc đảo ngược. Mặt nạ cũng có thư mục và có thể nhân đôi." },
+    { "t": "tip", "text": "Đá trên sườn dốc, cỏ trên sườn thoải, cát gần nước: đó là ba mặt nạ và không cần vẽ tay." },
+    { "t": "h", "text": "Vẽ một mặt nạ" },
+    { "t": "p", "text": "Vẽ một mặt nạ cần vài bước để bắt đầu. Dưới đây là thứ tự:" },
+    { "t": "steps", "items": [
+      "**Tạo mặt nạ.** Cách nhanh: chọn một lớp hoặc thư mục, mở mục **Mặt nạ** trong thuộc tính của nó, và chọn **Mặt nạ mới (đen)** hoặc **Mặt nạ mới (trắng)**. Thao tác đó tạo mặt nạ, gắn nó vào lớp này, và đưa bạn thẳng tới chế độ vẽ. Đen bắt đầu với không có gì đi qua, nên bạn vẽ đỏ ở nơi bạn muốn lớp hiện. Trắng bắt đầu với mọi thứ đi qua, nên bạn vẽ tối ở nơi bạn muốn nó ẩn. Cách chậm hơn: nhấn dòng **Mặt nạ** ở cuối danh sách lớp và nhấn {{Plus}} **Mặt nạ mới**. Cách đó cũng đưa bạn thẳng tới chế độ vẽ, nhưng mặt nạ chưa được gắn với lớp nào.",
+      "**Vẽ nó.** Khi đã chọn một mặt nạ, thanh bên trái chuyển sang chế độ **Mặt nạ**, với các công cụ Vẽ nhắm vào mặt nạ, và mặt đất chuyển đỏ ở những chỗ mặt nạ cho đi qua.",
+      "**Hoàn tất.** Nhấn **Xong** trong thuộc tính của mặt nạ, hoặc nhấn [[Esc]], hoặc chọn một lớp.",
+      "**Gắn nó,** nếu bạn lấy nó từ thư viện: chọn nó trong mục **Mặt nạ** của lớp nên dùng nó."
+    ] },
+    { "t": "table", "head": ["Công cụ", "Thường", "Với Shift"], "rows": [
+      ["{{Brush}}**Cọ**", "Vẽ đỏ: các lớp hiển thị.", "Vẽ tối."],
+      ["{{Eraser}}**Tẩy**", "Vẽ tối: các lớp bị ẩn.", "Vẽ đỏ."],
+      ["{{Bucket}}**Tô**", "Tô đỏ. Có tùy chọn Chuyển màu.", "Tô tối."]
+    ] },
+    { "t": "p", "text": "Hai nút trong thuộc tính của mặt nạ đáng biết. **Nhân đôi** sao chép toàn bộ mặt nạ, gồm các bước và nét vẽ, và đưa bạn vào vẽ bản sao; đây là cách nhanh để làm một biến thể mà không làm hỏng bản gốc. **Xong** kết thúc việc sửa mặt nạ và trả các công cụ lớp về chỗ cũ." },
+    { "t": "tip", "text": "Các mặt nạ được xây từ các bước rồi vẽ đè lên trên là hữu ích nhất: để các bước làm phần việc chung (chẳng hạn, đá trên sườn dốc), rồi chỉnh tay những chỗ lẻ." },
+    { "t": "h", "text": "Gắn kết" },
+    { "t": "p", "text": "Chọn một lớp hoặc thư mục và dùng mục **Mặt nạ** trong thuộc tính của nó để gắn một mặt nạ từ thư viện. Bên cạnh mặt nạ, bạn sẽ thấy:" },
+    { "t": "list", "items": [
+      "**Đảo ngược**: dùng mặt nạ theo chiều ngược lại chỉ cho lớp này. Đỏ thành tối và tối thành đỏ, nên lớp hiện ở khắp nơi trừ những chỗ mặt nạ cho đi qua. Chính mặt nạ không thay đổi, và các lớp khác dùng nó không bị ảnh hưởng.",
+      "**Lượng**: mặt nạ áp dụng mạnh đến đâu, từ 0% (như thể không có mặt nạ) đến 100%.",
+      "**Tạo bản riêng**: xuất hiện khi nhiều lớp dùng chung một mặt nạ. Nó cho lớp này một bản sao riêng để thay đổi.",
+      "**Sửa**: chọn mặt nạ để bạn vẽ nó hoặc đổi các bước của nó."
+    ] },
+    { "t": "p", "text": "Để thấy một mặt nạ khi bạn làm việc trên lớp đang dùng nó, hãy bật **Hiển thị mặt nạ** trong menu xem của khung nhìn. Khi đó, chọn lớp sẽ hiện một bản đỏ nhạt của mặt nạ mà lớp đó đang áp dụng." },
+    { "t": "banter", "text": "Mặt nạ chỉ là một khuôn tô rất cố chấp. Nó có những ý kiến mạnh mẽ về độ dốc." }
+  ]
+}

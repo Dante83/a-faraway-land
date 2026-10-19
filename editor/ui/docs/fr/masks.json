@@ -1,0 +1,57 @@
+{
+  "id": "masks",
+  "group": "terrain",
+  "order": 60,
+  "title": "Masques",
+  "blurb": "Un masque dit où quelque chose a le droit de se produire. Le rouge laisse passer ; le sombre dit non.",
+  "blocks": [
+    { "t": "h", "text": "Ce que fait un masque" },
+    { "t": "fig", "id": "mask-gate", "caption": "Un calque, multiplié par un masque, ne donne que la partie voulue. Inversez le masque et vous obtenez tout le reste.",
+      "labels": { "alt": "Un calque multiplié par un masque, et par ce même masque inversé", "layer": "Calque", "mask": "Masque", "maskInv": "Masque, inversé", "result": "Résultat", "resultInv": "Résultat, inversé", "key": "Rouge = passe. Sombre = caché." } },
+    { "t": "p", "text": "Les masques forment une **bibliothèque** réutilisable, dans leur propre section en bas de la liste des calques. Un masque peut être lié à de nombreux calques et dossiers. Modifiez-le une fois, et ils suivent tous. Les calques et dossiers de terrain, de texture et d'objets peuvent tous être masqués." },
+    { "t": "p", "text": "**Un masque est rouge là où il laisse passer les choses et sombre là où il ne les laisse pas.** Vous le voyez sur le sol pendant que vous travaillez sur un masque, dans le mode d'affichage **Masques**, et dans l'espace de travail Monde. Dans la petite vignette du masque dans la liste, c'est la même carte en blanc et en noir, le blanc correspondant aux parties rouges." },
+    { "t": "h", "text": "Construire un masque" },
+    { "t": "p", "text": "Un masque est une liste d'**étapes**. Chaque étape est soit quelque chose généré à partir du monde, soit quelque chose que vous avez peint, et les étapes se combinent avec **Ajouter, Sub, Mult., Max, Min** ou **Définir**. Cliquez sur **+ Générer** pour ouvrir le menu. [[Maj]] + clic sur un générateur pour le soustraire à la place." },
+    { "t": "table", "head": ["Générateur", "Lit"], "rows": [
+      ["**Bruit**", "Un motif à graine fixe."],
+      ["**Hauteur**", "La hauteur du sol."],
+      ["**Pente**", "La raideur."],
+      ["**Rapport d'aspect**", "Vers où il fait face."],
+      ["**Courbure**", "Crêtes contre creux."],
+      ["**Insolation**", "Combien de soleil il reçoit. **Nécessite un précalcul.**"],
+      ["**Exposition au vent**", "À quel point il est balayé par le vent."],
+      ["**Littoral**", "La proximité du bord de la mer. **Nécessite un niveau de la mer.**"],
+      ["**Sous l'eau**", "S'il se trouve sous la mer. **Nécessite un niveau de la mer.**"],
+      ["**Remplissage plein**", "Une valeur constante."]
+    ] },
+    { "t": "warn", "text": "**L'insolation nécessite un précalcul.** Elle n'utilise pas un angle de soleil inventé. Elle calcule les minutes réelles d'ensoleillement à partir d'un lieu et d'une date, en tenant compte des ombres, et ce calcul est fait par un précalcul. L'étape a son propre bouton **Précalculer** (et **Réglages…** pour le lieu et la date). Tant que vous ne l'avez pas précalculée, il n'y a pas de vrai soleil à lire, donc ne lui faites pas confiance. Si vous remodelez ensuite le terrain, **Précalculer à nouveau**." },
+    { "t": "warn", "text": "**Littoral et Sous l'eau nécessitent un niveau de la mer.** Ils ne sont pas précalculés. Ils mesurent par rapport au niveau de la mer que vous réglez dans **Propriétés du projet**, et sans niveau de la mer ils masquent tout **vers l'extérieur**, si bien que l'étape semble ne rien faire. Seule la mer compte : les lacs créés avec les outils Eau ne sont pas lus." },
+    { "t": "p", "text": "Les étapes qui lisent le terrain ont un min et un max, un fondu et un interrupteur d'inversion. Les masques ont aussi des dossiers et peuvent être dupliqués." },
+    { "t": "tip", "text": "Roche sur les pentes raides, herbe sur les pentes douces, sable près de l'eau : trois masques et aucune peinture à la main." },
+    { "t": "h", "text": "Peindre un masque" },
+    { "t": "p", "text": "Peindre un masque demande quelques étapes pour commencer. Les voici dans l'ordre :" },
+    { "t": "steps", "items": [
+      "**Créez le masque.** La méthode rapide : choisissez un calque ou un dossier, ouvrez la section **Masque** de ses propriétés, et choisissez **Nouveau masque (noir)** ou **Nouveau masque (blanc)**. Cela crée le masque, le lie à ce calque et vous amène directement à la peinture. Le noir commence avec rien qui passe, donc vous peignez en rouge là où vous voulez le calque. Le blanc commence avec tout qui passe, donc vous peignez en sombre là où vous voulez le cacher. La méthode plus lente : cliquez sur la ligne **Masques** en bas de la liste des calques, puis appuyez sur {{Plus}} **Nouveau masque**. Cela vous amène aussi directement à la peinture, mais le masque n'est encore lié à aucun calque.",
+      "**Peignez-le.** Une fois un masque sélectionné, la barre gauche passe en mode **Masques**, avec les outils de peinture visant le masque, et le sol devient rouge là où le masque laisse passer les choses.",
+      "**Terminez.** Appuyez sur **Terminé** dans les propriétés du masque, ou sur [[Échap]], ou choisissez un calque.",
+      "**Liez-le**, si vous l'avez créé depuis la bibliothèque : choisissez-le dans la section **Masque** du calque qui doit l'utiliser."
+    ] },
+    { "t": "table", "head": ["Outil", "Normal", "Avec Maj"], "rows": [
+      ["{{Brush}}**Pinceau**", "Peint en rouge : les calques passent.", "Peint en sombre."],
+      ["{{Eraser}}**Gomme**", "Peint en sombre : les calques sont cachés.", "Peint en rouge."],
+      ["{{Bucket}}**Remplir**", "Remplit en rouge. A une option Dégradé.", "Remplit en sombre."]
+    ] },
+    { "t": "p", "text": "Deux boutons dans les propriétés du masque valent la peine d'être connus. **Dupliquer** copie tout le masque, étapes et peinture, et vous place en train de peindre la copie : c'est le moyen rapide de faire une variante sans abîmer l'original. **Terminé** achève la modification du masque et remet les outils de calque en place." },
+    { "t": "tip", "text": "Les masques construits à partir d'étapes, puis peints par-dessus, sont les plus utiles : laissez les étapes faire le gros du travail (par exemple, la roche sur les pentes raides), puis retouchez à la main les quelques endroits qui le demandent." },
+    { "t": "h", "text": "Liaison" },
+    { "t": "p", "text": "Choisissez un calque ou un dossier et utilisez la section **Masque** de ses propriétés pour lier un masque de la bibliothèque. À côté du masque, vous trouverez :" },
+    { "t": "list", "items": [
+      "**Inverser** : utilise le masque à l'envers pour ce calque seulement. Le rouge devient sombre et le sombre devient rouge, si bien que le calque apparaît partout sauf là où le masque le laisse passer. Le masque lui-même n'est pas modifié, et les autres calques qui l'utilisent ne sont pas touchés.",
+      "**Quantité** : la force avec laquelle le masque s'applique, de 0 % (comme s'il n'y avait pas de masque) à 100 %.",
+      "**Rendre unique** : apparaît lorsque plusieurs calques partagent un masque. Il donne à ce calque sa propre copie à modifier.",
+      "**Modifier** : sélectionne le masque pour que vous puissiez le peindre ou changer ses étapes."
+    ] },
+    { "t": "p", "text": "Pour voir un masque pendant que vous travaillez sur un calque qui l'utilise, activez **Afficher les masques** dans le menu d'affichage de la fenêtre. Sélectionner le calque montre alors une version rouge discrète du masque, telle que ce calque l'applique." },
+    { "t": "banter", "text": "Un masque n'est qu'un pochoir très opiniâtre. Il a des idées bien arrêtées sur les pentes." }
+  ]
+}

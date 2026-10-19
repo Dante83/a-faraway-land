@@ -1,0 +1,123 @@
+{
+  "id": "start",
+  "group": "basics",
+  "order": 10,
+  "title": "Primeros pasos",
+  "blurb": "A Faraway Land es un lugar para construir un mundo entero: colinas, caminos, ríos, árboles, viento y el sonido de todo ello. Aquí tienes el panorama, y luego puedes desbaratarlo.",
+  "blocks": [
+    {
+      "t": "story",
+      "title": "Un interludio, que puedes saltarte, pero sería de mala educación",
+      "paras": [
+        "Un martes de hace mucho tiempo vivió una IA muy pequeña llamada Pip, que tenía un plan muy grande: construir el mundo entero antes de la comida.",
+        "Pip empezó con una montaña. Era una buena montaña. Luego Pip decidió que necesitaba una segunda montaña, para que la primera tuviera con quién hablar, y un río para que pudieran chismorrear por correo.",
+        "A las diez en punto había cuatro montañas, un río con opiniones y un ganso sumamente seguro de sí mismo. Pip le puso de nombre Alcalde. Alcalde aprobó de inmediato una ley según la cual todas las colinas debían ser un poco más redondas, y Pip, siendo amable, obedeció.",
+        "A mediodía el plan había crecido para incluir un faro, una escalera a la luna y una pequeña y sensata cafetería justo en el centro de todo. Pip se echó hacia atrás, admiró la empresa entera reluciente y dijo, muy bajito, a nadie en particular: “Ahora solo me falta averiguar dónde va el sol, y entonces…”",
+        "¡Bueno! La ventana. Veamos la ventana."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "La ventana, de arriba abajo"
+    },
+    {
+      "t": "p",
+      "text": "Todo vive en una sola ventana. Aprende estos cinco sitios y conocerás el editor."
+    },
+    {
+      "t": "fig",
+      "id": "panels-map",
+      "caption": "El editor entero en una servilleta.",
+      "labels": {
+        "alt": "Diagrama de la ventana del editor",
+        "menu": "Barra de menús",
+        "workspace": "Terreno | Mundo",
+        "rail": "Barra izquierda",
+        "options": "Opciones de herramienta",
+        "viewport": "Vista 3D",
+        "overlays": "modos de vista, ajuste, cámara",
+        "minimap": "minimapa",
+        "layers": "Capas",
+        "props": "Propiedades",
+        "status": "Barra de estado"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Barra izquierda**: elige un modo (Geometría, Pintar, Objetos…), luego una herramienta, y ajústala en Opciones de herramienta debajo.",
+        "**Vista**: el mundo en sí. Vuela alrededor, haz clic, arrastra, arma un lío.",
+        "**Panel derecho**: el minimapa, tus **capas** y, debajo de ellas, las **Propiedades** de la capa seleccionada.",
+        "**Barra de menús**: Archivo, Editar, Ayuda, más el selector de espacio de trabajo, Deshacer, Rehacer, Historial y el interruptor de claro/oscuro.",
+        "**Barra de estado**: herramienta actual, modo, navegación, memoria y cuánto puedes deshacer todavía."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Modos: un trozo del mundo a la vez"
+    },
+    {
+      "t": "p",
+      "text": "La barra izquierda muestra un **modo** a la vez. Cada modo corresponde a un tipo de capa. Haz clic en una capa a la derecha y la barra cambia sola al modo adecuado. Haz clic en un modo y empiezas a trabajar en ese tipo de cosa."
+    },
+    {
+      "t": "fig",
+      "id": "rail",
+      "caption": "Los diez modos.",
+      "labels": {
+        "alt": "Los diez modos de la barra",
+        "geom": "Geometría: esculpe el suelo",
+        "paint": "Pintar: texturizar el suelo",
+        "objects": "Objetos: rocas, árboles, lo que sea",
+        "sound": "Sonido: pájaros, arroyos, hogueras; más fuerte a medida que te acercas",
+        "ambience": "Ambiente: bases y música",
+        "mask": "Máscaras: ocultan partes de una capa",
+        "water": "Agua: lagos y ríos",
+        "paths": "Caminos: carreteras y senderos, con escaleras y puentes cuando hacen falta",
+        "light": "Luz: lámparas e iluminación global",
+        "navmesh": "Malla de navegación: dónde puede caminar la gente"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Dos espacios de trabajo"
+    },
+    {
+      "t": "p",
+      "text": "El espacio **Terreno** es la vista 3D en la que esculpes. El espacio **Mundo** es un mapa plano en blanco y negro de todo el mundo, para trazos grandes y amplios: blanco es terreno alto, negro es bajo. Salir del espacio Mundo convierte lo que pintaste en capas reales."
+    },
+    {
+      "t": "fig",
+      "id": "workspaces",
+      "caption": "El mismo mundo, dos maneras de mirarlo.",
+      "labels": {
+        "alt": "Espacios de trabajo Terreno y Mundo",
+        "terrain": "Terreno: esculpe en 3D",
+        "world": "Mundo: pinta el mapa entero",
+        "push": "al salir"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Tus primeros diez minutos"
+    },
+    {
+      "t": "steps",
+      "items": [
+        "**Archivo ▸ Nuevo proyecto…** Ponle nombre, elige una carpeta y un tamaño de mundo. El tamaño es para siempre, así que elige uno con el que puedas vivir.",
+        "Elige el modo **Geometría**, escoge **Elevar** y arrastra en la vista. ¡Una colina! Mantén [[Mayús]] y arrastra para volver a excavarla.",
+        "Cambia a **Pintar**, elige un material y pinta un camino por tu colina.",
+        "Suelta unas cuantas cosas desde **Objetos**. Esparcir es genial para los bosques.",
+        "Pulsa [[Ctrl]] [[S]] para guardar. Luego, cuando quieras un mundo terminado, **Archivo ▸ Compilar terreno…**"
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "¿No sabes qué hace una herramienta? La mayoría tienen una pequeña **ⓘ** en su panel de opciones. Explica la herramienta y el truco secreto de [[Mayús]], si lo hay."
+    },
+    {
+      "t": "banter",
+      "text": "Dato curioso: el editor no tiene un “¿seguro?” para aplanar una montaña. Tiene Deshacer, que es mejor. Sé valiente."
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "id": "start",
+  "group": "basics",
+  "order": 10,
+  "title": "Bắt đầu",
+  "blurb": "A Faraway Land là nơi để xây dựng cả một thế giới: đồi, đường, sông, cây cối, gió và âm thanh của tất cả. Đây là bố cục của vùng đất, sau đó bạn được phép phá hỏng nó.",
+  "blocks": [
+    {
+      "t": "story",
+      "title": "Một đoạn chèn, bạn có thể bỏ qua, nhưng làm vậy thì hơi thất lễ",
+      "paras": [
+        "Ngày xưa, vào một ngày thứ Ba, có một AI rất nhỏ tên là Pip, mang một kế hoạch rất lớn: xây dựng cả thế giới trước bữa trưa.",
+        "Pip bắt đầu bằng một ngọn núi. Đó là một ngọn núi đẹp. Rồi Pip thấy nó cần thêm một ngọn núi thứ hai, để ngọn núi thứ nhất có ai đó để trò chuyện, và thêm một con sông để hai ngọn núi có thể buôn chuyện qua đường thư.",
+        "Đến mười giờ đã có bốn ngọn núi, một con sông nhiều ý kiến, và một con ngỗng vô cùng tự tin. Pip đặt tên con ngỗng là Mayor. Mayor ngay lập tức ban hành luật rằng mọi ngọn đồi phải tròn hơn một chút, và Pip, vốn dễ chiều, đã tuân theo.",
+        "Đến trưa, kế hoạch đã phình ra gồm một ngọn hải đăng, một cầu thang lên mặt trăng, và một quán trà nhỏ, đàng hoàng ngay chính giữa mọi thứ. Pip lùi lại, ngắm nhìn toàn bộ công trình lấp lánh, rồi nói thật khẽ, với chẳng ai cả: “Bây giờ chỉ cần tìm xem mặt trời nên đặt ở đâu, rồi —”",
+        "Thôi nào! Cửa sổ đây. Hãy cùng nhìn vào cửa sổ."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Cửa sổ, từ trên xuống dưới"
+    },
+    {
+      "t": "p",
+      "text": "Mọi thứ đều nằm trong một cửa sổ. Hãy học năm chỗ này và bạn sẽ biết cách dùng trình chỉnh sửa."
+    },
+    {
+      "t": "fig",
+      "id": "panels-map",
+      "caption": "Toàn bộ trình chỉnh sửa trên một tờ giấy ăn.",
+      "labels": {
+        "alt": "Sơ đồ cửa sổ trình chỉnh sửa",
+        "menu": "Thanh menu",
+        "workspace": "Địa hình | Thế giới",
+        "rail": "Thanh bên trái",
+        "options": "Tùy chọn công cụ",
+        "viewport": "Khung nhìn 3D",
+        "overlays": "chế độ xem, bắt điểm, camera",
+        "minimap": "bản đồ nhỏ",
+        "layers": "Lớp",
+        "props": "Thuộc tính",
+        "status": "Thanh trạng thái"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Thanh bên trái**: chọn một chế độ (Hình học, Vẽ, Đối tượng…), rồi chọn một công cụ, và tinh chỉnh nó trong Tùy chọn công cụ ngay bên dưới.",
+        "**Khung nhìn**: chính thế giới. Bay quanh, nhấp, kéo, cứ làm một mớ hỗn độn.",
+        "**Ngăn bên phải**: bản đồ nhỏ, các **lớp** của bạn, và bên dưới chúng là **Thuộc tính** của lớp đang được chọn.",
+        "**Thanh menu**: Tệp, Sửa, Trợ giúp, cộng với bộ chuyển không gian làm việc, Hoàn tác, Làm lại, Lịch sử và nút chuyển sáng/tối.",
+        "**Thanh trạng thái**: công cụ hiện tại, chế độ, điều hướng, bộ nhớ và lượng hoàn tác còn lại."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Chế độ: mỗi lần một phần của thế giới"
+    },
+    {
+      "t": "p",
+      "text": "Thanh bên trái chỉ hiển thị một **chế độ** tại một thời điểm. Mỗi chế độ tương ứng với một loại lớp. Nhấp vào một lớp ở bên phải và thanh bên sẽ tự chuyển sang đúng chế độ. Nhấp vào một chế độ và bạn bắt đầu làm việc với loại đối tượng đó."
+    },
+    {
+      "t": "fig",
+      "id": "rail",
+      "caption": "Mười chế độ.",
+      "labels": {
+        "alt": "Mười chế độ của thanh bên",
+        "geom": "Hình học: tạc địa hình",
+        "paint": "Vẽ: tô vẽ mặt đất",
+        "objects": "Đối tượng: đá, cây, bất cứ thứ gì",
+        "sound": "Âm thanh: chim, suối, lửa trại; to hơn khi bạn đến gần",
+        "ambience": "Âm thanh môi trường: nền và nhạc",
+        "mask": "Mặt nạ: ẩn các phần của một lớp",
+        "water": "Nước: hồ và sông",
+        "paths": "Lối đi: đường và đường mòn, có bậc thang và cầu khi cần",
+        "light": "Đèn: đèn và chiếu sáng toàn cục",
+        "navmesh": "Navmesh: nơi con người có thể đi lại"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Hai không gian làm việc"
+    },
+    {
+      "t": "p",
+      "text": "Không gian **Địa hình** là khung nhìn 3D nơi bạn tạc. Không gian **Thế giới** là một bản đồ đen trắng phẳng của toàn bộ thế giới, dành cho những nét vẽ lớn và rộng: trắng là vùng cao, đen là vùng thấp. Rời khỏi không gian Thế giới sẽ biến những gì bạn đã vẽ thành các lớp thật."
+    },
+    {
+      "t": "fig",
+      "id": "workspaces",
+      "caption": "Cùng một thế giới, hai cách nhìn.",
+      "labels": {
+        "alt": "Hai không gian làm việc Địa hình và Thế giới",
+        "terrain": "Địa hình: tạc trong 3D",
+        "world": "Thế giới: vẽ toàn bộ bản đồ",
+        "push": "khi rời khỏi"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Mười phút đầu tiên của bạn"
+    },
+    {
+      "t": "steps",
+      "items": [
+        "**Tệp ▸ Dự án mới…** Đặt tên, chọn thư mục và kích thước thế giới. Kích thước là mãi mãi, nên hãy chọn một kích thước bạn có thể sống chung.",
+        "Chọn chế độ **Hình học**, chọn **Nâng**, rồi kéo trong khung nhìn. Một ngọn đồi! Giữ [[Shift]] và kéo để đào nó xuống lại.",
+        "Chuyển sang **Vẽ**, chọn một vật liệu, và vẽ một con đường xuyên qua ngọn đồi của bạn.",
+        "Thả vài thứ từ **Đối tượng**. Rải là lựa chọn tuyệt vời để tạo rừng.",
+        "Nhấn [[Ctrl]] [[S]] để lưu. Sau đó, khi bạn muốn có một thế giới hoàn chỉnh, chọn **Tệp ▸ Biên dịch Land…**"
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Không chắc một công cụ làm gì? Hầu hết đều có một dấu **ⓘ** nhỏ trong bảng tùy chọn của chúng. Nó giải thích công cụ và mẹo [[Shift]] bí mật, nếu có."
+    },
+    {
+      "t": "banter",
+      "text": "Thú vị: trình chỉnh sửa không hỏi “Bạn có chắc không?” khi bạn san phẳng một ngọn núi. Nó có Hoàn tác, và như vậy còn tốt hơn. Cứ mạnh dạn đi."
+    }
+  ]
+}

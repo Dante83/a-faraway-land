@@ -1,0 +1,43 @@
+{
+  "id": "water",
+  "group": "world",
+  "order": 10,
+  "title": "Água",
+  "blurb": "Você diz onde a água quer estar. A gravidade faz a papelada.",
+  "blocks": [
+    {"t": "h", "text": "A ideia: intenções, depois Calcular"},
+    {"t": "p", "text": "Você não desenha rios. Você coloca **intenções** (um lago aqui, uma nascente ali) e depois aperta **Calcular água**. O cálculo descobre a extensão, o fluxo e as quedas. O nível do mar é definido em **Propriedades do projeto**."},
+    {"t": "fig", "id": "lake-level", "caption": "Um lago se enche até o seu nível. O que ele não consegue conter transborda como rio.", "labels": {"alt": "Um lago numa bacia com um rio saindo dele", "level": "nível do lago", "lake": "Lago", "river": "rio"}},
+    {"t": "h", "text": "As ferramentas de água"},
+    { "t": "table", "head": ["Ferramenta", "O que faz"], "rows": [
+      ["{{Lake}}**Lago**", "Clique para colocar um lago. **Onde** você clica escolhe a bacia que ele enche; **Nível da água** define a altura em que a água fica, como uma altura em metros na mesma escala do nível do mar. Arraste o controle deslizante e a água sobe e desce ao vivo. O nível sempre vence: se a bacia não consegue contê-lo, o excesso escorre pelas bordas baixas como rios. O marcador fica **azul** quando o lago está contido e **âmbar** quando transborda. Clique num marcador para reajustá-lo, arraste para movê-lo, [[Shift]] + clique para apagá-lo. O menu **Configurações** (Lagoa calma, Lagoa turva, Lago claro) ainda não está ligado: escolher uma opção não muda nada, então pode ignorá-lo."],
+      ["{{Brush}}**Pintura de lago**", "Pinte o formato de um lago à mão, para quando só um nível não dá o formato que você quer. A água não pode sair da área pintada. Um lago pintado por camada de água: pinte-o primeiro, depois coloque um marcador de **Lago** dentro dele para definir o nível. Onde a borda pintada cai abaixo desse nível, rios escorrem para fora. [[Shift]] + arrastar (ou o modo **Apagar**) apaga."],
+      ["{{Spring}}**Fonte de água**", "Uma nascente ou afluente, fluindo para sempre. **Volume de fluxo** é o principal controle (cerca de 20% é um riacho, 50% um córrego, 100% um rio de 100 m³/s). O cálculo o faz descer morro abaixo, acumula em poças e marca quedas e corredeiras. Também: Direção, Largura, Altura, Profundidade, Vida das partículas, Borrifo."],
+      ["{{Eraser}}**Zona seca**", "Pinte onde a água parada não tem permissão para ficar: o oceano e os lagos. Use para esconder o mar em vales que ficam abaixo do nível do mar (veja abaixo), ou para drenar uma baía com uma faixa atravessando a boca. **Ocultar água** pinta, **Restaurar** (ou [[Shift]] + arrastar) devolve a água. **Calcular água** aplica, e o mar se atualiza ao vivo."]
+    ] },
+    {"t": "tip", "text": "Não existe ferramenta de rio, e você não precisa dela. Rios vêm das **Fontes de água** e dos **Lagos** que transbordam. O Calcular água os faz descer morro abaixo sozinho."},
+    {"t": "h", "text": "Zona seca: o vale abaixo do mar"},
+    {"t": "p", "text": "O mar fica em um único nível em toda parte. Então um vale que cai abaixo desse nível, mesmo longe no interior, se enche de oceano como se o mar tivesse subido a colina. Isso está certo, mas não é o que você queria. Pinte uma **Zona seca** sobre o chão baixo e a água parada ali fica oculta."},
+    {"t": "fig", "id": "dry-zone", "caption": "À esquerda: o fundo do vale está abaixo do nível do mar, então alaga. À direita: uma Zona seca sobre ele oculta a água; a terra fica intacta.", "labels": {"alt": "Um vale abaixo do nível do mar alagado à esquerda, e drenado por uma zona seca à direita", "without": "Sem Zona seca", "with": "Com Zona seca", "sea": "nível do mar", "valley": "fundo do vale abaixo do nível do mar", "zone": "Zona seca"}},
+    {"t": "p", "text": "Ela oculta apenas água parada: o mar, mas também os lagos, então um marcador de Lago colocado dentro de uma Zona seca não aparece. Água em movimento a ignora. Um rio que atravessa uma Zona seca ainda a cruza, então você pode drenar um vale e manter o seu riacho."},
+    {"t": "h", "text": "Calcular água"},
+    {"t": "p", "text": "No painel Propriedades de uma camada de água, **Calcular água** roda a hidrologia. O botão ⚙ abre suas configurações:"},
+    { "t": "list", "items": [
+      "**Resolução do cálculo**: o quão fino o cálculo observa. Mais alto é mais lento e mais nítido.",
+      "**Largura do rio**: o quão larga fica um rio para um determinado fluxo. A largura é o fator vezes a raiz quadrada do fluxo.",
+      "**Meandro**: permite que os canais saiam do caminho reto de descida mais íngreme, para que córregos paralelos possam se unir.",
+      "**Escoamento ambiente (chuva)**: a chuva cai sobre cada quilômetro quadrado e alimenta rios mesmo sem nascentes posicionadas. Coloque em 0 para ter só água criada manualmente.",
+      "**Absorção do rio**: a rapidez com que os rios penetram no solo ao longo do seu percurso.",
+      "**Lagos automáticos em depressões**: deixa as depressões do chão se encherem sozinhas."
+    ] },
+    {"t": "tip", "text": "Compilar Land recalcula na resolução do seu último cálculo, então acerte suas configurações antes de compilar."},
+    {"t": "h", "text": "Coisas que flutuam"},
+    {"t": "p", "text": "Barcos, boias e patos muito corajosos estão no capítulo Flutuabilidade, logo depois deste."},
+    {"t": "story", "title": "Ode ao nível do mar", "paras": [
+      "Sou a linha em que a terra cede,\no zero que o mapa empresta.\nOs morros se erguem, altivos,\ne os vales tiram a sesta.",
+      "Ergue-me, e a praia recua;\nbaixe-me, e ela avança.\nSó mudo se alguém me pedir,\ne então alago o que alcança (eu sei).",
+      "Ajuste-me uma vez, e bem,\ne deixe o resto comigo.\nAs praias e os baixios também\nsaberão onde encontrar o mar, amigo."
+    ]},
+    {"t": "banter", "text": "Um lago que transborda não é erro de ninguém. É só um rio que ainda não foi apresentado a você."}
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "id": "proj",
+  "group": "basics",
+  "order": 30,
+  "title": "Proyek dan penyimpanan",
+  "blurb": "Proyek hanyalah sebuah folder. Inilah isinya, dan perbedaan antara Simpan dan Kompilasi.",
+  "blocks": [
+    { "t": "h", "text": "Halaman Mulai" },
+    { "t": "p", "text": "Saat editor dibuka, Anda mendarat di **Halaman Mulai**: proyek terbaru Anda, dengan rincian (terakhir disimpan, ukuran dunia, rentang tinggi) di sebelah kanan. **Telusuri…** membuka proyek dari mana saja, **Proyek Baru** membuat satu. Klik kanan sebuah proyek untuk menghapusnya dari daftar atau menampilkannya di folder-nya." },
+    { "t": "h", "text": "Membuat proyek baru" },
+    { "t": "list", "items": [
+      "**Nama dan Lokasi**: proyek menjadi sebuah folder di dalam lokasi yang Anda pilih. Nama folder adalah nama Anda dalam huruf kecil dengan tanda hubung (**Island Sholes** menjadi `island-sholes`). Nama itu sendiri tetap seperti yang Anda ketik, dan Anda bisa mengubahnya nanti.",
+      "**Lebar dan kedalaman dunia**: dalam meter, dengan kelipatan 256 m, hingga 65.536 m. **Ini tidak bisa diubah nanti.**",
+      "**Elevasi tertinggi dan terendah yang mungkin**, dan sebuah **elevasi awal** untuk tanah datar tempat Anda mulai.",
+      "**Permukaan laut**: tempat air berada."
+    ] },
+    { "t": "h", "text": "Properti Proyek" },
+    { "t": "p", "text": "**File ▸ Properti Proyek…** memungkinkan Anda mengganti nama proyek, membaca ukuran dunia, mengubah permukaan laut, mengubah rentang elevasi (antara -11.000 m dan 9.000 m, berjarak minimal 10 m), dan memilih gambar **Layar pemuatan** tempat dunia yang sudah dikompilasi terbuka. Pratinjau kecil menunjukkan bagaimana tampilannya nanti. **Hapus** kembali ke hitam dengan nama proyek. Lihat bab Kompilasi Daratan di bagian Output untuk tahu apa yang dilakukan layar pemuatan." },
+    { "t": "tip", "text": "**Nama** adalah yang dilihat orang: tab peramban, layar pemuatan, dan judul halaman sebuah dunia yang sudah dikompilasi. Mengubah nama tidak pernah memindahkan atau mengganti nama folder, jadi tautan dan Halaman Mulai tetap berfungsi. Kompilasi lagi untuk memasukkan nama baru ke dalam build." },
+    { "t": "warn", "text": "Mengubah rentang elevasi menulis ulang setiap ubin tinggi. Jika rentang baru akan memotong sebagian medan Anda, editor akan memperingatkan Anda dulu dan menawarkan **Ratakan dan terapkan**. Ketinggian di luar rentang akan dipotong (diklem) ke batasnya." },
+    { "t": "h", "text": "Simpan bukan Kompilasi" },
+    { "t": "fig", "id": "bake-flow", "caption": "Simpan menjaga pekerjaan Anda. Kompilasi membuat dunia yang bisa Anda kirimkan.",
+      "labels": { "alt": "Buat, simpan, kompilasi, folder dist", "author": "Buat", "authorSub": "pahat, lukis, tempatkan", "save": "Simpan", "saveSub": "Ctrl+S", "compile": "Kompilasi Daratan", "compileSub": "bake, lalu mengemas", "tiles": "ubin", "lights": "lampu", "water": "air", "sound": "suara", "nav": "navmesh", "dist": "dist/  (siap di-host)", "note": "Simpan tidak pernah melakukan bake." } },
+    { "t": "list", "items": [
+      "**Simpan** ([[Ctrl]] [[S]]) menulis lapisan, aset, dan pengaturan Anda agar Anda bisa kembali nanti. Ia tidak melakukan bake apa pun.",
+      "**Kompilasi Daratan** melakukan bake pada dunia dan menyalin folder `dist/` yang sudah jadi dan mandiri. Lihat bab Output."
+    ] },
+    { "t": "h", "text": "Isi folder" },
+    { "t": "table", "head": ["Berkas", "Apa isinya"], "rows": [
+      ["`<folder>.aland`", "Berkas utama proyek: namanya, pengaturannya, dan versi formatnya."],
+      ["`layers.json`", "Setiap suntingan yang Anda buat, secara berurutan. Ini adalah pekerjaan Anda yang sebenarnya."],
+      ["`map.json`", "Yang dibaca runtime untuk memuat dunia."],
+      ["ubin, model, audio", "Barang biner yang berat."]
+    ] },
+    { "t": "tip", "text": "Proyek adalah folder biasa, jadi mencadangkannya cukup dengan menyalinnya. Sinkronkan, zip, atau simpan di flash drive USB." },
+    { "t": "banter", "text": "Sering-seringlah menyimpan. Angsa itu tidak percaya pada penyimpanan otomatis, dan angsa itu jarang salah." }
+  ]
+}

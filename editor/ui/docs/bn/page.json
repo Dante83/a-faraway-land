@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "আপনার বিশ্বকে একটি পেজে ব্যবহার",
+  "blurb": "কম্পাইল আপনাকে একটি খালি বিশ্ব দেয়। কীভাবে এতে আকাশ, সাগর ও শব্দ যোগ করবেন, আর টুকরোগুলো কোথায় রাখবেন, তা এখানে।",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "কম্পাইল যে `dist/` ফোল্ডার বানায় তা একটি পেজ হিসেবেই খোলে: ভূখণ্ড, অবজেক্ট, সড়ক আর আলো সবই সেখানে আছে। যা নেই তা হলো **আকাশ**, **পানি** আর **শব্দ**। এগুলো আসে তিনটি সহোদর লাইব্রেরি থেকে, যার প্রতিটি পেজে যোগ করার একটি সাধারণ স্ক্রিপ্ট: **a-starry-sky** (সূর্য, চাঁদ, তারা, মেঘ), **a-restless-ocean** (সাগর, হ্রদ, নদী আর জলপ্রপাত; কোথাও কোথাও এটি এখনও a-water নামে ডাকা হয়) আর **echo-engine** (আপনি যা শোনেন সবকিছু)। এগুলো ঐচ্ছিক ও একে অপরের থেকে স্বাধীন, এবং তিনটিই একটি a-faraway-land বিশ্ব পড়তে জানে। এদের ঠিকানা: [a-starry-sky](https://github.com/Dante83/A-Starry-Sky), [a-water](https://github.com/Dante83/a-water) (a-restless-ocean), [echo-engine](https://github.com/Dante83/echo-engine), আর a-faraway-land নিজে [a-faraway-land](https://github.com/Dante83/a-faraway-land)।"
+    },
+    {
+      "t": "p",
+      "text": "প্রতিটি লাইব্রেরির নিজের `dist/` ফোল্ডার থেকে **কম্পাইল করা** ফাইলগুলো ব্যবহার করুন, যেগুলো `.min.js` দিয়ে শেষ হয়, সোর্স নয়। সংস্করণ ফাইলের নামেরই অংশ, তাই আপনার সংস্করণ এই পাতার নামের থেকে আলাদা হতে পারে।"
+    },
+    {
+      "t": "h",
+      "text": "কোথায় কী যায়"
+    },
+    {
+      "t": "warn",
+      "text": "**কম্পাইল প্রতিবার `dist/index.html` নতুন করে লেখে।** এতে যা যোগ করবেন, পরের কম্পাইলের পর তা হারিয়ে যাবে। এটি নিজের একটি ফাইলে কপি করুন, যেমন `world.html`, আর কপিটি সম্পাদনা করুন। কম্পাইল `lib/`-এর সবকিছুও বদলে দেয়, তাই নিজের ফাইল ওই ফোল্ডারের বাইরে রাখুন।"
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          কম্পাইল প্রতিবার এটি লেখে\n  world.html          আপনার কপি: এটিই সম্পাদনা করুন\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   বিশ্ব (কম্পাইলের)\n  lib/                a-land-এর নিজস্ব রানটাইম (কম্পাইলের)\n  vendor/             আপনার: কম্পাইল কখনো ছোঁয় না\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, আর .wasm ফাইলগুলো\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         ফেনার টেক্সচার আর caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "কম্পাইল তার নিজের ফাইলগুলো `dist/`-এ লেখে আর বাকিগুলো আগের মতো রেখে দেয়, তাই `world.html` ও `vendor/` রিকম্পাইলের পরও টিকে থাকে। প্রতিটি লাইব্রেরির ফাইল একবার করে কপি করে রাখুন। বিশ্ব শিপ করলে পুরো `dist/` ফোল্ডারটি পাঠান, `vendor/` সহ।"
+    },
+    {
+      "t": "h",
+      "text": "পেজের মাথা"
+    },
+    {
+      "t": "p",
+      "text": "ক্রমটি একটু গুরুত্বপূর্ণ: পানির আগে আকাশ, আর সবকিছুর আগে A-Frame। লাইব্রেরি স্ক্রিপ্টগুলো আপনার কপির `<head>`-এ যোগ করুন, কম্পাইল যেগুলো আগে থেকেই রেখেছে তার পাশে।"
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- আকাশ। wasm ফাইলটি এর পরে আসে। -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- পানি। আকাশের পরে, যাতে সে তাকে খুঁজে পায়। -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land নিজে: index.html থেকে প্রতিটি <script src=\"./lib/...\"> ট্যাগ, ঠিক যেমন আছে তেমন কপি করুন। -->\n\n<!-- শব্দ। -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "দৃশ্য"
+    },
+    {
+      "t": "p",
+      "text": "আপনার কপিতে `<a-scene>`-এ চারটি পরিবর্তন করুন: **`background` ও `fog` সরিয়ে দিন** (আকাশ নিজেই বায়ুমণ্ডল ও কুয়াশা আঁকে, আর দুটোই রাখলে কুয়াশা দ্বিগুণ লাগে), **আকাশ** যোগ করুন, **সাগর** যোগ করুন, আর শব্দের জন্য **`echo-soundscape`** যোগ করুন। বাকি সবকিছু কম্পাইল যেমন লিখেছে তেমনই থাকবে।"
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- আকাশ। এই ট্যাগগুলো পেজের ভেতরেই লিখতে হবে। -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- আপনার বানানো সাগর, হ্রদ, নদী ও জলপ্রপাত। -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- বিশ্ব: কম্পাইলের লেখা ভূখণ্ড লাইনটি, তার lod-bands সহ, রেখে দিন।\n       নিচের ক্যামেরার অবস্থান কেবল একটি উদাহরণ। যেখানে খুশি শুরু করুন। -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "আকাশ"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**আকাশের ট্যাগগুলো পেজের ভেতরেই লিখুন।** পেজ লোড হওয়ার সময় সেগুলো পড়া হয়, তাই স্ক্রিপ্ট দিয়ে পরে যোগ করা ট্যাগ কখনো পড়া হয় না, আর আকাশ নিঃশব্দে কখনো আসে না। এটি সবচেয়ে সাধারণ উপায় যাতে একটি বিকেল নষ্ট হয়।",
+        "**স্থান ও সময় ঠিক করুন।** `<sky-location>` না থাকলে আকাশ সান ফ্রান্সিসকোর উপর থাকে। অক্ষাংশ সূর্যের পথ আর কোন তারা দেখা যাবে তা বদলায়; দ্রাঘিমা আর UTC অফসেট ঘড়িকে ঠিক জায়গায় মেলায়। `<sky-date>` সেই স্থানের স্থানীয় সময়। `<sky-speed>` হলো প্রতি বাস্তব সেকেন্ডে কয়টি সেকেন্ড কাটে, তাই 1 মানে বাস্তব সময়, আর 100 মানে প্রায় পনেরো মিনিটে একটি দিন।",
+        "**প্রতিটি অ্যাসেট ফোল্ডারের পথ দিন।** কিছু আঁকার আগে আকাশ তার সব ছবির জন্য অপেক্ষা করে। `milky-way-path` না থাকলে, অথবা কোনো ফোল্ডারের নামে বানান ভুল থাকলে, আকাশ একেবারেই আঁকে না। ব্রাউজারের কনসোল 404 দেখাবে।",
+        "**এক্সপোজার নিজের হাতে রাখবেন না।** a-faraway-land আকাশের আলো মাপে এবং ক্যামেরার এক্সপোজার প্রতি ফ্রেমে নিজেই ঠিক করে। আর আকাশ নিজের একটি আলো যোগ করলেই তার সূর্য সরে যায়।",
+        "**এর জন্য শক্তিশালী গ্রাফিক্স কার্ড লাগে।** আকাশ ভারী। ফোনে এটি আশা করবেন না।"
+      ]
+    },
+    {
+      "t": "h",
+      "text": "সাগর, হ্রদ ও নদী"
+    },
+    {
+      "t": "p",
+      "text": "একটি ট্যাগই যথেষ্ট: `<a-restless-ocean>`। বিশ্ব খুঁজে নেওয়া স্বয়ংক্রিয়, কারণ এর ভূখণ্ড সেটিং ডিফল্টে `auto`। এটি আপনার পানির বেক পড়ে এবং আঁকে **সাগর**, লেভেল অনুযায়ী **হ্রদ**, স্রোত ও ফেনাসহ **নদী**, কুয়াশাসহ **জলপ্রপাত**, আর উপকূল বরাবর সার্ফ ও ভেজা বালি। এটি ছাড়া কম্পাইল করা বিশ্বে কোনো পানির তল আঁকা হয় না, আর **ভাসমান অবজেক্টের ভাসার কিছুই থাকে না**। এর টেক্সচার ডিফল্টে `./image-dir/a-water-assets/`-এ থাকে, তাই `<ocean-assets-dir>` লাইনটি একে আপনার `vendor/` ফোল্ডারে নির্দেশ করে।"
+    },
+    {
+      "t": "h",
+      "text": "শব্দ"
+    },
+    {
+      "t": "p",
+      "text": "স্ক্রিপ্টটি যোগ করুন আর `echo-soundscape` দৃশ্যে বসান। এর `src` হলো কম্পাইলের `map.json`-এর পাশে লেখা `soundscape.json`। এটি ভূখণ্ড নিজে খুঁজে নেয় আর শ্রোতা হিসেবে ক্যামেরাকে অনুসরণ করে, তাই আর কিছু সংযোগ করতে হয় না। আপনি যা যা বসিয়েছেন সবই তার সাথে আসে: শব্দের উৎস, পরিবেশের বেড, বাতাস, আর চলমান পানির শব্দ।"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**ব্রাউজার ক্লিক না করা পর্যন্ত পেজ নীরব রাখে।** লোডিং পর্দার **Enter** বোতামটিই সেই ক্লিক, তাই দর্শক প্রবেশ করার মুহূর্তেই বিশ্ব শব্দ করতে শুরু করে।",
+        "`defaultBiome` হলো সেই ভূমি যা ছড়ানো প্রকৃতির শব্দগুলো প্রথম এক-দুই সেকেন্ড ধরে নেয়, নিচের ভূমি লোড হওয়ার আগে। আপনার প্রধান ভূমির নাম ব্যবহার করুন, যেমন `meadow`।",
+        "**এটি যেকোনো স্ট্যাটিক হোস্টে চলে।** দ্রুততম শব্দ-পথের জন্য সার্ভার দুটি হেডার পাঠাতে পারে: `Cross-Origin-Opener-Policy: same-origin` ও `Cross-Origin-Embedder-Policy: require-corp`। সেগুলো ছাড়াও echo-engine নিজে নিজেই বিকল্প পথে যায়, আর বেশিরভাগ বিশ্বে পার্থক্যটা আপনি টেরও পাবেন না।"
+      ]
+    },
+    {
+      "t": "h",
+      "text": "চালিয়ে দেখা"
+    },
+    {
+      "t": "p",
+      "text": "যে পেজ ফাইল লোড করে তাকে পরিবেশন করতে হয়, ডাবল-ক্লিক করে খুললে হয় না। `dist/` ফোল্ডারে একটি লাইনের সার্ভারই যথেষ্ট: `python3 -m http.server 8000`, তারপর `http://localhost:8000/world.html` খুলুন।"
+    },
+    {
+      "t": "table",
+      "head": [
+        "যা দেখছেন",
+        "কী দেখুন"
+      ],
+      "rows": [
+        [
+          "কালো আকাশ, অথবা কোনো আকাশই নেই",
+          "আকাশের ট্যাগগুলো পেজে লেখা আছে, স্ক্রিপ্ট দিয়ে যোগ করা নয়, আর প্রতিটি অ্যাসেট ফোল্ডার আছে। কনসোল একটি না-পাওয়া ফাইলের নাম বলবে।"
+        ],
+        [
+          "কোনো পানি নেই",
+          "`a-restless-ocean` A-Frame-এর পরে লোড হয়েছে, আর পানি সমাধান করা হয়েছে। কম্পাইল এটি আপনার জন্য করে।"
+        ],
+        [
+          "নীরবতা",
+          "আপনি Enter চাপেননি। তাহলে দেখুন `soundscape.json` `map.json`-এর পাশে আছে কি না।"
+        ],
+        [
+          "`ALand is not defined`",
+          "আপনার কপি `index.html`-এর `lib/` স্ক্রিপ্ট ট্যাগগুলো হারিয়েছে।"
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "তিনটি লাইব্রেরি এক পেজে ঢুকে পড়ে। আকাশ আগে আসে, সাগর ভেজা হয়ে হাজির হয়, আর শব্দ কেউ হাততালি না দেওয়া পর্যন্ত চুপচাপ অপেক্ষা করে।"
+    }
+  ]
+}

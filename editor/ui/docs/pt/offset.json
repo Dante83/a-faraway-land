@@ -1,0 +1,63 @@
+{
+  "id": "offset",
+  "group": "terrain",
+  "order": 70,
+  "title": "Deslocamento, suavização e bakes",
+  "blurb": "O menu ⋯ na barra de ferramentas das Camadas. Pequenas ferramentas avançadas para a camada inteira de uma vez.",
+  "blocks": [
+    { "t": "p", "text": "Abra o menu {{More}} acima da lista de camadas (ele só existe para camadas de Terreno). Os três primeiros itens alteram a **camada selecionada**. Os três abaixo da linha **criam uma nova camada**." },
+    { "t": "h", "text": "Elevar / Rebaixar…" },
+    { "t": "p", "text": "Move a camada selecionada para cima ou para baixo por um número de metros, mas **somente onde ela tem algo desenhado**. É assim que você afunda um mapa de altura importado que veio alto demais." },
+    { "t": "list", "items": [
+      "**Deslocamento**: quantos metros mover.",
+      "**Limiar de corte**: os lugares onde a camada moveu o chão menos do que isso não contam. Aumente para aparar as bordas suaves do pincel.",
+      "**Suavizar borda**: esmaece o deslocamento a partir da borda do desenho, ao longo desta distância.",
+      "Importações sempre contam por inteiro."
+    ] },
+    { "t": "p", "text": "Atualiza ao vivo enquanto você arrasta. Clique fora para manter a mudança, [[Esc]] para cancelar. É um único passo de desfazer, e a opacidade da camada ainda escala o deslocamento." },
+    { "t": "h", "text": "Suavizar…" },
+    { "t": "p", "text": "Suaviza a camada selecionada inteira, e registra a suavização como uma única edição nessa camada." },
+    { "t": "list", "items": [
+      "**Resolução**: 512², 1024², 2048² ou Nativa. Maior é mais lento, e mantém mais detalhe fino.",
+      "**Largura (alcance)**: até onde a suavização se espalha. Conta passadas de desfoque, e cada passada é uma célula da resolução escolhida, então a **mesma Largura alcança mais longe em uma resolução menor**. Se não suavizou o bastante, aumente a Largura ou reduza a resolução.",
+      "**Quantidade**: quanto do chão suavizado você quer. Com 100%, a camada vira a versão suavizada. Com 50%, fica a meio caminho entre as duas."
+    ] },
+    { "t": "h", "text": "Limpar" },
+    { "t": "p", "text": "Esvazia a camada selecionada. Pode ser desfeito." },
+    { "t": "h", "text": "Bake de erosão…" },
+    { "t": "p", "text": "Desgasta o terreno inteiro com chuva simulada e rocha desmoronando, e coloca o resultado em uma **nova camada**. Por ser uma camada, você pode esmaecê-la, mascará-la em uma região ou ocultá-la para comparar. Não é a mesma coisa que o pincel Erodir. Veja **Dois tipos de erosão** no capítulo Esculpir do Terreno." },
+    { "t": "table", "head": ["Controle", "O que faz"], "rows": [
+      ["**Resolução**", "O tamanho da grade sobre a qual a erosão é simulada: 512², 1024², 2048² ou Nativa. Ela muda o **visual** além da velocidade. Veja abaixo."],
+      ["**Chuva (intensidade)**", "Quanta água cai. Mais chuva significa mais gotas, portanto mais sulcos."],
+      ["**Força (talhe)**", "Quão agressivamente a água corta e leva a terra embora. Aumente para ravinas mais profundas."],
+      ["**Profundidade do canal**", "Quão fundos ficam os sulcos."],
+      ["**Talhe de vale**", "Vales grandes e ramificados, cortados ao direcionar a água morro abaixo, em metros. Quanto mais fundo, mais os rios se aprofundam e se alargam ao longo do caminho. Zero significa só gotas, sem vales grandes."],
+      ["**Ângulo do talude**", "A inclinação mais íngreme que a rocha solta consegue sustentar."],
+      ["**Passadas térmicas**", "Quantas vezes a rocha solta desmorona. Mais passadas arredondam os sulcos."],
+      ["**Semente**", "Uma chuva aleatória diferente."]
+    ] },
+    { "t": "h", "text": "A resolução é mais do que velocidade" },
+    { "t": "p", "text": "Maior é mais lento, sim. Mas a resolução também muda **que tipo de erosão você obtém**, porque o corte de cada gota é espalhado pelo mesmo pequeno número de células da grade. Então o tamanho da célula decide a largura que um canal pode ter:" },
+    { "t": "table", "head": ["Resolução", "O que você tende a obter"], "rows": [
+      ["**512² e 1024²**", "Canais largos e marcantes e vales amplos, com drenagem grande e simples. Os cânions são robustos e dramáticos. Rápido, então dá para experimentar."],
+      ["**2048²**", "Um bom meio-termo: bastante ramificação e detalhe. É onde a caixa de diálogo começa."],
+      ["**Nativa**", "O corte mais fino: sulcos estreitos e intrincados e muitos afluentes. Lento, muitas vezes minutos para um mundo grande."]
+    ] },
+    { "t": "p", "text": "Canais mais estreitos que uma célula não podem existir, então uma resolução baixa nunca gera sulcos finos. As mesmas semente e configurações podem dar cânions com aparências bem diferentes em resoluções diferentes. Isso não é um bug. É uma maneira gratuita de obter outro estilo." },
+    { "t": "tip", "text": "Experimente primeiro em **1024²** e veja o que acha. Escolha o estilo que gostar e, para o bake final, suba para 2048² ou Nativa se quiser mais detalhe. Espere que fique um pouco diferente, não apenas mais nítido." },
+    { "t": "h", "text": "Camada de ruído" },
+    { "t": "p", "text": "A **Camada de ruído** também fica neste menu, mas ganha um capítulo inteiro só para ela, porque se acha especial. Para ser justo, ela é. Todos os outros itens aqui são ferramentas de uso único. Uma camada de ruído continua **ao vivo**, então você pode seguir mudando o seu tipo e os seus controles deslizantes. Veja o capítulo Gerador de ruído do Terreno." },
+    { "t": "h", "text": "Bake da margem…" },
+    { "t": "p", "text": "Acabamento da beira da água, em qualquer lugar onde o terreno cruza a água, e coloca o resultado em uma **nova camada**. Precisa de uma linha d'água: escolha o **Oceano** (defina um nível do mar em Propriedades do projeto antes) ou um dos lagos que você colocou. Tem o mesmo controle de Resolução dos outros." },
+    { "t": "list", "items": [
+      "**Largura da praia** e **Inclinação da praia**: a areia, e quão íngreme ela sobe.",
+      "**Largura da plataforma** e **Profundidade da plataforma**: os baixios que descem suavemente mar adentro antes do desnível.",
+      "**Sedimento do fundo** e **Suavização do sedimento**: quanto do leito do mar é acumulado e suavizado.",
+      "**Suavidade**: quão gentilmente tudo se mescla à terra ao redor.",
+      "**Material da praia**: opcionalmente pinta a faixa da margem com um material, como uma camada de textura própria."
+    ] },
+    { "t": "p", "text": "Lagos e o oceano partem de predefinições diferentes: um lago ganha uma margem mais estreita e íngreme do que uma praia de oceano." },
+    { "t": "tip", "text": "Os bakes não são ao vivo. Rode um, olhe, e use Desfazer se não gostar. A semente dá uma nova rolagem, e o Bake da margem precisa ser rodado de novo depois que você remodelar a costa." },
+    { "t": "banter", "text": "A erosão normalmente leva alguns milhões de anos. Aqui leva mais ou menos o tempo de uma xícara de chá." }
+  ]
+}

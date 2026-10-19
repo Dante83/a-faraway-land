@@ -1,0 +1,147 @@
+{
+  "id": "bake",
+  "group": "output",
+  "order": 10,
+  "title": "Os bakes",
+  "blurb": "Um bake é o editor fazendo uma conta longa para que seus jogadores não precisem. Alguns você aperta você mesmo. Outros o Compilar aperta por você.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Há dois tipos de bake. Alguns mudam o seu mundo de formas que **o Compilar não vai refazer**, então você os executa por conta própria, e eles importam. O resto, **o Compilar executa por você** quando estão desatualizados, então você só os aperta para ajustá-los ou para ver o resultado antes."
+    },
+    {
+      "t": "warn",
+      "text": "**Não existe item de menu Bake**. Cada bake é um botão no seu próprio lugar."
+    },
+    {
+      "t": "h",
+      "text": "Bakes que você executa"
+    },
+    {
+      "t": "p",
+      "text": "**O Compilar não executa estes.** Se você pular um, o mundo simplesmente fica sem ele, então não esqueça."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Bake",
+        "Onde",
+        "O que faz",
+        "Quando você precisa"
+      ],
+      "rows": [
+        [
+          "**Erosão**",
+          "Menu ⋯ da camada de terreno",
+          "Escava vales da forma como a água faria, usando potência de correnteza. Cria uma nova camada de terreno.",
+          "Para fazer as montanhas parecerem antigas. Execute de novo para mudar."
+        ],
+        [
+          "**Margem**",
+          "Menu ⋯ da camada de terreno",
+          "Molda o chão onde a terra encontra a água. Cria uma nova camada de terreno.",
+          "Depois de posicionar lagos ou o mar, ou sempre que a costa se mover."
+        ],
+        [
+          "**Insolação**",
+          "Gerador de máscara",
+          "Calcula quanto sol cada ponto recebe ao longo do ano.",
+          "Sempre que uma máscara usar um passo de Insolação. **Refaça o bake** depois de remodelar a terra."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bakes que o Compilar executa por você"
+    },
+    {
+      "t": "p",
+      "text": "O **Compilar Land** executa estes de novo quando estão desatualizados, na ordem certa. Aperte um você mesmo para mudar as configurações dele, ou para ver o que ele fez."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Bake",
+        "Onde",
+        "O que faz",
+        "O que o Compilar faz",
+        "Aperte você mesmo para…"
+      ],
+      "rows": [
+        [
+          "**Calcular água**",
+          "Camada de água",
+          "Deriva lagos, rios e quedas a partir das suas intenções.",
+          "Recalcula na resolução do seu último cálculo.",
+          "Ver e ajustar a água, ou aumentar sua resolução."
+        ],
+        [
+          "**Iluminação**",
+          "Camada de iluminação",
+          "Sondas e oclusão ambiente para a luz refletida.",
+          "Reaproveita um bake atual e refaz um desatualizado, na qualidade definida no painel.",
+          "Pré-visualizar o aspecto assado, ou escolher uma qualidade."
+        ],
+        [
+          "**Navmesh**",
+          "Camada de navmesh",
+          "Constrói o mapa caminhável.",
+          "Refaz o bake se o mundo tiver qualquer autoria de navmesh ou um bake anterior.",
+          "Conferir as sobreposições depois de pintar chão caminhável ou bloqueado."
+        ],
+        [
+          "**Acústica**",
+          "Ouvir e acústica",
+          "Efeitos do terreno e dos objetos sobre o som.",
+          "Refaz o bake se o mundo tiver camadas de som ou de ambiência.",
+          "Ouvir o eco e o abafamento enquanto você escuta."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "O Compilar também recalcula algumas coisas que não têm botão nenhum: o vento, o som da água em movimento e as sombras do sol sobre o chão. Nada a fazer aí."
+    },
+    {
+      "t": "h",
+      "text": "Quais bakes alimentam as máscaras"
+    },
+    {
+      "t": "p",
+      "text": "Uma máscara lê o mundo através dos seus passos (veja o capítulo de Máscaras). Muito poucos deles dependem de um bake:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Insolação** é o único passo de máscara que **precisa de um bake próprio**. Até você apertar o seu **Bake**, não há sol real para ler. Aperte **Refazer bake** sempre que remodelar a terra.",
+        "**Altura, Inclinação, Orientação, Curvatura e Exposição ao vento** leem o chão diretamente, do jeito que ele está agora. Sem bake. Eles seguem a terra ao vivo, inclusive a terra que a **Erosão**, a **Margem** ou os canais escavados pelo **Calcular água** remodelaram.",
+        "**Linha da margem e Abaixo da água** medem em relação ao **nível do mar** nas Propriedades do projeto. Também não são um bake.",
+        "**Iluminação, Navmesh, Acústica e as superfícies de água do Calcular água** não são lidos por nenhuma máscara."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bakes desatualizados"
+    },
+    {
+      "t": "p",
+      "text": "A maioria dos bakes lembra como o mundo era quando foram executados. Mude a terra e a linha avisa que ela está **desatualizada**. O Compilar refaz os desatualizados da segunda tabela por você. Ele **não** refaz a **Erosão**, a **Margem** nem a **Insolação**, então, se você remodelou a terra sob algum deles, execute de novo por conta própria. O Compilar Land avisa sobre bakes que falharam ou que estão só parcialmente prontos."
+    },
+    {
+      "t": "h",
+      "text": "Alturas e o nivelamento final"
+    },
+    {
+      "t": "p",
+      "text": "Quando você compila, todas as suas camadas são niveladas nos blocos de altura finais. O terreno é limitado à faixa de elevação do seu projeto."
+    },
+    {
+      "t": "tip",
+      "text": "Faça os bakes baratos enquanto trabalha (a iluminação em Rascunho leva alguns segundos) e deixe os caros para o Compilar. Se você deixar a qualidade da iluminação em Ultra, o Compilar levará os cinco minutos completos para honrá-la."
+    },
+    {
+      "t": "banter",
+      "text": "Um bake é só uma conta muito paciente. O Compilar faz a maioria por você, e os outros três emburram até você apertar o botão."
+    }
+  ]
+}

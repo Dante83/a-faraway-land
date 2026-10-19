@@ -1,0 +1,43 @@
+{
+  "id": "water",
+  "group": "world",
+  "order": 10,
+  "title": "Wasser",
+  "blurb": "Du sagst, wo das Wasser hin möchte. Die Schwerkraft erledigt den Papierkram.",
+  "blocks": [
+    {"t": "h", "text": "Die Idee: Absichten, dann Berechnen"},
+    {"t": "p", "text": "Du zeichnest keine Flüsse. Du setzt **Absichten** (hier ein See, dort eine Quelle) und drückst dann **Wasser berechnen**. Der Löser ermittelt Ausdehnung, Fluss und Wasserfälle. Der Meeresspiegel wird in den **Projekteigenschaften** festgelegt."},
+    {"t": "fig", "id": "lake-level", "caption": "Ein See füllt sich bis zu seinem Pegel. Was er nicht halten kann, fließt als Fluss ab.", "labels": {"alt": "Ein See in einem Becken, aus dem ein Fluss abfließt", "level": "Seepegel", "lake": "See", "river": "Fluss"}},
+    {"t": "h", "text": "Die Wasserwerkzeuge"},
+    { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
+      ["{{Lake}}**See**", "Klicken, um einen See zu setzen. **Wo** du klickst, bestimmt das Becken, das sich füllt. Der **Wasserstand** legt fest, wie hoch das Wasser steht, als Höhe in Metern auf derselben Skala wie der Meeresspiegel. Ziehe am Regler, und das Wasser steigt und fällt live. Der Pegel gewinnt immer: Passt das Wasser nicht ins Becken, läuft der Überschuss über die niedrigen Ränder als Flüsse ab. Die Markierung ist **blau**, wenn der See eingeschlossen ist, und **bernsteinfarben**, wenn er überläuft. Klicke auf eine Markierung, um sie neu einzustellen, ziehe sie, um sie zu verschieben, und [[Shift]]-Klick löscht sie. Das Dropdown **Einstellungen** (Ruhiger Tümpel, Trüber Teich, Klarer See) ist noch nicht angeschlossen: Wenn du eine Option wählst, ändert sich nichts, du kannst es also ignorieren."],
+      ["{{Brush}}**See malen**", "Male die Form eines Sees von Hand, für den Fall, dass ein Pegel allein dir nicht die gewünschte Form gibt. Das Wasser kann den gemalten Bereich nicht verlassen. Ein gemalter See pro Wasserebene: Male ihn zuerst, dann setze eine **See**-Markierung hinein, um den Pegel festzulegen. Wo die gemalte Kante unter diesen Pegel sinkt, fließen Flüsse ab. [[Shift]]-Ziehen (oder der Modus **Radieren**) radiert ihn wieder weg."],
+      ["{{Spring}}**Wasserquelle**", "Eine Quelle oder ein Zufluss, der ewig fließt. **Durchflussvolumen** ist der wichtigste Regler (etwa 20 % ist ein Bach, 50 % ein Creek, 100 % ein Fluss mit 100 m³/s). Der Löser lässt es bergab laufen, staut es zu Becken und markiert Fälle und Stromschnellen. Außerdem: Richtung, Breite, Höhe, Tiefe, Partikelleben, Sprühen."],
+      ["{{Eraser}}**Trockenzone**", "Male Stellen, an denen stehendes Wasser nicht stehen darf: für das Meer und Seen gleichermaßen. Verwende sie, um das Meer in Tälern zu verbergen, die unter den Meeresspiegel fallen (siehe unten), oder um eine Bucht zu entwässern, indem du einen Streifen über ihre Einfahrt legst. Fließende Flüsse queren sie weiterhin. **Wasser ausblenden** malt, **Wiederherstellen** (oder [[Shift]]-Ziehen) bringt das Wasser zurück. **Wasser berechnen** wendet sie an, und das Meer aktualisiert sich live."]
+    ] },
+    {"t": "tip", "text": "Es gibt kein Flusswerkzeug, und du brauchst keines. Flüsse entstehen aus **Wasserquellen** und aus **Seen**, die überlaufen. Wasser berechnen lässt sie von selbst bergab laufen."},
+    {"t": "h", "text": "Trockenzone: das Tal unter dem Meer"},
+    {"t": "p", "text": "Das Meer liegt überall auf einer einzigen Höhe. Ein Tal, das unter diese Höhe fällt, selbst eines weit im Landesinneren, füllt sich deshalb mit Ozean, als wäre das Meer den Hügel hinaufgewandert. Das ist korrekt und nicht das, was du wolltest. Male eine **Trockenzone** über das tiefe Land, und das stehende Wasser dort wird verborgen."},
+    {"t": "fig", "id": "dry-zone", "caption": "Links: Der Talboden liegt unter dem Meeresspiegel, also wird er überflutet. Rechts: Eine Trockenzone darüber verbirgt das Wasser; das Land bleibt unverändert.", "labels": {"alt": "Ein Tal unter dem Meeresspiegel, links überflutet und rechts durch eine Trockenzone entwässert", "without": "Ohne Trockenzone", "with": "Mit Trockenzone", "sea": "Meeresspiegel", "valley": "Talboden unter dem Meeresspiegel", "zone": "Trockenzone"}},
+    {"t": "p", "text": "Sie verbirgt nur stehendes Wasser: das Meer, aber auch Seen, daher wird eine dort platzierte See-Markierung innerhalb einer Trockenzone nicht angezeigt. Fließendes Wasser ignoriert sie. Ein Fluss, der durch eine Trockenzone verläuft, quert sie trotzdem, sodass du ein Tal entwässern und seinen Bach behalten kannst."},
+    {"t": "h", "text": "Wasser berechnen"},
+    {"t": "p", "text": "Im Eigenschaftenfenster einer Wasserebene führt **Wasser berechnen** die Hydrologie aus. Die Schaltfläche ⚙ öffnet ihre Einstellungen:"},
+    { "t": "list", "items": [
+      "**Berechnungsauflösung**: wie fein der Löser hinschaut. Höher ist langsamer und schärfer.",
+      "**Flussbreite**: wie breit ein Fluss für einen gegebenen Durchfluss wird. Die Breite ist der Faktor mal die Quadratwurzel des Durchflusses.",
+      "**Mäander**: lässt Rinnen von der geraden, steilsten Abwärtslinie abweichen, damit parallele Bäche zusammenfließen können.",
+      "**Umgebungsabfluss (Regen)**: Regen fällt auf jeden Quadratkilometer und speist Flüsse, selbst wenn keine Quellen platziert sind. Stelle ihn auf 0, wenn nur gesetztes Wasser gewünscht ist.",
+      "**Flussversickerung**: wie schnell Flüsse entlang ihrer Länge in den Boden einsickern.",
+      "**Automatische Seen in Senken**: lässt Vertiefungen im Boden von selbst volllaufen."
+    ] },
+    {"t": "tip", "text": "Land kompilieren berechnet mit der Auflösung deiner letzten Berechnung neu, also stelle deine Einstellungen fest, bevor du kompilierst."},
+    {"t": "h", "text": "Dinge, die schwimmen"},
+    {"t": "p", "text": "Boote, Bojen und sehr mutige Enten werden im Kapitel Auftrieb behandelt, gleich nach diesem."},
+    {"t": "story", "title": "Ode an den Meeresspiegel", "paras": [
+      "Ich bin die Linie, wo das Land\ndie Waffen streckt am Meeresstrand.\nDie Berge recken sich hinauf,\ndie Täler dösen. Ich pass auf.",
+      "Hebst du mich, zieht die Küste sich zurück;\nsenkst du mich, dann wächst sie Stück um Stück.\nIch rühr mich nie. Ich bin ganz still.\nNur wenn du drehst, dann flute ich. (Ich will.)",
+      "So stell mich einmal, stell mich ein,\nund lass das Übrige den Wellen sein.\nDie Strände und die Untiefen, sie wissen schon,\nwo sie das Meer begrüßen. Ohne Lohn."
+    ]},
+    {"t": "banter", "text": "Ein See, der überläuft, ist kein Fehler. Es ist ein Fluss, der sich dir noch nicht vorgestellt hat."}
+  ]
+}

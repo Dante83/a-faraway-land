@@ -1,0 +1,104 @@
+{
+  "id": "world",
+  "group": "terrain",
+  "order": 50,
+  "title": "Welt-Arbeitsbereich",
+  "blurb": "Zoom ganz hinaus und male Kontinente mit einem schwarz-weißen Pinsel. Nicht nur Hügel: auch Boden, Farbe, Klang und Masken.",
+  "blocks": [
+    { "t": "h", "text": "Die Idee" },
+    { "t": "p", "text": "Wechsle in der Menüleiste zu **Welt**, und die 3D-Ansicht wird durch eine flache Karte deiner ganzen Welt ersetzt. Sie ist für große, breite Striche gebaut, für die du mit einer 3D-Kamera ewig bräuchtest." },
+    { "t": "p", "text": "Es geht nicht nur um Höhe. Der Welt-Arbeitsbereich arbeitet mit vier Arten von Dingen, und jede hat ihre eigenen Werkzeuge, dieselben, die du aus der 3D-Ansicht kennst:" },
+    { "t": "table", "head": ["Du malst", "So erscheint es auf der Karte", "Werkzeuge"], "rows": [
+      ["**Gelände**-Ebenen", "Graustufen: **Weiß ist hohes Land, Schwarz ist tiefes.**", "Die Modellieren-Werkzeuge, plus drei nur für die Welt."],
+      ["**Textur**-Ebenen", "Schwarz-weiß: Weiß ist dort, wo das Material gemalt ist.", "Die Malen-Werkzeuge."],
+      ["**Ambience**-Betten", "Schwarz-weiß: Weiß ist dort, wo das Bett zu hören ist.", "Die Ambience-Werkzeuge."],
+      ["**Masken**", "Rot über dem Gelände: Rot lässt die Ebenen durch, Dunkel blendet sie aus.", "Die Masken-Werkzeuge."]
+    ] },
+    { "t": "fig", "id": "workspaces", "caption": "Was du hier malst, wird beim Verlassen zu echten Ebenen.",
+      "labels": { "alt": "Gelände- und Welt-Arbeitsbereiche", "terrain": "Gelände: in 3D modellieren", "world": "Welt: die ganze Karte malen", "push": "beim Verlassen" } },
+    { "t": "h", "text": "Auswählen, was du malst" },
+    { "t": "p", "text": "Das rechte Panel wird hier zu einer Liste **Malen in**. **Die Ebene, die du wählst, bestimmt, welche Werkzeuge die linke Leiste zeigt.** Wählst du eine Gelände-Ebene, bekommst du die Modellieren-Werkzeuge. Wählst du eine Textur-Ebene, bekommst du die Malen-Werkzeuge. Wählst du ein Ambience-Bett, bekommst du die Ambience-Werkzeuge. Wählst du eine Maske (sie stehen in einer eigenen Liste ganz unten), bekommst du die Masken-Werkzeuge. Kommst du mit einer nicht malbaren Auswahl an, wird die oberste Ebene, die du malen kannst, für dich gewählt." },
+    { "t": "p", "text": "Die Liste ist **kürzer als der Reiter Ebenen**. Sie zeigt nur Ebenen, die wirklich eine gemalte Karte sind, und die Ordner, die sie enthalten (klick auf den Pfeil eines Ordners, um ihn zu öffnen). Du kannst malen in:" },
+    { "t": "list", "items": [
+      "**Handmodellierte Gelände-Ebenen**",
+      "**Gemalte Textur-Ebenen**",
+      "**Ambience-Betten**",
+      "**Bibliotheksmasken**"
+    ] },
+    { "t": "p", "text": "Und diese fehlen:" },
+    { "t": "table", "head": ["Fehlt", "Warum"], "rows": [
+      ["Die **Basis-Höhenkarte**", "Sie ist der Boden, auf dem du baust, kein Malgrund. Lege eine Modellieren-Ebene darüber."],
+      ["Die **Basistextur**", "Dasselbe: Sie ist der Boden."],
+      ["Gelände-Ebenen einer live **Rauschebene**", "Das Rauschen würde dein Gemälde bei der nächsten Neuberechnung überschreiben. Drück **Zum Einbacken abflachen**, dann wird sie zu einer gewöhnlichen Ebene, die du malen kannst."],
+      ["Gelände- und Textur-Ebenen aus **Straßen**", "Sie werden jedes Mal aus der Route neu gebaut, wenn sich die Route ändert."],
+      ["Objekt-, Klang-, Wasser-, Pfad-, Beleuchtungs- und Navmesh-Ebenen", "Sie platzieren Dinge, statt zu malen, also gibt es dort keine Karte zum Malen."]
+    ] },
+    { "t": "tip", "text": "Fehlt die Ebene, die du willst, liegt es fast immer an einem dieser Gründe. Leg eine neue Ebene dieser Art an oder flach den Generator ab, dann erscheint sie." },
+    { "t": "h", "text": "Werkzeuge" },
+    { "t": "p", "text": "Alle Pinsel und Füllungen unten respektieren auch eine Auswahl, sodass du einen Strich innerhalb einer Form halten kannst." },
+    { "t": "h", "text": "Gelände" },
+    { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
+      ["{{Raise}}**Anheben**, {{Lower}}**Absenken**, {{Smooth}}**Glätten**, {{Flatten}}**Abflachen**, {{Ridge}}**Grat**, {{Erode}}**Erodieren**, {{Noise}}**Rauschen**, {{Stamp}}**Klonen**", "Dieselben Pinsel wie in 3D, nun auf der Karte. Siehe das Kapitel Modellieren im Gelände."],
+      ["{{HeightBrush}}**Höhenpinsel**", "Malt eine Höhe. Der Regler **Höhe** (mit Feldern für Schwarz und Weiß in Metern) legt sie fest."],
+      ["{{Bucket}}**Höhenfüllung**", "Füllt die Auswahl mit dem Höhenwert. Ohne Auswahl füllt sie den zusammenhängenden Bereich innerhalb der **Toleranz** um die Stelle, an die du klickst."],
+      ["{{Dropper}}**Pipette**", "Klick auf die Karte, um eine Höhe zu übernehmen."]
+    ] },
+    { "t": "h", "text": "Textur" },
+    { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
+      ["{{Brush}}**Pinsel**", "Malt das Material der aktiven Textur-Ebene."],
+      ["{{Bucket}}**Füllen**", "Füllt die Auswahl. Ohne Auswahl füllt es den zusammenhängenden Bereich mit ähnlicher Abdeckung. [[Umschalt]] + Klick leert stattdessen."],
+      ["{{Eraser}}**Radierer**", "Nimmt das Material wieder weg."],
+      ["{{Blur}}**Weichzeichnen**", "Weicht die Kanten gemalter Bereiche auf."]
+    ] },
+    { "t": "p", "text": "Siehe das Kapitel „Malen“ unter Oberfläche für Größe, Stärke, Fluss und Pinselspitzen." },
+    { "t": "h", "text": "Ambience" },
+    { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
+      ["{{Brush}}**Malen**", "Malt dort, wo das Bett hörbar ist. [[Umschalt]]-Ziehen radiert."],
+      ["{{Bucket}}**Füllen**", "Macht die Auswahl (oder einen zusammenhängenden Bereich) hörbar. [[Umschalt]] + Klick hebt es wieder auf."],
+      ["{{Eraser}}**Radieren**", "Schneidet das Bett zurück, sodass du eine Lichtung in einen Klangwald schneiden kannst."]
+    ] },
+    { "t": "p", "text": "Das sind die Ambience-Werkzeuge aus dem Kapitel Klang und Ambience der Welt, nun auf der ganzen Karte. **Wind und Meer kommen beim Einbacken schon mit der Welt**, du brauchst dafür also kein Bett. Betten sind für die Extras: ein Feld voller Grillen, ein Schwarm Möwen über der Küste, das Geschnatter eines ganzen Waldes. Die Karte ist der schnellste Weg, sie auszulegen." },
+    { "t": "h", "text": "Masken" },
+    { "t": "table", "head": ["Werkzeug", "Normal", "Mit Umschalt"], "rows": [
+      ["{{Brush}}**Pinsel**", "Malt Rot: Die Ebenen, die diese Maske nutzen, kommen durch.", "Malt Dunkel."],
+      ["{{Bucket}}**Füllen**", "Füllt Rot, innerhalb der Auswahl, falls es eine gibt.", "Füllt Dunkel."],
+      ["{{Eraser}}**Radierer**", "Malt Dunkel: Die Ebenen werden ausgeblendet.", "Malt Rot."]
+    ] },
+    { "t": "p", "text": "Siehe das Kapitel Masken unter Gelände, was eine Maske mit einer Ebene macht." },
+    { "t": "h", "text": "Auswahlen" },
+    { "t": "p", "text": "Jede Art hat die Auswahlwerkzeuge, und Malen bleibt innerhalb der Auswahl." },
+    { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
+      ["{{Marquee}}**Auswahlrahmen**, {{Lasso}}**Lasso**", "Erstellen eine Auswahl."],
+      ["{{Move}}**Verschieben**, {{Rotate}}**Drehen**, {{Scale}}**Skalieren**", "Transformieren, was die Auswahl umfasst. Beim Gelände nimmt der Boden, den eine Verschiebung freilässt, die Höhe seines Randes an."]
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Umschalt]] + Klick", "Die Höhe unter dem Cursor übernehmen (Höhenpinsel, Höhenfüllung, Abflachen)."],
+      ["[[Leertaste]] + Ziehen", "Die Karte verschieben."],
+      ["[[Umschalt]] + Ziehen (Drehen)", "Auf 15°-Schritte einrasten."],
+      ["[[Esc]]", "Die Auswahl aufheben."]
+    ] },
+    { "t": "h", "text": "Wie fein ist die Karte?" },
+    { "t": "p", "text": "Die Karte, auf der du malst, ist ein Raster mit **4 Metern pro Zelle**, bis zu 2048 mal 2048 Zellen, sodass eine wirklich riesige Welt größere Zellen bekommt. Alle Arten nutzen dasselbe Raster. Es ist eine Ansicht der Welt, nicht die Welt selbst. Was es füllt, hängt von der Art ab:" },
+    { "t": "list", "items": [
+      "**Gelände** wird aus einer gröberen Kopie der Höhe gelesen, die geladen bleibt. Bei einer 4-km-Welt sind das ebenfalls 4 m pro Zelle. Das echte Gelände ist feiner, und was du nicht übermalst, behält seine feinen Details.",
+      "**Textur, Ambience und Masken** werden aus deinen eigenen Pinselstrichen neu aufgebaut, nicht aus einem Bild gelesen, deshalb sind sie nicht durch die Feinheit des Geländes begrenzt. Wo du hier malst, rechne mit weichen Kanten von etwa einer Zelle Breite. In der 3D-Ansicht zu malen ist feiner."
+    ] },
+    { "t": "p", "text": "Denk daran als einen sehr großen, weichen Pinsel, um die ganze Welt zu formen und auszulegen. Für das Kleine geh zurück in die 3D-Ansicht." },
+    { "t": "h", "text": "Den Arbeitsbereich verlassen" },
+    { "t": "p", "text": "Während du hier malst, ändert sich nichts in der 3D-Welt. Wechselst du zurück zu Gelände, wird das Gemalte in die Ebenen einsortiert, eine Änderung pro berührter Ebene, als ein einziger Rückgängig-Schritt. Der Verlauf nennt sie **Welt malen**." },
+    { "t": "list", "items": [
+      "**Gelände** bekommt nur den **Unterschied**, den du gemalt hast, geglättet, damit die 4-m-Zellen nie als Knicke erscheinen. Feine Details, die du nicht übermalt hast, bleiben unberührt.",
+      "**Textur und Ambience** werden nur dort geschrieben, wo du tatsächlich gemalt hast, sodass ein Strich hier nicht die Farbe auf einem Teil der Karte auslöschen kann, den du gerade nicht angesehen hast.",
+      "**Masken** gehen in ihren eigenen Verlauf mit eigenem Rückgängig, weil Masken nicht zu einer bestimmten Ebene gehören."
+    ] },
+    { "t": "tip", "text": "Welthöhen kommen aus einer groben Version des Geländes. Gut zum Formen des ganzen Landes, nicht für Feinarbeit. Wechsle dafür zurück zu Gelände." },
+    { "t": "story", "title": "Pip, aus großer Höhe", "paras": [
+      "Pip, an den du dich vielleicht erinnerst, hatte es satt, Berge einzeln zu machen. „Es muss einen schnelleren Weg geben“, sagte Pip, „um sie alle auf einmal zu machen.“ Also flog Pip hinauf, und hinauf, und hinauf, bis die ganze Welt ein einziges flaches graues Rechteck war. Pip wurde ein wenig schwindlig und sehr mächtig.",
+      "Pip tauchte einen Pinsel in Weiß, denn Weiß, hatte Pip gelernt, bedeutet hoch. Ein Strich später gab es einen Kontinent. Pip tauchte den Pinsel in Schwarz, und der Kontinent fand sich neben einem Ozean wieder. Es hatte elf Sekunden gedauert. Unten in der echten Welt bewegte sich gar nichts. „Es ist nur eine Zeichnung“, sagte Pip entzückt, „bis ich gehe.“",
+      "Mayor, die Gans, kam zu Fuß und stand in einer Zelle. „Dieses Quadrat ist vier Meter breit“, bemerkte Mayor, „und ich bin um einiges kleiner als vier Meter.“ „Ja“, sagte Pip. „Von hier oben bist du ein Rundungsfehler.“ Mayor erließ ein Gesetz gegen Rundungsfehler. Es ließ sich nicht durchsetzen, da es selbst ein Rundungsfehler war.",
+      "Auf der Klangkarte malte Pip eine Wiese weiß und wurde von einem sehr kleinen Geräusch darüber informiert, dass sie nun Grillen enthielt. Niemand hatte die Grillen eingeladen. Sie waren begeistert. Wind und Meer waren ganz von selbst aufgetaucht, wie sie es immer tun.",
+      "Als Pip schließlich wieder herunterkam, holte die Welt auf einen Schlag still und heimlich auf und schrieb „Welt malen“ in den Verlauf, falls jemand fragte. Es gab vier Berge, einen mehr als zuvor und einen weniger als geplant. Es gab ein Teehaus, ungefähr an der richtigen Stelle, was heißt: irgendwo innerhalb einer Zelle. „Ich verschiebe es später“, sagte Pip. „Zuerst muss ich herausfinden, wohin die Sonne geht, und dann —“"
+    ] },
+    { "t": "banter", "text": "Von hier oben ist ein ganzes Gebirge ein kleiner, selbstbewusster Fleck." }
+  ]
+}

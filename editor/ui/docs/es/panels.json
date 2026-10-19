@@ -1,0 +1,54 @@
+{
+  "id": "panels",
+  "group": "reference",
+  "order": 20,
+  "title": "Paneles y menús",
+  "blurb": "Un recorrido guiado por cada rincón, con los rincones en el orden correcto.",
+  "blocks": [
+    { "t": "fig", "id": "panels-map", "caption": "Dónde está todo.",
+      "labels": { "alt": "Diagrama de la ventana del editor", "menu": "Barra de menús", "workspace": "Terreno | Mundo", "rail": "Barra izquierda", "options": "Opciones de herramienta", "viewport": "Vista 3D", "overlays": "modos de vista, ajuste, cámara", "minimap": "minimapa", "layers": "Capas", "props": "Propiedades", "status": "Barra de estado" } },
+    { "t": "h", "text": "Barra de menús" },
+    { "t": "list", "items": [
+      "**Archivo**: Nuevo proyecto, Abrir, Abrir reciente, Guardar, Propiedades del proyecto, Importar (Texturas, Mapa de alturas, Objeto), Exportar mapa de alturas, Compilar terreno, Preferencias.",
+      "**Editar**: Deshacer, Rehacer, Cortar, Copiar, Pegar.",
+      "**Ayuda**: este libro, y Acerca de.",
+      "A la derecha: el selector de espacio de trabajo (Terreno o Mundo), {{Undo}}Deshacer, {{Redo}}Rehacer, {{History}}**Historial** y el interruptor de tema claro u oscuro."
+    ] },
+    { "t": "h", "text": "Barra izquierda" },
+    { "t": "p", "text": "Un título de modo, sus secciones de herramientas (plegables), luego **Opciones de herramienta** para la herramienta que elegiste, y después un pequeño inspector para los modos que lo necesitan (objetos, sonidos, luces, rutas). Arrastra el borde para cambiar su tamaño." },
+    { "t": "h", "text": "Superposiciones de la vista" },
+    { "t": "list", "items": [
+      "**Franja superior**: Modo de vista, Ajustar a la cuadrícula, Cámara.",
+      "**Widget de navegación**: {{Fly}}Volar, {{Pan}}Desplazar, {{Zoom}}Zoom, {{Camera}}captura, {{Fullscreen}}pantalla completa.",
+      "**Chips**: MUNDO, ALTURA y TRIS te informan sobre el mundo y la escena.",
+      "**Gizmo de ejes y HUD de coordenadas**."
+    ] },
+    { "t": "h", "text": "Panel derecho" },
+    { "t": "p", "text": "De arriba abajo: el **minimapa**, las pestañas **Capas** y **Recursos**, una barra de herramientas, la lista de capas y el panel de **Propiedades**." },
+    { "t": "h", "text": "La barra de capas" },
+    { "t": "list", "items": [
+      "**Mezcla** (capas de terreno): Añadir, Reemplazar, Solo elevar, Solo descender.",
+      "{{ArrowUp}}**Subir**, {{ArrowDown}}**Bajar**, {{Folder}}**Nueva subcarpeta**, {{Duplicate}}**Duplicar**, {{Plus}}**Nueva capa**.",
+      "Deslizador de **Opacidad** para cualquier capa que no sea raíz.",
+      "{{More}}**Operaciones de capa** (solo terreno): Suavizar, Elevar/Descender, Borrar, Precálculo de erosión, Capa de ruido, Precálculo de orilla."
+    ] },
+    { "t": "p", "text": "En la lista: haz clic en el ojo ({{Eye}}) para ocultar, en la flecha para plegar, doble clic en un nombre para renombrar, y arrastra para reordenar. Doble clic en una capa de textura para abrir su material. La sección **Máscaras** está al final de la lista." },
+    { "t": "h", "text": "Panel de propiedades" },
+    { "t": "p", "text": "Secciones plegables para la capa seleccionada. El agua tiene una fila de resolver, la Iluminación tiene el precálculo y el Sol, la malla de navegación tiene su propio precálculo, las Rutas tienen Ajuste al camino, y las Carpetas tienen Componer. Arrastra el divisor para cambiar su tamaño, y haz doble clic para restablecerlo." },
+    { "t": "h", "text": "Barra de estado" },
+    { "t": "p", "text": "Herramienta, modo, navegación, memoria y el contador de deshacer. Haz clic en el contador de deshacer para cambiar el límite." },
+    { "t": "h", "text": "Historial" },
+    { "t": "p", "text": "El botón {{History}}Historial de la barra de menús abre la lista de operaciones." },
+    { "t": "h", "text": "Diálogos con los que te encontrarás" },
+    { "t": "table", "head": ["Diálogo", "Uso"], "rows": [
+      ["Importar", "Trae texturas de material (Albedo, Normal, ORM, Emisiva)."],
+      ["Navegadores de recursos", "Elige objetos, sonidos y cookies de luz; la biblioteca de Ambiente para camas y listas de reproducción."],
+      ["Importar / Exportar terreno", "Mapas de alturas de entrada y salida."],
+      ["Erosión, Suavizar, Orilla, Insolación", "Herramientas de precálculo del terreno."],
+      ["Compilar terreno", "Construye el mundo terminado."],
+      ["Propiedades del proyecto y Preferencias", "Ajustes del mundo e idioma."],
+      ["Límite de deshacer", "Cuántos pasos conservar."]
+    ] },
+    { "t": "banter", "text": "Si un panel se esconde, no está perdido. Es tímido. Haz clic en el modo al que pertenece." }
+  ]
+}

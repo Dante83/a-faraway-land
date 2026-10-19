@@ -1,0 +1,54 @@
+{
+  "id": "panels",
+  "group": "reference",
+  "order": 20,
+  "title": "Panneaux et menus",
+  "blurb": "Une visite guidée de chaque recoin, dans le bon ordre.",
+  "blocks": [
+    { "t": "fig", "id": "panels-map", "caption": "Où se trouve tout.",
+      "labels": { "alt": "Schéma de la fenêtre de l'éditeur", "menu": "Barre de menus", "workspace": "Terrain | Monde", "rail": "Rail gauche", "options": "Options de l'outil", "viewport": "Vue 3D", "overlays": "modes d'affichage, accrochage, caméra", "minimap": "mini-carte", "layers": "Calques", "props": "Propriétés", "status": "Barre d'état" } },
+    { "t": "h", "text": "Barre de menus" },
+    { "t": "list", "items": [
+      "**Fichier** : Nouveau projet, Ouvrir, Ouvrir un récent, Enregistrer, Propriétés du projet, Importer (Textures, Carte d'altitude, Objet), Exporter la carte d'altitude, Compiler le terrain, Préférences.",
+      "**Modifier** : Annuler, Rétablir, Couper, Copier, Coller.",
+      "**Aide** : ce livre, et À propos.",
+      "À droite : le **sélecteur d'espace de travail** (Terrain ou Monde), {{Undo}}Annuler, {{Redo}}Rétablir, {{History}}**Historique**, et le bouton de thème clair/sombre."
+    ] },
+    { "t": "h", "text": "Rail gauche" },
+    { "t": "p", "text": "Un titre de mode, ses sections d'outils (repliables), puis les **Options de l'outil** de l'outil choisi, et enfin un petit inspecteur pour les modes qui en ont besoin (objets, sons, lumières, tracés). Faites glisser le bord pour le redimensionner." },
+    { "t": "h", "text": "Superpositions de la vue" },
+    { "t": "list", "items": [
+      "**Bandeau du haut** : Mode d'affichage, Accrocher à la grille, Caméra.",
+      "**Widget de navigation** : {{Fly}}Vol, {{Pan}}Panoramique, {{Zoom}}Zoom, {{Camera}}capture, {{Fullscreen}}plein écran.",
+      "**Pastilles** : WORLD, HEIGHT et TRIS vous renseignent sur le monde et la scène.",
+      "**Repère d'axes et affichage des coordonnées**."
+    ] },
+    { "t": "h", "text": "Panneau de droite" },
+    { "t": "p", "text": "De haut en bas : la **mini-carte**, les onglets **Calques** et **Ressources**, une barre d'outils, la liste des calques et le volet **Propriétés**." },
+    { "t": "h", "text": "La barre d'outils des calques" },
+    { "t": "list", "items": [
+      "**Mélange** (calques de terrain) : Ajouter, Remplacer, Relever uniquement, Abaisser uniquement.",
+      "{{ArrowUp}}**Monter**, {{ArrowDown}}**Descendre**, {{Folder}}**Nouveau sous-groupe**, {{Duplicate}}**Dupliquer**, {{Plus}}**Nouveau calque**.",
+      "Curseur **Opacité** pour tout calque qui n'est pas une racine.",
+      "{{More}}**Opérations sur le calque** (terrain uniquement) : Lisser, Relever/Abaisser, Effacer, Précalcul de l'érosion, Calque de bruit, Précalcul du rivage."
+    ] },
+    { "t": "p", "text": "Dans la liste : cliquez sur l'œil ({{Eye}}) pour masquer, sur la flèche pour replier, double-cliquez sur un nom pour le renommer, faites glisser pour réordonner. Double-cliquez sur un calque de texture pour ouvrir son matériau. La section **Masques** se trouve en bas de la liste." },
+    { "t": "h", "text": "Volet Propriétés" },
+    { "t": "p", "text": "Des sections pliables pour le calque sélectionné. L'eau a une ligne de calcul, l'Éclairage a le précalcul et le Soleil, le Maillage de navigation a son propre précalcul, les Tracés ont l'Ajustement de la route, et les Dossiers ont la Composition. Faites glisser le séparateur pour le redimensionner, double-cliquez pour le rétablir." },
+    { "t": "h", "text": "Barre d'état" },
+    { "t": "p", "text": "Outil, mode, navigation, mémoire et compteur d'annulations. Cliquez sur le compteur d'annulations pour changer la limite." },
+    { "t": "h", "text": "Historique" },
+    { "t": "p", "text": "Le bouton {{History}}Historique de la barre de menus ouvre la liste des opérations." },
+    { "t": "h", "text": "Boîtes de dialogue que vous rencontrerez" },
+    { "t": "table", "head": ["Boîte de dialogue", "Usage"], "rows": [
+      ["Importer", "Importer des textures de matériau (Albedo, Normal, ORM, Émissif)."],
+      ["Navigateurs de ressources", "Choisir des objets, des sons et des cookies de lumière ; la bibliothèque Ambiance pour les nappes et les listes de lecture."],
+      ["Import / Export du terrain", "Cartes d'altitude en entrée et en sortie."],
+      ["Érosion, Lisser, Rivage, Insolation", "Outils de précalcul du terrain."],
+      ["Compiler le terrain", "Construire le monde fini."],
+      ["Propriétés du projet et Préférences", "Réglages du monde et langue."],
+      ["Limite d'annulation", "Combien d'étapes conserver."]
+    ] },
+    { "t": "banter", "text": "Si un panneau se cache, il n'est pas perdu. Il est timide. Cliquez sur le mode qui le gère." }
+  ]
+}

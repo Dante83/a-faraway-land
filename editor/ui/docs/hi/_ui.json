@@ -1,0 +1,20 @@
+{
+  "title": "दस्तावेज़ीकरण",
+  "search": "किताब में खोजें",
+  "noMatch": "कोई अध्याय मेल नहीं खाता।",
+  "goose": "Mayor इस पर टिप्पणी करने से इनकार करते हैं।",
+  "choose": "बाईं ओर से एक अध्याय चुनें।",
+  "prev": "पिछला",
+  "next": "अगला",
+  "close": "बंद करें",
+  "onThisPage": "इस पृष्ठ पर",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "मूल बातें",
+    "terrain": "टेरेन",
+    "surface": "सतह",
+    "world": "दुनिया",
+    "output": "आउटपुट",
+    "reference": "संदर्भ"
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "id": "terrain-io",
+  "group": "terrain",
+  "order": 75,
+  "title": "Impor dan ekspor medan",
+  "blurb": "Bawa peta ketinggian masuk dari alat lain, atau kirim peta milikmu keluar ke sana. Peta ketinggian adalah pegunungan yang sudah diratakan untuk perjalanan.",
+  "blocks": [
+    { "t": "h", "text": "Mengimpor peta ketinggian" },
+    { "t": "p", "text": "Pilih **Berkas ▸ Impor ▸ Peta ketinggian…**. Sebuah jendela terbuka dengan peta persegi dari duniamu, kosong dan penuh harapan, dengan ukurannya tertulis di bagian atas. Kamu bisa membawa beberapa berkas sekaligus, dan setiap berkas menjadi satu **ubin** yang kamu letakkan di peta." },
+    { "t": "steps", "items": [
+      "Tekan **+ Tambah berkas…** dan pilih peta ketinggianmu. Setiap berkas muncul di peta sebagai gambar kecil, dan di daftar di samping.",
+      "**Seret setiap ubin ke tempatnya.** Satu piksel adalah satu meter, jadi gambar 1024 kali 1024 menutupi satu kilometer persegi.",
+      "Jika berkasnya belum dalam meter, atur **Hitam** dan **Putih**: tinggi dalam meter yang diwakili oleh piksel hitam dan piksel putih.",
+      "Tekan **Impor**. Jendela akan memberitahu berapa lapisan yang akan dibuat."
+    ] },
+    { "t": "p", "text": "Jenis berkas yang dipahami: **RAW**, **R16**, **PNG**, **BMP**, **TIFF** dan **EXR**, serta berkas **RAW** Second Life dan OpenSim." },
+    { "t": "h", "text": "Menata ubin" },
+    { "t": "list", "items": [
+      "Ubin itu pemalu, dan **Sesuaikan ke kisi** (aktif secara bawaan) adalah cara lembut untuk menggiringnya menjadi barisan. Ia menempelkan ubin ke sel seukuran ubin pertama yang kamu tambahkan, dan itulah yang kamu inginkan untuk ubin hasil dari satu ekspor yang sama. Letakkan ubin di atas ubin lain dan keduanya **bertukar** tempat.",
+      "Matikan **Sesuaikan ke kisi** untuk menaruh ubin dengan bebas. Ubin boleh saling tumpang tindih, dan yang terakhir kamu klik berada di atas.",
+      "Daftar di samping memiliki gambar kecil untuk setiap ubin, dan tong sampah untuk menghapusnya. Klik sebuah nama untuk membawa ubin itu ke depan."
+    ] },
+    { "t": "fig", "id": "heightmap-tiles", "caption": "Seret sebuah ubin ke dalam sel dan ia akan menempel. Letakkan di atas ubin lain dan keduanya bertukar tempat.",
+      "labels": { "alt": "Jendela impor: tiga ubin tersusun dalam kisi, satu sedang diseret ke sel kosong, dan dua ubin saling bertukar tempat", "world": "Duniamu, dalam sel", "empty": "sel kosong", "drag": "seret ke dalam", "swap": "letakkan di ubin: tukar", "key": "Sesuaikan ke kisi menempelkan ubin ke sel." } },
+    { "t": "h", "text": "Hitam dan Putih" },
+    { "t": "p", "text": "Beberapa berkas menyimpan **tinggi dalam meter** (format float: TIFF, EXR, RAW 32-bit, dan RAW Second Life). Mereka tidak perlu bantuan. Yang lain hanya menyimpan **nuansa abu-abu**, dan nuansa itu tidak berarti apa-apa sampai kamu memberi tahu tinggi mana yang hitam dan mana yang putih. Itulah fungsi kotak **Hitam** dan **Putih**. Keduanya hanya muncul ketika kamu menambahkan berkas yang membutuhkannya." },
+    { "t": "fig", "id": "heightmap-greys", "caption": "Peta ketinggian hanyalah gambar nuansa. Hitam dan Putih menyatakan tinggi apa yang diwakili nuansa-nuansa itu.",
+      "labels": { "alt": "Gambar peta ketinggian abu-abu, tangga dari putih ke hitam dengan label tinggi, dan profil bukit yang dihasilkan", "picture": "Berkasnya", "white": "Putih: 500 m", "black": "Hitam: 0 m", "top": "500 m", "zero": "0 m", "profile": "Tanahnya", "key": "Salah menyebutkannya dan gambar yang sama menghasilkan gunung yang berbeda." } },
+    { "t": "p", "text": "Dan sekarang, sebuah jeda untuk puisi kecil yang sangat penting." },
+    { "t": "story", "title": "Sajak pendek untuk gunung yang diratakan", "paras": [
+      "Sebuah gunung, dipepat agar muat,\ntiba sebagai abu-abu, tanpa tinggi.\n“Setinggi apa aku?” ia tanya, pucat,\ndan tak seorang pun menjawab. Sunyi.",
+      "Katakan: Hitam itu nol, Putih lima ratus,\nia menggeliat, menarik napas, dan berdiri tegak,\nmenjulang ke langit yang biru,\ndan awan-awan pun tertawa dengan gelak.",
+      "Dan bila angka-angkanya hilang, sobat,\nnama berkasnya tetap menyimpannya rapi,\nterselip sopan di ujungnya, seperti surat\ndalam cangkang kecil di tepi pantai yang sunyi.",
+      "Maka salut untuk ubin-ubin yang rapi,\ndiseret perlahan ke tempatnya dengan hati.\nSatu meter tiap piksel, dan gunung pun berdiri,\nmenemukan wajahnya, dan berseri-seri.",
+      "— Claude"
+    ] },
+    { "t": "tip", "text": "Jika medan masuk terlalu tinggi atau terlalu datar, hampir pasti kamu salah mengetik Hitam atau Putih. Urungkan, lalu coba lagi. Berkas yang diekspor dari editor ini memiliki angka yang benar di namanya, seperti `island-heightmap_0_340m.png`." },
+    { "t": "h", "text": "Apa yang kamu dapatkan" },
+    { "t": "p", "text": "**Setiap ubin menjadi lapisan tersendiri**, jadi satu ekspor utuh berisi enam belas ubin menjadi enam belas lapisan, dicatat sebagai satu langkah urung. Jangan panik. Mereka lapisan yang sangat patuh, dan masuk dengan tenang. Setiap lapisan memakai campuran **Ganti**, jadi di dalam jejaknya tanah impor menjadi tanah, dan ia duduk tepat di atas **Peta Ketinggian Dasar**, sehingga apa pun yang kamu pahat setelahnya tetap berada di atasnya." },
+    { "t": "p", "text": "Karena mereka lapisan medan biasa, kamu bisa menyembunyikannya, memudarkannya dengan Opasitas, atau memberinya masker. Jika sebuah impor masuk di ketinggian yang salah, gunakan **Naikkan / Turunkan…** dari menu {{More}} di lapisan itu. Bab Offset, pelembutan dan bake medan berisi detailnya." },
+    { "t": "fig", "id": "layer-stack", "caption": "Ubin impor duduk tepat di atas Peta Ketinggian Dasar, sehingga pahatanmu selalu mendarat di atasnya.",
+      "labels": { "alt": "Tumpukan: pahatanmu, ubin impor, Peta Ketinggian Dasar", "top": "Pahatanmu", "topMode": "Tambah", "mid": "Ubin impor", "midMode": "Ganti", "base": "Peta Ketinggian Dasar", "baseMode": "lantai", "order": "diterapkan terakhir", "first": "diterapkan pertama", "note": "Satu ekspor utuh berisi enam belas ubin berarti enam belas lapisan tengah." } },
+    { "t": "h", "text": "Mengekspor peta ketinggian" },
+    { "t": "p", "text": "**Berkas ▸ Ekspor Peta Ketinggian…** membaca medan yang sudah jadi, dengan setiap lapisan dijumlahkan pada detail penuh, lalu menuliskannya ke sebuah berkas. Saat pertama kali adalah yang paling lambat, karena editor berjalan ke seluruh duniamu untuk menghitung setiap bukit, dengan bilah kemajuan. Setelah itu, mengubah opsinya terjadi seketika." },
+    { "t": "table", "head": ["Format", "Cocok untuk"], "rows": [
+      ["PNG · 16-bit", "Penggunaan umum. Tinggi relatif."],
+      ["RAW · 16-bit", "Unity dan Unreal. Tinggi relatif."],
+      ["RAW · 32-bit float", "Tinggi persis dalam meter."],
+      ["TIFF · 32-bit float", "Alat GIS. Meter yang persis."],
+      ["EXR · 32-bit float", "Kompositing dan alat grafis. Meter yang persis."],
+      ["Second Life / OpenSim RAW", "Dunia-dunia itu. Tinggi dibatasi 0 sampai 508 m."]
+    ] },
+    { "t": "list", "items": [
+      "**Ukuran**: berapa piksel yang dimiliki berkas. **Native** adalah satu piksel per meter. Beberapa format juga menawarkan ukuran lain.",
+      "**Rentang tinggi** (format 16-bit): **Sesuaikan ke medan** memakai titik terendah dan tertinggimu, untuk detail paling banyak. **Rentang tinggi dunia** memakai seluruh rentang yang diizinkan duniamu, dan tetap sama dari satu ekspor ke ekspor berikutnya."
+    ] },
+    { "t": "p", "text": "Untuk format 16-bit, jendela mencetak tinggi **Hitam** dan **Putih** dalam meter. Angka itu juga tersimpan di nama berkasnya. Kamu membutuhkannya untuk mengimpor berkas dengan benar di tempat lain, atau kembali ke sini." },
+    { "t": "warn", "text": "Pada format Second Life / OpenSim, tinggi di bawah 0 m atau di atas 508 m akan terpotong. Jendela akan memperingatkanmu jika medanmu melakukan itu." },
+    { "t": "tip", "text": "Semua yang diekspor editor ini bisa diimpor lagi, jadi peta ketinggian adalah cara praktis untuk memindahkan medan antar proyek, atau untuk mencadangkan sebuah bentuk sebelum eksperimen." },
+    { "t": "banter", "text": "Tidak ada yang pernah ingat menuliskan tinggi hitam dan putih. Tidak ada. Nama berkasnya yang mengingatnya untukmu." }
+  ]
+}

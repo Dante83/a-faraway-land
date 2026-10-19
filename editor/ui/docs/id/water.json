@@ -1,0 +1,43 @@
+{
+  "id": "water",
+  "group": "world",
+  "order": 10,
+  "title": "Air",
+  "blurb": "Anda menentukan di mana air ingin berada. Gravitasi yang mengurus sisanya.",
+  "blocks": [
+    {"t": "h", "text": "Ide: niat, lalu Selesaikan"},
+    {"t": "p", "text": "Anda tidak menggambar sungai. Anda menempatkan **niat** (sebuah danau di sini, mata air di sana) lalu menekan **Selesaikan Air**. Pemecah masalah menghitung luasan, aliran, dan air terjun. Permukaan laut diatur di **Properti Proyek**."},
+    {"t": "fig", "id": "lake-level", "caption": "Sebuah danau terisi sampai levelnya. Apa pun yang tidak bisa ditampungnya akan tumpah sebagai sungai.", "labels": {"alt": "Sebuah danau di cekungan dengan sungai yang mengalir keluar darinya", "level": "level danau", "lake": "Danau", "river": "sungai"}},
+    {"t": "h", "text": "Alat-alat air"},
+    { "t": "table", "head": ["Alat", "Fungsinya"], "rows": [
+      ["{{Lake}}**Danau**", "Klik untuk menempatkan danau. **Di mana** Anda klik menentukan cekungan yang akan terisi; **Level Air** menentukan setinggi apa air berdiri, sebagai ketinggian dalam meter pada skala yang sama dengan permukaan laut. Seret penggeser dan air naik atau turun secara langsung. Level selalu menang: jika cekungan tidak sanggup menampungnya, luapan akan tumpah lewat tepi-tepi rendah sebagai sungai. Penanda berwarna **biru** saat danau tertampung dan **kuning oranye** saat meluap. Klik penanda untuk menyetel ulang, seret untuk memindahkannya, [[Shift]]-klik untuk menghapusnya. Dropdown **Pengaturan** (Danau gunung tenang, Kolam keruh, Danau bersih) belum tersambung: memilih salah satunya tidak mengubah apa pun, jadi Anda boleh mengabaikannya."],
+      ["{{Brush}}**Lukis Danau**", "Lukis bentuk danau dengan tangan, untuk saat level saja tidak memberi bentuk yang Anda mau. Air tidak bisa keluar dari area yang dilukis. Satu danau yang dilukis per lapisan air: lukis dulu, lalu letakkan penanda **Danau** di dalamnya untuk mengatur levelnya. Di tempat tepi yang dilukis turun di bawah level itu, sungai akan mengalir keluar. [[Shift]]-seret (atau mode **Hapus**) untuk menghapusnya."],
+      ["{{Spring}}**Sumber Air**", "Mata air atau masukan, mengalir selamanya. **Volume Aliran** adalah tombol utamanya (sekitar 20% adalah anak sungai, 50% adalah sungai kecil, 100% adalah sungai 100 m³/detik). Pemecah masalah mengalirkannya menuruni bukit, menggenangkannya, dan menandai air terjun serta arus deras. Juga ada: Arah, Lebar, Tinggi, Kedalaman, Umur Partikel, Percikan."],
+      ["{{Eraser}}**Zona Kering**", "Lukis tempat air diam tidak boleh tergenang: laut maupun danau. Gunakan untuk menyembunyikan laut di lembah yang turun di bawah permukaan laut (lihat di bawah), atau untuk mengeringkan teluk dengan sebuah jalur melintang di mulutnya. Sungai tetap mengalir melintasinya. **Sembunyikan air** melukis, **Pulihkan** (atau [[Shift]]-seret) mengembalikan air. **Selesaikan Air** menerapkannya, dan laut ikut diperbarui secara langsung."]
+    ] },
+    {"t": "tip", "text": "Tidak ada alat sungai, dan Anda tidak membutuhkannya. Sungai berasal dari **Sumber Air** dan dari **Danau** yang meluap. Selesaikan Air menjalankannya menuruni bukit dengan sendirinya."},
+    {"t": "h", "text": "Zona Kering: lembah di bawah laut"},
+    {"t": "p", "text": "Laut berada pada satu level di semua tempat. Jadi lembah yang turun di bawah level itu, bahkan yang jauh di pedalaman, akan terisi samudra seolah-olah laut berjalan naik ke bukit. Itu benar, tetapi bukan yang Anda inginkan. Lukis **Zona Kering** di atas tanah rendah itu, dan air diam di sana akan tersembunyi."},
+    {"t": "fig", "id": "dry-zone", "caption": "Kiri: dasar lembah berada di bawah permukaan laut, jadi ia banjir. Kanan: Zona Kering di atasnya menyembunyikan air; daratannya tidak tersentuh.", "labels": {"alt": "Lembah di bawah permukaan laut yang banjir di kiri, dan dikeringkan oleh zona kering di kanan", "without": "Tanpa Zona Kering", "with": "Dengan Zona Kering", "sea": "permukaan laut", "valley": "dasar lembah di bawah permukaan laut", "zone": "Zona Kering"}},
+    {"t": "p", "text": "Ia hanya menyembunyikan air yang diam: laut, dan juga danau, jadi penanda Danau yang diletakkan di dalam Zona Kering tidak akan terlihat. Air yang mengalir tidak terpengaruh. Sungai yang melintasi Zona Kering tetap menyeberanginya, jadi Anda bisa mengeringkan sebuah lembah dan tetap menyimpan alirannya."},
+    {"t": "h", "text": "Selesaikan Air"},
+    {"t": "p", "text": "Di panel Properti sebuah lapisan air, **Selesaikan Air** menjalankan hidrologinya. Tombol ⚙ membuka pengaturannya:"},
+    { "t": "list", "items": [
+      "**Resolusi penyelesaian**: seberapa halus pemecah masalah memeriksa. Lebih tinggi berarti lebih lambat dan lebih tajam.",
+      "**Lebar sungai**: seberapa lebar sebuah sungai menjadi untuk aliran tertentu. Lebar adalah faktor dikali akar kuadrat dari aliran.",
+      "**Meander**: membiarkan saluran menyimpang dari jalur turun tercuram yang lurus sehingga aliran-aliran sejajar bisa bertemu.",
+      "**Limpasan ambien (hujan)**: hujan turun pada setiap kilometer persegi dan memberi makan sungai meski tidak ada sumber yang ditempatkan. Atur ke 0 untuk air yang hanya dibuat secara manual.",
+      "**Serapan sungai**: seberapa cepat sungai meresap ke dalam tanah sepanjang alirannya.",
+      "**Danau otomatis di cekungan**: membiarkan lekukan tanah terisi dengan sendirinya."
+    ] },
+    {"t": "tip", "text": "Kompilasi Daratan menyelesaikan ulang pada resolusi penyelesaian terakhir Anda, jadi atur pengaturan Anda sebelum mengompilasi."},
+    {"t": "h", "text": "Hal-hal yang mengapung"},
+    {"t": "p", "text": "Perahu, pelampung, dan bebek yang sangat berani dibahas di bab Daya apung, tepat setelah bab ini."},
+    {"t": "story", "title": "Ode untuk permukaan laut", "paras": [
+      "Akulah garis tempat tanah berhenti,\nnol di peta yang kau baca tiap pagi.\nBukit-bukit tegak menjulang di atasku,\nlembah-lembah bobok di bawahku.",
+      "Naikkan aku, pantai pun mundur,\nturunkan aku, mereka tumbuh subur.\nAku diam saja sampai kau mengubahnya,\nlalu aku banjir — begitulah jadinya.",
+      "Atur aku sekali saja, dan atur dengan baik,\nsisanya biar aku yang urus, tak pelik.\nPantai dan dangkalan akan tahu benar,\ndi mana laut berhenti, bersama pasir yang sabar."
+    ]},
+    {"t": "banter", "text": "Danau yang meluap bukanlah kesalahan. Itu sungai yang belum sempat diperkenalkan kepadamu."}
+  ]
+}

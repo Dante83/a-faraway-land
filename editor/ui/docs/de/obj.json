@@ -1,0 +1,53 @@
+{
+  "id": "obj",
+  "group": "surface",
+  "order": 40,
+  "title": "Objekte",
+  "blurb": "Bäume, Felsen, Hütten, Laternenpfähle. Bring ein Modell herein, setz eins hin – oder zehntausend.",
+  "blocks": [
+    {"t": "p", "text": "Objekte sind die 3D-Modelle, die auf dem Boden stehen: Bäume, Felsen, Hütten, Laternenpfähle, ein sehr ernster Gartenzwerg. Du bringst jedes Modell einmal in die **Bibliothek**, sagst dem Editor, wie es sich verhalten soll, und platzierst dann so viele Kopien, wie du möchtest. Platzierte Kopien gehören zur aktiven Ebene in der Gruppe **Objekte**, wähle also zuerst eine Objekte-Ebene aus. Ein neues Projekt beginnt mit einer solchen Ebene, die Streuen heißt. Die großen Themen haben eigene Kapitel: **Objektmaterialien** (wie ein Modell aussieht), **Kollision und Physik** (woran es stößt) und **Objekte platzieren und verschieben** (die Werkzeuge)."},
+    {"t": "h", "text": "Die Objektbibliothek"},
+    {"t": "p", "text": "Öffne sie über **Datei ▸ Importieren ▸ Objekt…** oder drücke die Schaltfläche **Objektbibliothek** in den Optionen eines beliebigen Platzierungswerkzeugs. Sie funktioniert wie die Materialbibliothek: links **Ordner** und **Gruppen**, in der Mitte die Karten und rechts eine Vorschau, die du ziehen kannst, um sie zu drehen, und in der du scrollen kannst, um zu zoomen."},
+    { "t": "list", "items": [
+      "**Importieren** nimmt **GLB** und **glTF**, **FBX** und **OBJ** entgegen. Eine OBJ-Datei bringt keine eigenen Materialien mit, wähle daher ihre **MTL**-Datei und ihre Texturen in derselben Auswahl. Texturen können PNG, JPG, WebP, BMP oder GIF sein. Modelle, die kein glTF sind, werden umgewandelt und als GLB in deinem Projekt gespeichert.",
+      "Jede Karte zeigt die Anzahl der Dreiecke, und die Vorschau nennt die Größe in Metern, die Anzahl der Materialien und ob das Modell ein Skelett hat oder Animationsclips besitzt. Wähle einen Clip und drücke Abspielen, um ihn zu sehen.",
+      "**Doppelklick** auf eine Karte oder die Schaltfläche **Import einrichten…** richtet das Objekt ein. **Objekt verwenden** wählt es für das Werkzeug aus, von dem du gekommen bist. Das ✕ auf einer Karte löscht sie aus der Bibliothek.",
+      "**Ordner** halten die Bibliothek aufgeräumt. Drücke **Ordner**, um einen anzulegen, und doppelklicke einen, um ihn umzubenennen. Das Suchfeld durchsucht alle Ordner.",
+      "Jeder Ordner hat einen **Kollisions**-Standard: **Auto**, **Fest** oder **Phantom**. Klicke auf die Markierung neben dem Ordnernamen, um ihn zu ändern. Alles im Ordner folgt dem Standard, es sei denn, du setzt **Kollidiert** am Objekt selbst, und Objekte, die du importierst, während ein Ordner offen ist, landen in diesem Ordner. Ein **Gras**-Ordner auf Phantom bedeutet, dass du nie wieder über Gras nachdenken musst.",
+      "**Gruppen** sind benannte Sammlungen von Objekten. Drücke **Gruppe**, klicke die gewünschten Objekte an und dann **Gruppe erstellen**. Eine Gruppe kann als Einheit in eine Streupalette wandern, sodass ein einziger Pinselstrich einen ganzen Wald verteilt."
+    ] },
+    {"t": "warn", "text": "`.tga`-Texturen können nicht dekodiert werden, und eine fehlende Textur erscheint als schwarzes Modell. Wirkt dein Modell ohne Textur, schau nach einem Texturordner daneben (Asset-Pakete liefern ihre Karten oft als zweiten Download) oder wandle die Karten in PNG um."},
+    {"t": "h", "text": "Import einrichten"},
+    {"t": "p", "text": "Richte ein Objekt einmal ein, und jede platzierte Kopie übernimmt es. Es gibt Tabs für **Importoptionen**, **Materialien** und **Kollision**, und ein Tab **Auftrieb** erscheint, wenn du **Ist schwimmfähig** ankreuzt. Dieses Kapitel behandelt die Importoptionen; die anderen Tabs haben eigene Kapitel."},
+    { "t": "table", "head": ["Einstellung", "Was sie tut"], "rows": [
+      ["**Maßstab der realen Welt**", "Wähle eine Referenz (Kiste, Mensch, Baum oder Haus) oder gib eine Zielhöhe ein, und das Modell wird passend skaliert. So kommt ein übergroßer Import vernünftig herein."],
+      ["**Kollision**", "Eine Zeile, die sagt, woran eine laufende Figur stößt. **In Kollision bearbeiten** öffnet den Kollisions-Tab (siehe Kollision und Physik)."],
+      ["**Pivot**", "Wo das Objekt beim Platzieren gehalten wird: Mitte, Unten (Füße auf dem Boden) oder Ursprung (der eigene Ursprung des Modells)."],
+      ["**Hochachse**", "Y oder Z. Wechsle sie, wenn das Modell auf dem Rücken liegt. Die Vorschau aktualisiert sich live."],
+      ["**Detailstufe**", "Einzelne LOD zeigt dasselbe Netz in jeder Entfernung. Benutzerdefiniert erlaubt dir, verkleinerte Versionen anzuhängen, die übernehmen, sobald das Objekt auf dem Bildschirm kleiner wird, jede mit eigener Umschaltgröße. Automatisch erzeugen ist noch nicht verfügbar."],
+      ["**Ordner**", "In welchem Bibliotheksordner es abgelegt wird. Der Kollisions-Standard des Ordners gilt, wenn Kollidiert auf Ordner steht."]
+    ] },
+    {"t": "h", "text": "Auf dem Boden sitzen"},
+    { "t": "list", "items": [
+      "**Bodenkontakt.** Standardmäßig ist ein Objekt starr: Es fällt von einem einzigen Punkt aus, sodass es am Hang auf der bergab liegenden Seite schwebt und auf der bergauf liegenden Seite einsinkt. Stelle auf **Passt sich dem Boden an**, und der Boden des Netzes biegt sich auf das echte Gelände, wobei es über die **Mischhöhe** ausblendet. Verwende das für Gras, Wurzeln, Geröll und alles, dessen Basis im Boden verschwinden soll.",
+      "**In den Boden senken** drückt das ganze Objekt um ein paar Zentimeter nach unten. Auswahl, Navmesh und Lichtberechnung sehen das gesenkte Objekt, nicht nur die Pixel.",
+      "**Bodenformung** lässt ein Objekt das Erdreich um sich herum verändern. **Hügel** hebt einen sanften Anstieg an (ein Baum in seiner Wurzelplatte, ein Findling), und **Plateau** ebnet unebenes Gelände (ein Haus, ein Schuppen). **Reichweite** ist, wie weit es sich ausbreitet, und **Anstieg** oder **Max. Abtrag / Auftrag** ist, wie viel. Es sind echte Geländedaten, daher sehen Wasser, Erosion und Navmesh alles."
+    ] },
+    {"t": "tip", "text": "Lass die Bodenformung bei Keine für alles, was du massenhaft streust. Zehntausend winzige Hügel sind eine Menge Geländeänderungen."},
+    {"t": "h", "text": "Laub, Wind und Transparenz"},
+    { "t": "list", "items": [
+      "**Laub · Wind** lässt das Objekt im Wind biegen. Wie stark, hängt von seiner Höhe ab: Gras flimmert, ein junger Baum wiegt sich, ein ausgewachsener Stamm bewegt sich kaum. **Äste bewegen sich separat** findet die Äste und lässt jeden um seinen eigenen Drehpunkt schwenken, sodass die Krone nicht starr am Stamm mitfährt. **Steifigkeit** macht es etwas weicher oder steifer, als seine Höhe vermuten lässt, und **Klingt wie** bestimmt, wie der Wind darin klingt (Nadelholz, Laubholz, Palme, Gras, Laub, Holz oder stumm).",
+      "**Transparenz** legt fest, wie der Alphakanal des Bildes gelesen wird. **Auto** entscheidet anhand der Textur. **Ausschnitt** behandelt das Alpha als Form (Blätter, Gras, Maschendraht), verwende es also, wenn Laub als massive Rechtecke importiert wird. **Mischen** ist durchsichtig (Glas, Rauch). **Undurchsichtig** ignoriert das Alpha. Bei Ausschnitten legt **Schwelle** fest, wo die Kante liegt, und **Kanten** wählt Kantengeglättet oder Hart. Es wirkt live, du kannst also zusehen, wie sich die Kanten ändern."
+    ] },
+    {"t": "h", "text": "Was andere Systeme daraus machen"},
+    {"t": "p", "text": "Diese Einstellungen sagen den anderen Systemen, wie sie das Objekt behandeln sollen. (**Betretbar**, was dem Navmesh Bescheid sagt, steht unter Kollision und Physik, neben den anderen Dingen rund um Füße.)"},
+    { "t": "table", "head": ["Einstellung", "Was sie tut"], "rows": [
+      ["**Blockiert Licht**", "Was die Lichtberechnung verfolgt. **Fest** ist eine undurchsichtige Box (Gebäude, Felsen). **Laub** lässt Licht durchscheinen (Bäume, Büsche). **Keine** ignoriert es (Gras, kleine Requisiten)."],
+      ["**Klingt wie**", "Die Oberfläche, die die Klangberechnung darin sieht. Ein Oberflächentyp gibt ihr die Absorption, Streuung und Durchlässigkeit dieses Materials. **Transparent** nimmt es als Hindernis für Schall heraus."],
+      ["**Ist schwimmfähig**", "Fügt den Tab **Auftrieb** hinzu, mit einem Box-Collider, Dichte-Voreinstellungen, einer **Wassermaske**, die das Meer aus einem Rumpf heraushält (siehe Auftrieb), und einer Windvorschau. Ein schwimmfähiges Objekt schwimmt auf dem Meer von a-water. Der Editor hat kein Meer, es schwimmt also nur in einer gebauten Welt."]
+    ] },
+    {"t": "h", "text": "Ein Objekt aufteilen"},
+    {"t": "p", "text": "Manche Modelle kommen als ein großer Klumpen an: ein ganzes Dorf in einer Datei. **In separate Assets teilen** zerlegt ein Modell in viele. Wähle **Getrennte Objekte (nach Nähe)**, **Nach Knoten** oder **Raster**, und drücke dann **Teilen**. Für Modelle mit Skelett ist es deaktiviert, weil das Teilen das Skelett zerstören würde. Es ist außerdem das Gegenteil davon, LODs anzuhängen, was einem Objekt zusätzliche Detailstufen gibt."},
+    {"t": "banter", "text": "Ein Modell ist ein Versprechen. In der Bibliothek findest du heraus, ob es gehalten wurde."}
+  ]
+}

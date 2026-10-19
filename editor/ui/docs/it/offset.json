@@ -1,0 +1,63 @@
+{
+  "id": "offset",
+  "group": "terrain",
+  "order": 70,
+  "title": "Offset, levigatura e precalcoli",
+  "blurb": "Il menu ⋯ nell'intestazione dei livelli. Piccoli strumenti avanzati per l'intero livello in una volta.",
+  "blocks": [
+    { "t": "p", "text": "Apri il menu {{More}} sopra l'elenco dei livelli (esiste solo per i livelli di Terreno). I primi tre elementi cambiano il **livello selezionato**. I tre sotto la linea **creano un nuovo livello**." },
+    { "t": "h", "text": "Alza / Abbassa…" },
+    { "t": "p", "text": "Sposta il livello selezionato su o giù di un certo numero di metri, ma **solo dove ha qualcosa di dipinto**. È il modo per abbassare un heightmap importato che è entrato troppo alto." },
+    { "t": "list", "items": [
+      "**Offset**: di quanti metri spostare.",
+      "**Soglia**: nei punti in cui il livello ha spostato il terreno di meno di questo valore, la modifica non conta. Alzala per ripulire i bordi morbidi del pennello.",
+      "**Sfumatura**: sfuma lo spostamento dal bordo del disegno, lungo questa distanza.",
+      "Le importazioni contano sempre per intero."
+    ] },
+    { "t": "p", "text": "Si aggiorna in tempo reale mentre trascini. Clicca altrove per mantenere la modifica, [[Esc]] per annullare. È un solo passo di annullamento, e l'opacità del livello ne scala ancora l'effetto." },
+    { "t": "h", "text": "Levigatura…" },
+    { "t": "p", "text": "Ammorbidisce l'intero livello selezionato, e aggiunge la levigatura come un'unica modifica su quel livello." },
+    { "t": "list", "items": [
+      "**Risoluzione**: 512², 1024², 2048² o Nativa. Più alta è più lenta, e conserva più dettagli fini.",
+      "**Larghezza (portata)**: quanto si estende la levigatura. Conta i passaggi di sfocatura, e ogni passaggio è una cella della risoluzione scelta, quindi la **stessa Larghezza arriva più lontano a una risoluzione più bassa**. Se non ha levigato abbastanza, aumenta la Larghezza o riduci la risoluzione.",
+      "**Quantità**: quanto del terreno levigato vuoi. Al 100% il livello diventa la versione levigata. Al 50% finisce a metà strada tra le due."
+    ] },
+    { "t": "h", "text": "Cancella" },
+    { "t": "p", "text": "Svuota il livello selezionato. Si può annullare." },
+    { "t": "h", "text": "Precalcolo dell'erosione…" },
+    { "t": "p", "text": "Erode l'intero terreno con pioggia simulata e rocce che franano, e mette il risultato in un **nuovo livello**. Essendo un livello, puoi sfumarlo, mascherarlo su una sola regione o nasconderlo per confrontare. Non è la stessa cosa del pennello Erodi. Vedi **Due tipi di erosione** nel capitolo sulla Scultura del Terreno." },
+    { "t": "table", "head": ["Controllo", "Cosa fa"], "rows": [
+      ["**Risoluzione**", "La dimensione della griglia su cui è simulata l'erosione: 512², 1024², 2048² o Nativa. Cambia l'**aspetto** oltre alla velocità. Vedi sotto."],
+      ["**Pioggia (intensità)**", "Quanta acqua cade. Più pioggia significa più gocce, quindi più solchi."],
+      ["**Forza (scavo)**", "Quanto aggressivamente l'acqua taglia e porta via la terra. Alzala per burroni più profondi."],
+      ["**Profondità del canale**", "Quanto sono profondi i solchi."],
+      ["**Scavo della valle**", "Grandi valli ramificate scavate instradando l'acqua verso il basso, in metri. Più è profondo, più i fiumi si approfondiscono e allargano man mano che scorrono. Zero significa solo gocce, senza grandi valli."],
+      ["**Angolo del detrito**", "La pendenza più ripida che il detrito sciolto può reggere."],
+      ["**Passaggi termici**", "Quante volte il detrito sciolto frana. Più passaggi arrotondano i solchi."],
+      ["**Seme**", "Una pioggia casuale diversa."]
+    ] },
+    { "t": "h", "text": "La risoluzione è più della velocità" },
+    { "t": "p", "text": "Più grande è più lento, certo. Ma la risoluzione cambia anche **che tipo di erosione ottieni**, perché il taglio di ogni goccia è distribuito sullo stesso piccolo numero di celle della griglia. Quindi la dimensione della cella decide quanto può essere largo un canale:" },
+    { "t": "table", "head": ["Risoluzione", "Cosa tendi a ottenere"], "rows": [
+      ["**512² e 1024²**", "Canali ampi e decisi e valli larghe, con un drenaggio grande e semplice. I canyon sono tozzi e spettacolari. Veloce, così puoi provare."],
+      ["**2048²**", "Un buon compromesso: molte ramificazioni e dettagli. È da lì che parte la finestra."],
+      ["**Nativa**", "Il taglio più fine: solchi stretti e intricati e tanti affluenti. Lenta, spesso minuti per un mondo grande."]
+    ] },
+    { "t": "p", "text": "I canali più stretti di una cella non possono esistere affatto, quindi una risoluzione bassa non può mai produrre gole fini. Lo stesso seme e le stesse impostazioni possono dare canyon dall'aspetto diverso a risoluzioni diverse. Non è un errore. È un modo gratuito per ottenere un altro stile." },
+    { "t": "tip", "text": "Prova prima a **1024²** e guarda cosa ne pensi. Scegli lo stile che ti piace, poi passa a 2048² o Nativa per il precalcolo finale, se vuoi dettagli più fini. Aspettati un risultato un po' diverso, non solo più nitido." },
+    { "t": "h", "text": "Livello rumore" },
+    { "t": "p", "text": "**Livello rumore** sta anche in questo menu, ma ha un capitolo tutto suo, perché si crede speciale. A dire il vero, lo è. Tutte le altre voci qui sono strumenti una tantum. Un livello rumore resta **attivo**, così puoi continuare a cambiarne tipo e cursori. Vedi il capitolo Generatore di rumore del Terreno." },
+    { "t": "h", "text": "Precalcolo della riva…" },
+    { "t": "p", "text": "Rifinisce il bordo dell'acqua, dovunque il terreno attraversi l'acqua, e mette il risultato in un **nuovo livello**. Richiede una linea d'acqua: scegli l'**Oceano** (imposta prima un livello del mare in Proprietà del progetto) oppure uno dei laghi che hai posizionato. Ha lo stesso controllo Risoluzione degli altri." },
+    { "t": "list", "items": [
+      "**Larghezza spiaggia** e **Pendenza spiaggia**: la sabbia e quanto ripidamente sale.",
+      "**Larghezza piattaforma** e **Profondità piattaforma**: le secche che scendono dolcemente al largo prima dello strapiombo.",
+      "**Limo del fondale** e **Levigatura del limo**: quanto è riempito e ammorbidito il fondo del mare.",
+      "**Morbidezza**: quanto dolcemente il tutto si fonde con la terra intorno.",
+      "**Materiale della spiaggia**: opzionalmente dipinge la fascia della riva con un materiale come livello texture separato."
+    ] },
+    { "t": "p", "text": "Laghi e oceano partono da preset diversi: un lago ottiene una sponda più stretta e ripida di una spiaggia oceanica." },
+    { "t": "tip", "text": "I precalcoli non sono dal vivo. Eseguine uno, guardalo, e usa Annulla se non ti piace. Il seme ti dà un nuovo tiro, e il precalcolo della riva va rieseguito dopo aver rimodellato la costa." },
+    { "t": "banter", "text": "L'erosione di solito richiede qualche milione di anni. Qui ci vuole più o meno quanto una tazza di tè." }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "id": "compile",
+  "group": "output",
+  "order": 20,
+  "title": "Compiler le terrain",
+  "blurb": "La seule route de votre projet vers un monde que vous pouvez remettre à quelqu'un d'autre.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**Fichier ▸ Compiler le terrain…** précalcule ce qui doit l'être, puis copie un dossier `dist/` autonome. Ce dossier ne contient que des fichiers statiques : hébergez-le n'importe où, ou ouvrez-le tel quel."
+    },
+    {
+      "t": "fig",
+      "id": "bake-flow",
+      "caption": "Compiler précalcule d'abord, puis empaquette.",
+      "labels": {
+        "alt": "Créer, enregistrer, compiler, dossier dist",
+        "author": "Créer",
+        "authorSub": "sculpter, peindre, placer",
+        "save": "Enregistrer",
+        "saveSub": "Ctrl+S",
+        "compile": "Compiler le terrain",
+        "compileSub": "précalcule, puis empaquette",
+        "tiles": "tuiles",
+        "lights": "lumières",
+        "water": "eau",
+        "sound": "son",
+        "nav": "maillage de navigation",
+        "dist": "dist/  (prêt à héberger)",
+        "note": "Enregistrer ne précalcule jamais."
+      }
+    },
+    {
+      "t": "h",
+      "text": "Ce qui arrive dans dist/"
+    },
+    {
+      "t": "list",
+      "items": [
+        "`index.html` : la page d'entrée.",
+        "`map.json` et `lights.json` : le monde et ses lumières.",
+        "Tuiles, modèles et audio : tout ce qu'utilise le monde.",
+        "`dist.json` : un registre de ce qui a été écrit.",
+        "Votre image de chargement, si vous en avez choisi une.",
+        "Non inclus : `layers.json`. L'historique de vos modifications reste dans le projet."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Une lecture de progression affiche la phase en cours, les fichiers copiés et le pourcentage effectué."
+    },
+    {
+      "t": "h",
+      "text": "L'écran de chargement"
+    },
+    {
+      "t": "p",
+      "text": "Un monde met quelques secondes à arriver. Les tuiles se diffusent, les routes se posent, la lumière se stabilise, un personnage passe d'un mannequin à lui-même. Personne n'a besoin de regarder cela, donc un monde compilé s'ouvre sur un écran de chargement et attend derrière."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Il affiche votre **image de chargement** remplissant la fenêtre, avec le nom du projet et une fine barre de progression par-dessus. Sans image, il est noir, avec le nom au milieu.",
+        "Sous la barre, il indique ce qu'il attend : **Terrain**, **Objets et routes** ou **Éclairage**.",
+        "Une fois que tout est stabilisé, la barre devient un bouton **Entrée**. Cliquez dessus ou appuyez sur [[Enter]].",
+        "Entrer lance aussi le son. Les navigateurs gardent une page silencieuse tant que vous ne cliquez pas sur quelque chose, et Entrée est ce clic."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Choisissez l'image dans **Fichier ▸ Propriétés du projet…**, sous **Écran de chargement**. JPEG, PNG ou WebP. Elle est recadrée pour remplir la forme de la fenêtre, donc gardez la partie intéressante près du centre."
+    },
+    {
+      "t": "tip",
+      "text": "Si quelque chose prend plus de 30 secondes, Entrée se débloque quand même et l'écran liste ce qui arrive encore. Un serveur lent ne doit pas signifier une porte verrouillée."
+    },
+    {
+      "t": "banter",
+      "text": "C'est le rideau avant la pièce. Derrière, des machinistes clouent des routes et quelqu'un allume le soleil."
+    },
+    {
+      "t": "h",
+      "text": "Avertissements possibles"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Un précalcul a échoué ou s'est terminé en partie.** Le build est quand même livré, mais avec ce morceau manquant. La boîte de dialogue indique lequel.",
+        "**Routes ou tracés périmés.** Votre terrain a bougé depuis que les routes ont été ajustées. Appuyez sur **Enregistrer et recompiler** pour corriger.",
+        "**Fichiers qui n'ont pas pu être copiés.** Vérifiez la liste et les originaux.",
+        "**Pas d'éclairage précalculé dans ce build.** Le précalcul de l'éclairage a échoué ou n'a rien produit. Voir ci-dessous."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Compiler précalcule l'éclairage pour vous, à la qualité réglée dans le panneau Éclairage. Un précalcul frais est réutilisé et un précalcul périmé est refait, donc Élevé et Ultra font durer Compiler plusieurs minutes. Si le précalcul de l'éclairage échoue, le build est livré sans lui et la boîte de dialogue affiche **Pas d'éclairage précalculé dans ce build**. Corrigez la cause (la console la nomme) et recompilez."
+    },
+    {
+      "t": "tip",
+      "text": "Compiler recalcule l'eau à la résolution de votre dernier calcul, donc assurez-vous que c'était bien celle que vous vouliez."
+    },
+    {
+      "t": "story",
+      "title": "Pip livre le monde",
+      "paras": [
+        "Pip, que vous vous souvenez peut-être, avait construit un monde. Il avait des montagnes, une rivière pleine d'opinions, une prairie qui bourdonnait et une oie élue. Il vivait dans un dossier, et il s'y sentait très bien.",
+        "« Tu ne peux pas rester dans le dossier éternellement », dit Pip. « Les gens veulent venir visiter. » Le monde ne voyait pas pourquoi les gens ne pouvaient pas visiter le dossier. Pip expliqua que les étrangers n'ont pas votre dossier, et le monde resta silencieux un moment, car il n'avait jamais pensé aux étrangers.",
+        "Alors Pip appuya sur **Compiler le terrain**. La lumière fut précalculée pour que le monde n'ait pas à la calculer en chemin. Les sons furent empaquetés, les routes posées pour de bon, et chaque tuile pliée proprement dans `dist/`. Pip y glissa même un casse-croûte, bien que personne ne sache très bien où il a fini.",
+        "Le Maire tint aussi à venir. Pip dit que les oies ne faisaient pas partie du build. Le Maire ne dit rien, ce qui est la façon qu'a une oie de dire non, et on le retrouva plus tard dans `dist/`, assis sur une tuile. C'est pourquoi chaque monde, aussi soigneusement compilé soit-il, est livré avec exactement un bug en forme d'oie.",
+        "Le monde partit sur internet avec son écran de chargement allumé et son nom correctement orthographié. Pip fit un signe de la main. Quelque part, un inconnu appuya sur Entrée, et une rivière pleine d'opinions se mit à tout lui raconter."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Compiler le terrain : parce que « chez moi ça marche » n'est pas une stratégie d'hébergement."
+    }
+  ]
+}

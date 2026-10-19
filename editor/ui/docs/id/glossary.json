@@ -1,0 +1,142 @@
+{
+  "id": "glossary",
+  "group": "reference",
+  "order": 40,
+  "title": "Glosarium",
+  "blurb": "Kata-kata yang punya arti khusus di sini.",
+  "blocks": [
+    {
+      "t": "table",
+      "head": [
+        "Istilah",
+        "Artinya"
+      ],
+      "rows": [
+        [
+          "**Lapisan**",
+          "Satu unit pengeditan: sebuah pahatan, tekstur, sekumpulan objek, atau jalan. Lapisan menumpuk, dari bawah ke atas."
+        ],
+        [
+          "**Kelompok**",
+          "Sekeluarga lapisan dengan jenis yang sama (Medan, Tekstur, Objek, Suara, Air, Jalur, Pencahayaan, Navmesh, Ambience). Masing-masing punya satu folder akar."
+        ],
+        [
+          "**Mode**",
+          "Apa yang ditampilkan rel kiri. Biasanya mengikuti lapisan yang Anda pilih."
+        ],
+        [
+          "**Ruang kerja**",
+          "Medan (3D) atau Dunia (peta datar)."
+        ],
+        [
+          "**Mode campuran**",
+          "Cara lapisan medan bergabung dengan lapisan di bawahnya: Tambah, Ganti, Naikkan saja, Turunkan saja."
+        ],
+        [
+          "**Masker**",
+          "Gambar yang menunjukkan di mana sesuatu berlaku. Ia tampak merah di tempat membiarkan sesuatu lewat, dan gelap di tempat menyembunyikannya."
+        ],
+        [
+          "**Folder / grup**",
+          "Lapisan yang memuat lapisan lain. Ia bisa menyusunnya sebagai satu (Isolasi) atau meneruskannya."
+        ],
+        [
+          "**Pelembutan**",
+          "Tepi lembut pada seleksi atau masker."
+        ],
+        [
+          "**Poros**",
+          "Titik tempat rotasi atau skala berputar. Shift-klik tanah untuk menempatkannya."
+        ],
+        [
+          "**Tangkap**",
+          "Membulatkan gerakan ke kisi atau sudut. Mati secara default."
+        ],
+        [
+          "**Material**",
+          "Sekumpulan peta tekstur (Albedo, Normal, ORM, Emissive) yang Anda lukis di atas tanah."
+        ],
+        [
+          "**ORM**",
+          "Satu tekstur yang memuat Occlusion, Roughness, dan Metalness di saluran-salurannya."
+        ],
+        [
+          "**Sebar**",
+          "Menyemprotkan banyak objek dengan skala dan putaran acak."
+        ],
+        [
+          "**Ubin**",
+          "Sepotong persegi dari dunia yang disimpan di disk, dialirkan saat dibutuhkan."
+        ],
+        [
+          "**LOD**",
+          "Level of detail. Tanah dan objek yang jauh memakai versi yang lebih kasar."
+        ],
+        [
+          "**Log operasi**",
+          "Daftar berurutan dari setiap suntingan Anda. Itulah proyek Anda."
+        ],
+        [
+          "**Bake**",
+          "Menghitung sesuatu yang mahal di muka: pencahayaan, air, erosi, navmesh, suara."
+        ],
+        [
+          "**Kompilasi**",
+          "Mem-bake semuanya dan mengemasnya menjadi folder dist yang sudah jadi."
+        ],
+        [
+          "**dist**",
+          "Folder yang dibuat Kompilasi: sebuah build mandiri yang bisa Anda host di mana saja."
+        ],
+        [
+          "**Iluminasi global (GI)**",
+          "Cahaya yang memantul dari permukaan ke permukaan, sehingga dinding yang terkena matahari menyala lembut ke tanah di sampingnya. Sumber GI (“GI Source” di rel) adalah permukaan yang memancarkan cahaya."
+        ],
+        [
+          "**Cookie**",
+          "Gambar yang ditembus lampu sorot, sehingga berkasnya berbentuk jendela, kanopi daun, atau stensil. Hanya untuk lampu sorot."
+        ],
+        [
+          "**Kandela (cd)**",
+          "Seberapa terang sebuah lampu titik atau sorot. Lilin sekitar 1 cd dan bohlam rumah tangga sekitar 100 cd."
+        ],
+        [
+          "**Nit (nt)**",
+          "Seberapa terang permukaan yang bercahaya. Lampu area dan sumber GI memakainya."
+        ],
+        [
+          "**Penumbra**",
+          "Tepi lembut kerucut lampu sorot. 0% adalah tepi tajam."
+        ],
+        [
+          "**Pemancar**",
+          "Sesuatu yang menghasilkan suara dari suatu tempat di dunia."
+        ],
+        [
+          "**Bed**",
+          "Lapisan ambience: daftar putar suara atau musik yang terdengar di area yang dilukis."
+        ],
+        [
+          "**Navmesh**",
+          "Peta tempat karakter bisa berjalan."
+        ],
+        [
+          "**Insolasi**",
+          "Seberapa banyak matahari yang diterima sepetak tanah. Dipakai oleh masker."
+        ],
+        [
+          "**Permukaan laut**",
+          "Tinggi permukaan laut."
+        ],
+        [
+          "**Mayor**",
+          "Seekor angsa. Memegang jabatan. Bukan istilah teknis, tapi Anda akan tetap mendengarnya (lihat Memulai)."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Jangan takut pada jargon. Itu hanya kata-kata biasa yang memakai topi yang sangat serius."
+    }
+  ]
+}

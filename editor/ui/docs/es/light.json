@@ -1,0 +1,400 @@
+{
+  "id": "light",
+  "group": "world",
+  "order": 20,
+  "title": "Iluminación y cielo",
+  "blurb": "El sol es gratis. Todo lo demás es una lámpara que colocas, una superficie luminosa que precalculas y un precálculo que hace que parezcan hablar en serio.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Dos tipos de objeto de luz"
+    },
+    {
+      "t": "p",
+      "text": "Una **Luz en tiempo real** es una lámpara. Ilumina el mundo en vivo, mientras te mueves, y puede proyectar sombras. Una **Fuente GI** es una superficie que brilla. No emite luz mientras editas (solo se ve su marcador), y solo hace algo cuando **Precalculas la iluminación**: entonces baña el suelo y los objetos cercanos con luz de color, suave. Las lámparas sirven para lo que ves iluminado ahora mismo. Las fuentes GI sirven para el brillo suave que una superficie intensa proyecta sobre sus vecinas: un charco de lava, una vidriera, un letrero de neón."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Herramienta",
+        "Qué es"
+      ],
+      "rows": [
+        [
+          "{{Lighting}}**Luz en tiempo real**",
+          "Una lámpara Punto, Foco o Área con brillo, color y alcance. Activa en el editor y en el mundo terminado."
+        ],
+        [
+          "{{GiSource}}**Fuente GI**",
+          "(«Fuente de iluminación global».) Una Esfera, un Rect, un Disco o un modelo propio que brilla. Solo para el precálculo: no muestra nada hasta que la iluminación esté precalculada."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Haz clic para colocar cualquiera de las dos. Una luz nueva flota a 3 m sobre el suelo. Haz clic en un marcador colocado para seleccionarlo y arrastrarlo, y usa las herramientas Mover, Rotar y Duplicar como con cualquier objeto. {{Link}}**Adjuntar** pega luces a un objeto: selecciona la(s) luz(ces) y luego haz clic en el objeto, y la luz lo acompaña como un farol en un poste."
+    },
+    {
+      "t": "h",
+      "text": "Luz en tiempo real"
+    },
+    {
+      "t": "p",
+      "text": "Todas las luces en tiempo real comparten los mismos ajustes físicos. Usan unidades reales, así que un número significa lo que dice."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Opción",
+        "Qué hace"
+      ],
+      "rows": [
+        [
+          "**Tipo**",
+          "**Punto** brilla en todas direcciones, como una bombilla. **Foco** brilla en un cono, como una antorcha o un foco de escenario. **Área** es un panel luminoso que ilumina la superficie que tiene delante, como una ventana o una tira de luz. Las opciones de abajo cambian para ajustarse."
+        ],
+        [
+          "**Preajuste**",
+          "Un punto de partida: rellena **Intensidad** y **Temp** por ti, y luego puedes ajustar cualquiera de los dos. Mira la tabla de abajo."
+        ],
+        [
+          "**Intensidad**",
+          "Cuánto brilla. **cd** (candela) para Punto y Foco: 1 cd es una vela, unos 100 cd una bombilla doméstica. En una luz de Área es **nt** (nits), el brillo de la superficie del panel. Rango de 0 a 5000."
+        ],
+        [
+          "**Temp**",
+          "El color de la luz como temperatura en kelvin. Lo bajo es cálido y anaranjado (2000 K es la luz de una hoguera), unos 5200 K es la luz blanca del día, lo alto es frío y azulado (10000 K). Rango de 2000 a 10000."
+        ],
+        [
+          "**Tinte**",
+          "Un color que se superpone a la temperatura, para cuando quieras una lámpara verde o rosa. Blanco deja la temperatura como está."
+        ],
+        [
+          "**Rango**",
+          "Hasta dónde llega la luz, en metros (1 a 200). La luz se atenúa con la distancia por sí sola, y Rango es el punto en el que se corta del todo. Un Rango menor es más barato y evita que una lámpara intensa ilumine cosas lejanas. Las luces de Área ignoran este valor."
+        ],
+        [
+          "**Sombras**",
+          "Si los objetos bloquean esta luz. Mira Sombras, más abajo."
+        ],
+        [
+          "**GI**",
+          "**Estática** o **Dinámica**: si el precálculo conoce esta luz. Mira Dónde vive cada luz, más abajo."
+        ],
+        [
+          "**Condición**",
+          "Hora del día, clima, zonas de agua y viento. Se guarda con la luz, pero todavía no se aplica. Mira más abajo."
+        ]
+      ]
+    },
+    {
+      "t": "table",
+      "head": [
+        "Preajuste",
+        "Intensidad",
+        "Temp",
+        "Se parece a"
+      ],
+      "rows": [
+        [
+          "**Vela**",
+          "1 cd",
+          "1850 K",
+          "una sola llama"
+        ],
+        [
+          "**Antorcha**",
+          "12 cd",
+          "2100 K",
+          "una antorcha de pared: anaranjada y parpadeante"
+        ],
+        [
+          "**Bombilla**",
+          "100 cd",
+          "2700 K",
+          "una lámpara de casa"
+        ],
+        [
+          "**Linterna**",
+          "250 cd",
+          "3200 K",
+          "una linterna de campamento o de barco"
+        ],
+        [
+          "**Farola**",
+          "800 cd",
+          "4000 K",
+          "una acera iluminada"
+        ],
+        [
+          "**Foco**",
+          "5000 cd",
+          "5600 K",
+          "un estadio: duro y blanco"
+        ],
+        [
+          "**Rayo de luna**",
+          "30 cd",
+          "7500 K",
+          "un haz plateado y frío"
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Focos"
+    },
+    {
+      "t": "p",
+      "text": "Un foco brilla en la dirección hacia la que apunta. Arrastra la punta de su marcador para apuntarlo, o selecciónalo y usa **Inclinación de apuntado** (recto hacia abajo es −89°, plano es 0°) junto con la herramienta Rotar para su guiñada."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Ángulo del cono** es el ancho total del haz, de 1° a 90°. Un cono estrecho es un haz de antorcha, uno ancho es un foco.",
+        "**Penumbra** es lo suave que es el borde del cono, como porcentaje del cono medido hacia dentro desde su borde. 0% es un disco de luz duro, 100% se desvanece suavemente desde el centro hasta el exterior.",
+        "**Cookie** pone una imagen delante del haz. Mira Cookies, más abajo."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Luces de área"
+    },
+    {
+      "t": "p",
+      "text": "Una luz de Área es un panel plano y luminoso de **Ancho** × **Alto** (de 1 a 50 m cada uno). Ilumina lo que tiene delante y nada de lo que tiene detrás. **Forma** elige **Rect** o **Disco**; **Inclinación de apuntado** y la herramienta Rotar la orientan, y **Balanceo** la gira sobre su propio frente. Como es una superficie real, su luz es suave: los paneles anchos crean sombras anchas y tenues en el precálculo."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**En vivo, una luz de Área no puede proyectar sombras.** Su luz atraviesa colinas y paredes. Por eso, una luz de Área estática se precalcula, y su copia en vivo desaparece. El precálculo traza sombras suaves de verdad para ella, que es justo el sentido de precalcularla.",
+        "Un **Disco** brilla como un rectángulo en la vista previa en vivo. El precálculo sabe que es redondo.",
+        "Su brillo está en **nits**, no en candelas: es el brillo de la superficie misma, así que un panel más grande emite más luz con el mismo número."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Sombras"
+    },
+    {
+      "t": "p",
+      "text": "**Sombras** viene desactivado por defecto, porque una sombra cuesta mucho. **Sí** permite que los objetos y el terreno bloqueen esa luz en vivo, para luces de Punto y Foco. **Calidad de sombra** es la resolución de la sombra: **Baja** 512 px, **Media** 1024 px, **Alta** 2048 px. Más alta es más nítida, pero más pesada."
+    },
+    {
+      "t": "warn",
+      "text": "Solo unas pocas lámparas están activas a la vez, para que el mundo vaya rápido. Por defecto, las 8 luces de punto y los 4 focos más cercanos a la cámara están encendidos, y solo los 2 más cercanos de ellos que tienen Sombras activadas proyectan sombra de verdad. Aléjate de una lámpara y se apaga en silencio; vuelve y regresa. Si la sombra de una lámpara falta, cuenta las otras lámparas con sombra que tienes cerca."
+    },
+    {
+      "t": "h",
+      "text": "Dónde vive cada luz"
+    },
+    {
+      "t": "p",
+      "text": "Una luz está en la escena en vivo, en el precálculo, o en ambos, y nunca se cuenta dos veces. **GI: Estática / Dinámica** y el tipo de luz deciden cuál:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Luz",
+        "En vivo",
+        "Precalculada",
+        "Notas"
+      ],
+      "rows": [
+        [
+          "**Punto o Foco, Estática**",
+          "Sí: luz directa, con sombras reales",
+          "Solo su rebote",
+          "Es lo predeterminado. El precálculo añade la luz suave que rebotan las paredes y el suelo; la luz directa con sombra sigue en vivo, así que nada se ilumina dos veces."
+        ],
+        [
+          "**Punto o Foco, Dinámica**",
+          "Sí",
+          "No",
+          "Para luces que se mueven o se encienden y apagan. Sin rebote."
+        ],
+        [
+          "**Área, Estática**",
+          "Antes del precálculo",
+          "Todo, con sombras suaves",
+          "Una vez precalculada la iluminación, el panel en vivo desaparece."
+        ],
+        [
+          "**Área, Dinámica**",
+          "Sí",
+          "No",
+          "En vivo y sin sombras, así que atraviesa las paredes."
+        ],
+        [
+          "**Fuente GI**",
+          "Nunca",
+          "Todo",
+          "Existe solo para el precálculo."
+        ],
+        [
+          "**Cualquier luz con Condición**",
+          "Mira abajo",
+          "No",
+          "El precálculo la deja fuera."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Una escena con solo luces de punto tiene muy poco que precalcular. Su luz directa ya está en vivo, así que el precálculo solo añade su rebote tenue. Si quieres que una lámpara ilumine una habitación por sí sola, usa una luz de Área o una Fuente GI."
+    },
+    {
+      "t": "h",
+      "text": "Condiciones"
+    },
+    {
+      "t": "p",
+      "text": "**Condición** permite limitar una luz a una hora del día, un tipo de clima, una zona de agua o una velocidad de viento. Se guardan con la luz, pero todavía nada las lee: la luz sigue encendida con lo que haga el tiempo, y el precálculo ignora cualquier luz que tenga una condición. Deja las casillas vacías para una luz que siempre esté encendida."
+    },
+    {
+      "t": "h",
+      "text": "Cookies"
+    },
+    {
+      "t": "p",
+      "text": "Una **cookie** es una imagen a través de la cual brilla un foco, igual que una ventana, un dosel de hojas o una plantilla rompen un haz. Se llama cookie porque los equipos de iluminación siempre la han llamado así. Donde la imagen es blanca, la luz pasa. Donde es negra, la luz se bloquea. Cualquier tono intermedio la atenúa en parte, y una imagen en color **tiñe** la luz."
+    },
+    {
+      "t": "fig",
+      "id": "spot-cookie",
+      "caption": "Una cookie es una imagen delante de la lámpara. La luz pasa donde es blanca y se detiene donde es negra, así que el haz cae sobre el suelo con la misma imagen.",
+      "labels": {
+        "alt": "Una cookie con forma de ventana, una vista lateral de un foco que brilla a través de ella, y el patrón de luz que queda en el suelo",
+        "cookie": "la cookie",
+        "cookieNote": "lo blanco deja pasar la luz",
+        "spot": "foco",
+        "plate": "cookie",
+        "ground": "el suelo",
+        "side": "de lado",
+        "pool": "la luz, desde arriba",
+        "poolNote": "el cono es el círculo"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Solo focos.** Una cookie se proyecta a través del cono del haz, así que una luz de Punto, que no tiene dirección, no tiene por dónde proyectarla, y una luz de Área tampoco puede hacerlo. Elige Tipo: **Foco** y aparece el campo **Cookie**.",
+        "**La imagen llena el cuadrado del cono.** Se estira a lo ancho del haz, así que una imagen circular encaja en el círculo del cono, y una imagen con un centro brillante crea un punto luminoso. Hazla cuadrada para obtener el mejor resultado. El área exterior no se ve afectada.",
+        "**Funciona con las Sombras desactivadas.** Penumbra sigue suavizando el borde del cono como de costumbre.",
+        "**Solo en vivo.** El precálculo trata el foco como un cono simple, así que una cookie se ve en la luz en tiempo real y no aparece en el rebote precalculado.",
+        "**Buenas imágenes:** hojas moteadas, cristales de ventana, persianas, una pared agrietada, los anillos de una antorcha. El alto contraste se lee mejor. Mantenla simple, y tan oscura como la sombra que quieras."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Las cookies viven en su propia biblioteca. Ábrela con **Biblioteca de cookies** en las opciones del Foco e **Importar…** las tuyas en **PNG**, **JPG**, **WebP** o **GIF**. Un GIF animado muestra solo su primer fotograma. Si borras una cookie de la biblioteca, cada foco que la usaba vuelve a ser una luz simple."
+    },
+    {
+      "t": "h",
+      "text": "Fuente GI"
+    },
+    {
+      "t": "p",
+      "text": "Una Fuente GI es una superficie que brilla, solo para el precálculo. Cuando **Precalculas la iluminación**, la luz sale de su superficie, golpea el suelo y los objetos cercanos, y sigue rebotando. Entonces la luz suave y de color se acumula sobre sus vecinos, y eso es buena parte de lo que hace que una escena parezca iluminada; una lámpara sola no puede lograrlo. No emite luz en vivo, así que no verás su brillo hasta que termine el precálculo."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Opción",
+        "Qué hace"
+      ],
+      "rows": [
+        [
+          "**Forma**",
+          "**Esfera** brilla de manera uniforme en todas direcciones, como una bola de lava o un farol. **Rect** y **Disco** son paneles planos que iluminan el lado al que miran, como una ventana o un letrero. **Malla personalizada** te deja elegir uno de tus objetos, y **cada copia colocada** de él brilla."
+        ],
+        [
+          "**Color**",
+          "El color del brillo."
+        ],
+        [
+          "**Emisivo**",
+          "Qué tan brillante es la superficie, en nits (0 a 1000). El brillo multiplica el color."
+        ],
+        [
+          "**Rebote GI**",
+          "Cuánta de su luz deja rebotar el precálculo, como porcentaje: 100% es físico, 200% el doble, 0% lo apaga por completo."
+        ],
+        [
+          "**Condición**",
+          "Igual que en las lámparas: se guarda, no se aplica, y el precálculo ignora una fuente que tenga una."
+        ]
+      ]
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Dale tamaño con la herramienta Escala.** El radio de una esfera, o el ancho y el alto de un panel, es su tamaño. Los brillos más grandes iluminan más.",
+        "**Apunta un panel** con Inclinación de apuntado, la herramienta Rotar y Balanceo. Un panel solo ilumina el lado al que mira.",
+        "**La Malla personalizada** trata cada copia colocada como una bola luminosa en el centro de su caja, con el mismo radio que la mitad del tamaño medio de la caja. Es aproximado. Sirve para el color y la caída de la luz, pero no para la forma."
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "La Fuente GI predeterminada es una esfera de 1 m a 100 nt. Eso apenas pone luz sobre el suelo a unas decenas de metros, así que una Fuente GI recién puesta parece que el precálculo no hizo nada. Sube **Emisivo** y hazla **más grande**. Revisa el informe de la consola del precálculo, que enumera cada luz que usó y cada una que dejó fuera."
+    },
+    {
+      "t": "h",
+      "text": "El sol"
+    },
+    {
+      "t": "p",
+      "text": "El panel de Propiedades de la capa de iluminación tiene las secciones **Sol** y **Sombras del sol**. La posición del sol sigue al cielo; aquí ajustas cómo se ve y cómo se comportan sus sombras."
+    },
+    {
+      "t": "h",
+      "text": "Precálculo de iluminación"
+    },
+    {
+      "t": "p",
+      "text": "**Precalcular iluminación** llena el mundo con sondas de luz y datos de oclusión ambiental, para que la luz rebotada y las esquinas con sombra se vean bien. Elige una calidad:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Calidad",
+        "Tiempo",
+        "Úsalo para"
+      ],
+      "rows": [
+        [
+          "Provisional",
+          "segundos",
+          "Colocar y apuntar luces. Terreno grueso (8 m), pocos rayos."
+        ],
+        [
+          "Medio",
+          "unos 40 s",
+          "Lo predeterminado. Terreno de 4 m, rayos equilibrados."
+        ],
+        [
+          "Alto",
+          "2 a 3 min",
+          "Rebote más limpio, penumbras más suaves. Terreno de 2 m."
+        ],
+        [
+          "Ultra",
+          "unos 5 min",
+          "Presupuesto de rayos completo: 3 rebotes, 96 rayos de hemisferio, 128 muestras de sombra."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "No tienes que precalcular antes de compilar: **Compilar terreno** precalcula la iluminación por sí mismo, con la calidad que elegiste, y reutiliza un precálculo que siga fresco. Precalcúlalo tú mismo para ver el resultado o para ajustarlo."
+    },
+    {
+      "t": "tip",
+      "text": "Una luz de punto o foco estática sigue siendo una luz en vivo y además deja su rebote en el precálculo. Una luz de **Área** estática se precalcula por completo y su copia en vivo desaparece. Mira **Dónde vive cada luz**, más arriba."
+    },
+    {
+      "t": "banter",
+      "text": "Ultra tarda cinco minutos. Tiempo de sobra para preparar un té y preguntarte si alguien notará el rebote extra. No lo notará. Lo notarás tú."
+    }
+  ]
+}

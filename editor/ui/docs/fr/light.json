@@ -1,0 +1,400 @@
+{
+  "id": "light",
+  "group": "world",
+  "order": 20,
+  "title": "Éclairage et ciel",
+  "blurb": "Le soleil est gratuit. Tout le reste est une lampe que vous placez, une surface lumineuse que vous précalculez, et un précalcul qui leur donne de la prestance.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Deux sortes d'objets lumineux"
+    },
+    {
+      "t": "p",
+      "text": "Une **Lumière temps réel** est une lampe. Elle éclaire le monde en direct, à mesure que vous vous déplacez, et elle peut projeter des ombres. Une **Source GI** est une surface lumineuse. Elle n'émet aucune lumière pendant que vous éditez (seul son repère s'affiche), et elle ne sert à rien tant que vous n'avez pas **Précalculé l'éclairage**. Alors elle imprègne le sol et les objets voisins d'une lumière douce et colorée. Les lampes servent à ce qui est éclairé en ce moment même. Les sources GI servent à la lueur douce qu'une surface vive projette sur ses voisines : une mare de lave, un vitrail, une enseigne au néon."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Outil",
+        "Ce que c'est"
+      ],
+      "rows": [
+        [
+          "{{Lighting}}**Lumière temps réel**",
+          "Une lampe Ponctuelle, Projecteur ou Zone, avec une luminosité, une couleur et une portée. Active dans l'éditeur comme dans le monde terminé."
+        ],
+        [
+          "{{GiSource}}**Source GI**",
+          "(« Source d'éclairage global ».) Une Sphère, un Rect., un Disque ou un modèle à vous, qui brille. Elle ne sert qu'au précalcul : elle n'affiche rien tant que l'éclairage n'est pas précalculé."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Cliquez pour placer l'un ou l'autre. Une nouvelle lumière flotte à 3 m au-dessus du sol. Cliquez sur un repère placé pour le sélectionner et le faire glisser, et utilisez les outils Déplacer, Pivoter et Dupliquer comme pour n'importe quel objet. {{Link}}**Attacher** colle des lumières à un objet : sélectionnez la ou les lumières, puis cliquez sur l'objet, et la lumière le suit comme une lanterne au bout d'un poteau."
+    },
+    {
+      "t": "h",
+      "text": "Lumière temps réel"
+    },
+    {
+      "t": "p",
+      "text": "Toutes les lumières temps réel partagent les mêmes réglages physiques. Elles utilisent de vraies unités : un nombre veut donc dire ce qu'il dit."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Option",
+        "Ce qu'elle fait"
+      ],
+      "rows": [
+        [
+          "**Type**",
+          "**Ponctuelle** éclaire dans toutes les directions, comme une ampoule. **Projecteur** éclaire dans un cône, comme une torche ou un projecteur de scène. **Zone** est un panneau lumineux qui éclaire la surface qui lui fait face, comme une fenêtre ou une rampe lumineuse. Les options ci-dessous changent pour s'adapter."
+        ],
+        [
+          "**Préréglage**",
+          "Un point de départ : il remplit **Intensité** et **Temp.** à votre place, et vous pouvez retoucher l'un ou l'autre ensuite. Voir le tableau ci-dessous."
+        ],
+        [
+          "**Intensité**",
+          "La luminosité. **cd** (candela) pour Ponctuelle et Projecteur : 1 cd est une bougie, environ 100 cd une ampoule domestique. Pour une lumière Zone, c'est **nt** (nits), la luminosité de la surface du panneau. Plage de 0 à 5000."
+        ],
+        [
+          "**Temp.**",
+          "La couleur de la lumière, exprimée en température en kelvins. Basse, elle est chaude et orangée (2000 K, c'est la lueur d'un feu) ; vers 5200 K, elle est blanche comme la lumière du jour ; haute, elle est froide et bleutée (10000 K). Plage de 2000 à 10000."
+        ],
+        [
+          "**Teinte**",
+          "Une couleur superposée à la température, pour une lampe verte ou une lampe rose. Le blanc laisse la température intacte."
+        ],
+        [
+          "**Plage**",
+          "La portée de la lumière, en mètres (1 à 200). La lumière s'atténue avec la distance toute seule, et la Plage est le point où elle est coupée net. Une Plage plus petite coûte moins cher et empêche une lampe vive d'éclairer des objets au loin. Les lumières Zone ignorent ce réglage."
+        ],
+        [
+          "**Ombres**",
+          "Si les objets bloquent cette lumière. Voir Ombres, plus bas."
+        ],
+        [
+          "**GI**",
+          "**Statique** ou **Dynamique** : si le précalcul connaît cette lumière. Voir Où vit chaque lumière, plus bas."
+        ],
+        [
+          "**Condition**",
+          "Plages horaires, météo, eau et vent. Enregistrée avec la lumière, mais pas encore appliquée. Voir plus bas."
+        ]
+      ]
+    },
+    {
+      "t": "table",
+      "head": [
+        "Préréglage",
+        "Intensité",
+        "Temp.",
+        "Ressemble à"
+      ],
+      "rows": [
+        [
+          "**Bougie**",
+          "1 cd",
+          "1850 K",
+          "une flamme isolée"
+        ],
+        [
+          "**Torche**",
+          "12 cd",
+          "2100 K",
+          "une torche murale : orangée et vacillante"
+        ],
+        [
+          "**Ampoule**",
+          "100 cd",
+          "2700 K",
+          "une lampe domestique"
+        ],
+        [
+          "**Lanterne**",
+          "250 cd",
+          "3200 K",
+          "une lanterne de camp ou de bateau"
+        ],
+        [
+          "**Réverbère**",
+          "800 cd",
+          "4000 K",
+          "un trottoir bien éclairé"
+        ],
+        [
+          "**Projecteur de stade**",
+          "5000 cd",
+          "5600 K",
+          "un stade : dur et blanc"
+        ],
+        [
+          "**Rayon de lune**",
+          "30 cd",
+          "7500 K",
+          "un faisceau argenté et froid"
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Projecteurs"
+    },
+    {
+      "t": "p",
+      "text": "Un projecteur éclaire dans le sens où il pointe. Faites glisser la pointe de son repère pour le viser, ou sélectionnez-le et utilisez **Inclinaison de visée** (droit vers le bas, c'est −89° ; à plat, 0°) avec l'outil Pivoter pour son lacet."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Angle du cône** est la largeur totale du faisceau, de 1° à 90°. Un cône étroit donne un faisceau de torche, un cône large un projecteur de stade.",
+        "**Pénombre** indique la douceur du bord du cône, en part du cône mesurée depuis son bord. 0 % donne un disque de lumière net ; 100 % donne un fondu doux depuis le centre jusqu'au bord.",
+        "**Cookie** place une image devant le faisceau. Voir Cookies, plus bas."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Lumières Zone"
+    },
+    {
+      "t": "p",
+      "text": "Une lumière Zone est un panneau plat et lumineux de **Largeur** × **Hauteur** (1 à 50 m chacun). Elle éclaire ce qui se trouve devant elle, et rien derrière. **Forme** permet de choisir **Rect.** ou **Disque** ; **Inclinaison de visée** et l'outil Pivoter l'orientent, et **Roulis** le fait tourner autour de sa face. Comme c'est une vraie surface, sa lumière est douce : les grands panneaux donnent des ombres larges et tendres dans le précalcul."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**En direct, une lumière Zone ne peut pas projeter d'ombres.** Sa lumière traverse collines et murs. Une lumière Zone statique est donc précalculée, et sa copie en direct est retirée. Le précalcul trace de vraies ombres douces pour elle, et c'est justement l'intérêt de la précalculer.",
+        "Un **Disque** s'affiche en rectangle dans l'aperçu en direct. Le précalcul, lui, sait qu'il est rond.",
+        "Sa luminosité s'exprime en **nits**, et non en candelas : c'est la luminosité de la surface elle-même, donc un panneau plus grand émet plus de lumière pour le même chiffre."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Ombres"
+    },
+    {
+      "t": "p",
+      "text": "Les **Ombres** sont désactivées par défaut, car une ombre coûte cher. **Activé** laisse les objets et le terrain bloquer cette lumière en direct, pour les lumières Ponctuelles et Projecteurs. La **Qualité des ombres** est la résolution de l'ombre : **Bas** 512 px, **Moyen** 1024 px, **Élevé** 2048 px. Plus c'est haut, plus c'est net, et plus c'est lourd."
+    },
+    {
+      "t": "warn",
+      "text": "Seules quelques lampes sont actives à la fois, pour garder le monde fluide. Par défaut, les 8 lampes ponctuelles et les 4 projecteurs les plus proches de la caméra sont allumés, et seules les 2 plus proches parmi ceux dont les Ombres sont activées projettent réellement une ombre. Si vous vous éloignez d'une lampe, elle s'éteint discrètement ; si vous revenez, elle se rallume. Si l'ombre d'une lampe manque, comptez les autres lampes à ombres autour de vous."
+    },
+    {
+      "t": "h",
+      "text": "Où vit chaque lumière"
+    },
+    {
+      "t": "p",
+      "text": "Une lumière est dans la scène en direct, dans le précalcul, ou dans les deux, et jamais comptée deux fois. **GI : Statique / Dynamique** et le type de la lumière décident lequel :"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Lumière",
+        "En direct",
+        "Précalculée",
+        "Remarques"
+      ],
+      "rows": [
+        [
+          "**Ponctuelle ou Projecteur, Statique**",
+          "Oui : lumière directe, avec de vraies ombres",
+          "Seulement son rebond",
+          "Le réglage par défaut. Le précalcul ajoute la lumière douce que renvoient murs et sol ; la lumière directe ombrée reste en direct, donc rien n'est éclairé deux fois."
+        ],
+        [
+          "**Ponctuelle ou Projecteur, Dynamique**",
+          "Oui",
+          "Non",
+          "Pour les lumières qui bougent ou qui s'allument et s'éteignent. Pas de rebond."
+        ],
+        [
+          "**Zone, Statique**",
+          "Avant le précalcul",
+          "Tout, avec des ombres douces",
+          "Une fois l'éclairage précalculé, le panneau en direct est retiré."
+        ],
+        [
+          "**Zone, Dynamique**",
+          "Oui",
+          "Non",
+          "En direct et sans ombres, donc elle traverse les murs."
+        ],
+        [
+          "**Source GI**",
+          "Jamais",
+          "Tout",
+          "Elle n'existe que pour le précalcul."
+        ],
+        [
+          "**Toute lumière avec une Condition**",
+          "Voir plus bas",
+          "Non",
+          "Le précalcul l'ignore."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Une scène faite uniquement de lumières ponctuelles a très peu à précalculer. Leur lumière directe est déjà en direct, donc le précalcul n'ajoute que leur faible rebond. Si vous voulez qu'une lampe éclaire seule une pièce, utilisez une lumière Zone ou une Source GI."
+    },
+    {
+      "t": "h",
+      "text": "Conditions"
+    },
+    {
+      "t": "p",
+      "text": "**Condition** permet de limiter une lumière à une heure du jour, un type de météo, une zone d'eau ou une vitesse de vent. Elles sont enregistrées avec la lumière, mais rien ne les lit encore : la lumière reste allumée quel que soit le temps qu'il fait, et le précalcul ignore toute lumière qui a une condition. Laissez les cases vides pour une lumière toujours allumée."
+    },
+    {
+      "t": "h",
+      "text": "Cookies"
+    },
+    {
+      "t": "p",
+      "text": "Un **cookie** est une image que traverse un projecteur, comme une fenêtre, un feuillage ou un pochoir qui brise le faisceau. On l'appelle ainsi parce que les équipes d'éclairage l'ont toujours appelé comme ça. Là où l'image est blanche, la lumière passe. Là où elle est noire, la lumière est bloquée. Entre les deux, la lumière est partiellement atténuée, et une image colorée **teinte** la lumière."
+    },
+    {
+      "t": "fig",
+      "id": "spot-cookie",
+      "caption": "Un cookie est une image placée devant la lampe. La lumière passe là où elle est blanche et s'arrête là où elle est noire, si bien que le faisceau tombe au sol sous la même forme.",
+      "labels": {
+        "alt": "Un cookie en forme de fenêtre, une vue de profil d'un projecteur qui brille à travers, et le motif de lumière laissé au sol",
+        "cookie": "le cookie",
+        "cookieNote": "le blanc laisse passer la lumière",
+        "spot": "projecteur",
+        "plate": "cookie",
+        "ground": "le sol",
+        "side": "de profil",
+        "pool": "la lumière, vue d'en haut",
+        "poolNote": "le cône forme le cercle"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Projecteurs seulement.** Un cookie se projette à travers le cône du faisceau. Une lumière Ponctuelle, qui n'a pas de direction, n'a donc rien à traverser, et une lumière Zone ne peut pas non plus le faire. Choisissez Type : **Projecteur** et le champ **Cookie** apparaît.",
+        "**L'image remplit le carré du cône.** Elle est étirée sur toute la largeur du faisceau : une image circulaire épouse donc le cercle du cône, et une image au centre lumineux donne une tache vive. Faites-la carrée pour un meilleur résultat. La zone à l'extérieur n'est pas touchée.",
+        "**Cela fonctionne avec les Ombres désactivées.** La Pénombre adoucit toujours le bord du cône, comme d'habitude.",
+        "**En direct seulement.** Le précalcul traite le projecteur comme un simple cône : un cookie s'affiche donc dans la lumière temps réel, et n'apparaît pas dans le rebond précalculé.",
+        "**Bonnes images :** feuillage épars, carreaux de fenêtre, stores, mur fissuré, anneaux d'une torche. Un fort contraste donne le meilleur résultat. Restez simple, et aussi sombre que l'ombre que vous voulez."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Les cookies ont leur propre bibliothèque. Ouvrez-la avec **Bibliothèque de cookies** dans les options du projecteur, et **Importer…** les vôtres en **PNG**, **JPG**, **WebP** ou **GIF**. Un GIF animé ne montre que sa première image. Supprimez un cookie de la bibliothèque, et tous les projecteurs qui l'utilisaient reviennent à une lumière simple."
+    },
+    {
+      "t": "h",
+      "text": "Source GI"
+    },
+    {
+      "t": "p",
+      "text": "Une Source GI est une surface qui brille, uniquement pour le précalcul. Quand vous **Précalculez l'éclairage**, la lumière quitte sa surface, frappe le sol et les objets voisins, puis rebondit. Une lumière douce et colorée se répand alors sur ses voisins, ce qui donne une grande partie de l'impression qu'une scène est bien éclairée, et une lampe seule ne peut pas le faire. Elle n'émet aucune lumière en direct, donc vous ne verrez sa lueur qu'une fois le précalcul terminé."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Option",
+        "Ce qu'elle fait"
+      ],
+      "rows": [
+        [
+          "**Forme**",
+          "**Sphère** brille également dans toutes les directions, comme une boule de lave ou une lanterne. **Rect.** et **Disque** sont des panneaux plats qui éclairent du côté où ils font face, comme une fenêtre ou une enseigne. **Maillage personnalisé** vous laisse choisir un de vos objets, et **chaque copie placée** de cet objet brille."
+        ],
+        [
+          "**Couleur**",
+          "La couleur de la lueur."
+        ],
+        [
+          "**Émissif**",
+          "La luminosité de la surface, en nits (0 à 1000). La luminosité multiplie la couleur."
+        ],
+        [
+          "**Rebond GI**",
+          "La part de sa lumière que le précalcul laisse rebondir : 100 % est physique, 200 % deux fois plus, 0 % la coupe complètement."
+        ],
+        [
+          "**Condition**",
+          "Comme pour les lampes : enregistrée, non appliquée, et le précalcul ignore une source qui en a une."
+        ]
+      ]
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Dimensionnez-la avec l'outil Échelle.** Le rayon d'une sphère, ou la largeur et la hauteur d'un panneau, c'est sa taille. Plus une lueur est grande, plus elle éclaire.",
+        "**Orientez un panneau** avec Inclinaison de visée, l'outil Pivoter et Roulis. Un panneau n'éclaire que le côté vers lequel il fait face.",
+        "**Maillage personnalisé** traite chaque copie placée comme une boule lumineuse au centre de sa boîte, de même rayon que la demi-taille moyenne de la boîte. C'est grossier : c'est juste pour la couleur et l'atténuation, pas pour la forme."
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "La Source GI par défaut est une sphère de 1 m à 100 nt. Cela n'envoie presque aucune lumière sur un sol situé à quelques dizaines de mètres, donc une Source GI neuve donne l'impression que le précalcul n'a rien fait. Augmentez **Émissif** et rendez-la **plus grande**. Consultez le rapport de la console du précalcul, qui liste chaque lumière utilisée et chaque lumière laissée de côté."
+    },
+    {
+      "t": "h",
+      "text": "Le soleil"
+    },
+    {
+      "t": "p",
+      "text": "Le volet Propriétés du calque Éclairage contient les sections **Soleil** et **Ombres du soleil**. La position du soleil suit le ciel ; ici, vous réglez son aspect et le comportement de ses ombres."
+    },
+    {
+      "t": "h",
+      "text": "Précalcul de l'éclairage"
+    },
+    {
+      "t": "p",
+      "text": "**Précalculer l'éclairage** remplit le monde de sondes lumineuses et de données d'occlusion ambiante, pour que la lumière rebondie et les coins ombragés soient justes. Choisissez une qualité :"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Qualité",
+        "Durée",
+        "À utiliser pour"
+      ],
+      "rows": [
+        [
+          "Brouillon",
+          "quelques secondes",
+          "Placer et orienter les lumières. Terrain grossier (8 m), peu de rayons."
+        ],
+        [
+          "Moyen",
+          "environ 40 s",
+          "Le réglage par défaut. Terrain à 4 m, rayons équilibrés."
+        ],
+        [
+          "Élevé",
+          "2 à 3 min",
+          "Rebond plus propre, pénombres plus douces. Terrain à 2 m."
+        ],
+        [
+          "Ultra",
+          "environ 5 min",
+          "Budget de rayons complet : 3 rebonds, 96 rayons par hémisphère, 128 échantillons d'ombre."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Vous n'avez pas besoin de précalculer avant de compiler : **Compiler le terrain** précalcule lui-même l'éclairage, à la qualité que vous avez choisie, et réutilise un précalcul encore à jour. Précalculez vous-même pour voir le résultat, ou pour le régler."
+    },
+    {
+      "t": "tip",
+      "text": "Une lumière ponctuelle ou un projecteur statique reste une lumière en direct, et laisse aussi son rebond dans le précalcul. Une lumière **Zone** statique est entièrement précalculée, et sa copie en direct est retirée. Voir **Où vit chaque lumière**, plus haut."
+    },
+    {
+      "t": "banter",
+      "text": "Ultra prend cinq minutes. C'est largement le temps de faire du thé et de se demander si quelqu'un remarquera le rebond supplémentaire. Personne ne le remarquera. Vous, si."
+    }
+  ]
+}

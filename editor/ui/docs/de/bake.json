@@ -1,0 +1,147 @@
+{
+  "id": "bake",
+  "group": "output",
+  "order": 10,
+  "title": "Das Einbacken",
+  "blurb": "Ein Einbacken ist der Editor, der eine lange Rechnung erledigt, damit deine Spieler es nicht müssen. Manche startest du selbst. Manche drückt das Kompilieren für dich.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Es gibt zwei Arten des Einbackens. Einige ändern deine Welt auf Weisen, die **Kompilieren nicht wiederholt**, also startest du sie selbst, und sie sind wichtig. Die übrigen führt **Kompilieren für dich aus**, wenn sie veraltet sind; du drückst sie also nur, um sie abzustimmen oder um das Ergebnis vorab zu sehen."
+    },
+    {
+      "t": "warn",
+      "text": "Es gibt **keinen Menüpunkt „Einbacken“**. Jedes Einbacken hat seinen eigenen Knopf an seinem Ort."
+    },
+    {
+      "t": "h",
+      "text": "Einbacken, das du selbst startest"
+    },
+    {
+      "t": "p",
+      "text": "**Kompilieren führt diese nicht aus.** Lässt du eine aus, fehlt der Welt einfach etwas, also vergiss sie nicht."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Einbacken",
+        "Wo",
+        "Was es tut",
+        "Wann du es brauchst"
+      ],
+      "rows": [
+        [
+          "**Erosion**",
+          "Gelände-Ebene, Menü ⋯",
+          "Gräbt Täler so, wie Wasser es täte, mit Stromleistung. Dabei entsteht eine neue Gelände-Ebene.",
+          "Damit Berge alt aussehen. Zum Ändern erneut ausführen."
+        ],
+        [
+          "**Ufer**",
+          "Gelände-Ebene, Menü ⋯",
+          "Formt den Boden dort, wo Land auf Wasser trifft. Dabei entsteht eine neue Gelände-Ebene.",
+          "Nach dem Platzieren von Seen oder Meer, oder wenn sich die Küste verschiebt."
+        ],
+        [
+          "**Insolation**",
+          "Masken-Generator",
+          "Berechnet, wie viel Sonne jeder Punkt über ein Jahr bekommt.",
+          "Immer dann, wenn eine Maske einen Insolations-Schritt nutzt. Nach dem Umformen des Landes **Neu einbacken**."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Einbacken, das Kompilieren für dich ausführt"
+    },
+    {
+      "t": "p",
+      "text": "**Land kompilieren** führt diese erneut aus, wenn sie veraltet sind, und zwar in der richtigen Reihenfolge. Drück selbst einen, um seine Einstellungen zu ändern oder um zu sehen, was er erstellt hat."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Einbacken",
+        "Wo",
+        "Was es tut",
+        "Was Kompilieren tut",
+        "Drück es selbst, um …"
+      ],
+      "rows": [
+        [
+          "**Wasser berechnen**",
+          "Wasser-Ebene",
+          "Leitet Seen, Flüsse und Wasserfälle aus deinen Absichten ab.",
+          "Berechnet neu mit der Auflösung deiner letzten Berechnung.",
+          "das Wasser zu sehen und abzustimmen oder seine Auflösung zu erhöhen."
+        ],
+        [
+          "**Beleuchtung**",
+          "Beleuchtungs-Ebene",
+          "Sonden und Umgebungsverdeckung für indirekt reflektiertes Licht.",
+          "Verwendet ein frisches Einbacken wieder und berechnet ein veraltetes neu, mit der Qualität aus dem Fenster.",
+          "die eingebackene Optik vorab zu sehen oder eine Qualität zu wählen."
+        ],
+        [
+          "**Navmesh**",
+          "Navmesh-Ebene",
+          "Baut die begehbare Karte.",
+          "Führt das Einbacken neu aus, wenn die Welt Navmesh-Vorgaben oder ein früheres Einbacken hat.",
+          "die Overlays zu prüfen, nachdem du begehbaren oder blockierten Boden gemalt hast."
+        ],
+        [
+          "**Akustik**",
+          "Hören & Akustik",
+          "Effekte von Gelände und Objekten auf den Klang.",
+          "Führt das Einbacken neu aus, wenn die Welt Klang- oder Ambience-Ebenen hat.",
+          "Echo und Dämpfung zu hören, während du lauschst."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Kompilieren leitet außerdem ein paar Dinge ab, für die es gar keinen Knopf gibt: den Wind, den Klang bewegten Wassers und die Sonnenschatten auf dem Boden. Dafür musst du nichts tun."
+    },
+    {
+      "t": "h",
+      "text": "Welche Einbackvorgänge Masken speisen"
+    },
+    {
+      "t": "p",
+      "text": "Eine Maske liest die Welt über ihre Schritte (siehe das Kapitel Masken). Nur sehr wenige hängen von einem Einbacken ab:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Insolation** ist der einzige Masken-Schritt, der **sein eigenes Einbacken braucht**. Bis du dessen **Einbacken** drückst, gibt es keine echte Sonne zum Ablesen. Drück **Neu einbacken**, wann immer du das Land umformst.",
+        "**Höhe, Neigung, Ausrichtung, Krümmung und Windexposition** lesen den Boden direkt, so wie er gerade ist. Kein Einbacken. Sie folgen dem Gelände live, auch Land, das **Erosion**, **Ufer** oder die gegrabenen Rinnen von **Wasser berechnen** umgeformt haben.",
+        "**Uferlinie und Unter Wasser** messen gegen den **Meeresspiegel** in den Projekteigenschaften. Auch dafür ist kein Einbacken nötig.",
+        "**Beleuchtung, Navmesh, Akustik und die Wasserflächen von Wasser berechnen** werden von keiner Maske gelesen."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Veraltete Einbackvorgänge"
+    },
+    {
+      "t": "p",
+      "text": "Die meisten Einbackvorgänge merken sich, wie die Welt aussah, als sie liefen. Änderst du das Land, zeigt die Zeile an, dass sie **veraltet** ist. Kompilieren erledigt die veralteten aus der zweiten Tabelle für dich. Es erledigt **nicht** **Erosion**, **Ufer** und **Insolation**; hast du das Land darunter umgeformt, führe sie selbst erneut aus. Land kompilieren warnt vor Einbackvorgängen, die fehlgeschlagen oder nur teilweise fertig sind."
+    },
+    {
+      "t": "h",
+      "text": "Höhen und das finale Abflachen"
+    },
+    {
+      "t": "p",
+      "text": "Beim Kompilieren werden alle deine Ebenen zu den finalen Höhenkacheln abgeflacht. Das Gelände wird auf den Höhenbereich deines Projekts begrenzt."
+    },
+    {
+      "t": "tip",
+      "text": "Erledige die günstigen Einbackvorgänge während der Arbeit (Beleuchtung im Entwurf dauert ein paar Sekunden) und heb dir die teuren für das Kompilieren auf. Steht die Beleuchtungsqualität auf Ultra, braucht das Kompilieren die vollen fünf Minuten, um sie einzuhalten."
+    },
+    {
+      "t": "banter",
+      "text": "Ein Einbacken ist nur eine sehr geduldige Rechnung. Kompilieren erledigt die meisten für dich, und die anderen drei schmollen, bis du den Knopf drückst."
+    }
+  ]
+}

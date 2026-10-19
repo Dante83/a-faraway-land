@@ -1,0 +1,90 @@
+{
+  "id": "io",
+  "group": "output",
+  "order": 30,
+  "title": "Nhập và xuất",
+  "blurb": "Mọi thứ đi vào hoặc đi ra, và chương nào sẽ cho bạn biết cách làm.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Mỗi loại được nhập ngay nơi bạn dùng đến nó, và chương của nó có chi tiết. Trang này là bản đồ chỉ đường."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Loại",
+        "Tìm ở đâu",
+        "Tệp",
+        "Đọc về nó trong"
+      ],
+      "rows": [
+        [
+          "{{Geometry}}**Bản đồ độ cao**, nhập",
+          "**Tệp ▸ Nhập ▸ Bản đồ độ cao…**",
+          "RAW, R16, PNG, BMP, TIFF, EXR, Second Life RAW",
+          "Địa hình: Nhập và xuất địa hình"
+        ],
+        [
+          "{{Geometry}}**Bản đồ độ cao**, xuất",
+          "**Tệp ▸ Xuất bản đồ độ cao…**",
+          "PNG, R16, RAW float, TIFF, EXR, Second Life RAW",
+          "Địa hình: Nhập và xuất địa hình"
+        ],
+        [
+          "{{Paint}}**Vật liệu**",
+          "**Tệp ▸ Nhập ▸ Kết cấu…**",
+          "Tệp ảnh cho từng bản đồ (không TGA)",
+          "Bề mặt: Kết cấu và vật liệu"
+        ],
+        [
+          "{{Objects}}**Mô hình**",
+          "**Tệp ▸ Nhập ▸ Đối tượng…**",
+          "GLB, glTF, FBX, OBJ kèm MTL",
+          "Bề mặt: Đối tượng"
+        ],
+        [
+          "{{Brush}}**Đầu cọ**",
+          "Nút {{Import}} bên cạnh đầu cọ, trong tùy chọn công cụ",
+          "Ảnh thang xám",
+          "Địa hình: Điêu khắc và Bề mặt: Vẽ"
+        ],
+        [
+          "{{Sound}}**Âm thanh**",
+          "**Nhập…** trong Thư viện âm thanh",
+          "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
+          "Thế giới: Âm thanh và môi trường"
+        ],
+        [
+          "{{Lighting}}**Cookie ánh sáng**",
+          "Thư viện Cookie",
+          "PNG, JPG, WebP, GIF",
+          "Thế giới: Chiếu sáng và bầu trời"
+        ],
+        [
+          "{{Road}}**Bộ đường**",
+          "Được dựng trong tùy chọn công cụ từ các mô hình bạn đã nhập. Không có tệp riêng.",
+          "Không có",
+          "Bề mặt: Đường và lối đi"
+        ],
+        [
+          "{{Bake}}**Thế giới đã hoàn thiện**",
+          "**Tệp ▸ Biên dịch Land…**",
+          "Một thư mục sẵn sàng để phát hành",
+          "Đầu ra: Biên dịch Land"
+        ]
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "Trình chỉnh sửa không đọc được kết cấu TGA: chúng tải lên với màu đen. Hãy chuyển sang PNG trước. Một số gói tài sản đi kèm kết cấu dưới dạng tải về thứ hai, trong một thư mục nằm cạnh mô hình, nên hãy kiểm tra ở đó nếu một mô hình trông như chưa có kết cấu."
+    },
+    {
+      "t": "tip",
+      "text": "Mô hình, âm thanh và cookie đều vào một **thư viện** trước, và bạn chọn từ thư viện khi đặt chúng. Việc nhập một lần chỉ là xếp đầy kệ."
+    },
+    {
+      "t": "banter",
+      "text": "Thư viện là phòng gửi đồ cho các tệp của bạn. Gửi chúng một lần, và lấy bao nhiêu bản sao tùy thích."
+    }
+  ]
+}

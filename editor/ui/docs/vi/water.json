@@ -1,0 +1,43 @@
+{
+  "id": "water",
+  "group": "world",
+  "order": 10,
+  "title": "Nước",
+  "blurb": "Bạn nói nước muốn ở đâu. Trọng lực lo phần giấy tờ.",
+  "blocks": [
+    {"t": "h", "text": "Ý tưởng: các ý định, rồi Giải"},
+    {"t": "p", "text": "Bạn không vẽ sông. Bạn đặt các **ý định** (một hồ ở đây, một suối ở kia) rồi nhấn **Giải nước**. Bộ giải tìm ra phạm vi, dòng chảy và thác. Mực biển được đặt trong **Thuộc tính dự án**."},
+    {"t": "fig", "id": "lake-level", "caption": "Một hồ đầy đến mực của nó. Phần nào nó không giữ được sẽ tràn ra thành sông.", "labels": {"alt": "Một hồ trong lòng chảo với một con sông chảy ra khỏi nó", "level": "mực hồ", "lake": "Hồ", "river": "sông"}},
+    {"t": "h", "text": "Các công cụ nước"},
+    { "t": "table", "head": ["Công cụ", "Nó làm gì"], "rows": [
+      ["{{Lake}}**Hồ**", "Nhấn để đặt một hồ. **Chỗ bạn nhấn** chọn lòng chảo mà nó sẽ đầy; **Mực nước** đặt độ cao nước đứng, như một độ cao tính bằng mét trên cùng thang với mực biển. Kéo thanh trượt và nước dâng lên hạ xuống ngay lập tức. Mực nước luôn thắng: nếu lòng chảo không giữ nổi, phần tràn đổ qua các mép thấp thành sông. Điểm đánh dấu có màu **xanh dương** khi hồ được giữ kín và màu **hổ phách** khi nó tràn. Nhấn một điểm đánh dấu để chỉnh lại, kéo để di chuyển, [[Shift]]-nhấn để xóa. Danh sách **Cài đặt** (Hồ nước lặng, Ao đục, Hồ trong) chưa được kết nối: chọn một mục không thay đổi gì, nên bạn có thể bỏ qua."],
+      ["{{Brush}}**Vẽ hồ**", "Vẽ hình dạng của một hồ bằng tay, khi chỉ một mực nước không cho bạn hình dạng bạn muốn. Nước không thể rời khỏi vùng đã vẽ. Mỗi lớp nước có một hồ được vẽ: vẽ nó trước, rồi thả một điểm đánh dấu **Hồ** bên trong để đặt mực nước. Chỗ mép vẽ hạ xuống dưới mực đó, sông sẽ đổ ra. [[Shift]]-kéo (hoặc chế độ **Tẩy**) để xóa nó."],
+      ["{{Spring}}**Nguồn nước**", "Một mạch nước hoặc dòng vào, chảy mãi mãi. **Lưu lượng** là núm chính (khoảng 20% là một con suối nhỏ, 50% là một con lạch, 100% là một con sông 100 m³/s). Bộ giải chạy nó xuống dốc, gom thành vũng, và đánh dấu thác và nước xoáy. Ngoài ra: Hướng, Độ rộng, Chiều cao, Độ sâu, Thời gian hạt, Bọt nước."],
+      ["{{Eraser}}**Vùng khô**", "Vẽ những chỗ nước đứng yên không được phép nằm: biển và cả hồ. Dùng nó để ẩn biển trong các thung lũng thấp hơn mực biển (xem bên dưới), hoặc để tháo cạn một vịnh bằng một dải ngang cửa vịnh. **Ẩn nước** để vẽ, **Khôi phục** (hoặc [[Shift]]-kéo) đưa nước trở lại. **Giải nước** áp dụng nó, và biển cập nhật ngay lập tức."]
+    ] },
+    {"t": "tip", "text": "Không có công cụ sông, và bạn không cần nó. Sông đến từ **Nguồn nước** và từ các **Hồ** bị tràn. Giải nước sẽ tự chạy chúng xuống dốc."},
+    {"t": "h", "text": "Vùng khô: thung lũng dưới mực biển"},
+    {"t": "p", "text": "Biển nằm ở một mực duy nhất trên khắp nơi. Nên một thung lũng hạ thấp dưới mực đó, ngay cả một thung lũng xa trong đất liền, sẽ bị đại dương lấp đầy như thể biển đã leo lên đồi. Điều đó đúng nhưng không phải điều bạn muốn. Vẽ một **Vùng khô** lên vùng đất thấp và nước đứng yên ở đó sẽ bị ẩn."},
+    {"t": "fig", "id": "dry-zone", "caption": "Bên trái: đáy thung lũng nằm dưới mực biển, nên nó bị ngập. Bên phải: một Vùng khô phủ lên nó sẽ ẩn nước; đất không bị ảnh hưởng.", "labels": {"alt": "Một thung lũng dưới mực biển bị ngập bên trái, và được tháo cạn bởi một vùng khô bên phải", "without": "Không có Vùng khô", "with": "Có Vùng khô", "sea": "mực biển", "valley": "đáy thung lũng dưới mực biển", "zone": "Vùng khô"}},
+    {"t": "p", "text": "Nó chỉ ẩn nước đứng yên: biển, nhưng cả hồ nữa, nên một điểm đánh dấu Hồ thả bên trong Vùng khô sẽ không hiện ra. Nước chảy không bị ảnh hưởng. Một con sông chảy qua Vùng khô vẫn băng qua nó, nên bạn có thể tháo cạn một thung lũng mà vẫn giữ được dòng suối của nó."},
+    {"t": "h", "text": "Giải nước"},
+    {"t": "p", "text": "Trong ngăn Thuộc tính của một lớp nước, **Giải nước** chạy phần thủy văn. Nút ⚙ mở các cài đặt của nó:"},
+    { "t": "list", "items": [
+      "**Độ phân giải giải**: bộ giải nhìn chi tiết đến mức nào. Cao hơn thì chậm hơn và sắc nét hơn.",
+      "**Độ rộng sông**: một sông rộng đến mức nào với một lưu lượng nhất định. Độ rộng bằng hệ số nhân với căn bậc hai của lưu lượng.",
+      "**Uốn khúc**: cho phép các kênh lệch khỏi đường dốc nhất đi xuống để các dòng song song có thể nhập lại.",
+      "**Dòng chảy nền (mưa)**: mưa rơi trên mỗi kilômét vuông và nuôi sông ngay cả khi không đặt nguồn nào. Đặt về 0 để chỉ có nước được tạo thủ công.",
+      "**Thấm sông**: sông thấm xuống đất nhanh đến mức nào dọc theo chiều dài của chúng.",
+      "**Tự động tạo hồ trong chỗ trũng**: cho phép các chỗ lõm trên mặt đất tự đầy nước."
+    ] },
+    {"t": "tip", "text": "Biên dịch Land giải lại ở độ phân giải của lần giải gần nhất, nên hãy chốt các cài đặt trước khi biên dịch."},
+    {"t": "h", "text": "Những thứ nổi"},
+    {"t": "p", "text": "Thuyền, phao và những con vịt rất dũng cảm được đề cập trong chương Lực nổi, ngay sau chương này."},
+    {"t": "story", "title": "Bài ca gửi mực nước biển", "paras": [
+      "Tôi là vạch số không đây,\nCác đồi kiêu hãnh đứng cao trên mây;\nThung nằm ngủ gật, chẳng hay.\nRiêng tôi thì vẫn giữ nguyên thế này.",
+      "Nâng tôi lên, bờ lùi xa,\nHạ tôi xuống thì bãi bồi lấn ra.\nĐừng gọi thì tôi yên mà,\nGọi tôi một tiếng là tràn lan ra.",
+      "Đặt tôi một lần cho yên,\nPhần còn lại, cứ để tôi lo liền.\nBãi cát, ghềnh nông, tự nhiên,\nNơi nào gặp biển, chúng đều quen tên."
+    ]},
+    {"t": "banter", "text": "Một hồ bị tràn không phải là sai lầm. Đó chỉ là một con sông chưa kịp làm quen với bạn."}
+  ]
+}

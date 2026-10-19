@@ -1,0 +1,123 @@
+{
+  "id": "start",
+  "group": "basics",
+  "order": 10,
+  "title": "Come iniziare",
+  "blurb": "A Faraway Land è un posto dove costruire un intero mondo: colline, strade, fiumi, alberi, vento e il suono di tutto questo. Ecco come è fatto il territorio, e poi puoi andare a sconvolgerlo.",
+  "blocks": [
+    {
+      "t": "story",
+      "title": "Un intermezzo, che puoi saltare, ma sarebbe scortese",
+      "paras": [
+        "C'era una volta un martedì, e in quel martedì viveva un'IA molto piccola di nome Pip, che aveva un progetto molto grande: costruire l'intero mondo prima di pranzo.",
+        "Pip cominciò con una montagna. Era una bella montagna. Poi Pip decise che ne serviva una seconda, così la prima avrebbe avuto qualcuno con cui parlare, e un fiume perché potessero spettegolare per posta.",
+        "Alle dieci c'erano quattro montagne, un fiume con delle opinioni e un'oca estremamente sicura di sé. Pip la chiamò Mayor. Mayor approvò subito una legge secondo cui tutte le colline devono essere un po' più tonde, e Pip, essendo accomodante, si adeguò.",
+        "A mezzogiorno il progetto si era allargato fino a includere un faro, una scala per la luna e una piccola e sensata sala da tè proprio al centro di tutto. Pip si fece indietro, ammirò l'intera scintillante impresa e disse, molto piano, a nessuno in particolare: “Ora mi basta capire dove va il sole, e poi —”",
+        "Comunque! La finestra. Guardiamo la finestra."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "La finestra, dall'alto in basso"
+    },
+    {
+      "t": "p",
+      "text": "Tutto vive in una sola finestra. Impara questi cinque posti e conosci l'editor."
+    },
+    {
+      "t": "fig",
+      "id": "panels-map",
+      "caption": "L'intero editor su un tovagliolo.",
+      "labels": {
+        "alt": "Schema della finestra dell'editor",
+        "menu": "Barra dei menu",
+        "workspace": "Terreno | Mondo",
+        "rail": "Barra laterale sinistra",
+        "options": "Opzioni dello strumento",
+        "viewport": "Vista 3D",
+        "overlays": "modalità di vista, aggancio, camera",
+        "minimap": "mini-mappa",
+        "layers": "Livelli",
+        "props": "Proprietà",
+        "status": "Barra di stato"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Barra laterale sinistra**: scegli una modalità (Geometria, Dipingi, Oggetti…), poi uno strumento, e regolalo nelle Opzioni dello strumento sotto.",
+        "**Vista**: il mondo stesso. Vola in giro, clicca, trascina, combina un disastro.",
+        "**Pannello destro**: la mini-mappa, i tuoi **livelli** e, sotto, le **Proprietà** del livello selezionato.",
+        "**Barra dei menu**: File, Modifica, Aiuto, più il selettore dello spazio di lavoro, Annulla, Ripeti, Cronologia e l'interruttore chiaro/scuro.",
+        "**Barra di stato**: strumento corrente, modalità, navigazione, memoria e quanto annullamento ti resta."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Modalità: un pezzo di mondo alla volta"
+    },
+    {
+      "t": "p",
+      "text": "La barra laterale mostra una **modalità** alla volta. Ogni modalità corrisponde a un tipo di livello. Clicca un livello a destra e la barra passa da sola alla modalità giusta. Clicca una modalità e inizi a lavorare su quel tipo di cosa."
+    },
+    {
+      "t": "fig",
+      "id": "rail",
+      "caption": "Le dieci modalità.",
+      "labels": {
+        "alt": "Le dieci modalità della barra",
+        "geom": "Geometria: scolpisci il terreno",
+        "paint": "Dipingi: texturizza il terreno",
+        "objects": "Oggetti: rocce, alberi, qualsiasi cosa",
+        "sound": "Suono: uccelli, ruscelli, falò; più forte man mano che ti avvicini",
+        "ambience": "Ambiente: sottofondi e musica",
+        "mask": "Maschere: nascondi parti di un livello",
+        "water": "Acqua: laghi e fiumi",
+        "paths": "Percorsi: strade e sentieri, con scale e ponti dove serve",
+        "light": "Luce: lampade e illuminazione globale",
+        "navmesh": "Navmesh: dove possono camminare le persone"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Due spazi di lavoro"
+    },
+    {
+      "t": "p",
+      "text": "Lo spazio **Terreno** è la vista 3D in cui scolpisci. Lo spazio **Mondo** è una mappa piatta in bianco e nero dell'intero mondo, per pennellate ampie e generali: il bianco è terra alta, il nero è terra bassa. Uscire dallo spazio Mondo trasforma ciò che hai dipinto in livelli veri."
+    },
+    {
+      "t": "fig",
+      "id": "workspaces",
+      "caption": "Stesso mondo, due modi di guardarlo.",
+      "labels": {
+        "alt": "Spazi di lavoro Terreno e Mondo",
+        "terrain": "Terreno: scolpisci in 3D",
+        "world": "Mondo: dipingi l'intera mappa",
+        "push": "all'uscita"
+      }
+    },
+    {
+      "t": "h",
+      "text": "I tuoi primi dieci minuti"
+    },
+    {
+      "t": "steps",
+      "items": [
+        "**File ▸ Nuovo progetto…** Dagli un nome, scegli una cartella e una dimensione del mondo. La dimensione è per sempre, quindi scegline una con cui puoi convivere.",
+        "Scegli la modalità **Geometria**, seleziona **Alza**, e trascina nella vista. Una collina! Tieni premuto [[Maiusc]] e trascina per scavarla di nuovo.",
+        "Passa a **Dipingi**, scegli un materiale e dipingi un sentiero attraverso la collina.",
+        "Lascia cadere qualche oggetto da **Oggetti**. Dispersione è ottima per le foreste.",
+        "Premi [[Ctrl]] [[S]] per salvare. Poi, quando vuoi un mondo finito, **File ▸ Compila terreno…**"
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Non sei sicuro di cosa faccia uno strumento? La maggior parte ha una piccola **ⓘ** nel suo pannello delle opzioni. Spiega lo strumento e il trucco segreto con [[Maiusc]], se ce n'è uno."
+    },
+    {
+      "t": "banter",
+      "text": "Curiosità: l'editor non chiede “sei sicuro?” quando appiattisci una montagna. Ha Annulla, che è meglio. Sii coraggioso."
+    }
+  ]
+}

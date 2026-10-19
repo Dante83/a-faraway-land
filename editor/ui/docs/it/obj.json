@@ -1,0 +1,53 @@
+{
+  "id": "obj",
+  "group": "surface",
+  "order": 40,
+  "title": "Oggetti",
+  "blurb": "Alberi, rocce, capanne, lampioni. Importa un modello, poi piazzane uno, o diecimila.",
+  "blocks": [
+    {"t": "p", "text": "Gli oggetti sono i modelli 3D che poggi sul terreno: alberi, rocce, capanne, lampioni e un nano da giardino molto serio. Importi ogni modello nella **libreria** una volta sola, dici all'editor come deve comportarsi, e poi piazzi quante copie vuoi. Le copie piazzate appartengono al livello attivo del gruppo **Oggetti**, quindi seleziona prima un livello Oggetti. Un progetto nuovo ne inizia con uno, chiamato Dispersione. I grandi argomenti hanno capitoli propri: **Materiali degli oggetti** (come appare un modello), **Collisione e fisica** (contro cosa urta) e **Posizionare e spostare gli oggetti** (gli strumenti)."},
+    {"t": "h", "text": "La libreria degli oggetti"},
+    {"t": "p", "text": "Si apre da **File ▸ Importa ▸ Oggetto…**, oppure premi il pulsante **Libreria oggetti** nelle opzioni di un qualsiasi strumento di piazzamento. Funziona come la libreria dei materiali: **cartelle** e **gruppi** a sinistra, schede al centro e un'anteprima a destra che puoi trascinare per ruotare e scorrere con la rotella per ingrandire."},
+    { "t": "list", "items": [
+      "**Importa** accetta **GLB** e **glTF**, **FBX** e **OBJ**. Un OBJ non porta materiali propri, quindi scegli il suo file **MTL** e le sue texture nella stessa selezione. Le texture possono essere PNG, JPG, WebP, BMP o GIF. I modelli che non sono glTF vengono convertiti e conservati come GLB dentro il tuo progetto.",
+      "Ogni scheda mostra il numero di triangoli, e l'anteprima elenca la dimensione in metri, quanti materiali ha e se è con scheletro (rigged) o ha clip di animazione. Scegli una clip e premi play per vederla.",
+      "**Doppio clic** su una scheda, o premi **Configura importazione…**, per impostare l'oggetto. **Usa oggetto** lo sceglie per lo strumento da cui sei arrivato. La ✕ su una scheda lo elimina dalla libreria.",
+      "**Le cartelle** tengono in ordine la libreria. Premi **Cartella** per aggiungerne una e fai doppio clic su una per rinominarla. La casella di ricerca cerca in tutte le cartelle.",
+      "Ogni cartella ha un valore predefinito di **Collisione**: **Auto**, **Solido** o **Fantasma**. Clicca l'etichetta accanto al nome della cartella per cambiarlo. Tutto ciò che è nella cartella lo segue, a meno che tu non imposti **Collide** sull'oggetto stesso, e gli oggetti che importi mentre una cartella è aperta finiscono in quella cartella. Una cartella **Erba** impostata su Fantasma significa che non devi mai più pensarci.",
+      "**I gruppi** sono insiemi con nome di oggetti. Premi **Gruppo**, clicca gli oggetti che vuoi, poi **Crea gruppo**. Un gruppo può entrare in una tavolozza di dispersione come un'unica unità, così una sola pennellata può spargere un intero bosco."
+    ] },
+    {"t": "warn", "text": "Le texture `.tga` non si possono decodificare, e una texture mancante appare come un modello nero. Se il tuo modello sembra senza texture, cerca una cartella di texture accanto al file (i pacchetti di asset spesso distribuiscono le mappe come secondo download) oppure converti le mappe in PNG."},
+    {"t": "h", "text": "Configura importazione"},
+    {"t": "p", "text": "Imposti un oggetto una volta sola e ogni copia piazzata ne eredita le impostazioni. Ci sono le schede **Opzioni di importazione**, **Materiali** e **Collisione**, e una scheda **Galleggiamento** appare se spunti **È galleggiante**. Questo capitolo copre Opzioni di importazione; le altre schede hanno capitoli propri."},
+    { "t": "table", "head": ["Impostazione", "Cosa fa"], "rows": [
+      ["**Scala del mondo reale**", "Scegli un riferimento (Scatola, Umano, Albero o Casa) oppure digita un'altezza di destinazione, e il modello viene ridimensionato di conseguenza. È così che un import troppo grande entra in misura sensata."],
+      ["**Collisione**", "Una riga che dice cosa urta un personaggio che cammina. **Modifica in Collisione** apre la scheda Collisione (vedi Collisione e fisica)."],
+      ["**Perno**", "Dove l'oggetto viene tenuto quando lo piazzi: Centro, Fondo (piedi a terra) od Origine (l'origine propria del modello)."],
+      ["**Asse verticale**", "Y o Z. Cambialo se il modello giace sulla schiena. L'anteprima si aggiorna in tempo reale."],
+      ["**Livello di dettaglio**", "**LOD singolo** disegna la stessa mesh a ogni distanza. **Personalizzato** ti permette di allegare versioni ridotte che subentrano man mano che l'oggetto si rimpicciolisce sullo schermo, ciascuna con il proprio interruttore di dimensione. Generazione automatica non è ancora disponibile."],
+      ["**Cartella**", "La cartella della libreria in cui viene archiviato. Il valore predefinito di Collisione della cartella si applica quando Collide è impostato su Cartella."]
+    ] },
+    {"t": "h", "text": "Poggiato sul terreno"},
+    { "t": "list", "items": [
+      "**Contatto col suolo.** Per impostazione predefinita un oggetto è rigido: cade da un punto solo, quindi su un pendio galleggia dal lato in discesa e affonda dal lato in salita. Passa a **Si adatta al terreno** e la base della mesh si piega sul terreno reale, sfumando lungo l'**Altezza di fusione**. Usalo per erba, radici, detriti e tutto ciò la cui base deve sparire nel terreno.",
+      "**Affonda nel suolo** spinge tutto l'oggetto in basso di qualche centimetro. Selezione, navmesh e precalcolo della luce vedono l'oggetto affondato, non solo i pixel.",
+      "**Modellazione del suolo** permette a un oggetto di cambiare la terra intorno a sé. **Monticello** alza una collinetta liscia (un albero con la sua zolla di radici, un masso) e **Piazzola** livella il terreno piatto (una casa, un capanno). **Raggio** è quanto si estende, e **Alzata** o **Max taglio / riempimento** è quanto. Sono veri dati del terreno, quindi acqua, erosione e navmesh li vedono tutti."
+    ] },
+    {"t": "tip", "text": "Lascia Modellazione del suolo su Nessuno per tutto ciò che disperdi in massa. Diecimila piccoli monticelli sono un sacco di modifiche al terreno."},
+    {"t": "h", "text": "Fogliame, vento e trasparenza"},
+    { "t": "list", "items": [
+      "**Fogliame · vento** fa piegare l'oggetto al vento. Quanto dipende dalla sua altezza: l'erba tremola, un giovane alberello ondeggia, un tronco maturo quasi non si muove. **I rami si muovono separatamente** trova i rami e lascia che ognuno ruoti sul proprio perno, così la chioma non segue rigidamente il tronco. **Rigidità** lo rende un po' più morbido o più rigido di quanto la sua altezza suggerisca, e **Suona come** sceglie il suono del vento su di esso (conifera, latifoglia, palma, erba, fogliame, legno, o silenzioso).",
+      "**Trasparenza** dice come viene letto il canale alfa dell'immagine. **Auto** decide dalla texture. **Ritaglio** tratta l'alfa come una forma (foglie, erba, rete metallica), quindi usalo se il fogliame viene importato come rettangoli pieni. **Miscela** è trasparente (vetro, fumo). **Opaco** ignora l'alfa. Per i ritagli, **Soglia di taglio** stabilisce dove cade il bordo e **Bordi** sceglie Antialiasing o Netto. Si applica in tempo reale, così puoi vedere i bordi cambiare."
+    ] },
+    {"t": "h", "text": "Cosa ne fanno gli altri sistemi"},
+    {"t": "p", "text": "Queste impostazioni dicono agli altri sistemi come trattare l'oggetto. (**Cammina sopra**, che avvisa la navmesh, è in Collisione e fisica, insieme alle altre cose che riguardano i piedi.)"},
+    { "t": "table", "head": ["Impostazione", "Cosa fa"], "rows": [
+      ["**Blocca la luce**", "Ciò che traccia il precalcolo della luce. **Solido** è una scatola opaca (edifici, rocce). **Fogliame** lascia filtrare la luce a macchie (alberi, cespugli). **Nessuno** lo ignora (erba, oggetti piccoli)."],
+      ["**Suona come**", "La superficie che il precalcolo del suono gli attribuisce. Un tipo di superficie gli dà l'assorbimento, la diffusione e la trasmissione di quel materiale. **Trasparente** lo rimuove come ostacolo per il suono."],
+      ["**È galleggiante**", "Aggiunge la scheda **Galleggiamento**, con un collider a scatola, preset di densità, una **Maschera d'acqua** che tiene il mare fuori dallo scafo (vedi Galleggiamento) e un'anteprima del vento. Un oggetto galleggiante galleggia sul mare di a-water. L'editor non ha mare, quindi galleggerà solo in un mondo compilato."]
+    ] },
+    {"t": "h", "text": "Dividere un oggetto"},
+    {"t": "p", "text": "Alcuni modelli arrivano come un unico blocco: un intero villaggio in un file. **Dividi in asset separati** lo scompone in tanti oggetti. Scegli **Oggetti separati (per vicinanza)**, **Per nodo** oppure **Griglia spaziale**, poi premi **Dividi**. È disattivato per i modelli con scheletro, perché dividerli romperebbe lo scheletro. È anche l'opposto di allegare LOD, che aggiunge livelli di dettaglio a un unico oggetto."},
+    {"t": "banter", "text": "Un modello è una promessa. La libreria è dove scopri se l'ha mantenuta."}
+  ]
+}

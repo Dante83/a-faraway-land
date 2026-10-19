@@ -1,0 +1,51 @@
+{
+  "id": "paint",
+  "group": "surface",
+  "order": 20,
+  "title": "Pintura",
+  "blurb": "Elige una capa de textura, elige un pincel y pinta el suelo. Mantén [[Mayús]] para quitar pintura.",
+  "blocks": [
+    { "t": "p", "text": "Pintar cambia la **cobertura de la capa activa**, es decir, el mapa de dónde se ve el material de esa capa. Selecciona primero una capa de textura en el panel derecho; si no, puede que estés pintando nieve con cariño sobre la capa equivocada. El material que pinta se elige en la propia capa. Consulta el capítulo Texturas y materiales." },
+    { "t": "h", "text": "Los pinceles" },
+    { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
+      ["{{Brush}}**Pincel**", "Pinta la cobertura bajo el cursor."],
+      ["{{Bucket}}**Cubeta de pintura**", "Rellena la capa activa, dentro de la selección si tienes una."],
+      ["{{Eraser}}**Borrador**", "Quita cobertura."],
+      ["{{Blur}}**Desenfocar**", "Suaviza el borde entre el suelo pintado y el que no lo está."]
+    ] },
+    { "t": "p", "text": "Pincel, Borrador y Desenfocar comparten las mismas opciones." },
+    { "t": "list", "items": [
+      "**Tamaño** es el radio del pincel, en metros.",
+      "**Intensidad** es cuánto deposita cada trazo.",
+      "**Caudal** es cuánto añade cada toque al arrastrar. Con caudal bajo se acumula poco a poco, como un spray; con caudal alto se deposita de golpe. (Desenfocar no tiene Caudal.)",
+      "**Punta de pincel** elige la forma del toque. Consulta más abajo."
+    ] },
+    { "t": "h", "text": "Puntas de pincel" },
+    { "t": "p", "text": "Pintar tiene su propio juego de puntas, separado del de escultura. Un proyecto nuevo tiene solo una, **Redondo**, con dos deslizadores: **Dureza** define lo suave que es el borde, y **Cuadratura** empuja el círculo hacia un cuadrado." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Una punta suave se desvanece despacio hasta la nada. Una punta dura se mantiene fuerte hasta su borde.", "labels": {"alt": "Caída del pincel para puntas suave, media y dura", "soft": "Suave", "medium": "Media", "hard": "Dura"} },
+    { "t": "h", "text": "Tus propias puntas de pincel" },
+    { "t": "p", "text": "Pulsa el botón de importar ({{Import}}) junto a la punta de pincel para añadir tus propias imágenes: hojas, granulado, arañazos, un dragón. Lo brillante pinta con más fuerza y lo negro no pinta nada. Las imágenes en color se leen por su brillo, y las partes transparentes no pintan nada. Consulta el capítulo Escultura para saber más." },
+    { "t": "p", "text": "Una punta de imagen puede tener una **Rotación** fija, y **Variación de rotación** gira cada toque una cantidad aleatoria para que el trazo no parezca estampado." },
+    { "t": "p", "text": "Las puntas que importes se guardan con el proyecto en el próximo Guardar, así que los trazos hechos con ellas se ven igual tras recargar. Para quitar una, selecciónala y pulsa {{Trash}}. Los trazos que la usaban vuelven a Redondo." },
+    { "t": "h", "text": "Shift hace lo contrario" },
+    { "t": "p", "text": "Mantén [[Mayús]] mientras pintas y el pincel borra en su lugar. Lo mismo vale para la cubeta: [[Mayús]] + clic vacía en lugar de rellenar." },
+    { "t": "h", "text": "La cubeta en detalle" },
+    { "t": "p", "text": "Haz clic para rellenar la capa activa, dentro de la selección si hay una. La cubeta tiene tres tipos de relleno, y sus opciones cambian según el tipo." },
+    { "t": "table", "head": ["Relleno", "Qué hace"], "rows": [
+      ["**Sólido**", "La misma cantidad en todas partes, definida por **Intensidad**."],
+      ["**Degradado**", "Se desvanece a lo largo de una línea que arrastras de inicio a final. **Forma** es Lineal o Radial, y **Inicio** y **Final** son las cantidades en cada extremo."],
+      ["**Patrón**", "Rellena con un patrón. **Ruido** crea manchas, con **Escala** (en metros), **Cubrir** (cuánto se rellena), **Suavidad** y una **Semilla** para otra disposición. **Imagen** en su lugar usa en mosaico una imagen tuya."]
+    ] },
+    { "t": "p", "text": "**Región** decide adónde va el relleno:" },
+    { "t": "list", "items": [
+      "**Todo**: toda la selección, o el mundo entero si no hay nada seleccionado.",
+      "**Contiguo**: solo el área conectada alrededor de tu clic que esté dentro de la **Tolerancia** de ese clic.",
+      "**Similar**: en todas partes dentro de la Tolerancia del clic, conectadas o no.",
+      "**Muestra** (para Contiguo y Similar): compara la cobertura propia de esta **Capa**, o **Todo**, es decir, lo que realmente ves: la mezcla de todas las capas de textura visibles."
+    ] },
+    { "t": "tip", "text": "Para pintar solo en pendientes, o solo por encima de cierta altura, no lo pintes a mano. Dale a la capa una máscara que lo haga por ti." },
+    { "t": "h", "text": "Mantenlo dentro de las líneas" },
+    { "t": "p", "text": "Haz primero una selección con Marco o Lazo y la pintura se queda dentro. [[Mayús]] añade a la selección, [[Ctrl]] resta y [[Esc]] la borra. **Difuminado** suaviza el borde de la selección, en metros, para que la pintura se desvanezca en lugar de parar en una línea dura." },
+    { "t": "banter", "text": "Bob Ross diría que no hay errores, solo pequeños deshacer felices." }
+  ]
+}

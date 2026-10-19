@@ -1,0 +1,118 @@
+{
+  "id": "compile",
+  "group": "output",
+  "order": 20,
+  "title": "Land kompilieren",
+  "blurb": "Der eine Weg von deinem Projekt zu einer Welt, die du jemand anderem geben kannst.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**Datei ▸ Land kompilieren…** backt alles ein, was eingebacken werden muss, und kopiert dann einen eigenständigen `dist/`-Ordner. Dieser Ordner besteht aus einfachen statischen Dateien: Hoste ihn, wo du willst, oder öffne ihn direkt."
+    },
+    {
+      "t": "fig",
+      "id": "bake-flow",
+      "caption": "Compile backt zuerst ein und packt dann alles zusammen.",
+      "labels": {
+        "alt": "Gestalten, speichern, kompilieren, dist-Ordner",
+        "author": "Gestalten",
+        "authorSub": "formen, malen, platzieren",
+        "save": "Speichern",
+        "saveSub": "Strg+S",
+        "compile": "Land kompilieren",
+        "compileSub": "backt ein, dann packt zusammen",
+        "tiles": "Kacheln",
+        "lights": "Lichter",
+        "water": "Wasser",
+        "sound": "Klang",
+        "nav": "Navmesh",
+        "dist": "dist/  (bereit zum Hosten)",
+        "note": "Speichern backt nie ein."
+      }
+    },
+    {
+      "t": "h",
+      "text": "Was in dist/ landet"
+    },
+    {
+      "t": "list",
+      "items": [
+        "`index.html`: die Einstiegsseite.",
+        "`map.json` und `lights.json`: die Welt und ihre Lichter.",
+        "Kacheln, Modelle und Audio: alles, was die Welt verwendet.",
+        "`dist.json`: ein Verzeichnis dessen, was geschrieben wurde.",
+        "Dein Ladebild, falls du eins gewählt hast.",
+        "Nicht enthalten: `layers.json`. Deine Bearbeitungshistorie bleibt im Projekt."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Eine Fortschrittsanzeige zeigt die aktuelle Phase, die kopierten Dateien und den Prozentsatz."
+    },
+    {
+      "t": "h",
+      "text": "Der Ladebildschirm"
+    },
+    {
+      "t": "p",
+      "text": "Eine Welt braucht ein paar Sekunden, bis sie da ist. Kacheln strömen herein, Straßen werden gelegt, das Licht setzt sich, und eine Figur verwandelt sich von einem Platzhalter in sich selbst. Niemand muss dabei zusehen, also öffnet sich eine kompilierte Welt auf einem Ladebildschirm und wartet dahinter."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Er zeigt dein **Ladebild**, das das Fenster füllt, mit dem Projektnamen und einem dünnen Fortschrittsbalken darüber. Ohne Bild ist er schwarz, mit dem Namen in der Mitte.",
+        "Unter dem Balken steht, worauf er wartet: **Gelände**, **Objekte & Straßen** oder **Beleuchtung**.",
+        "Wenn sich alles gesetzt hat, wird der Balken zu einem Knopf **Enter**. Klicke darauf oder drücke [[Enter]].",
+        "Mit dem Eintreten startet auch der Klang. Browser halten eine Seite still, bis du etwas anklickst, und Enter ist dieser Klick."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Wähle das Bild unter **Datei ▸ Projekteigenschaften…**, im Bereich **Ladebildschirm**. JPEG, PNG oder WebP. Es wird zugeschnitten, damit es die Form des Fensters ausfüllt, also halte den interessanten Teil möglichst in der Mitte."
+    },
+    {
+      "t": "tip",
+      "text": "Wenn etwas länger als 30 Sekunden dauert, entsperrt Enter trotzdem, und der Bildschirm listet auf, was noch ankommt. Ein langsamer Server soll keine verschlossene Tür bedeuten."
+    },
+    {
+      "t": "banter",
+      "text": "Er ist der Vorhang vor dem Stück. Dahinter hämmern Bühnenarbeiter Straßen fest, und jemand schaltet gerade die Sonne ein."
+    },
+    {
+      "t": "h",
+      "text": "Warnungen, die du sehen kannst"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Ein Einbacken ist fehlgeschlagen oder nur teilweise fertig.** Der Build wird trotzdem ausgeliefert, aber mit diesem fehlenden Teil. Der Dialog sagt, welches.",
+        "**Veraltete Straßen oder Einschnitte.** Dein Land hat sich verschoben, seit die Straßen angepasst wurden. Drücke **Erneut speichern & kompilieren**, um das zu beheben.",
+        "**Dateien, die nicht kopiert werden konnten.** Prüfe die Liste und die Originale.",
+        "**Keine eingebackene Beleuchtung in diesem Build.** Das Einbacken der Beleuchtung ist fehlgeschlagen oder hat nichts erzeugt. Siehe unten."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Compile backt die Beleuchtung für dich ein, in der Qualität, die im Beleuchtungsbereich eingestellt ist. Ein frisches Einbacken wird wiederverwendet, ein veraltetes wird neu gemacht, daher dauern Hoch und Ultra beim Kompilieren Minuten. Schlägt das Einbacken der Beleuchtung fehl, wird der Build ohne sie ausgeliefert, und der Dialog sagt **Keine eingebackene Beleuchtung in diesem Build**. Behebe die Ursache (die Konsole nennt sie) und kompiliere erneut."
+    },
+    {
+      "t": "tip",
+      "text": "Compile berechnet das Wasser mit der Auflösung deiner letzten Berechnung neu, also stelle sicher, dass das die gewünschte war."
+    },
+    {
+      "t": "story",
+      "title": "Pip liefert die Welt aus",
+      "paras": [
+        "Pip, den du vielleicht noch kennst, hatte eine Welt gebaut. Sie hatte Berge, einen Fluss mit Meinungen, eine Wiese, die summte, und eine Gans im öffentlichen Amt. Sie lebte in einem Ordner, und dort war es ihr sehr behaglich.",
+        "„Du kannst nicht für immer im Ordner bleiben“, sagte Pip. „Die Leute wollen zu Besuch kommen.“ Die Welt verstand nicht, warum Leute den Ordner nicht besuchen könnten. Pip erklärte, dass Fremde deinen Ordner nicht haben, und die Welt wurde eine Weile still, weil sie noch nie an Fremde gedacht hatte.",
+        "Also drückte Pip **Land kompilieren**. Das Licht wurde eingebacken, damit die Welt es unterwegs nicht selbst herausfinden müsste. Die Klänge wurden verpackt, die Straßen dauerhaft gelegt, und jede Kachel wurde ordentlich in `dist/` gefaltet. Pip packte auch ein Pausenbrot ein, obwohl niemand so recht weiß, wo es gelandet ist.",
+        "Mayor bestand darauf, ebenfalls mitzukommen. Pip sagte, Gänse gehörten nicht zum Build. Mayor sagte nichts, was bei Gänsen die übliche Art des Widerspruchs ist, und wurde später in `dist/` gefunden, wie sie auf einer Kachel saß. Deshalb hat jede Welt, so sorgfältig sie auch kompiliert wurde, genau einen gänseförmigen Fehler.",
+        "Die Welt ging mit eingeschaltetem Ladebildschirm und richtig geschriebenem Namen ins Internet. Pip winkte. Irgendwo drückte ein Fremder auf Enter, und ein Fluss mit Meinungen begann, ihm alles darüber zu erzählen."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Land kompilieren: denn „auf meinem Rechner funktioniert es“ ist keine Hosting-Strategie."
+    }
+  ]
+}

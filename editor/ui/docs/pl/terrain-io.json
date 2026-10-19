@@ -1,0 +1,62 @@
+{
+  "id": "terrain-io",
+  "group": "terrain",
+  "order": 75,
+  "title": "Import i eksport terenu",
+  "blurb": "Wczytaj mapę wysokości z innego narzędzia albo wyślij swoją do jednego. Mapa wysokości to pasmo górskie, które zostało spłaszczone, żeby łatwiej je było przewozić.",
+  "blocks": [
+    { "t": "h", "text": "Importowanie mapy wysokości" },
+    { "t": "p", "text": "Wybierz **Plik ▸ Import ▸ Mapa wysokości…**. Otworzy się okno z kwadratową mapą twojego świata, pustą i pełną nadziei, z jej rozmiarem wypisanym u góry. Możesz wczytać kilka plików naraz, a każdy stanie się **kafelkiem**, który ustawiasz na mapie." },
+    { "t": "steps", "items": [
+      "Naciśnij **+ Dodaj pliki…** i wybierz swoje mapy wysokości. Każda pojawi się na mapie jako mały obrazek i na liście z boku.",
+      "**Przeciągnij każdy kafelek na miejsce.** Jeden piksel to jeden metr, więc obraz 1024 na 1024 pokrywa kilometr kwadratowy.",
+      "Jeśli pliki nie są jeszcze w metrach, ustaw **Czarny** i **Biały**: wysokość w metrach, jaką reprezentują czarne i białe piksele.",
+      "Naciśnij **Import**. Program powie, ile warstw utworzy."
+    ] },
+    { "t": "p", "text": "Obsługiwane są te typy plików: **RAW**, **R16**, **PNG**, **BMP**, **TIFF** i **EXR**, a także pliki **RAW** Second Life i OpenSim." },
+    { "t": "h", "text": "Układanie kafelków" },
+    { "t": "list", "items": [
+      "Kafelki są płochliwe, a **Dopasuj do siatki** (domyślnie włączone) to łagodny sposób, by zagnać je w równy rząd. Przyciąga kafelki do komórek wielkości pierwszego dodanego kafelka, czyli dokładnie tego, czego chcesz przy kafelkach z jednego eksportu. Upuść kafelek na inny, a te dwa **zamienią się** miejscami.",
+      "Wyłącz **Dopasuj do siatki**, by układać kafelki swobodnie. Mogą wtedy zachodzić na siebie, a ten, który kliknąłeś jako ostatni, leży na wierzchu.",
+      "Lista z boku ma miniaturę każdego kafelka i kosz, by go usunąć. Kliknij nazwę, by przenieść dany kafelek na wierzch."
+    ] },
+    { "t": "fig", "id": "heightmap-tiles", "caption": "Przeciągnij kafelek do komórki, a wskoczy na miejsce. Upuść go na inny kafelek, a te dwa zamienią się miejscami.",
+      "labels": { "alt": "Okno importu: trzy kafelki ułożone w siatkę, jeden przeciągany do pustej komórki i dwa zamieniające się miejscami", "world": "Twój świat, w komórkach", "empty": "pusta komórka", "drag": "przeciągnij tutaj", "swap": "upuść na kafelek: zamiana", "key": "Dopasuj do siatki przyciąga kafelki do komórek." } },
+    { "t": "h", "text": "Czarny i Biały" },
+    { "t": "p", "text": "Niektóre pliki zapisują **wysokości w metrach** (formaty zmiennoprzecinkowe: TIFF, EXR, RAW 32-bitowy i RAW Second Life). Nie potrzebują pomocy. Inne przechowują tylko **odcienie**, a odcienie nic nie znaczą, dopóki nie powiesz, która wysokość jest czarna, a która biała. Do tego służą pola **Czarny** i **Biały**. Pojawiają się dopiero wtedy, gdy dodasz plik, który ich potrzebuje." },
+    { "t": "fig", "id": "heightmap-greys", "caption": "Mapa wysokości to tylko obraz odcieni. Czarny i Biały mówią, jakie wysokości te odcienie oznaczają.",
+      "labels": { "alt": "Szary obraz mapy wysokości, skala od bieli do czerni podpisana wysokościami i wynikający z tego profil pagórków", "picture": "Plik", "white": "Biały: 500 m", "black": "Czarny: 0 m", "top": "500 m", "zero": "0 m", "profile": "Grunt", "key": "Pomyl się, a ten sam obraz da inną górę." } },
+    { "t": "p", "text": "A teraz przerwa na bardzo ważny mały wiersz." },
+    { "t": "story", "title": "Krótka oda do spłaszczonej góry", "paras": [
+      "Góra w pliku ścisnęła się cała,\nprzyszła szara i bardzo mała.\n„Jaki mam wzrost?” — po cichu pytała,\na nikt jej nie powiedział, bo sama nie wiedziała.",
+      "Czarny to zero, a biały — pięćset metrów,\ni góra wstaje w świat obłoków.\nWspina się w niebo, w pierwszej chmurze,\na wiatr jej grzbiet czesze, szumiąc w górze.",
+      "Gdy liczby zgubisz — nic się nie stanie.\nNazwa pliku je przechowa; to jej zadanie.\nJak list w muszli, schowany grzecznie w końcu,\nczeka cierpliwie, bo ma wszystko w sercu.",
+      "Każdy kafelek na swoje miejsce skacze,\njeden metr na piksel — góra nie płacze.\nWięc góra wstaje, dumna i wysoka,\ni w słońcu się rozlewa, szeroka.",
+      "— Claude"
+    ] },
+    { "t": "tip", "text": "Jeśli teren wychodzi za wysoki albo za płaski, prawie na pewno pomyliłeś Czarny albo Biały. Cofnij i spróbuj jeszcze raz. Pliki wyeksportowane z tego edytora mają właściwe liczby w nazwie, na przykład `island-heightmap_0_340m.png`." },
+    { "t": "h", "text": "Co dostajesz" },
+    { "t": "p", "text": "**Każdy kafelek staje się osobną warstwą**, więc cały eksport szesnastu kafelków to szesnaście warstw, zapisanych jako jeden krok cofnięcia. Nie panikuj. To bardzo grzeczne warstwy, które cicho się układają. Każda używa mieszania **Zastąp**, więc w swoim obrysie zaimportowany grunt staje się gruntem, a leży tuż nad **Bazową mapą wysokości**, dzięki czemu wszystko, co rzeźbisz później, zostaje na wierzchu." },
+    { "t": "p", "text": "Ponieważ to zwykłe warstwy terenu, możesz je ukrywać, wygaszać przez **Krycie** albo maskować. Jeśli import trafił na złą wysokość, użyj **Podnieś / Obniż…** z menu {{More}} przy nim. Szczegóły są w rozdziale o przesunięciu, wygładzaniu i zapiekaniu terenu." },
+    { "t": "fig", "id": "layer-stack", "caption": "Zaimportowane kafelki leżą tuż nad Bazową mapą wysokości, więc twoje rzeźbienie zawsze ląduje na wierzchu.",
+      "labels": { "alt": "Stos: twoje rzeźbienie, zaimportowany kafelek, Bazowa mapa wysokości", "top": "Twoje rzeźbienie", "topMode": "Dodaj", "mid": "Zaimportowany kafelek", "midMode": "Zastąp", "base": "Bazowa mapa wysokości", "baseMode": "podłoga", "order": "stosowane jako ostatnie", "first": "stosowane jako pierwsze", "note": "Cały eksport szesnastu kafelków to szesnaście środkowych warstw." } },
+    { "t": "h", "text": "Eksportowanie mapy wysokości" },
+    { "t": "p", "text": "**Plik ▸ Eksportuj mapę wysokości…** odczytuje gotowy teren, z każdą warstwą zsumowaną w pełnym detalu, i zapisuje go do pliku. Pierwszy raz jest najwolniejszy, bo edytor przechodzi cały świat, licząc każde wzgórze, z paskiem postępu. Potem zmiana opcji jest natychmiastowa." },
+    { "t": "table", "head": ["Format", "Dobre do"], "rows": [
+      ["PNG · 16-bit", "Ogólnego użytku. Względne wysokości."],
+      ["RAW · 16-bit", "Unity i Unreal. Względne wysokości."],
+      ["RAW · 32-bit zmiennoprzecinkowy", "Dokładne wysokości w metrach."],
+      ["TIFF · 32-bit zmiennoprzecinkowy", "Narzędzia GIS. Dokładne metry."],
+      ["EXR · 32-bit zmiennoprzecinkowy", "Narzędzia do kompozycji i grafiki. Dokładne metry."],
+      ["Second Life / OpenSim RAW", "Te światy. Wysokości ograniczone do 0 do 508 m."]
+    ] },
+    { "t": "list", "items": [
+      "**Rozmiar**: ile pikseli ma plik. **Natywny** to jeden piksel na metr. Niektóre formaty oferują też inne rozmiary.",
+      "**Zakres wysokości** (formaty 16-bitowe): **Dopasuj do terenu** używa twoich najniższych i najwyższych punktów, dla największego detalu. **Zakres wysokości świata** używa całego zakresu, na jaki pozwala świat, a ten zostaje taki sam od eksportu do eksportu."
+    ] },
+    { "t": "p", "text": "Dla formatów 16-bitowych okno wypisuje wysokości **Czarny** i **Biały** w metrach. Są też schowane w nazwie pliku. Potrzebujesz ich, żeby poprawnie zaimportować plik gdzie indziej albo tutaj." },
+    { "t": "warn", "text": "W formacie Second Life / OpenSim wysokości poniżej 0 m lub powyżej 508 m zostaną przycięte. Okno ostrzeże cię, gdy twój teren tak zrobi." },
+    { "t": "tip", "text": "Wszystko, co wyeksportuje ten edytor, da się ponownie zaimportować, więc mapa wysokości to wygodny sposób na przeniesienie terenu między projektami albo na zapas kształtu przed eksperymentem." },
+    { "t": "banter", "text": "Nikt nigdy nie pamięta, żeby zapisać wysokości czerni i bieli. Nikt. Nazwa pliku pamięta za ciebie." }
+  ]
+}

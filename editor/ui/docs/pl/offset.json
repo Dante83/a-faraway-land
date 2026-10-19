@@ -1,0 +1,63 @@
+{
+  "id": "offset",
+  "group": "terrain",
+  "order": 70,
+  "title": "Przesunięcie, wygładzanie i zapiekanie",
+  "blurb": "Menu ⋯ na pasku narzędzi Warstw. Małe narzędzia mocy działające na całą warstwę naraz.",
+  "blocks": [
+    { "t": "p", "text": "Otwórz menu {{More}} nad listą warstw (istnieje tylko dla warstw Terenu). Pierwsze trzy pozycje zmieniają **wybraną warstwę**. Trzy pod linią **tworzą nową warstwę**." },
+    { "t": "h", "text": "Podnieś / Obniż…" },
+    { "t": "p", "text": "Przesuwa wybraną warstwę w górę lub w dół o określoną liczbę metrów, ale **tylko tam, gdzie coś jest namalowane**. Tak zanurzasz zaimportowaną mapę wysokości, która weszła zbyt wysoko." },
+    { "t": "list", "items": [
+      "**Przesunięcie**: o ile metrów przesunąć.",
+      "**Odcięcie**: miejsca, w których warstwa przesunęła grunt mniej niż to, nie są liczone. Podnieś, by przyciąć miękkie krawędzie pędzla.",
+      "**Rozmycie krawędzi**: rozprowadza przesunięcie od krawędzi rysunku na tej odległości.",
+      "Importy zawsze liczą się w całości."
+    ] },
+    { "t": "p", "text": "Aktualizuje się na żywo podczas przeciągania. Kliknij gdzie indziej, aby zachować zmianę, [[Esc]], aby anulować. To jeden krok cofania, a krycie warstwy nadal go skaluje." },
+    { "t": "h", "text": "Wygładź…" },
+    { "t": "p", "text": "Wygładza całą wybraną warstwę i dodaje wygładzenie jako jedną edycję tej warstwy." },
+    { "t": "list", "items": [
+      "**Rozdzielczość**: 512², 1024², 2048² lub Natywna. Wyższa jest wolniejsza i zachowuje więcej drobnych szczegółów.",
+      "**Szerokość (zasięg)**: jak daleko rozchodzi się wygładzanie. Liczy przejścia rozmycia, a każde przejście to jedna komórka wybranej rozdzielczości, więc **ta sama Szerokość sięga dalej przy niższej rozdzielczości**. Jeśli nie wygładziło dość, zwiększ Szerokość albo zmniejsz rozdzielczość.",
+      "**Ilość**: ile wygładzonego gruntu chcesz. Przy 100% warstwa staje się wygładzoną wersją. Przy 50% wypada w połowie między nimi."
+    ] },
+    { "t": "h", "text": "Wyczyść" },
+    { "t": "p", "text": "Opróżnia wybraną warstwę. Można to cofnąć." },
+    { "t": "h", "text": "Zapiekanie erozji…" },
+    { "t": "p", "text": "Wietrzy cały teren symulowanym deszczem i osuwającą się skałą, a wynik umieszcza w **nowej warstwie**. Ponieważ to warstwa, możesz ją wygasić, zamaskować do jednego regionu albo ukryć, by porównać. To nie to samo co pędzel Erozja. Zobacz **Dwa rodzaje erozji** w rozdziale Rzeźbienia Terenu." },
+    { "t": "table", "head": ["Kontrolka", "Co robi"], "rows": [
+      ["**Rozdzielczość**", "Rozmiar siatki, na której symulowana jest erozja: 512², 1024², 2048² lub Natywna. Zmienia **wygląd**, a nie tylko szybkość. Zobacz niżej."],
+      ["**Deszcz (natężenie)**", "Ile wody spada. Więcej deszczu to więcej kropli, a więc więcej wąwozów."],
+      ["**Siła (wcinanie)**", "Jak mocno woda tnie i unosi ziemię. Podnieś dla głębszych przełomów."],
+      ["**Głębokość kanału**", "Jak głębokie są wąwozy."],
+      ["**Wcinanie dolin**", "Duże, rozgałęzione doliny wycinane przez kierowanie wody w dół, w metrach. Im głębsza, tym rzeki bardziej się pogłębiają i poszerzają w miarę biegu. Zero oznacza same krople, bez dużych dolin."],
+      ["**Kąt osypiska**", "Najbardziej stromy stok, jaki może utrzymać luźna skała."],
+      ["**Przejścia termiczne**", "Ile razy luźna skała się osuwa. Więcej przejść wygładza wąwozy."],
+      ["**Ziarno**", "Inny, losowy deszcz."]
+    ] },
+    { "t": "h", "text": "Rozdzielczość to więcej niż szybkość" },
+    { "t": "p", "text": "Większa jest wolniejsza, tak. Ale rozdzielczość zmienia także **jaki rodzaj erozji dostajesz**, bo cięcie każdej kropli rozkłada się na tę samą, małą liczbę komórek siatki. Rozmiar komórki decyduje więc o tym, jak szeroki może być kanał:" },
+    { "t": "table", "head": ["Rozdzielczość", "Czego zwykle się spodziewać"], "rows": [
+      ["**512² i 1024²**", "Szerokie, wyraziste kanały i szerokie doliny, z dużym, prostym odpływem. Kaniony są masywne i dramatyczne. Szybkie, więc możesz próbować różnych rzeczy."],
+      ["**2048²**", "Dobry środek: sporo rozgałęzień i detali. Od tego zaczyna się to okno."],
+      ["**Natywna**", "Najdokładniejsze cięcie: wąskie, zawiłe wąwozy i mnóstwo dopływów. Wolne, często minuty dla dużego świata."]
+    ] },
+    { "t": "p", "text": "Kanały węższe niż jedna komórka nie mogą istnieć wcale, więc niska rozdzielczość nigdy nie zrobi drobnych wąwozów. Te same ziarno i ustawienia mogą dać zupełnie inaczej wyglądające kaniony przy różnych rozdzielczościach. To nie błąd. To darmowy sposób na inny styl." },
+    { "t": "tip", "text": "Spróbuj najpierw przy **1024²** i zobacz, co myślisz. Wybierz styl, który lubisz, a potem przejdź na 2048² albo Natywną przy finalnym zapiekaniu, jeśli chcesz drobniejszych detali. Spodziewaj się, że wyjdzie trochę inaczej, a nie tylko ostrzej." },
+    { "t": "h", "text": "Warstwa szumu" },
+    { "t": "p", "text": "**Warstwa szumu** też jest w tym menu, ale ma cały własny rozdział, bo uważa się za wyjątkową. Po części słusznie. Każda inna pozycja tutaj to jednorazowe narzędzie. Warstwa szumu pozostaje **żywa**, więc możesz dalej zmieniać jej typ i suwaki. Zobacz rozdział Generator szumu w Terenie." },
+    { "t": "h", "text": "Zapiekanie brzegu…" },
+    { "t": "p", "text": "Wykańcza krawędź wody, wszędzie tam, gdzie teren przecina wodę, i umieszcza wynik w **nowej warstwie**. Potrzebuje linii wody: wybierz **Ocean** (najpierw ustaw poziom morza we Właściwościach projektu) albo jedno z jezior, które postawiłeś. Ma tę samą kontrolkę Rozdzielczość co pozostałe." },
+    { "t": "list", "items": [
+      "**Szerokość plaży** i **Nachylenie plaży**: piasek i to, jak stromo się wspina.",
+      "**Szerokość półki** i **Głębokość półki**: płycizny, które opadają łagodnie w stronę morza przed uskokiem.",
+      "**Muł dna morskiego** i **Wygładzanie mułu**: ile dna morskiego jest nadbudowane i wygładzone.",
+      "**Miękkość**: jak łagodnie to wszystko wtapia się w otaczający ląd.",
+      "**Materiał plaży**: opcjonalnie maluje pas brzegu materiałem jako własną warstwą tekstury."
+    ] },
+    { "t": "p", "text": "Jeziora i ocean startują z różnych presetów: jezioro dostaje węższy, bardziej stromy brzeg niż plaża oceaniczna." },
+    { "t": "tip", "text": "Zapiekania nie są na żywo. Uruchom, obejrzyj, a jeśli się nie podoba, użyj Cofnij. Ziarno daje nowy rzut, a Zapiekanie brzegu trzeba uruchomić ponownie po przekształceniu wybrzeża." },
+    { "t": "banter", "text": "Erozja zwykle zajmuje kilka milionów lat. Tutaj zajmuje mniej więcej tyle, co filiżanka herbaty." }
+  ]
+}

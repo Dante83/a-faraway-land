@@ -1,0 +1,44 @@
+{
+  "id": "select",
+  "group": "terrain",
+  "order": 30,
+  "title": "Seleção e transformações",
+  "blurb": "Desenhe um limite, depois pegue tudo o que está dentro dele e leve para outro lugar. Ou apenas impeça seu pincel de escapar.",
+  "blocks": [
+    { "t": "h", "text": "Selecionando" },
+    { "t": "list", "items": [
+      "{{Marquee}}**Marquee**: arraste um retângulo.",
+      "{{Lasso}}**Laço**: desenhe qualquer forma à mão livre.",
+      "**Suavizar borda** amacia a borda da seleção, e **Suavizar** arredonda um laço."
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + selecionar", "Adicionar à seleção."],
+      ["[[Ctrl]] + selecionar", "Subtrair da seleção."],
+      ["[[Esc]]", "Limpar a seleção."]
+    ] },
+    { "t": "p", "text": "Pincéis e preenchimentos ficam **dentro** da seleção enquanto ela existir, então ela também funciona como um estêncil." },
+    { "t": "tip", "text": "Sem nada selecionado, as ferramentas de transformação agem sobre a camada inteira. Uma seleção vazia significa selecionar tudo." },
+    { "t": "h", "text": "Transformando" },
+    { "t": "table", "head": ["Ferramenta", "O que faz"], "rows": [
+      ["{{Move}}**Mover**", "Arraste para levar o que a seleção cobre. Use **Ajustar** e **Eixo** para restringi-lo."],
+      ["{{Rotate}}**Girar**", "Gire-o. **Ajustar ao ângulo**, **Passo de ângulo** e **Ângulo inicial** deixam tudo exato."],
+      ["{{Scale}}**Escala**", "Aumente ou diminua. **Eixos de escala** pode limitá-la a uma direção, como só a altura."]
+    ] },
+    { "t": "h", "text": "O pivô" },
+    { "t": "p", "text": "Girar e Escala trabalham em torno do centro da seleção, a não ser que você mova o **pivô**. [[Shift]] + clique no chão para soltar o cursor de pivô âmbar, e então gire ou aumente em torno dele. Defina o **Pivô** de volta para Centro a qualquer momento." },
+    { "t": "h", "text": "Restrito à camada" },
+    { "t": "p", "text": "Uma transformação afeta apenas as edições da **camada ativa**, não a composição final. Selecione outra camada e a mesma seleção move um outro conjunto de alterações. O terreno que um movimento deixa para trás não fica como um buraco: ele assume a altura ao redor da borda." },
+    { "t": "h", "text": "Copiar, recortar e colar" },
+    { "t": "p", "text": "[[Ctrl]] [[C]], [[Ctrl]] [[X]] e [[Ctrl]] [[V]] funcionam sobre uma seleção no modo Geometria. Este não é restrito à camada como o Mover, então vale um minuto de atenção:" },
+    { "t": "list", "items": [
+      "**Copiar** tira uma foto do terreno **como você o vê**: todas as camadas e o mapa de altura base, somados. Não apenas a camada ativa.",
+      "**Colar** põe essa foto no cursor como novas edições na **camada ativa**.",
+      "**Recortar** é uma cópia, e depois o terreno é escavado da seleção. A escavação também é registrada na **camada ativa**."
+    ] },
+    { "t": "p", "text": "Digamos que uma colina venha da sua camada de Esculpir, e sua camada de Ruído seja a ativa. Copie a colina e você obtém a colina inteira, não só as saliências do Ruído. Cole-a e a cópia cai na camada de Ruído." },
+    { "t": "warn", "text": "Um recorte é uma edição na camada ativa, não uma exclusão das camadas que construíram a colina. Oculte ou exclua essa camada e o terreno recortado volta. Se você quer carregar só as edições próprias de uma camada, use **Mover**. Ele é restrito à camada." },
+    { "t": "tip", "text": "**Quer só as alterações de uma camada?** Oculte as outras camadas com os olhos primeiro ({{EyeOff}}), depois copie, recorte ou cole, e reexiba-as em seguida. Copiar e Recortar só enxergam o que está visível, então as camadas ocultas ficam de fora. Lembre-se de que o Mapa de Altura Base também é uma camada." },
+    { "t": "tip", "text": "No modo Pintar, as mesmas teclas copiam e colam a cobertura pintada da camada ativa, e as cópias de Geometria levam a pintura junto com a altura. Com objetos selecionados, no modo Objetos, elas copiam os objetos." },
+    { "t": "banter", "text": "Girar uma colina é, no sentido mais estrito, um ato de geologia. Você é um continente muito impaciente." }
+  ]
+}

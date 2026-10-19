@@ -1,0 +1,63 @@
+{
+  "id": "offset",
+  "group": "terrain",
+  "order": 70,
+  "title": "Décalage, lissage et précalculs",
+  "blurb": "Le menu ⋯ de la barre d'outils des Calques. De petits outils puissants pour tout le calque d'un coup.",
+  "blocks": [
+    { "t": "p", "text": "Ouvrez le menu {{More}} au-dessus de la liste des calques (il n'existe que pour les calques de Terrain). Les trois premières options modifient le **calque sélectionné**. Les trois sous la ligne **créent un nouveau calque**." },
+    { "t": "h", "text": "Relever / Abaisser…" },
+    { "t": "p", "text": "Déplace le calque sélectionné vers le haut ou vers le bas d'un nombre de mètres, mais **seulement là où il a quelque chose de dessiné**. C'est ainsi que vous enfoncez une carte d'altitude importée qui est arrivée trop haute." },
+    { "t": "list", "items": [
+      "**Décalage** : de combien de mètres déplacer.",
+      "**Seuil** : les endroits où le calque a déplacé le sol de moins que cette valeur ne comptent pas. Augmentez-le pour rogner les bords doux du pinceau.",
+      "**Adoucissement** : fond le déplacement depuis le bord du dessin, sur cette distance.",
+      "Les imports comptent toujours en entier."
+    ] },
+    { "t": "p", "text": "Cela se met à jour en direct pendant que vous glissez. Cliquez ailleurs pour garder le changement, [[Échap]] pour l'annuler. C'est une seule étape d'annulation, et l'opacité du calque la met toujours à l'échelle." },
+    { "t": "h", "text": "Lisser…" },
+    { "t": "p", "text": "Adoucit tout le calque sélectionné, et ajoute cet adoucissement comme une seule modification sur ce calque." },
+    { "t": "list", "items": [
+      "**Résolution** : 512², 1024², 2048² ou Natif. Plus c'est élevé, plus c'est lent, et plus cela garde de détails fins.",
+      "**Largeur (portée)** : jusqu'où le lissage s'étend. Ce sont des passes de flou, et chaque passe représente une cellule de la résolution choisie, donc **la même Largeur va plus loin à une résolution plus basse**. Si le lissage n'est pas assez fort, augmentez la Largeur ou baissez la résolution.",
+      "**Quantité** : quelle part du sol lissé vous voulez. À 100 %, le calque devient la version lissée. À 50 %, il se retrouve à mi-chemin entre les deux."
+    ] },
+    { "t": "h", "text": "Effacer" },
+    { "t": "p", "text": "Vide le calque sélectionné. Cela peut être annulé." },
+    { "t": "h", "text": "Précalcul de l'érosion…" },
+    { "t": "p", "text": "Fait vieillir tout le terrain par une pluie et un éboulement de roche simulés, et place le résultat dans un **nouveau calque**. Comme c'est un calque, vous pouvez l'estomper, le masquer sur une seule région, ou le cacher pour comparer. Ce n'est pas la même chose que le pinceau Éroder. Voir **Deux sortes d'érosion** dans le chapitre Sculpture du Terrain." },
+    { "t": "table", "head": ["Réglage", "Ce qu'il fait"], "rows": [
+      ["**Résolution**", "La taille de la grille sur laquelle l'érosion est simulée : 512², 1024², 2048² ou Natif. Elle change l'**aspect** autant que la vitesse. Voir plus bas."],
+      ["**Pluie (intensité)**", "Quelle quantité d'eau tombe. Plus de pluie signifie davantage de gouttelettes, donc davantage de ravines."],
+      ["**Intensité (creusement)**", "À quel point l'eau creuse et emporte la terre. Augmentez-la pour des ravins plus profonds."],
+      ["**Profondeur du lit**", "À quelle profondeur vont les ravines."],
+      ["**Creusement de vallée**", "De grandes vallées ramifiées, creusées en acheminant l'eau vers le bas de la pente, en mètres. Plus c'est profond, plus les rivières s'approfondissent et s'élargissent en avançant. Zéro signifie seulement des gouttelettes, sans grandes vallées."],
+      ["**Angle du talus**", "La pente la plus raide que la roche meuble peut tenir."],
+      ["**Passes thermiques**", "Combien de fois la roche meuble s'éboule. Davantage de passes arrondissent les ravines."],
+      ["**Graine**", "Une pluie aléatoire différente."]
+    ] },
+    { "t": "h", "text": "La résolution ne fait pas que la vitesse" },
+    { "t": "p", "text": "Plus c'est grand, plus c'est lent, c'est vrai. Mais la résolution change aussi **le type d'érosion obtenu**, car la découpe de chaque goutte est répartie sur le même petit nombre de cellules de la grille. La taille de la cellule décide donc de la largeur que peut avoir un chenal :" },
+    { "t": "table", "head": ["Résolution", "Ce que vous obtenez en général"], "rows": [
+      ["**512² et 1024²**", "De larges chenaux francs et de grandes vallées, avec un drainage simple et massif. Les canyons sont trapus et spectaculaires. Rapide, donc on peut essayer des choses."],
+      ["**2048²**", "Un bon compromis : beaucoup de ramifications et de détails. C'est là que la boîte de dialogue commence."],
+      ["**Natif**", "La découpe la plus fine : des ravines étroites et complexes, et beaucoup d'affluents. Lent, souvent plusieurs minutes pour un grand monde."]
+    ] },
+    { "t": "p", "text": "Un chenal plus étroit qu'une cellule ne peut tout simplement pas exister, donc une basse résolution ne produira jamais de ravines fines. Les mêmes graines et les mêmes réglages peuvent donner des canyons d'aspect assez différent selon la résolution. Ce n'est pas un bug. C'est un moyen gratuit d'obtenir un autre style." },
+    { "t": "tip", "text": "Essayez d'abord en **1024²** et voyez ce que vous en pensez. Choisissez le style qui vous plaît, puis passez à 2048² ou Natif pour le précalcul final si vous voulez davantage de détails. Attendez-vous à un résultat un peu différent, pas seulement plus net." },
+    { "t": "h", "text": "Calque de bruit" },
+    { "t": "p", "text": "Le **Calque de bruit** se trouve aussi dans ce menu, mais il a droit à un chapitre à lui, parce qu'il se croit spécial. Pour être honnête, il l'est un peu. Toutes les autres options ici sont des outils ponctuels. Un calque de bruit reste **vivant** : vous pouvez continuer à changer son type et ses curseurs. Voir le chapitre Bruit du terrain." },
+    { "t": "h", "text": "Précalcul du rivage…" },
+    { "t": "p", "text": "Façonne le bord de l'eau, partout où le terrain croise l'eau, et place le résultat dans un **nouveau calque**. Il lui faut une ligne d'eau : choisissez l'**Océan** (définissez d'abord un niveau de la mer dans les Propriétés du projet) ou l'un des lacs que vous avez placés. Il a la même commande Résolution que les autres." },
+    { "t": "list", "items": [
+      "**Largeur de la plage** et **Pente de la plage** : le sable, et la pente à laquelle il monte.",
+      "**Largeur du plateau** et **Profondeur du plateau** : les hauts-fonds qui descendent doucement au large avant la chute.",
+      "**Vase du fond marin** et **Lissage de la vase** : à quel point le fond de la mer est remblayé et adouci.",
+      "**Douceur** : à quel point tout cela se fond doucement dans la terre qui l'entoure.",
+      "**Matériau de plage** : peint éventuellement la bande du rivage avec un matériau, dans son propre calque de texture."
+    ] },
+    { "t": "p", "text": "Les lacs et l'océan partent de préréglages différents : une berge de lac est plus étroite et plus raide qu'une plage océanique." },
+    { "t": "tip", "text": "Les précalculs ne sont pas en direct. Lancez-en un, regardez, et utilisez Annuler si vous n'aimez pas. La graine vous donne un nouveau tirage, et le précalcul du rivage doit être relancé après avoir remodelé la côte." },
+    { "t": "banter", "text": "Normalement, l'érosion prend quelques millions d'années. Ici, il faut à peine le temps d'un thé. Les montagnes vous en seront peut-être reconnaissantes. Ou pas." }
+  ]
+}

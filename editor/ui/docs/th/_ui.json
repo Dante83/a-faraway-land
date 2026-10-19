@@ -1,0 +1,20 @@
+{
+  "title": "เอกสารประกอบ",
+  "search": "ค้นหาในเอกสาร",
+  "noMatch": "ไม่มีบทที่ตรงกัน",
+  "goose": "นายกเทศมนตรีปฏิเสธที่จะให้ความเห็น",
+  "choose": "เลือกบทจากด้านซ้าย",
+  "prev": "ก่อนหน้า",
+  "next": "ถัดไป",
+  "close": "ปิด",
+  "onThisPage": "ในหน้านี้",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "พื้นฐาน",
+    "terrain": "ภูมิประเทศ",
+    "surface": "พื้นผิว",
+    "world": "โลก",
+    "output": "ผลลัพธ์",
+    "reference": "อ้างอิง"
+  }
+}

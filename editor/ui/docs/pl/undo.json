@@ -1,0 +1,21 @@
+{
+  "id": "undo",
+  "group": "basics",
+  "order": 40,
+  "title": "Cofanie, ponawianie i historia",
+  "blurb": "Siatka bezpieczeństwa, dzięki której wszystko inne jest odważne.",
+  "blocks": [
+    { "t": "keys", "rows": [
+      ["[[Ctrl]] [[Z]]", "Cofnij."],
+      ["[[Ctrl]] [[Shift]] [[Z]] albo [[Ctrl]] [[Y]]", "Ponów."]
+    ] },
+    { "t": "p", "text": "Na Macu użyj [[⌘]] zamiast [[Ctrl]]. Przyciski {{Undo}}Cofnij i {{Redo}}Ponów na pasku menu robią to samo." },
+    { "t": "h", "text": "Cofanie wie, gdzie jesteś" },
+    { "t": "p", "text": "Cofanie idzie najpierw do tego, nad czym właśnie pracujesz najbardziej szczegółowo: do obszaru Świata, potem do maski, którą edytujesz, potem do zaznaczonej warstwy, a na końcu do historii całego projektu. Więc jeśli malujesz maskę, Cofnij cofa pociągnięcie maski, a nie coś sprzed dziesięciu minut." },
+    { "t": "h", "text": "Panel historii" },
+    { "t": "p", "text": "Otwórz {{History}}**Historię** z paska menu, żeby zobaczyć listę operacji. Pasek stanu pokazuje `UNDO n/limit`: kliknij go, aby zmienić limit (domyślnie 200)." },
+    { "t": "tip", "text": "Po cofnięciu, które dotyka dużo terenu, może pojawić się nakładka postępu, gdy teren jest przebudowywany. Daj jej chwilę." },
+    { "t": "banter", "text": "Cofanie nie jest wadą charakteru. Używaj go bez skrupułów." },
+    { "t": "banter", "text": "Mayor złożył formalną skargę na ostatnie czternaście Ctrl+Z. Zostały cofnięte." }
+  ]
+}

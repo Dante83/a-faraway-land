@@ -1,0 +1,20 @@
+{
+  "title": "Dokumentation",
+  "search": "Im Buch suchen",
+  "noMatch": "Keine Kapitel gefunden.",
+  "goose": "Mayor äußert sich nicht.",
+  "choose": "Wähle links ein Kapitel.",
+  "prev": "Zurück",
+  "next": "Weiter",
+  "close": "Schließen",
+  "onThisPage": "Auf dieser Seite",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "Grundlagen",
+    "terrain": "Gelände",
+    "surface": "Oberfläche",
+    "world": "Welt",
+    "output": "Ausgabe",
+    "reference": "Nachschlagen"
+  }
+}

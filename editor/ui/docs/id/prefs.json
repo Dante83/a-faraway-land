@@ -1,0 +1,64 @@
+{
+  "id": "prefs",
+  "group": "output",
+  "order": 40,
+  "title": "Preferensi",
+  "blurb": "Dua pengaturan: bahasa yang Anda baca, dan tombol yang Anda tekan.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Buka **Berkas ▸ Preferensi…**. Daftar di sebelah kiri memiliki dua bagian."
+    },
+    {
+      "t": "h",
+      "text": "Bahasa"
+    },
+    {
+      "t": "p",
+      "text": "Memilih bahasa editor dan buku ini, dan diingat di peramban ini. Editor sudah diterjemahkan ke setiap bahasa di bawah. Buku ini juga sedang diterjemahkan, dan bab yang belum siap tampil dalam bahasa Inggris. Editor berbicara dalam:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Inggris**",
+        "**Bahasa Indonesia**",
+        "**Deutsch** (Jerman)",
+        "**Español** (Spanyol)",
+        "**Français** (Prancis)",
+        "**Italiano** (Italia)",
+        "**Polski** (Polandia)",
+        "**Português** (Portugis)",
+        "**Tiếng Việt** (Vietnam)",
+        "**Русский** (Rusia)",
+        "**اردو** (Urdu)",
+        "**العربية** (Arab)",
+        "**हिन्दी** (Hindi)",
+        "**বাংলা** (Bengali)",
+        "**ไทย** (Thai)",
+        "**中文** (Mandarin)",
+        "**日本語** (Jepang)",
+        "**한국어** (Korea)"
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Bahasa yang baru sebagian diterjemahkan tetap bisa dipakai. Apa pun yang belum ada akan kembali ke bahasa Inggris, satu string pada satu waktu."
+    },
+    {
+      "t": "h",
+      "text": "Pintasan"
+    },
+    {
+      "t": "p",
+      "text": "Daftar setiap aksi dan pintasannya, dengan kotak pencarian. Klik pintasan, lalu tekan tombol baru. Jika aksi lain sudah memakai tombol itu, aksi tersebut kehilangannya dan sebuah pemberitahuan menyebut yang mana. **Backspace** menghapus pintasan, **Esc** membatalkan, panah di sebelah pintasan yang diubah mengembalikannya, dan **Atur ulang semua** mengembalikan setiap default. Pilihan Anda diingat di peramban ini dan tetap ada saat Anda membuka editor lagi. Pintasannya sendiri tercantum di bab Pintasan dan tombol pengubah."
+    },
+    {
+      "t": "tip",
+      "text": "Pengaturan lain ada di tempat Anda menggunakannya: permukaan laut dan rentang elevasi ada di Properti Proyek, batas undo ada di bilah status, dan tema terang/gelap adalah tombol di bilah menu."
+    },
+    {
+      "t": "banter",
+      "text": "Preferensi adalah ruangan yang sangat kecil, dan setiap tombol di dalamnya milik Anda untuk diatur ulang."
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "id": "tex",
+  "group": "surface",
+  "order": 10,
+  "title": "Tekstur dan material",
+  "blurb": "Rumput, batu, lumpur, salju. Sebuah material adalah sekumpulan peta gambar; sebuah lapisan tekstur menentukan di mana di tanah material itu tampil.",
+  "blocks": [
+    { "t": "h", "text": "Material dan lapisan tekstur" },
+    { "t": "p", "text": "Ada dua gagasan, dan ada gunanya memisahkannya. **Material** adalah tampilan sebuah permukaan: sekumpulan gambar (warna, tonjolan, kilap) plus beberapa pengaturan. **Lapisan tekstur** adalah sebuah tempat: peta cakupan yang dilukis, yang menyatakan di mana di tanah sebuah material akan tampil. Material disimpan di pustaka. Lapisan hanya menunjuk ke salah satunya." },
+    { "t": "p", "text": "Kalau terdengar abstrak: material itu seperti cat dalam kaleng, dan lapisan itu seperti stensil. Anda boleh punya seratus stensil untuk satu kaleng cat. Anda tidak bisa punya stensil yang sekaligus menjadi kaleng cat, dan editor tidak akan membiarkan Anda mencobanya." },
+    { "t": "h", "text": "Lapisan tekstur" },
+    { "t": "p", "text": "Di panel kanan, grup **Tekstur** berisi lapisan tekstur Anda. Proyek baru dimulai dengan tiga lapisan: **Batu** di lereng curam, **Tanah** di dataran rendah, dan **Rumput** sebagai lantai dasar di mana saja yang lain. Dua yang pertama diberi masker, sehingga hanya muncul di tempat masker membiarkannya lewat. Lihat bab Masker di Medan." },
+    { "t": "list", "items": [
+      "**Klik ganda** sebuah lapisan tekstur untuk memilih materialnya dari pustaka.",
+      "Lapisan dilipat dari bawah ke atas, jadi lapisan yang lebih tinggi di daftar akan melukis di atas lapisan di bawahnya.",
+      "Beri lapisan sebuah **masker** dan material hanya akan muncul di tempat masker itu merah.",
+      "**Opasitas** lapisan menentukan seberapa kuat materialnya tampil di atas apa pun yang ada di bawahnya."
+    ] },
+    { "t": "fig", "id": "layer-stack", "caption": "Lapisan yang lebih tinggi menang. Lapisan dasar tampil di mana pun tidak ada yang di atasnya telah dilukis.", "labels": {"alt": "Lapisan tekstur yang ditumpuk", "top": "Salju", "topMode": "masker: dataran tinggi", "mid": "Batu", "midMode": "masker: lereng curam", "base": "Rumput", "baseMode": "lapisan dasar", "order": "dilukis paling akhir", "first": "dilukis paling awal", "note": "Setiap lapisan adalah satu material + satu peta cakupan."} },
+    { "t": "h", "text": "Cara campuran bekerja di sini" },
+    { "t": "p", "text": "Jika Anda datang dari program pengolah gambar, lupakan soal transparansi. Tidak ada yang di sini adalah gambar tembus pandang yang diletakkan di atas gambar lain. Sebaliknya, setiap titik di tanah menyimpan resep pendek: “rumput sekian, tanah sekian, sedikit batu”. Lapisan tidak mencampur piksel. Lapisanlah yang menentukan resepnya." },
+    { "t": "list", "items": [
+      "**Dari atas ke bawah.** Lapisan teratas mengambil bagiannya dari setiap titik (seberapa banyak Anda lukis, dikali opasitasnya, dikali maskernya). Sisanya jatuh ke lapisan di bawahnya, dan seterusnya ke bawah. Lapisan dasar adalah lantainya: ia mengambil apa pun yang tersisa.",
+      "**Lapisan yang dilukis penuh menyembunyikan semua yang di bawahnya.** Tidak ada yang tersisa untuk jatuh. Titik yang dilukis setengah akan berbagi.",
+      "**Material yang sama, wadah yang sama.** Dua lapisan yang memakai material sama cukup menjumlahkan bagian mereka.",
+      "**Materialnya dicampur, bukan gambarnya.** Tanah digambar dengan seluruh peta tiap material (warna, tonjolan, kilap), dan hasilnya dicampur menurut resep. Setengah batu dan setengah rumput adalah permukaan sungguhan di antara keduanya yang tetap menerima cahaya dengan benar, bukan bayangan batu di atas rumput.",
+      "**Tanpa mode campuran tekstur.** Multiply, screen dan sejenisnya tidak ada untuk lapisan tekstur. Hanya lapisan medan yang punya mode campuran.",
+      "**Delapan sekaligus.** Sebuah proyek boleh memuat material sebanyak yang Anda mau, tetapi di titik mana pun paling banyak delapan bisa bertemu. Jika lebih dari itu mencoba, yang paling lemah akan tersingkir. Tidak ada yang akan menyadarinya."
+    ] },
+    { "t": "h", "text": "Campuran ketinggian" },
+    { "t": "p", "text": "Campuran biasa dari dua material terlihat seperti noda. Jika sebuah material punya peta perpindahan, tempat dua material bertemu akan ditentukan oleh ketinggiannya: batu menyembul dari tanah, dan tanah mengendap di celah di antara batu-batu itu. Inilah pengaturan **Campuran ketinggian**, dan ia otomatis aktif untuk material mana pun yang punya peta tinggi. Atur ke 0 pada sebuah material untuk mendapatkan kembali campuran halus biasa." },
+    { "t": "tip", "text": "Opasitas pada lapisan tekstur berarti mengambil lebih sedikit dari titik itu, jadi lapisan di 50% menyisakan separuh titik untuk apa pun yang di bawahnya. Hasilnya adalah campuran dari dua material, bukan salinan satu material yang memudar." },
+    { "t": "h", "text": "Pustaka material" },
+    { "t": "p", "text": "Ada tiga cara untuk masuk:" },
+    { "t": "list", "items": [
+      "**Klik ganda sebuah lapisan tekstur.** Pustaka terbuka dengan lapisan itu sebagai sasarannya. Pilih sebuah material lalu tekan **Tetapkan ke Lapisan**, atau klik ganda kartunya.",
+      "**File ▸ Import ▸ Textures…** membuka pustaka yang sama tanpa sasaran. Di sini klik ganda kartu untuk menyuntingnya, atau tekan **New** untuk menambah material.",
+      "Kotak **…** di ujung deretan material, di opsi alat cat atau di Material Permukaan alat jalan, juga membukanya."
+    ] },
+    { "t": "p", "text": "Di sebelah kiri ada **folder** Anda. Tekan **Folder** untuk menambah satu, klik ganda salah satunya untuk mengganti nama, dan gunakan tanda ✕-nya untuk menghapus. **All Materials** menampilkan semuanya. Kotak pencarian mencari di semua folder sekaligus. Di tengah ada kartu-kartu material, masing-masing menampilkan ubinnya dan apakah ia punya peta tinggi. Di sebelah kanan ada bola pratinjau langsung yang bisa Anda seret untuk memutar dan gulir untuk memperbesar, dengan **Edit Material…** dan **Delete Material…** di bawahnya." },
+    { "t": "warn", "text": "Menghapus material akan menomori ulang setiap material setelahnya, dan nomor-nomor itu tertulis langsung di dalam tanah yang sudah dilukis. Jadi menghapus akan menulis ulang seluruh data material dunia Anda, yang bisa memakan waktu, dan editor menunggu sampai selesai. Ini satu-satunya tombol di jendela ini yang menata ulang seluruh dunia, jadi editor akan meminta konfirmasi dulu. Perlakukan dengan baik, dan lakukan dengan sengaja." },
+    { "t": "h", "text": "Membuat material baru" },
+    { "t": "p", "text": "Tekan **New** di pustaka. Beri material sebuah **Name** (nama ini tidak bisa diubah nantinya), lalu klik sebuah slot di bawah untuk memilih berkas gambar untuknya. Hanya peta warna yang wajib. Apa pun yang Anda biarkan kosong akan mendapat nilai bawaan netral yang masuk akal." },
+    { "t": "table", "head": ["Slot", "Isinya"], "rows": [
+      ["**Albedo**", "Warna dasar. **Wajib.** Dibaca sebagai sRGB."],
+      ["**Normal**", "Tonjolan dan lekukan kecil, sebagai peta tangent-space. Linear."],
+      ["**ORM packed**", "Ambient occlusion, roughness dan metalness yang digabung ke dalam kanal merah, hijau dan biru dari satu gambar. Linear."],
+      ["**Displacement**", "Peta tinggi: seberapa tinggi setiap titik permukaan berada. Linear. Inilah yang membuat batu-batu kerikil tampak seperti batu kerikil."],
+      ["**Emissive**", "Pendaran. sRGB. Hitam tidak memancarkan apa-apa, dan warna terang memancarkan warnanya sendiri, siang atau malam, di tempat teduh maupun tidak. **Glow** menentukan seberapa terang, dalam nit: kosong berarti 100, layar ponsel beberapa ratus, lava yang berpijar beberapa ribu. Di bawah sinar matahari, pendaran yang lemah mudah terlewat, sama seperti di dunia nyata."]
+    ] },
+    { "t": "p", "text": "Bola pratinjau dan kotak kecil **Maps**, **Est. VRAM** dan **Resolution** diperbarui saat Anda menambah peta. Titik-titik di bawahnya menunjukkan peta mana yang dimiliki material itu." },
+    { "t": "h", "text": "Pengaturan Normal dan ORM" },
+    { "t": "list", "items": [
+      "**GL +Y / DX −Y** ada di bawah slot Normal. Bawaannya GL. Jika tonjolan Anda tampak terbalik, dengan bukit di tempat yang seharusnya lekukan, peta normal Anda berasal dari dunia tempat sumbu Y menunjuk ke arah sebaliknya. Ganti ke DX.",
+      "Chip **R▸AO, G▸Rough, B▸Metal** di bawah ORM menyatakan kanal warna mana dari gambar Anda yang memberi makan setiap properti. Urutan standarnya sudah diatur. Klik chip untuk memutarnya melalui R, G dan B jika berkas Anda menyusun kanal dalam urutan lain."
+    ] },
+    { "t": "h", "text": "Pengaturan di bagian atas" },
+    { "t": "table", "head": ["Pengaturan", "Fungsinya"], "rows": [
+      ["**Tiling**", "Berapa **meter tanah yang ditutupi oleh satu salinan gambar**. Terlalu kecil dan lereng bukit Anda akan tampak seperti lantai kamar mandi. Terlalu besar dan setiap kerikil seukuran sapi. Bawaannya 4."],
+      ["**Relief**", "Seberapa dalam permukaan terlihat, dalam meter, ketika material punya peta perpindahan. Bawaannya 0,15."],
+      ["**Height blend**", "Seberapa besar peta tinggi material itu sendiri menentukan tepinya: batu-batu naik dari tanah, adukan tenggelam di bawahnya. Biarkan kosong untuk **auto**, yang aktif untuk material dengan peta tinggi dan nonaktif untuk yang tanpa. Angka dari 0 sampai 1 mengaturnya secara manual, dan 0 memaksa pencampuran silang halus biasa."],
+      ["**Folder**", "Folder pustaka tempat material itu disimpan."]
+    ] },
+    { "t": "h", "text": "Suara" },
+    { "t": "p", "text": "Di bawah peta ada bagian **Sound**. Ia dilekatkan pada material karena tanah yang sudah dilukis sudah tahu material mana berada di mana, jadi Anda tidak pernah perlu melukisnya secara terpisah." },
+    { "t": "list", "items": [
+      "**Sound: akustik permukaan.** Pilih **Jenis permukaan** (batu, salju, kayu dan sebagainya) dan gema akan berperilaku sesuai: permukaan lunak seperti salju dan lumut menelan gema, permukaan keras memantulkannya kembali. Jenis yang sama juga menentukan bunyi angin yang berhembus di atas tanah. Centang opsi kustom untuk mengatur penyerapan dan transmisi per pita (rendah, sedang, tinggi) dengan tangan. **Hamburan** dapat dihitung otomatis dari peta perpindahan."
+    ] },
+    { "t": "h", "text": "Gerakan", "hidden": true },
+    { "t": "p", "text": "Material juga membawa angka-angka gerakan (seberapa licin, seberapa dalam kaki tenggelam, jejak kaki). Editor untuk itu disembunyikan dulu, sampai ada karakter yang memakainya.", "hidden": true },
+    { "t": "list", "items": [
+      "**Gerakan: di bawah kaki.** Jenis permukaan yang sama juga menyatakan bagaimana sebuah tubuh bergerak di atasnya. Centang **Custom movement** untuk menimpa angka-angka jenis itu. Lihat di bawah untuk mengetahui mana yang berpengaruh."
+    ], "hidden": true },
+    { "t": "p", "text": "Land hanya mendeskripsikan tanahnya. Karakter yang berjalan di atasnya yang memutuskan apa yang dilakukan dengan angka-angka itu, jadi sebagian penggeser sudah berfungsi sekarang dan sebagian lagi menunggu karakter yang memakainya.", "hidden": true },
+    { "t": "table", "head": ["Penggeser", "Status"], "rows": [
+      ["**Grip**, **Slide friction**", "Berfungsi. Keduanya membentuk tanah yang bisa dilalui dan yang licin. Lereng curam menjadi geluncuran begitu melewati sudut cengkeram."],
+      ["**Foot sink**, **Sink bottoms out at**", "Berfungsi. Tanah lunak lebih dalam untuk diarungi, dan rawa akan menghentikan Anda di dasarnya."],
+      ["**Drag**", "Berfungsi untuk karakter yang menerapkannya. Ia memperlambat Anda sebanding dengan seberapa dalam Anda tenggelam."],
+      ["**Print depth**, **Print recovery**", "Berfungsi. Jejak kaki sungguhan tertekan ke tanah dan perlahan terisi kembali: salju menyimpannya selama satu jam, rumput pulih dalam hitungan detik. Tanah kaku (pemulihan 0) tidak pernah meninggalkan jejak. Jejak hanya muncul di tempat karakter mencapnya, dan hanya di dekatnya."],
+      ["**Animation / foley tag**", "Berfungsi. Tag ini memilih suara langkah dan cara berjalan."],
+      ["**Suction**, **Impact bounce**, **Wets**, **Dirties**", "Disimpan dan diteruskan ke karakter, tetapi belum ada yang memakainya. Ini adalah kait untuk karakter yang ingin bereaksi terhadapnya."]
+    ], "hidden": true },
+    { "t": "p", "text": "Tekan **Create** untuk menambah material ke pustaka, atau **Update** saat menyuntingnya. Sejak saat itu Anda cukup memilihnya dari pustaka." },
+    { "t": "h", "text": "Material awal hanyalah pengganti" },
+    { "t": "p", "text": "Material yang datang bersama proyek baru, dengan segala hormat, adalah alasan yang menyedihkan untuk disebut tekstur. Ukurannya kecil, 64 kali 64 kotak warna datar, hanya supaya tanah tidak tak terlihat di hari pertama. Anggaplah sebagai perancah. Pergilah mencari yang sungguhan: ada pustaka material PBR gratis dengan lisensi yang sangat murah hati di internet (ambientCG dan Poly Haven adalah tempat yang baik untuk mulai, dan selalu periksa lisensinya). Setiap unduhan datang sebagai satu set peta yang sesuai dengan slot di atas." },
+    { "t": "warn", "text": "Pilih satu gaya dan tetaplah pada gaya itu. Batu yang fotorealistik di sebelah rumput kartun yang dilukis tangan tampak seperti dua permainan berbeda yang bertengkar di atas satu bukit. Campur material realistis dan bergaya, dan tidak ada masker yang bisa menyelamatkan Anda." },
+    { "t": "h", "text": "Apa yang dibebankan tekstur" },
+    { "t": "p", "text": "Material tidak gratis, dan tagihannya datang di dua tempat: unduhan dan kartu grafis." },
+    { "t": "list", "items": [
+      "**Penyimpanan dan unduhan.** Setiap peta disimpan sebagai PNG tersendiri pada ukuran aslinya, di folder `materials` proyek, satu folder per material. **Compile Land** menyalin semuanya ke dalam build, dan peramban pengunjung mengunduh setiap berkasnya. Material 2048 kali 2048 dengan empat peta kira-kira 10 MB di dunia uji kami sendiri. Sepuluh di antaranya dan pengunjung Anda menunggu 100 MB tanah kotor.",
+      "**Memori di kartu grafis.** Saat dimuat, semua material Anda dikemas ke dalam satu tumpukan lapisan bersama, satu lapisan per material, dan setiap lapisan berukuran sama. Ukuran itu ditentukan oleh **peta terbesar di seluruh proyek**. Peta yang lebih kecil direntangkan agar sesuai, yang memakan memori tanpa menambah detail.",
+      "**Tidak ada ukuran bawaan.** Editor tidak mengubah ukuran apa pun untuk Anda. Apa pun yang Anda impor itulah yang Anda dapatkan, dan impor terbesar menentukan ukuran untuk semua orang. Satu-satunya batas keras adalah 4096 kali 4096, yang ada sebagai rem “Anda mungkin tidak bermaksud begini”."
+    ] },
+    { "t": "table", "head": ["Ukuran peta", "Memori grafis per material (perkiraan)"], "rows": [
+      ["512 × 512", "5 MB"],
+      ["1024 × 1024", "21 MB"],
+      ["2048 × 2048", "85 MB"],
+      ["4096 × 4096", "340 MB"]
+    ] },
+    { "t": "tip", "text": "Pilih satu ukuran dan gunakan untuk semuanya. 1024 adalah titik awal yang nyaman, dan 2048 adalah pilihan dunia uji kami untuk tanah yang akan Anda lihat dari dekat. Karena peta terbesar menentukan ukuran untuk semuanya, satu impor 4096 diam-diam membuat setiap material lain ikut menanggungnya. Lewatkan peta yang tidak dibutuhkan material (peta emisif di rumput hanyalah beban: tanah bekerja ekstra untuk setiap material yang bercahaya), dan ingatlah bahwa sampel awal juga akan direntangkan agar sesuai, jadi gantilah sebelum Anda menambah banyak lagi." },
+    { "t": "warn", "text": "Gambar `.tga` bisa dipilih di pemilih berkas, tetapi tidak bisa didekode, sehingga muncul hitam. Konversikan dulu ke PNG. Beberapa paket aset mengirimkan petanya sebagai unduhan kedua (folder `Textures` di sebelah model). Periksa apakah ada." },
+    { "t": "tip", "text": "Ubin tekstur datang sedikit demi sedikit saat Anda mendekatinya. Jika tanah yang jauh tampak buram selama sesaat setelah Anda melompat jauh dengan kamera, itu hanyalah ubin-ubin yang sedang datang." },
+    { "t": "banter", "text": "Lima puluh nuansa hijau adalah tujuan proyek yang sangat terhormat. Rumputnya tidak pernah protes soal warnanya." }
+  ]
+}

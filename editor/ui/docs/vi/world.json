@@ -1,0 +1,104 @@
+{
+  "id": "world",
+  "group": "terrain",
+  "order": 50,
+  "title": "Không gian Thế giới",
+  "blurb": "Thu nhỏ hết cỡ và vẽ các lục địa bằng cọ đen trắng. Không chỉ đồi núi: còn có mặt đất, lớp sơn, âm thanh và mặt nạ.",
+  "blocks": [
+    { "t": "h", "text": "Ý tưởng" },
+    { "t": "p", "text": "Chọn **Thế giới** trong thanh menu và khung nhìn 3D sẽ được thay bằng một bản đồ phẳng của cả thế giới. Nó được làm cho những nét vẽ lớn, rộng, mà từ camera 3D sẽ mất cả đời." },
+    { "t": "p", "text": "Không chỉ là độ cao. Không gian Thế giới làm việc với bốn loại thứ, mỗi loại có công cụ riêng, chính là những công cụ bạn đã quen từ khung nhìn 3D:" },
+    { "t": "table", "head": ["Bạn vẽ", "Hiển thị trên bản đồ", "Công cụ"], "rows": [
+      ["**Lớp địa hình**", "Các sắc xám: **trắng là vùng cao, đen là vùng thấp**.", "Các công cụ Điêu khắc, cộng thêm ba công cụ chỉ có ở Thế giới."],
+      ["**Lớp kết cấu**", "Đen và trắng: trắng là nơi vật liệu được vẽ.", "Các công cụ Vẽ."],
+      ["**Âm thanh môi trường**", "Đen và trắng: trắng là nơi có thể nghe thấy âm thanh.", "Các công cụ Âm thanh môi trường."],
+      ["**Mặt nạ**", "Đỏ phủ trên địa hình: đỏ cho các lớp đi qua, tối thì ẩn chúng.", "Các công cụ Mặt nạ."]
+    ] },
+    { "t": "fig", "id": "workspaces", "caption": "Những gì bạn vẽ ở đây sẽ thành lớp thật khi bạn rời đi.",
+      "labels": { "alt": "Không gian Địa hình và Thế giới", "terrain": "Địa hình: điêu khắc trong 3D", "world": "Thế giới: vẽ cả bản đồ", "push": "khi rời đi" } },
+    { "t": "h", "text": "Chọn thứ để vẽ" },
+    { "t": "p", "text": "Bảng bên phải chuyển thành danh sách **Vẽ vào**. **Lớp bạn chọn quyết định các công cụ mà thanh bên trái hiển thị.** Chọn một lớp địa hình và bạn có công cụ Điêu khắc. Chọn một lớp kết cấu và bạn có công cụ Vẽ. Chọn một âm thanh môi trường và bạn có công cụ Âm thanh môi trường. Chọn một mặt nạ (chúng nằm trong danh sách riêng ở cuối) và bạn có công cụ Mặt nạ. Nếu bạn vào khi đang chọn thứ không thể vẽ, lớp có thể vẽ ở trên cùng sẽ được chọn cho bạn." },
+    { "t": "p", "text": "Danh sách này **ngắn hơn tab Lớp**. Nó chỉ hiện các lớp thật sự là một bản đồ đã vẽ, cùng các thư mục chứa chúng (nhấn mũi tên của thư mục để mở). Bạn có thể vẽ vào:" },
+    { "t": "list", "items": [
+      "**Lớp địa hình điêu khắc tay**",
+      "**Lớp kết cấu đã vẽ**",
+      "**Âm thanh môi trường**",
+      "**Mặt nạ thư viện**"
+    ] },
+    { "t": "p", "text": "Và các mục này không có trong danh sách:" },
+    { "t": "table", "head": ["Không có", "Vì sao"], "rows": [
+      ["**Bản đồ độ cao gốc**", "Đó là nền bạn xây lên, không phải để vẽ. Thêm một lớp Điêu khắc phía trên nó."],
+      ["**Kết cấu gốc**", "Tương tự: đó là nền."],
+      ["Các lớp địa hình do **Lớp nhiễu** tạo ra", "Nhiễu sẽ ghi đè lên tranh của bạn lần tạo lại tiếp theo. Nhấn **San phẳng để bake** để nó thành một lớp thường mà bạn có thể vẽ."],
+      ["Các lớp địa hình và kết cấu do **đường đi** tạo ra", "Chúng được dựng lại từ tuyến mỗi khi tuyến thay đổi."],
+      ["Các lớp Đối tượng, Âm thanh, Nước, Lối đi, Chiếu sáng và Navmesh", "Chúng đặt thứ gì đó chứ không tô vẽ, nên không có bản đồ để vẽ lên."]
+    ] },
+    { "t": "tip", "text": "Nếu lớp bạn muốn bị thiếu, gần như luôn là một trong những lý do này. Tạo một lớp mới thuộc loại đó, hoặc san phẳng bộ sinh, và nó sẽ xuất hiện." },
+    { "t": "h", "text": "Công cụ" },
+    { "t": "p", "text": "Tất cả các cọ và công cụ tô bên dưới cũng tôn trọng vùng chọn, nên bạn có thể giữ nét vẽ trong một hình." },
+    { "t": "h", "text": "Địa hình" },
+    { "t": "table", "head": ["Công cụ", "Tác dụng"], "rows": [
+      ["{{Raise}}**Nâng**, {{Lower}}**Hạ**, {{Smooth}}**Làm mượt**, {{Flatten}}**San phẳng**, {{Ridge}}**Sống núi**, {{Erode}}**Xói mòn**, {{Noise}}**Nhiễu**, {{Stamp}}**Nhân bản**", "Cùng các cọ như trong 3D, chạy trên bản đồ. Xem chương Điêu khắc của Địa hình."],
+      ["{{HeightBrush}}**Cọ độ cao**", "Vẽ một độ cao. Thanh trượt **Độ cao** (với các ô phạm vi đen và trắng, theo mét) chọn độ cao nào."],
+      ["{{Bucket}}**Tô độ cao**", "Tô vùng chọn bằng giá trị Độ cao. Khi không chọn gì, nó tô vùng liên thông trong **Dung sai** quanh điểm bạn nhấn."],
+      ["{{Dropper}}**Ống hút màu**", "Nhấn bản đồ để lấy một độ cao."]
+    ] },
+    { "t": "h", "text": "Kết cấu" },
+    { "t": "table", "head": ["Công cụ", "Tác dụng"], "rows": [
+      ["{{Brush}}**Cọ**", "Vẽ vật liệu của lớp kết cấu đang chọn."],
+      ["{{Bucket}}**Tô**", "Tô vùng chọn. Khi không chọn gì, nó tô vùng liên thông có độ phủ tương tự. [[Shift]] + nhấn sẽ xóa thay thế."],
+      ["{{Eraser}}**Tẩy**", "Xóa vật liệu đi."],
+      ["{{Blur}}**Làm mờ**", "Làm mềm viền các vùng đã vẽ."]
+    ] },
+    { "t": "p", "text": "Xem chương Vẽ trong Bề mặt để biết Kích thước, Cường độ, Dòng chảy và đầu cọ." },
+    { "t": "h", "text": "Âm thanh môi trường" },
+    { "t": "table", "head": ["Công cụ", "Tác dụng"], "rows": [
+      ["{{Brush}}**Vẽ**", "Vẽ nơi nền âm thanh có thể nghe thấy. [[Shift]] + kéo sẽ xóa."],
+      ["{{Bucket}}**Tô**", "Làm vùng chọn (hoặc một vùng liên thông) có thể nghe thấy. [[Shift]] + nhấn sẽ xóa đi."],
+      ["{{Eraser}}**Xóa**", "Cắt nền lùi lại, để bạn khoét một khoảng trống trong rừng âm thanh."]
+    ] },
+    { "t": "p", "text": "Đây là các công cụ Âm thanh môi trường từ chương Âm thanh và môi trường của Thế giới, áp dụng cho cả bản đồ. **Gió và biển đã có sẵn trong thế giới** khi bạn bake, nên bạn không cần nền cho chúng. Nền dành cho những thứ thêm: một cánh đồng dế, một đàn mòng biển trên bờ, tiếng ríu rít của cả khu rừng. Bản đồ là cách nhanh nhất để đặt chúng vào." },
+    { "t": "h", "text": "Mặt nạ" },
+    { "t": "table", "head": ["Công cụ", "Thường", "Với Shift"], "rows": [
+      ["{{Brush}}**Cọ**", "Vẽ đỏ: các lớp dùng mặt nạ này sẽ đi qua.", "Vẽ tối."],
+      ["{{Bucket}}**Tô**", "Tô đỏ, trong vùng chọn nếu có.", "Tô tối."],
+      ["{{Eraser}}**Tẩy**", "Vẽ tối: các lớp bị ẩn.", "Vẽ đỏ."]
+    ] },
+    { "t": "p", "text": "Xem chương Mặt nạ của Địa hình để biết mặt nạ làm gì với một lớp." },
+    { "t": "h", "text": "Vùng chọn" },
+    { "t": "p", "text": "Mọi loại đều có các công cụ chọn, và việc vẽ luôn nằm trong vùng chọn." },
+    { "t": "table", "head": ["Công cụ", "Tác dụng"], "rows": [
+      ["{{Marquee}}**Khung chọn**, {{Lasso}}**Lasso**", "Tạo vùng chọn."],
+      ["{{Move}}**Di chuyển**, {{Rotate}}**Xoay**, {{Scale}}**Tỷ lệ**", "Biến đổi phần vùng chọn bao phủ. Với địa hình, mặt đất mà một lần di chuyển để lại sẽ lấy độ cao quanh mép của nó."]
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + nhấn", "Chọn độ cao dưới con trỏ (Cọ độ cao, Tô độ cao, San phẳng)."],
+      ["[[Space]] + kéo", "Di chuyển bản đồ."],
+      ["[[Shift]] + kéo (Xoay)", "Bắt theo bước 15°."],
+      ["[[Esc]]", "Bỏ vùng chọn."]
+    ] },
+    { "t": "h", "text": "Bản đồ mịn đến đâu?" },
+    { "t": "p", "text": "Bản đồ bạn vẽ là một lưới **4 mét mỗi ô**, tối đa 2048 x 2048 ô, nên một thế giới thật lớn sẽ có ô to hơn. Mọi loại đều dùng cùng lưới. Đây là một khung nhìn của thế giới, không phải chính thế giới. Thứ lấp đầy nó phụ thuộc vào loại:" },
+    { "t": "list", "items": [
+      "**Địa hình** được đọc từ một bản sao thô hơn của độ cao luôn được nạp sẵn. Trên thế giới 4 km thì cũng là 4 m mỗi ô. Địa hình thật mịn hơn, và phần bạn không vẽ đè lên sẽ giữ nguyên chi tiết mịn.",
+      "**Kết cấu, âm thanh môi trường và mặt nạ** được dựng lại từ các nét cọ của chính bạn, không đọc từ một bức ảnh, nên không bị giới hạn bởi chi tiết của địa hình. Nơi bạn vẽ ở đây, hãy mong đợi viền mềm khoảng một ô rộng. Vẽ trong khung nhìn 3D thì mịn hơn."
+    ] },
+    { "t": "p", "text": "Hãy nghĩ nó như một cọ rất lớn, mềm, để định hình và bố trí cả thế giới. Với những chi tiết nhỏ, hãy quay lại khung nhìn 3D." },
+    { "t": "h", "text": "Rời khỏi không gian" },
+    { "t": "p", "text": "Không gì trong thế giới 3D thay đổi khi bạn vẽ ở đây. Khi bạn chuyển về Địa hình, những gì đã vẽ được ghi vào các lớp, mỗi lớp bạn đã chạm một thay đổi, như một bước hoàn tác duy nhất. Lịch sử gọi chúng là **Vẽ thế giới**." },
+    { "t": "list", "items": [
+      "**Địa hình** chỉ nhận phần **chênh lệch** bạn đã vẽ, được làm mượt để các ô 4 m không bao giờ lộ thành nếp gấp. Chi tiết mịn bạn không vẽ đè lên thì được để nguyên.",
+      "**Kết cấu và âm thanh môi trường** chỉ được ghi ở nơi bạn thật sự đã vẽ, nên một nét ở đây không thể xóa lớp sơn ở một phần bản đồ bạn không nhìn tới.",
+      "**Mặt nạ** có lịch sử và hoàn tác riêng, vì mặt nạ không thuộc về riêng một lớp nào."
+    ] },
+    { "t": "tip", "text": "Độ cao thế giới đến từ một phiên bản thô của địa hình. Tuyệt vời để định hình cả vùng đất, không dùng cho chi tiết mịn. Chuyển về Địa hình để làm việc đó." },
+    { "t": "story", "title": "Pip, từ trên cao", "paras": [
+      "Pip, mà có lẽ bạn còn nhớ, đã chán việc làm từng ngọn núi một. “Phải có cách nhanh hơn,” Pip nói, “để làm tất cả chúng cùng lúc.” Thế là Pip bay lên, lên mãi, cho đến khi cả thế giới chỉ còn là một hình chữ nhật xám phẳng. Pip thấy hơi chóng mặt, và rất mạnh mẽ.",
+      "Pip nhúng cọ vào màu trắng, vì trắng, Pip đã học được, nghĩa là lên cao. Một nét sau đó đã có một lục địa. Pip nhúng cọ vào màu đen, và lục địa thấy mình đứng cạnh một đại dương. Mất mười một giây. Ngoài thế giới thật, không có gì nhúc nhích cả. “Đây chỉ là một bức vẽ thôi,” Pip vui sướng nói, “cho đến khi tôi rời đi.”",
+      "Mayor con ngỗng đi bộ đến, và đứng trong một ô. “Ô vuông này rộng bốn mét,” Mayor nhận xét, “còn tôi thì nhỏ hơn bốn mét đáng kể.” “Đúng vậy,” Pip nói. “Nhìn từ trên cao, bạn chỉ là một sai số làm tròn.” Mayor ban hành một đạo luật chống sai số làm tròn. Không ai thi hành được, vì chính đạo luật ấy cũng là một sai số làm tròn.",
+      "Trên bản đồ Âm thanh môi trường, Pip tô một đồng cỏ màu trắng và được một tiếng ồn rất nhỏ thông báo rằng nó giờ có dế. Không ai mời dế cả. Chúng vô cùng phấn khởi. Gió và biển đã tự nhiên xuất hiện, như vẫn thường thế.",
+      "Khi Pip cuối cùng bay xuống, thế giới lặng lẽ theo kịp, trong một lần, và ghi “Vẽ thế giới” vào lịch sử phòng khi ai đó hỏi. Có bốn ngọn núi, nhiều hơn một so với trước và ít hơn một so với dự định. Có một quán trà, ở gần đúng chỗ, tức là đâu đó bên trong một ô. “Lát nữa tôi sẽ dịch nó,” Pip nói. “Trước hết tôi cần tìm xem mặt trời đi đâu, rồi thì —”"
+    ] },
+    { "t": "banter", "text": "Từ trên cao, cả một dãy núi chỉ là một vệt nhỏ, tự tin." }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "id": "panels",
+  "group": "reference",
+  "order": 20,
+  "title": "Panels und Menüs",
+  "blurb": "Eine geführte Tour durch jeden Winkel, mit den Winkeln in der richtigen Reihenfolge.",
+  "blocks": [
+    { "t": "fig", "id": "panels-map", "caption": "Wo alles zu finden ist.",
+      "labels": { "alt": "Diagramm des Editor-Fensters", "menu": "Menüleiste", "workspace": "Gelände | Welt", "rail": "Linke Leiste", "options": "Werkzeugoptionen", "viewport": "3D-Ansicht", "overlays": "Ansichtsmodi, Einrasten, Kamera", "minimap": "Minikarte", "layers": "Ebenen", "props": "Eigenschaften", "status": "Statusleiste" } },
+    { "t": "h", "text": "Menüleiste" },
+    { "t": "list", "items": [
+      "**Datei**: Neues Projekt, Öffnen, Zuletzt geöffnet, Speichern, Projekteigenschaften, Importieren (Texturen, Höhenkarte, Objekt), Höhenkarte exportieren, Land kompilieren, Einstellungen.",
+      "**Bearbeiten**: Rückgängig, Wiederholen, Ausschneiden, Kopieren, Einfügen.",
+      "**Hilfe**: dieses Buch und Info.",
+      "Rechts: der **Arbeitsbereichs-Umschalter** (Gelände oder Welt), {{Undo}}Rückgängig, {{Redo}}Wiederholen, {{History}}**Verlauf** und der Umschalter für helles und dunkles Design."
+    ] },
+    { "t": "h", "text": "Linke Leiste" },
+    { "t": "p", "text": "Ein Modustitel, darunter seine Werkzeugabschnitte (einklappbar), dann **Werkzeugoptionen** für das gewählte Werkzeug und danach ein kleiner Inspektor für Modi, die einen brauchen (Objekte, Klänge, Lichter, Routen). Zieh den Rand, um die Breite zu ändern." },
+    { "t": "h", "text": "Überlagerungen in der Ansicht" },
+    { "t": "list", "items": [
+      "**Obere Leiste**: Ansichtsmodus, Am Raster einrasten, Kamera.",
+      "**Navigations-Widget**: {{Fly}}Fliegen, {{Pan}}Schwenken, {{Zoom}}Zoomen, {{Camera}}Schnappschuss, {{Fullscreen}}Vollbild.",
+      "**Chips**: WORLD, HEIGHT und TRIS verraten dir etwas über die Welt und die Szene.",
+      "**Achsenkreuz und Koordinatenanzeige**."
+    ] },
+    { "t": "h", "text": "Rechtes Panel" },
+    { "t": "p", "text": "Von oben nach unten: die **Minikarte**, die Reiter **Ebenen** und **Assets**, eine Werkzeugleiste, die Ebenenliste und das Fenster **Eigenschaften**." },
+    { "t": "h", "text": "Die Ebenen-Werkzeugleiste" },
+    { "t": "list", "items": [
+      "**Mischen** (Gelände-Ebenen): Hinzufügen, Ersetzen, Nur anheben, Nur absenken.",
+      "{{ArrowUp}}**Nach oben**, {{ArrowDown}}**Nach unten**, {{Folder}}**Neue Untergruppe**, {{Duplicate}}**Duplizieren**, {{Plus}}**Neue Ebene**.",
+      "**Deckkraft**-Regler für jede Ebene, die keine Wurzel ist.",
+      "{{More}}**Ebenenaktionen** (nur Gelände): Glätten, Anheben/Absenken, Leeren, Erosion einbacken, Rauschebene, Ufer einbacken."
+    ] },
+    { "t": "p", "text": "In der Liste: Klick auf das Auge ({{Eye}}), um auszublenden, auf den Pfeil, um einzuklappen, Doppelklick auf einen Namen, um ihn umzubenennen, Ziehen, um neu zu ordnen. Doppelklick auf eine Textur-Ebene, um ihr Material zu öffnen. Der Abschnitt **Masken** sitzt ganz unten in der Liste." },
+    { "t": "h", "text": "Eigenschaften-Fenster" },
+    { "t": "p", "text": "Aufklappbare Abschnitte für die gewählte Ebene. Wasser bekommt eine Zeile zum Berechnen, Beleuchtung bekommt das Einbacken und die Sonne, das Navmesh hat sein eigenes Einbacken, Pfade haben die Straßenanpassung, Ordner haben das Zusammensetzen. Zieh den Trenner, um die Größe zu ändern, und doppelklick ihn, um sie zurückzusetzen." },
+    { "t": "h", "text": "Statusleiste" },
+    { "t": "p", "text": "Werkzeug, Modus, Navigation, Speicher und der Rückgängig-Zähler. Klick auf den Rückgängig-Zähler, um das Limit zu ändern." },
+    { "t": "h", "text": "Verlauf" },
+    { "t": "p", "text": "Die Schaltfläche {{History}}**Verlauf** in der Menüleiste öffnet die Liste der Vorgänge." },
+    { "t": "h", "text": "Dialoge, denen du begegnest" },
+    { "t": "table", "head": ["Dialog", "Wofür"], "rows": [
+      ["Importieren", "Materialtexturen einlesen (Albedo, Normal, ORM, Emission)."],
+      ["Asset-Browser", "Objekte, Klänge und Lichtmasken auswählen; die Ambience-Bibliothek für Betten und Playlists."],
+      ["Gelände importieren / exportieren", "Höhenkarten hinein und heraus."],
+      ["Erosion, Glätten, Ufer, Insolation", "Die Einbackwerkzeuge für das Gelände."],
+      ["Land kompilieren", "Baut die fertige Welt."],
+      ["Projekteigenschaften und Einstellungen", "Welteinstellungen und Sprache."],
+      ["Rückgängig-Limit", "Wie viele Schritte aufbewahrt werden."]
+    ] },
+    { "t": "banter", "text": "Wenn ein Panel sich versteckt, ist es nicht verloren. Es ist schüchtern. Klick auf den Modus, dem es gehört." }
+  ]
+}

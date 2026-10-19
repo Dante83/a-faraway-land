@@ -1,0 +1,105 @@
+{
+  "id": "tex",
+  "group": "surface",
+  "order": 10,
+  "title": "Tekstury i materiały",
+  "blurb": "Trawa, skała, błoto, śnieg. Materiał to zestaw map obrazów; warstwa tekstury decyduje, gdzie na ziemi on się pokazuje.",
+  "blocks": [
+    { "t": "h", "text": "Materiały i warstwy tekstur" },
+    { "t": "p", "text": "Dwie idee, i warto trzymać je osobno. **Materiał** to wygląd powierzchni: zestaw obrazów (kolor, wypukłości, połysk) plus kilka ustawień. **Warstwa tekstury** to miejsce: namalowana mapa pokrycia, która mówi, gdzie na ziemi pokazuje się materiał. Materiały mieszkają w bibliotece. Warstwy tylko na nie wskazują." },
+    { "t": "p", "text": "Jeśli to brzmi abstrakcyjnie: materiał to puszka farby, a warstwa to szablon. Możesz mieć sto szablonów na jedną puszkę. Nie możesz mieć szablonu, który jest jednocześnie puszką, i edytor nawet nie pozwoli ci spróbować." },
+    { "t": "h", "text": "Warstwy tekstur" },
+    { "t": "p", "text": "W prawym panelu grupa **Tekstura** zawiera twoje warstwy tekstur. Nowy projekt zaczyna się z trzema: **Skała** na stromych zboczach, **Ziemia** na nisko położonym terenie i **Trawa** jako podłoga bazowa wszędzie indziej. Pierwsze dwie mają maskę, więc pojawiają się tylko tam, gdzie maska je przepuszcza. Zobacz rozdział Teren: Maski." },
+    { "t": "list", "items": [
+      "**Kliknij dwukrotnie** warstwę tekstury, aby wybrać jej materiał z biblioteki.",
+      "Warstwy składają się od dołu do góry, więc warstwa wyżej maluje nad tymi, które są pod nią.",
+      "Daj warstwie **maskę**, a materiał pojawi się tylko tam, gdzie maska jest czerwona.",
+      "**Krycie** warstwy określa, jak mocno jej materiał przebija przez to, co jest pod spodem."
+    ] },
+    { "t": "fig", "id": "layer-stack", "caption": "Wyższe warstwy wygrywają. Warstwa bazowa pokazuje się tam, gdzie nic powyżej jej nie zostało namalowane.", "labels": {"alt": "Warstwy tekstur ułożone jedna na drugiej", "top": "Śnieg", "topMode": "maska: wysoki teren", "mid": "Skała", "midMode": "maska: strome zbocza", "base": "Trawa", "baseMode": "warstwa bazowa", "order": "malowana jako ostatnia", "first": "malowana jako pierwsza", "note": "Każda warstwa to jeden materiał + jedna mapa pokrycia."} },
+    { "t": "h", "text": "Jak tu działa mieszanie" },
+    { "t": "p", "text": "Jeśli przychodzisz z edytora obrazów, zapomnij o przezroczystości. Nic tu nie jest przezroczystym obrazkiem położonym na innym obrazku. Zamiast tego każde miejsce na ziemi trzyma krótki przepis: „tyle trawy, tyle ziemi, szczypta skały”. Warstwy nie mieszają pikseli. One ustalają przepis." },
+    { "t": "list", "items": [
+      "**Od góry do dołu.** Górna warstwa bierze swój udział w każdym miejscu (ile namalowałeś, razy krycie, razy maska). Co zostanie, spada na warstwę niżej i tak dalej w dół. Warstwa bazowa to podłoga: bierze to, co zostało.",
+      "**W pełni namalowana warstwa zakrywa wszystko pod sobą.** Nic już nie zostaje, co mogłoby spaść niżej. Miejsca namalowane do połowy się dzielą.",
+      "**Ten sam materiał, ten sam kubełek.** Dwie warstwy z tym samym materiałem po prostu dodają swoje udziały.",
+      "**Mieszane są materiały, nie obrazy.** Ziemia jest rysowana z pełnym zestawem map każdego materiału (kolor, wypukłości, połysk), a wyniki miesza się według przepisu. Pół skały i pół trawy to prawdziwa powierzchnia pośrednia, która nadal dobrze się oświetla, a nie duch skały nad trawą.",
+      "**Brak trybów mieszania tekstur.** Mnożenie, ekran i spółka nie istnieją dla warstw tekstur. Tryby mieszania mają tylko warstwy terenu.",
+      "**Osiem naraz.** Projekt może mieć dowolnie wiele materiałów, ale w jednym miejscu może się spotkać najwyżej osiem. Jeśli próbuje ich więcej, najsłabsze odpadają. Nikt tego nie zauważy."
+    ] },
+    { "t": "h", "text": "Mieszanie wysokości" },
+    { "t": "p", "text": "Zwykłe zmieszanie dwóch materiałów wygląda jak rozmazana plama. Gdy materiał ma mapę przemieszczenia, miejsca, w których spotykają się materiały, ustalane są przez ich wysokości: kamienie wystają ponad ziemię, a ziemia osiada w szczelinach między nimi. To ustawienie **Mieszanie wysokości** i jest automatycznie włączone dla każdego materiału, który ma mapę wysokości. Ustaw je na 0, by na materiale wrócić do zwykłego, gładkiego mieszania." },
+    { "t": "tip", "text": "Krycie warstwy tekstury oznacza zajęcie mniejszej części miejsca, więc warstwa na 50% zostawia pół miejsca temu, co jest pod spodem. Wynik to mieszanka dwóch materiałów, a nie wyblakła kopia jednego z nich." },
+    { "t": "h", "text": "Biblioteka materiałów" },
+    { "t": "p", "text": "Są trzy drogi do środka:" },
+    { "t": "list", "items": [
+      "**Kliknij dwukrotnie warstwę tekstury.** Biblioteka otwiera się z tą warstwą jako celem. Wybierz materiał i naciśnij **Przypisz do warstwy** albo kliknij kartę dwukrotnie.",
+      "**Plik ▸ Import ▸ Tekstury…** otwiera tę samą bibliotekę bez celu. Tutaj kliknij kartę dwukrotnie, by ją edytować, albo naciśnij **Nowy**, by dodać materiał.",
+      "Kafelek **…** na końcu paska materiałów, w opcjach narzędzia malowania albo w polu Materiał powierzchni narzędzia drogi, też ją otwiera."
+    ] },
+    { "t": "p", "text": "Po lewej są twoje **foldery**. Naciśnij **Folder**, by dodać jeden, kliknij go dwukrotnie, by zmienić nazwę, a jego ✕ usuwa go. **Wszystkie materiały** pokazuje wszystko. Pole wyszukiwania przeszukuje wszystkie foldery naraz. Pośrodku są karty materiałów; każda pokazuje swoje powtarzanie i to, czy ma mapę wysokości. Po prawej jest żywy podgląd kuli, którą możesz obracać przeciągając i przybliżać przewijając, a pod nim **Edytuj materiał…** i **Usuń materiał…**." },
+    { "t": "warn", "text": "Usunięcie materiału przenumerowuje każdy materiał po nim, a te numery są zapisane w samym namalowanym terenie. Usuwanie więc przepisuje dane materiałów całego świata, co może trochę potrwać, a edytor czeka, aż skończy. To jedyny przycisk w tym oknie, który przestawia cały świat, więc najpierw pyta o potwierdzenie. Traktuj go z szacunkiem i używaj celowo." },
+    { "t": "h", "text": "Tworzenie nowego materiału" },
+    { "t": "p", "text": "Naciśnij **Nowy** w bibliotece. Nadaj materiałowi **Nazwę** (później jej nie zmienisz), a potem kliknij slot poniżej, by wybrać dla niego plik obrazu. Wymagana jest tylko mapa koloru. Wszystko, co pominiesz, dostaje rozsądną, neutralną wartość domyślną." },
+    { "t": "table", "head": ["Slot", "Co zawiera"], "rows": [
+      ["**Albedo**", "Kolor bazowy. **Wymagane.** Odczytywane jako sRGB."],
+      ["**Normalna**", "Drobne wypukłości i wgłębienia, jako mapa stycznej przestrzeni. Liniowa."],
+      ["**ORM upakowany**", "Okluzja otoczenia, chropowatość i metaliczność upakowane w kanałach czerwonym, zielonym i niebieskim jednego obrazu. Liniowy."],
+      ["**Przemieszczenie**", "Mapa wysokości: jak wysoko sięga każdy punkt powierzchni. Liniowa. To dzięki niej bruk wygląda jak bruk."],
+      ["**Emisja**", "Poświata. sRGB. Czerń nie świeci wcale, a jasne kolory świecą własnym kolorem, za dnia i w nocy, w cieniu czy nie. **Poświata** ustawia jasność w nitach: puste to 100, ekran telefonu to kilkaset, świecąca lawa kilka tysięcy. W dziennym świetle słaba poświata łatwo ginie, tak jak by ginęła naprawdę."]
+    ] },
+    { "t": "p", "text": "Kula podglądu i małe pola **Mapy**, **Szac. VRAM** i **Rozdzielczość** aktualizują się, gdy dodajesz mapy. Kropki pod nimi pokazują, które mapy ma materiał." },
+    { "t": "h", "text": "Ustawienia normalnych i ORM" },
+    { "t": "list", "items": [
+      "**GL +Y / DX −Y** siedzi pod slotem Normalna. Domyślnie jest GL. Jeśli twoje wypukłości wyglądają na wywrócone, z górkami tam, gdzie powinny być wgłębienia, twoja mapa normalnych pochodzi z wszechświata, w którym Y wskazuje w drugą stronę. Przełącz na DX.",
+      "Znaczniki **R▸AO, G▸Rough, B▸Metal** pod ORM mówią, który kanał koloru twojego obrazu zasila każdą właściwość. Standardowa kolejność jest już ustawiona. Kliknij znacznik, by przełączać go przez R, G i B, jeśli twój plik pakuje je w innej kolejności."
+    ] },
+    { "t": "h", "text": "Ustawienia u góry" },
+    { "t": "table", "head": ["Ustawienie", "Co robi"], "rows": [
+      ["**Kafelkowanie**", "Ile **metrów gruntu pokrywa jedna kopia obrazu**. Za mało, a twoje zbocze wygląda jak łazienkowa podłoga. Za dużo, a każdy kamyk ma wielkość krowy. Domyślnie 4."],
+      ["**Relief**", "Jak głęboko wygląda powierzchnia, w metrach, gdy ma mapę przemieszczenia. Domyślnie 0,15."],
+      ["**Mieszanie wysokości**", "Jak bardzo własna mapa wysokości materiału decyduje o jego krawędziach: kamienie wynurzające się z ziemi, zaprawa zapadająca się pod nimi. Zostaw puste dla **auto**, które jest włączone dla materiału z mapą wysokości, a wyłączone dla materiału bez niej. Liczba od 0 do 1 ustawia to ręcznie, a 0 wymusza zwykłe przenikanie."],
+      ["**Folder**", "Folder biblioteki, w którym materiał jest przechowywany."]
+    ] },
+    { "t": "h", "text": "Dźwięk" },
+    { "t": "p", "text": "Pod mapami jest sekcja **Dźwięk**. Należy do materiału, bo namalowany teren już wie, który materiał gdzie leży, więc nigdy nie malujesz tego osobno." },
+    { "t": "list", "items": [
+      "**Dźwięk: akustyka powierzchni.** Wybierz **Typ powierzchni** (skała, śnieg, drewno i tak dalej), a echa zachowają się odpowiednio: miękkie powierzchnie, jak śnieg i mech, je pochłaniają, a twarde odbijają z powrotem. Ten sam typ decyduje też o tym, jak brzmi wiatr wiejący nad ziemią. Zaznacz opcje niestandardowe, by ustawić pochłanianie i przepuszczalność dla każdego pasma (niskie, średnie, wysokie) ręcznie. **Rozpraszanie** można wyliczyć automatycznie z mapy przemieszczenia."
+    ] },
+    { "t": "h", "text": "Ruch", "hidden": true },
+    { "t": "p", "text": "Materiały przenoszą też liczby ruchu (jak mocno trzymają, jak głęboko grzęźnie stopa, odciski stóp). Edytor dla nich jest na razie ukryty, dopóki nie będzie gotowa postać, która ich używa.", "hidden": true },
+    { "t": "list", "items": [
+      "**Ruch: pod stopami.** Ten sam typ powierzchni określa też, jak ciało porusza się po niej. Zaznacz **Ruch niestandardowy**, by nadpisać liczby typu. Zobacz niżej, które z nich coś robią."
+    ], "hidden": true },
+    { "t": "p", "text": "Teren opisuje tylko grunt. Postać, która po nim chodzi, decyduje, co zrobić z liczbami, więc niektóre suwaki działają już dziś, a niektóre czekają na postać, która ich użyje.", "hidden": true },
+    { "t": "table", "head": ["Suwak", "Status"], "rows": [
+      ["**Przyczepność**, **Tarcie poślizgu**", "Działa. Kształtują grunt, po którym można chodzić, i ten śliski. Strome zbocze staje się zjazdem, gdy przekroczy kąt przyczepności."],
+      ["**Zapadanie stóp**, **Zapadanie sięga dna przy**", "Działa. Miękki grunt jest głębszy do brodzenia, a bagno zatrzymuje cię na swoim dnie."],
+      ["**Opór**", "Działa dla postaci, które go stosują. Spowalnia cię proporcjonalnie do tego, jak bardzo grzęźniesz."],
+      ["**Głębokość odcisku**, **Powrót odcisku**", "Działa. Prawdziwe ślady wciskają się w ziemię i powoli się wypełniają: śnieg trzyma je przez godzinę, trawa podnosi się w ciągu sekund. Sztywny grunt (powrót 0) nigdy nie zostawia śladu. Ślady pojawiają się tylko tam, gdzie postać je odciska, i tylko w jej pobliżu."],
+      ["**Animacja / znacznik foley**", "Działa. Wybiera dźwięki kroków i chód."],
+      ["**Ssanie**, **Odbicie uderzenia**, **Moczy**, **Brudzi**", "Są zapisane i przekazane postaci, ale na razie nic ich nie używa. To haczyki dla postaci, które chcą na nie reagować."]
+    ], "hidden": true },
+    { "t": "p", "text": "Naciśnij **Utwórz**, by dodać materiał do biblioteki, albo **Aktualizuj**, gdy edytujesz istniejący. Od tej chwili wystarczy wybrać go z biblioteki." },
+    { "t": "h", "text": "Materiały startowe to tylko zastępcze" },
+    { "t": "p", "text": "Materiały, z którymi przychodzi nowy projekt, są, łagodnie mówiąc, żałosną imitacją tekstur. To malutkie próbki 64 na 64 w jednolitym kolorze, po to, by ziemia nie była niewidzialna pierwszego dnia. Traktuj je jak rusztowanie. Wyjdź i znajdź prawdziwe: w sieci są darmowe, hojnie licencjonowane biblioteki materiałów PBR (ambientCG i Poly Haven to dobre miejsca na początek, a licencję zawsze sprawdź). Każde pobranie przychodzi jako zestaw map, które pasują do slotów powyżej." },
+    { "t": "warn", "text": "Wybierz styl i trzymaj się go. Fotorealistyczna skała obok ręcznie malowanej, kreskówkowej trawy wygląda jak dwie różne gry kłócące się o jedno zbocze. Mieszaj realistyczne i stylizowane materiały, a żadne maskowanie nie pomoże." },
+    { "t": "h", "text": "Ile kosztują tekstury" },
+    { "t": "p", "text": "Materiały nie są darmowe, a rachunek przychodzi w dwóch miejscach: przy pobieraniu i w karcie graficznej." },
+    { "t": "list", "items": [
+      "**Miejsce i pobieranie.** Każda mapa jest zapisana jako osobny PNG w oryginalnym rozmiarze, w folderze `materials` projektu, po jednym folderze na materiał. **Kompiluj teren** kopiuje je wszystkie do wersji, a przeglądarka odwiedzającego pobiera każdą z nich. Materiał 2048 na 2048 z czterema mapami to mniej więcej 10 MB w naszym własnym świecie testowym. Dziesięć takich i odwiedzający czeka na 100 MB ziemi.",
+      "**Pamięć w karcie graficznej.** Przy wczytywaniu wszystkie materiały są spakowane w jeden wspólny stos warstw, po jednej warstwie na materiał, a każda warstwa ma ten sam rozmiar. Ten rozmiar ustawia **największa mapa w całym projekcie**. Mniejsze mapy są rozciągane, by do niego pasować, co kosztuje pamięć bez dodawania szczegółów.",
+      "**Nie ma domyślnego rozmiaru.** Edytor niczego za ciebie nie zmienia. Co zaimportujesz, to dostaniesz, a największy import ustawia rozmiar dla wszystkich. Jedyny twardy limit to 4096 na 4096, który istnieje jako hamulec w stylu „pewnie nie to miałeś na myśli”."
+    ] },
+    { "t": "table", "head": ["Rozmiar mapy", "Pamięć graficzna na materiał (ok.)"], "rows": [
+      ["512 × 512", "5 MB"],
+      ["1024 × 1024", "21 MB"],
+      ["2048 × 2048", "85 MB"],
+      ["4096 × 4096", "340 MB"]
+    ] },
+    { "t": "tip", "text": "Wybierz jeden rozmiar i używaj go do wszystkiego. 1024 to wygodny punkt wyjścia, a 2048 to wybór naszego świata testowego dla ziemi, którą widać z bliska. Ponieważ największa mapa ustawia rozmiar dla wszystkich, pojedynczy import 4096 po cichu każe każdemu innemu materiałowi za niego płacić. Pomijaj mapy, których materiał nie potrzebuje (mapa emisji na trawie to czysty koszt: ziemia wykonuje dodatkową pracę za każdy materiał, który świeci), i pamiętaj, że startowe próbki też zostaną rozciągnięte, więc wymień je, zanim dodasz wiele kolejnych." },
+    { "t": "warn", "text": "Obrazy `.tga` można wybrać w oknie wyboru pliku, ale nie da się ich odczytać, więc wychodzą czarne. Najpierw zamień je na PNG. Niektóre paczki z zasobami dołączają mapy jako drugie pobieranie (folder `Textures` obok modelu). Poszukaj go." },
+    { "t": "tip", "text": "Kafelki tekstur wczytują się w miarę zbliżania się do nich. Jeśli odległy grunt przez chwilę wygląda na rozmyty po długim przeskoku kamery, to po prostu dolatują kafelki." },
+    { "t": "banter", "text": "Pięćdziesiąt odcieni zieleni to zupełnie przyzwoity cel projektu. Trawa jest zachwycona, choć nic nie mówi." }
+  ]
+}

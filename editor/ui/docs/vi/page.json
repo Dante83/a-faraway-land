@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "Dùng thế giới của bạn trong một trang",
+  "blurb": "Biên dịch cho bạn một thế giới trần trụi. Đây là cách thêm bầu trời, biển và âm thanh, và nơi cất các mảnh ghép.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Thư mục `dist/` mà Biên dịch tạo ra đã mở được như một trang: địa hình, đối tượng, đường và đèn đều có đủ. Điều nó chưa có là **bầu trời**, **nước** hay **âm thanh**. Những thứ đó đến từ ba thư viện anh em, mỗi thư viện là một tệp script đơn giản bạn thêm vào trang: **a-starry-sky** (mặt trời, mặt trăng, sao, mây), **a-restless-ocean** (biển, hồ, sông và thác nước, ở một số chỗ vẫn được gọi là a-water) và **echo-engine** (mọi thứ bạn nghe thấy). Chúng là tùy chọn và độc lập với nhau, và cả ba đều biết cách đọc một thế giới a-faraway-land. Trang chủ của chúng là [a-starry-sky](https://github.com/Dante83/A-Starry-Sky), [a-water](https://github.com/Dante83/a-water) (a-restless-ocean) và [echo-engine](https://github.com/Dante83/echo-engine), còn bản thân a-faraway-land nằm ở [a-faraway-land](https://github.com/Dante83/a-faraway-land)."
+    },
+    {
+      "t": "p",
+      "text": "Dùng các tệp **đã biên dịch** trong thư mục `dist/` của mỗi thư viện, những tệp kết thúc bằng `.min.js`, chứ không phải mã nguồn. Số phiên bản là một phần của tên tệp, nên phiên bản của bạn có thể khác với tên trên trang này."
+    },
+    {
+      "t": "h",
+      "text": "Mọi thứ nằm ở đâu"
+    },
+    {
+      "t": "warn",
+      "text": "**Biên dịch luôn ghi đè `dist/index.html`.** Mọi thứ bạn thêm vào đó sẽ mất sau lần biên dịch tiếp theo. Hãy sao chép nó sang một tệp của riêng bạn, chẳng hạn `world.html`, và sửa bản sao. Biên dịch cũng thay thế mọi thứ trong `lib/`, nên hãy giữ các tệp của bạn ngoài thư mục đó."
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          Biên dịch ghi lại mục này mỗi lần\n  world.html          bản sao của bạn: hãy sửa tệp này\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   thế giới (của Biên dịch)\n  lib/                thời gian chạy của a-land (của Biên dịch)\n  vendor/             của bạn: Biên dịch không bao giờ chạm vào\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, và các tệp .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         các texture bọt và caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "Biên dịch ghi các tệp riêng của nó vào `dist/` và để yên những tệp khác, nên `world.html` và `vendor/` vẫn tồn tại sau khi biên dịch lại. Hãy sao chép tệp của mỗi thư viện vào một lần. Nếu bạn phát hành thế giới, hãy phát hành toàn bộ thư mục `dist/`, kể cả `vendor/`."
+    },
+    {
+      "t": "h",
+      "text": "Phần đầu của trang"
+    },
+    {
+      "t": "p",
+      "text": "Thứ tự có chút quan trọng: bầu trời trước biển, và A-Frame trước mọi thứ khác. Thêm các thẻ script của thư viện vào `<head>` của bản sao, cạnh những thẻ mà Biên dịch đã đặt sẵn."
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- Bầu trời. Tệp wasm đi sau nó. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- Nước. Đặt sau bầu trời, để nó tìm thấy bầu trời. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- Chính a-land: mọi thẻ <script src=\"./lib/...\"> từ index.html,\n     sao chép nguyên văn như chúng vẫn là. -->\n\n<!-- Âm thanh. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "Cảnh"
+    },
+    {
+      "t": "p",
+      "text": "Trong bản sao của bạn, hãy thực hiện bốn thay đổi cho `<a-scene>`: **bỏ `background` và `fog`** (bầu trời tự vẽ khí quyển và sương mù của nó, và làm cả hai sẽ trông như sương mù bị nhân đôi), thêm **bầu trời**, thêm **biển**, và thêm **`echo-soundscape`** cho âm thanh. Mọi thứ khác giữ nguyên như Biên dịch đã ghi."
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- Bầu trời. Các thẻ này phải được viết ngay tại đây, trong chính trang. -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- Biển, hồ, sông và thác bạn đã tạo. -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- Thế giới: giữ dòng địa hình mà Biên dịch đã ghi, cùng với lod-bands của nó.\n       Vị trí camera bên dưới chỉ là ví dụ. Hãy bắt đầu ở bất cứ đâu bạn muốn. -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "Bầu trời"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Viết các thẻ bầu trời ngay trong trang.** Chúng được đọc khi trang tải, nên một thẻ được thêm sau bằng JavaScript sẽ không bao giờ được đọc, và bầu trời sẽ âm thầm không bao giờ xuất hiện. Đây là cách phổ biến nhất để mất cả một buổi chiều.",
+        "**Đặt địa điểm và thời gian.** Không có `<sky-location>` thì bầu trời nằm trên San Francisco. Vĩ độ thay đổi đường đi của mặt trời và những ngôi sao bạn thấy; kinh độ và độ lệch UTC căn chỉnh đồng hồ. `<sky-date>` là giờ địa phương tại nơi đó. `<sky-speed>` là số giây trôi qua mỗi giây thực, nên 1 là thời gian thực và 100 chạy hết một ngày trong khoảng mười lăm phút.",
+        "**Chỉ đúng mọi thư mục tài nguyên.** Bầu trời chờ đủ tất cả ảnh của nó trước khi vẽ bất cứ thứ gì. Thiếu `milky-way-path`, hoặc gõ sai tên bất kỳ thư mục nào, và nó sẽ không bao giờ vẽ. Console của trình duyệt sẽ hiện lỗi 404.",
+        "**Đừng đụng vào độ phơi sáng (exposure).** a-faraway-land tự đo ánh sáng của bầu trời và tự đặt exposure của camera, mỗi khung hình. Và mặt trời của nó sẽ tự lùi lại ngay khi bầu trời thêm một mặt trời của riêng nó.",
+        "**Nó cần một card đồ họa mạnh.** Bầu trời rất nặng. Đừng mong nó chạy trên điện thoại."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Biển, hồ và sông"
+    },
+    {
+      "t": "p",
+      "text": "Chỉ một thẻ là đủ: `<a-restless-ocean>`. Việc tìm thế giới là tự động, vì thiết lập địa hình của nó mặc định là `auto`. Nó đọc bản bake nước của bạn và vẽ **biển**, **hồ** ở đúng mực nước đã đặt, **sông** với dòng chảy và bọt, **thác nước** với sương mù, cùng sóng vỗ và cát ướt dọc bờ. Không có nó, một thế giới đã biên dịch sẽ không vẽ mặt nước nào, và **các vật nổi sẽ không có gì để nổi lên**. Các texture của nó mặc định nằm ở `./image-dir/a-water-assets/`, nên dòng `<ocean-assets-dir>` trỏ nó đến thư mục `vendor/` của bạn."
+    },
+    {
+      "t": "h",
+      "text": "Âm thanh"
+    },
+    {
+      "t": "p",
+      "text": "Thêm script và đặt `echo-soundscape` lên cảnh. `src` của nó là `soundscape.json` mà Biên dịch đã ghi cạnh `map.json`. Nó tự tìm địa hình và theo dõi camera như người nghe, nên không cần nối dây gì thêm. Mọi thứ bạn đã đặt đều đi kèm: nguồn phát, nền âm thanh môi trường, gió và âm thanh của nước chảy."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Trình duyệt giữ trang im lặng cho đến khi có người nhấn.** Nút **Enter** trên màn hình tải chính là cú nhấn đó, nên thế giới bắt đầu phát tiếng ngay khi khách bước vào.",
+        "`defaultBiome` là nền đất mà các âm thanh thiên nhiên rải rác giả định trong giây một hoặc hai đầu tiên, trước khi nền đất dưới chân bạn được tải. Dùng tên của nền đất chính của bạn, chẳng hạn `meadow`.",
+        "**Nó chạy trên bất kỳ máy chủ tĩnh nào.** Để có đường âm thanh nhanh nhất, máy chủ có thể gửi hai header, `Cross-Origin-Opener-Policy: same-origin` và `Cross-Origin-Embedder-Policy: require-corp`. Không có chúng, echo-engine tự chuyển sang đường dự phòng, và trong hầu hết các thế giới bạn sẽ không nghe ra sự khác biệt."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Thử nghiệm"
+    },
+    {
+      "t": "p",
+      "text": "Một trang tải tệp phải được phục vụ qua máy chủ, không thể nhấp đúp để mở. Trong thư mục `dist/`, một máy chủ một dòng là đủ: `python3 -m http.server 8000`, rồi mở `http://localhost:8000/world.html`."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Nếu bạn thấy",
+        "Hãy xem"
+      ],
+      "rows": [
+        [
+          "Bầu trời đen, hoặc không có bầu trời",
+          "Các thẻ bầu trời được viết trong trang, không phải thêm bằng script, và mọi thư mục tài nguyên đều tồn tại. Console sẽ nêu tên tệp bị thiếu."
+        ],
+        [
+          "Không có nước",
+          "`a-restless-ocean` được tải sau A-Frame, và nước đã được giải. Biên dịch làm việc đó cho bạn."
+        ],
+        [
+          "Im lặng",
+          "Bạn đã nhấn Enter chưa. Rồi kiểm tra xem `soundscape.json` có nằm cạnh `map.json` không."
+        ],
+        [
+          "`ALand is not defined`",
+          "Bản sao của bạn đã mất các thẻ script `lib/` trong `index.html`."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Ba thư viện bước vào một trang. Bầu trời đến sớm, biển hiện ra ướt át, và âm thanh lặng lẽ chờ cho đến khi ai đó vỗ tay."
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "استخدام عالمك في صفحة",
+  "blurb": "التجميع يعطيك عالماً عارياً. هذا ما تحتاجه لإضافة سماء وبحر وصوت، وأين تحفظ القطع.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "مجلد `dist/` الذي ينتجه التجميع يُفتح بالفعل كصفحة: التضاريس والكائنات والطرق والأضواء كلها موجودة فيه. ما ينقصه هو **السماء** و**الماء** و**الصوت**. وهذه تأتي من ثلاث مكتبات شقيقة، كل واحدة منها سكربت عادي تضيفه إلى الصفحة: **a-starry-sky** (الشمس والقمر والنجوم والغيوم)، و**a-restless-ocean** (البحر والبحيرات والأنهار والشلالات، وما زال يُسمّى a-water في بعض المواضع)، و**echo-engine** (كل ما تسمعه). وهي اختيارية ومستقلة عن بعضها، وكلها تعرف كيف تقرأ عالم a-faraway-land. مواقعها: [a-starry-sky](https://github.com/Dante83/A-Starry-Sky) و[a-water](https://github.com/Dante83/a-water) (وهو a-restless-ocean) و[echo-engine](https://github.com/Dante83/echo-engine)، وa-faraway-land نفسه على [a-faraway-land](https://github.com/Dante83/a-faraway-land)."
+    },
+    {
+      "t": "p",
+      "text": "استخدم الملفات **المجمّعة** من مجلد `dist/` الخاص بكل مكتبة، أي الملفات التي تنتهي بـ `.min.js`، لا الملفات المصدرية. الإصدار جزء من اسم الملف، لذا قد تختلف أسماؤها عن الأسماء في هذه الصفحة."
+    },
+    {
+      "t": "h",
+      "text": "أين توضع الأشياء"
+    },
+    {
+      "t": "warn",
+      "text": "**التجميع يعيد كتابة `dist/index.html` في كل مرة.** أي شيء تضيفه إليه يضيع بعد التجميع التالي. انسخه إلى ملف خاص بك، مثلاً `world.html`، وعدّل النسخة. والتجميع يستبدل كل ما في `lib/` أيضاً، فأبقِ ملفاتك خارج ذلك المجلد."
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          يعيد التجميع كتابته في كل مرة\n  world.html          نسختك: عدّل هذا الملف\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   العالم (من التجميع)\n  lib/                وقت تشغيل a-land نفسه (من التجميع)\n  vendor/             ملكك: التجميع لا يلمسه أبداً\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js وstarry-sky-web-worker.js وملفات .wasm\n      assets/         moon وstar_data وblue_noise وsolar_eclipse وlunar_eclipse وaurora_maps وmilky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         نسيج الزبد وcaustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "يكتب التجميع ملفاته الخاصة داخل `dist/` ويترك الباقي كما هو، لذا يبقى `world.html` و`vendor/` بعد إعادة التجميع. انسخ ملفات كل مكتبة مرة واحدة. وإذا نشرت العالم، فانشر مجلد `dist/` كاملاً، بما فيه `vendor/`."
+    },
+    {
+      "t": "h",
+      "text": "رأس الصفحة"
+    },
+    {
+      "t": "p",
+      "text": "الترتيب مهم قليلاً: السماء قبل البحر، وA-Frame قبل كل شيء. أضف سكربتات المكتبات إلى `<head>` في نسختك، بجانب السكربتات التي وضعها التجميع بالفعل."
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- السماء. ملف wasm يأتي بعدها. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- الماء. بعد السماء، حتى يجدها. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land نفسه: كل وسم <script src=\"./lib/...\"> من index.html، منسوخ كما هو تماماً. -->\n\n<!-- الصوت. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "المشهد"
+    },
+    {
+      "t": "p",
+      "text": "في نسختك، أجرِ أربعة تغييرات على `<a-scene>`: **احذف `background` و`fog`** (السماء ترسم جوّها وضبابها الخاص، ووجود الاثنين معاً يبدو كضباب مزدوج)، وأضف **السماء**، وأضف **البحر**، وأضف **`echo-soundscape`** للصوت. كل شيء آخر يبقى كما كتبه التجميع."
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- السماء. يجب كتابة هذه الوسوم هنا، في الصفحة نفسها. -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- البحر والبحيرات والأنهار والشلالات التي صنعتها. -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- العالم: أبقِ سطر التضاريس الذي كتبه التجميع مع lod-bands.\n       موضع الكاميرا أدناه مجرد مثال. ابدأ من أي مكان تريده. -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "السماء"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**اكتب وسوم السماء في الصفحة نفسها.** تُقرأ أثناء تحميل الصفحة، فالوسم الذي يُضاف لاحقاً بجافاسكربت لا يُقرأ أبداً، وتختفي السماء بصمت. هذا أكثر ما يُضيّع يوماً كاملاً.",
+        "**حدّد المكان والوقت.** بدون `<sky-location>` تقع السماء فوق سان فرانسيسكو. خط العرض يغيّر مسار الشمس وأي نجوم تراها؛ وخط الطول وفرق التوقيت UTC يضبطان الساعة. `<sky-date>` هو الوقت المحلي في ذلك المكان. و`<sky-speed>` هو عدد الثواني التي تمر في كل ثانية حقيقية، فالقيمة 1 تعني الوقت الحقيقي، والقيمة 100 تُدير يوماً كاملاً في نحو خمس عشرة دقيقة.",
+        "**أشِر إلى كل مجلدات الأصول.** تنتظر السماء كل صورها قبل أن ترسم أي شيء. إذا غاب `milky-way-path`، أو أخطأت كتابة أي مجلد، فلن ترسم شيئاً أبداً. وتُظهر وحدة تحكم المتصفح خطأ 404.",
+        "**لا تعبث بالتعريض (exposure).** يقيس a-faraway-land ضوء السماء ويضبط تعريض الكاميرا بنفسه في كل إطار. وشمسه تتنحى جانباً في اللحظة التي تضيف فيها السماء شمساً خاصة بها.",
+        "**تحتاج إلى بطاقة رسوميات قوية.** السماء ثقيلة. لا تتوقع أن تعمل على الهاتف."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "البحر والبحيرات والأنهار"
+    },
+    {
+      "t": "p",
+      "text": "وسم واحد يكفي: `<a-restless-ocean>`. العثور على العالم تلقائي، لأن إعداد التضاريس الخاص به هو `auto` افتراضياً. يقرأ خريطة الماء التي خبزتها ويرسم **البحر**، و**البحيرات** عند مستوياتها المحددة، و**الأنهار** مع التيار والزبد، و**الشلالات** مع الرذاذ، و**الأمواج** والرمل المبلل على الشاطئ. بدونه لا يرسم العالم المجمّع أي سطح ماء، و**الكائنات العائمة لا يكون لها شيء تطفو عليه**. أصوله تُحمَّل افتراضياً من `./image-dir/a-water-assets/`، لذا فسطر `<ocean-assets-dir>` يوجّهه إلى مجلد `vendor/` لديك."
+    },
+    {
+      "t": "h",
+      "text": "الصوت"
+    },
+    {
+      "t": "p",
+      "text": "أضف السكربت، وضع `echo-soundscape` على المشهد. و`src` هو ملف `soundscape.json` الذي كتبه التجميع بجانب `map.json`. يجد التضاريس بنفسه، ويتبع الكاميرا بوصفها المستمع، فلا يحتاج شيئاً آخر إلى توصيل. كل ما وضعته يأتي معه: المصادر الصوتية، وطبقات الأجواء، وصوت الرياح، وصوت الماء المتحرك."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**تبقى المتصفحات الصفحة صامتة حتى ينقر أحد.** زر **Enter** في شاشة التحميل هو هذه النقرة، فيبدأ العالم بالصوت لحظة يدخل الزائر.",
+        "`defaultBiome` هو الأرض التي تفترضها أصوات الطبيعة المتناثرة في الثانية أو الثانيتين الأوليين، قبل أن تُحمَّل الأرض تحتك. استخدم اسم أرضك الرئيسية، مثل `meadow`.",
+        "**يعمل على أي مستضيف ثابت.** لأسرع مسار للصوت يمكن للخادم إرسال ترويستين: `Cross-Origin-Opener-Policy: same-origin` و`Cross-Origin-Embedder-Policy: require-corp`. بدونهما يتراجع echo-engine من تلقاء نفسه، ولن تلاحظ الفرق في معظم العوالم."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "التجربة"
+    },
+    {
+      "t": "p",
+      "text": "الصفحة التي تحمّل ملفات يجب أن تُخدَم من خادم، لا أن تُفتح بالنقر المزدوج. في مجلد `dist/` يكفي خادم من سطر واحد: `python3 -m http.server 8000`، ثم افتح `http://localhost:8000/world.html`."
+    },
+    {
+      "t": "table",
+      "head": [
+        "إذا رأيت",
+        "انظر إلى"
+      ],
+      "rows": [
+        [
+          "سماء سوداء، أو لا سماء أصلاً",
+          "وسوم السماء مكتوبة في الصفحة لا مضافة بالسكربت، وكل مجلدات الأصول موجودة. تسمّي وحدة التحكم الملف المفقود."
+        ],
+        [
+          "لا ماء",
+          "`a-restless-ocean` محمّل بعد A-Frame، وتم حلّ الماء. التجميع يتكفل بذلك."
+        ],
+        [
+          "صمت",
+          "هل نقرت على Enter؟ وإلا فتحقق من أن `soundscape.json` بجانب `map.json`."
+        ],
+        [
+          "`ALand is not defined`",
+          "نسختك فقدت وسوم السكربت الخاصة بـ `lib/` من `index.html`."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "ثلاث مكتبات تدخل صفحة. تصل السماء مبكراً، ويظهر البحر مبتلاً، ويبقى الصوت هادئاً ينتظر بصبر حتى يصفّق أحد."
+    }
+  ]
+}

@@ -1,0 +1,135 @@
+{
+  "id": "noise",
+  "group": "terrain",
+  "order": 40,
+  "title": "Générateur de bruit",
+  "blurb": "Des paysages entiers à partir d'une graine et de quelques curseurs. C'est un calque vivant, alors vous pouvez continuer à retoucher jusqu'à ce que ça vous plaise.",
+  "blocks": [
+    { "t": "h", "text": "En créer un" },
+    { "t": "p", "text": "Dans la barre des calques, ouvrez le menu {{More}} et choisissez **Calque de bruit**. Un calque de bruit reste vivant : sélectionnez-le et la section **Bruit** du panneau des propriétés vous permet de changer son type et ses curseurs, et le terrain se met à jour. Pendant que vous faites glisser un curseur, vous voyez un aperçu rapide et approximatif ; quand vous relâchez, il se redessine avec tous les détails." },
+    { "t": "list", "items": [
+      "**Graine** choisit le paysage. La même graine avec les mêmes réglages donne toujours le même terrain, sur n'importe quel monde. **Relancer** vous donne un autre paysage avec les mêmes réglages.",
+      "Chaque type a un curseur de **taille** (échelle logarithmique, en mètres) et un curseur de **hauteur**. Réglez d'abord la taille, puis la hauteur, puis le reste.",
+      "**Aplanir pour précalculer** fige le résultat en terrain ordinaire. Voir la fin de cette page."
+    ] },
+    { "t": "h", "text": "Bâtisseurs, creuseurs et oscillateurs" },
+    { "t": "p", "text": "Les types se répartissent en trois familles, et la famille vous dit ce que le calque fait au sol sur lequel il repose :" },
+    { "t": "list", "items": [
+      "**Bâtisseurs** : ils **relèvent** surtout le sol : dunes, mesas, karsts, champs volcaniques et le stratovolcan.",
+      "**Creuseurs** : ils **entaillent** surtout le sol : canyons et vallées glaciaires.",
+      "**Oscillateurs** : ils vont dans les deux sens, au-dessus et au-dessous du sol : collines, montagnes (avec de légers bassins), terrasses et badlands."
+    ] },
+    { "t": "tip", "text": "Un calque de bruit est un calque de terrain normal, il a donc un mode de fusion, une opacité et un masque. Masquez-le là où vous voulez des montagnes et nulle part ailleurs. Réglez la fusion sur **Relever uniquement** pour un oscillateur et vous ne gardez que les collines. Réglez-la sur **Abaisser uniquement** et vous ne gardez que les vallées." },
+    { "t": "table", "head": ["Je veux...", "Essayez"], "rows": [
+      ["Une campagne douce, propice à l'agriculture", "**Collines vallonnées**"],
+      ["Une chaîne de montagnes avec des crêtes", "**Montagnes**"],
+      ["Une grande montagne héroïque", "**Stratovolcan**"],
+      ["Du désert", "**Dunes de sable**, **Mesas**, **Badlands**"],
+      ["Quelque chose de spectaculaire et d'un aspect fantastique", "**Karst**"],
+      ["Un terrain avec une coupure à explorer", "**Canyons**, **Vallées glaciaires**"],
+      ["Des champs sur un coteau, ou un style stylisé", "**Terrasses**"],
+      ["Une île volcanique ou une plaine de cendres", "**Champ volcanique**, **Stratovolcan**"]
+    ] },
+    { "t": "h", "text": "Dunes de sable" },
+    { "t": "p", "text": "Le vent pousse le sable en longues crêtes couchées en travers de son chemin. Chacune a une **pente douce côté au vent** qui grimpe jusqu'à une crête tranchante, et une **face d'avalanche courte et raide** à l'abri, réglée à l'angle auquel le sable s'amoncelle vraiment (environ 34 degrés, donc impossible de faire une falaise de sable). Entre les dunes, le sol est plat. Un champ se présente en plaques, avec des étendues nues entre elles, et aucune dune n'est tout à fait de la même hauteur. Un bâtisseur." },
+    { "t": "list", "items": [
+      "**Longueur d'onde** : la distance d'une crête à la suivante. Large donne de grosses dunes paresseuses, étroit donne un champ strié de rides.",
+      "**Hauteur des dunes** : la hauteur que peuvent atteindre les crêtes. De très hautes dunes sur une courte longueur d'onde donnent de longues faces raides au lieu de falaises.",
+      "**Direction** : d'où vient le vent, en degrés. Les crêtes sont perpendiculaires à lui.",
+      "**Asymétrie** : la longueur de la pente douce côté au vent comparée à la face raide. Montez-la pour la dune classique, penchée d'un côté.",
+      "**Ondulation** : la façon dont les crêtes divaguent. Zéro les rend droites, tracées à la règle. Plus haut, elles ressemblent davantage à de vraies dunes sinueuses."
+    ] },
+    { "t": "h", "text": "Collines vallonnées" },
+    { "t": "p", "text": "Un pays simple et franc : des bosses de tailles diverses empilées les unes sur les autres, sans forme ni histoire particulière. Rien de spectaculaire ici, et c'est justement le but. C'est la meilleure base pour poser quelque chose de plus excitant par-dessus. Un oscillateur." },
+    { "t": "list", "items": [
+      "**Taille des reliefs** : la largeur des collines, d'une crête à la suivante.",
+      "**Relief** : jusqu'où le terrain monte et descend par rapport au sol, en mètres.",
+      "**Octaves de détail** : combien de tailles de bosses sont superposées. Une seule donne des gros galets lisses. Plus haut ajoute de plus petites collines sur les collines. Les détails trop fins pour la résolution du monde sont supprimés automatiquement.",
+      "**Rugosité** : la part de chaque couche plus petite de bosses qui subsiste. Bas, c'est lisse et herbeux. Haut, c'est hirsute et cassé."
+    ] },
+    { "t": "h", "text": "Montagnes" },
+    { "t": "p", "text": "Les montagnes sont faites de **crêtes**, pas de bosses : des lignes de hauts reliefs acérées qui se ramifient en éperons et retombent en vallées, avec les détails les plus rugueux sur les lignes de crête. Ce type dessine exactement cela, puis le tord pour que les chaînes se courbent. Entre les chaînes, le sol s'enfonce un peu sous son niveau de départ, ce qui crée des bassins. Un oscillateur qui penche vers le haut." },
+    { "t": "list", "items": [
+      "**Taille du massif** : la taille d'un massif, à peu près la distance entre les grandes chaînes.",
+      "**Relief** : la hauteur des sommets au-dessus des bassins, en mètres.",
+      "**Acuité des crêtes** : bas donne des collines arrondies et usées, comme de vieilles montagnes (les Appalaches). Haut donne des crêtes en lame de couteau, comme les jeunes montagnes (les Alpes).",
+      "**Contorsion** : à quel point les chaînes sont pliées et plissées. À zéro, elles suivent de larges courbes assez régulières. Plus haut, on obtient des chaînes tordues et enchevêtrées."
+    ] },
+    { "t": "h", "text": "Mesas" },
+    { "t": "p", "text": "Une dure couche de roche posée sur des strates plus tendres : la roche tendre qui l'entoure s'érode, et la couche dure reste debout en table à sommet plat aux flancs abrupts (Monument Valley, le Sud-Ouest américain). Un bâtisseur." },
+    { "t": "list", "items": [
+      "**Taille des mesas** : leur taille, et leur écartement.",
+      "**Hauteur des falaises** : leur hauteur au-dessus de la plaine.",
+      "**Surface du plateau** : la part de la carte qui est sommet de mesa. C'est un vrai pourcentage, donc 35 pour cent couvrent bien environ un tiers. Bas, ce sont quelques buttes isolées. Haut, c'est un plateau avec quelques vallées découpées dedans.",
+      "**Largeur des falaises** : la raideur des flancs. Bas donne une falaise à pic. Haut donne une jupe en pente douce.",
+      "**Rugosité du sommet** : les aspérités au sommet des mesas. Zéro, c'est plat comme un billard."
+    ] },
+    { "t": "h", "text": "Canyons" },
+    { "t": "p", "text": "Une rivière s'enfonce dans un plateau pendant des millions d'années et laisse une gorge (le Grand Canyon). Ici, les chenaux sont tracés en lignes sinueuses qui **se rejoignent toujours**, donc elles peuvent serpenter et boucler, mais jamais s'arrêter net. Un second ensemble, plus étroit, de canyons latéraux les rejoint comme des affluents, et les parois descendent en gradins. Un creuseur. Il ne fait qu'entailler, donc donnez-lui du haut terrain à entailler." },
+    { "t": "list", "items": [
+      "**Taille du réseau** : l'étendue de tout le réseau. Petit donne un labyrinthe de ravins serrés. Grand donne quelques grands canyons.",
+      "**Profondeur** : la profondeur des fonds de canyon, en mètres.",
+      "**Largeur des chenaux** : la part de la carte occupée par le canyon. Gardez-la basse pour des fentes fines. Vers 60 pour cent, la plus grande partie de la carte est canyon.",
+      "**Strates des parois** : le nombre de gradins sur les parois du canyon. Un seul donne une pente lisse. Beaucoup donne les marches rayées classiques."
+    ] },
+    { "t": "tip", "text": "Pour creuser un canyon dans un plateau, placez un calque Mesas ou Collines vallonnées **sous** le calque du canyon. Le canyon creuse à partir de ce qui se trouve en dessous de lui." },
+    { "t": "h", "text": "Karst" },
+    { "t": "p", "text": "L'eau de pluie dissout lentement le calcaire. La roche reste sous forme de tours trapues aux flancs raides qui s'élèvent d'une plaine plate, souvent en groupes, avec des dolines rondes là où le sol s'est effondré entre elles (Guilin en Chine, la baie d'Ha Long). Cela a un air d'ailleurs, ce qui en fait un favori de la fantasy. Un bâtisseur, avec quelques trous dedans." },
+    { "t": "list", "items": [
+      "**Espacement des tours** : à peu près la distance qui les sépare. La taille de chaque tour en découle.",
+      "**Hauteur des tours** : leur hauteur au-dessus de la plaine.",
+      "**Densité des tours** : combien des emplacements possibles reçoivent une tour. Bas laisse quelques piliers solitaires. Haut les entasse en une forêt de roche.",
+      "**Profondeur des dolines** : la profondeur des fosses d'effondrement entre les tours. Zéro, il n'y en a aucune."
+    ] },
+    { "t": "h", "text": "Badlands" },
+    { "t": "p", "text": "Une roche tendre et stratifiée, sans plantes pour la retenir, découpée par la pluie en ravins et crêtes abrupts. Les couches de roche apparaissent en bandes, et la pluie coule le long des parois en fines rigoles (les Badlands du Dakota, le Zabriskie Point). Ce type reproduit tout cela : un relief crêté taillé dans des bandes dures, avec des rigoles qui strient les flancs. Un oscillateur à l'allure de gradins." },
+    { "t": "list", "items": [
+      "**Taille des reliefs** : la taille des crêtes et des ravins.",
+      "**Relief** : la hauteur de l'ensemble.",
+      "**Épaisseur des strates** : l'épaisseur de chaque couche de roche, en mètres. Elle fixe la taille des marches.",
+      "**Cannelures** : les sillons verticaux que la pluie laisse sur les parois. Zéro, c'est lisse. Plus haut, c'est strié et côtelé."
+    ] },
+    { "t": "h", "text": "Vallées glaciaires" },
+    { "t": "p", "text": "Un glacier est un ponceur lent et lourd. Il prend la vallée en V d'une rivière et la broie en **U** : fond plat, parois raides et épaules hautes là où les vallées latérales s'arrêtent dans le vide (Yosemite, les fjords norvégiens). Ceci part de hautes terres et y trace un réseau connecté de auges. Les fonds d'auge ne sont pas plats, si bien que les bassins peuvent se remplir d'eau en lacs en forme de ruban. Un creuseur qui travaille sur les hautes terres." },
+    { "t": "list", "items": [
+      "**Taille des vallées** : la taille de tout le système de vallées.",
+      "**Profondeur des vallées** : la profondeur des auges taillées sous les hautes terres.",
+      "**Largeur des vallées** : la largeur de chaque vallée, en part du système.",
+      "**Planéité du fond** : la part du fond de vallée qui est plate, plutôt que la courbe d'un U. Haut donne un large fond plat aux parois raides.",
+      "**Relief macro** : la hauteur et l'aspect accidenté des hautes terres entre les vallées.",
+      "**Cuvettes du fond** : soulève et abaisse le fond de vallée en marches rocheuses et en creux profonds, de sorte qu'il retienne des lacs en ruban quand l'eau est assez haute."
+    ] },
+    { "t": "h", "text": "Champ volcanique" },
+    { "t": "p", "text": "Pas un seul volcan, mais tout un troupeau : des dizaines de petits cônes dispersés sur une région, chacun avec un cratère en forme de cuvette au sommet, là où les cônes qui se chevauchent se fondent en un seul bouclier vallonné (la chaîne des Puys, en France, en donne une bonne idée). Un bâtisseur." },
+    { "t": "list", "items": [
+      "**Espacement des cônes** : la distance entre les emplacements possibles des cônes.",
+      "**Hauteur des cônes** : leur hauteur.",
+      "**Densité des cônes** : combien d'emplacements reçoivent un cône. Bas donne quelques volcans épars. Haut donne un champ bondé.",
+      "**Rayon des cônes** : la largeur de l'emprise de chaque cône, en part de l'espacement. Au-delà d'environ 100 pour cent, ils se touchent et fusionnent en une grande masse bosselée.",
+      "**Rayon de la caldeira** : la taille du cratère, en part du cône.",
+      "**Profondeur de la caldeira** : la profondeur du cratère. À 100 pour cent, il atteint la base du cône. Plus haut, il creuse sous la plaine, pour une vraie fosse."
+    ] },
+    { "t": "h", "text": "Terrasses" },
+    { "t": "p", "text": "Des coteaux en gradins, comme les rizières en terrasses taillées par les paysans, ou les replats laissés par une rivière qui change d'avis sans cesse. Le sol est découpé en paliers plats reliés par de courts ressauts. C'est tout aussi utile pour des paysages stylisés et agréables au jeu que pour l'agriculture. Un oscillateur." },
+    { "t": "list", "items": [
+      "**Taille des reliefs** : la taille des collines sur lesquelles reposent les terrasses.",
+      "**Relief** : la hauteur totale du coteau.",
+      "**Hauteur des marches** : la hauteur de chaque terrasse, en mètres. Le relief divisé par cette valeur donne le nombre de marches.",
+      "**Douceur des ressauts** : la netteté des bords de marche. Bas, c'est un ressaut vertical bien net. Haut, c'est une pente douce, de sorte que les terrasses se fondent à nouveau dans une pente."
+    ] },
+    { "t": "h", "text": "Stratovolcan" },
+    { "t": "p", "text": "Le volcan classique : un cône haut aux pentes raides près du sommet, qui s'adoucissent en un long glacis à la base (le mont Fuji, le Rainier). Contrairement à tous les autres types, celui-ci est un **repère**, pas une texture : une seule couche fait **une montagne**, placée exactement là où vous le dites. Des ravines descendent ses flancs comme les rayons d'une roue, un cratère se trouve au sommet, et de petits cônes de scories se groupent autour de la base. Un bâtisseur. Plusieurs couches font une chaîne." },
+    { "t": "list", "items": [
+      "**Rayon de la base** : la largeur de la montagne à sa base. La pente du cône en découle, avec la hauteur.",
+      "**Hauteur du sommet** : sa hauteur, en mètres.",
+      "**Centre X** et **Centre Z** : où elle se trouve, en pourcentage de la largeur du monde. 50 et 50 la placent au milieu.",
+      "**Rayon du cratère** : la taille du cratère, en part du rayon de la base.",
+      "**Profondeur du cratère** : la profondeur de la cuvette.",
+      "**Ravines** : la profondeur des ravines sur les flancs. Zéro donne un cône lisse. Haut donne un cône fortement érodé.",
+      "**Cônes de scories** : le nombre de petits cônes satellites qui l'entourent. Zéro, c'est un pic solitaire."
+    ] },
+    { "t": "h", "text": "L'aplanir pour en faire un vrai calque" },
+    { "t": "p", "text": "Tant qu'un calque de bruit est vivant, ses réglages peuvent changer. Quand vous êtes satisfait et voulez dessiner par-dessus, appuyez sur **Aplanir pour précalculer** dans les réglages du bruit pour figer la forme. Aplanir est la façon dont le bruit devient du terrain ordinaire et modifiable. Une fois aplani, les curseurs disparaissent, mais Annuler les fait revenir." },
+    { "t": "banter", "text": "Chaque graine est la planète d'origine de quelqu'un. Relancez avec modération." }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "id": "nav",
+  "group": "basics",
+  "order": 20,
+  "title": "Di chuyển quanh thế giới",
+  "blurb": "Thế giới thì rất rộng. Đây là cách băng qua một thế giới mà không phải đi bộ quá lâu.",
+  "blocks": [
+    { "t": "h", "text": "Bay bằng camera" },
+    { "t": "keys", "rows": [
+      ["[[W]] [[A]] [[S]] [[D]]", "Bay tới, sang trái, lùi và sang phải."],
+      ["[[Q]] [[E]]", "Xuống và lên."],
+      ["Kéo chuột phải", "Làm theo chế độ điều hướng hiện tại: nhìn quanh, di chuyển khung hoặc thu phóng (xem bên dưới)."],
+      ["Kéo chuột giữa", "Làm điều tương tự, dành cho ai thích nút giữa chuột hơn."]
+    ] },
+    { "t": "h", "text": "Các điều khiển khung nhìn" },
+    { "t": "p", "text": "Hai thanh công cụ nhỏ nổi trên khung nhìn 3D. Thanh ở góc trên bên trái điều khiển cách bạn **nhìn** thế giới. Thanh ở góc dưới bên phải điều khiển cách bạn **di chuyển** trong đó." },
+    { "t": "fig", "id": "viewport-tour", "caption": "Hai thanh công cụ, như hiển thị trên khung nhìn.",
+      "labels": { "alt": "Thanh phía trên bên trái và tiện ích điều hướng phía dưới bên phải của khung nhìn", "viewMode": "chế độ xem", "snap": "bắt dính lưới", "camera": "loại camera", "fly": "Bay", "pan": "Di chuyển khung", "zoom": "Thu phóng", "snapshot": "Chụp ảnh", "fullscreen": "Toàn màn hình" } },
+    { "t": "h", "text": "Tiện ích điều hướng (góc dưới bên phải)" },
+    { "t": "p", "text": "Chọn một trong ba chế độ đầu tiên. Chế độ đang sáng quyết định kéo chuột phải và kéo chuột giữa sẽ làm gì. Thanh trạng thái hiển thị chế độ hiện tại." },
+    { "t": "icons", "items": [
+      { "icon": "Fly", "title": "Bay", "text": "Kéo để nhìn quanh, và dùng [[W]] [[A]] [[S]] [[D]] cùng [[Q]] [[E]] để di chuyển. Đây là chế độ bạn sẽ dùng nhiều nhất." },
+      { "icon": "Pan", "title": "Di chuyển khung", "text": "Kéo để trượt camera sang ngang, lên và xuống, mà không xoay." },
+      { "icon": "Zoom", "title": "Thu phóng", "text": "Kéo để tiến hoặc lùi camera dọc theo hướng bạn đang nhìn." },
+      { "icon": "Camera", "title": "Chụp ảnh", "text": "Lưu một bức ảnh của khung nhìn ra đĩa. Nó phát ra tiếng màn trập, vì dĩ nhiên là vậy." },
+      { "icon": "Fullscreen", "title": "Toàn màn hình", "text": "Phủ kín màn hình bằng khung nhìn. Nhấn [[Esc]] để trở lại." }
+    ] },
+    { "t": "h", "text": "Thanh trên cùng (góc trên bên trái)" },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Chế độ xem", "text": "Cách thế giới được vẽ: **Khung dây**, **Đặc** (đất sét), **Kết cấu**, **Xem trước** (ánh sáng và bầu trời đầy đủ), **Âm thanh môi trường** (các nền âm thanh đã vẽ) hoặc **Mặt nạ** (mặt nạ đang chọn, màu đỏ). Menu cũng có hai công tắc, **Hiển thị nước** và **Hiển thị mặt nạ**." },
+      { "icon": "Snap", "title": "Bắt dính vào lưới", "text": "Chọn một **Bậc** (Tự do, 0.5, 1, 5 hoặc 10 m) và một **Bù**, và những thứ được đặt sẽ nhảy vào lưới. Mặc định là **Tự do**." },
+      { "icon": "Camera", "title": "Camera", "text": "**Phối cảnh** (với tiêu cự, bắt đầu từ 50 mm) hoặc **Trực giao**, phẳng và không có phối cảnh, tiện để căn chỉnh mọi thứ." }
+    ] },
+    { "t": "tip", "text": "Trong chế độ Trực giao, dùng Di chuyển khung và Thu phóng để đặt khung nhìn. Nó giữ nguyên cho đến khi bạn chuyển lại sang phối cảnh." },
+    { "t": "h", "text": "Bản đồ thu nhỏ" },
+    { "t": "p", "text": "Ở đầu bảng bên phải, có nhãn **Xem trước**, là một bản đồ nhìn từ trên cao của toàn thế giới, với một chấm cho camera của bạn." },
+    { "t": "fig", "id": "minimap-tour", "caption": "Bản đồ thu nhỏ, và ba việc nó có thể làm.",
+      "labels": { "alt": "Bản xem trước bản đồ thu nhỏ", "click": "nhấn để bay tới đó", "fold": "thu gọn", "toggle": "lớp này hoặc tất cả các lớp" } },
+    { "t": "list", "items": [
+      "**Nhấn vào bất cứ đâu trên bản đồ** và camera sẽ bay tới đó, giữ nguyên độ cao và hướng nhìn.",
+      "**Nhấn mũi tên** cạnh chữ Xem trước để thu gọn bản đồ, và nhấn lại để mở ra. Trình chỉnh sửa ghi nhớ lựa chọn của bạn.",
+      "**Lớp / Tất cả** chuyển giữa việc chỉ hiển thị lớp đang chọn và hiển thị mọi thứ."
+    ] },
+    { "t": "icons", "items": [
+      { "icon": "Chev", "title": "Mũi tên thu gọn", "text": "Nhỏ thôi, nhưng giúp tiết kiệm rất nhiều chỗ trong bảng bên phải khi bạn muốn thêm không gian cho các lớp." }
+    ] },
+    { "t": "h", "text": "Những thứ khác" },
+    { "t": "list", "items": [
+      "**Trục hướng và bảng tọa độ**: hướng bắc nằm ở đâu, và con trỏ đang ở đâu, tính bằng mét."
+    ] },
+    { "t": "tip", "text": "Bị lạc? Nhấn vào bản đồ thu nhỏ để tìm lại vị trí của mình, hoặc cứ bay lên cao. Từ trên rất cao, cả thế giới vừa khít trên màn hình." },
+    { "t": "banter", "text": "Không thế giới nào quá lớn để băng qua. Chỉ là có vài thế giới quá lớn để đi bộ qua, và đó là lý do bạn có thể bay." }
+  ]
+}

@@ -1,0 +1,400 @@
+{
+  "id": "light",
+  "group": "world",
+  "order": 20,
+  "title": "Iluminação e céu",
+  "blurb": "O sol é livre. Todo o resto é uma lâmpada que você posiciona, uma superfície brilhante que você faz o bake e um bake que faz tudo parecer que fala sério.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Dois tipos de objeto de luz"
+    },
+    {
+      "t": "p",
+      "text": "Uma **Luz em tempo real** é uma lâmpada. Ela ilumina o mundo ao vivo, enquanto você se move, e pode projetar sombras. Uma **Fonte GI** é uma superfície brilhante. Ela não emite luz enquanto você edita (só o marcador aparece), e só faz algo depois que você faz o **Bake de iluminação**, quando ela impregna o chão e os objetos próximos com uma luz colorida e suave. Lâmpadas servem para o que você vê iluminado agora. Fontes GI servem para o brilho suave que uma superfície clara projeta em seus vizinhos: uma poça de lava, um vitral, um letreiro de neon."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Ferramenta",
+        "O que é"
+      ],
+      "rows": [
+        [
+          "{{Lighting}}**Luz em tempo real**",
+          "Uma lâmpada Ponto, Spot ou Área, com brilho, cor e alcance. Ativa no editor e no mundo final."
+        ],
+        [
+          "{{GiSource}}**Fonte GI**",
+          "(“Fonte de iluminação global”.) Uma Esfera, Retângulo, Disco ou um modelo seu que brilha. Só para o bake: não mostra nada até a iluminação receber o bake."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Clique para posicionar qualquer uma das duas. Uma luz nova flutua 3 m acima do chão. Clique em um marcador posicionado para selecioná-lo e arrastá-lo, e use as ferramentas Mover, Girar e Duplicar como com qualquer objeto. {{Link}}**Anexar** prende luzes a um objeto: selecione a(s) luz(es), depois clique no objeto, e a luz vai junto como uma lanterna em um poste."
+    },
+    {
+      "t": "h",
+      "text": "Luz em tempo real"
+    },
+    {
+      "t": "p",
+      "text": "Todas as luzes em tempo real compartilham as mesmas configurações físicas. Elas usam unidades reais, então um número significa exatamente o que diz."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Opção",
+        "O que faz"
+      ],
+      "rows": [
+        [
+          "**Tipo**",
+          "**Ponto** brilha em todas as direções, como uma lâmpada. **Spot** brilha em um cone, como uma lanterna ou um refletor de palco. **Área** é um painel luminoso que ilumina a superfície à sua frente, como uma janela ou uma luminária de tira. As opções abaixo mudam para combinar."
+        ],
+        [
+          "**Predefinição**",
+          "Um ponto de partida: preenche **Intensidade** e **Temp.** para você, e você pode ajustar qualquer um dos dois depois. Veja a tabela abaixo."
+        ],
+        [
+          "**Intensidade**",
+          "Quão forte. **cd** (candela) para Ponto e Spot: 1 cd é uma vela, cerca de 100 cd é uma lâmpada doméstica. Para uma luz de Área é **nt** (nits), o brilho da superfície do painel. Faixa de 0 a 5000."
+        ],
+        [
+          "**Temp.**",
+          "A cor da luz como temperatura em kelvin. Valores baixos são quentes e alaranjados (2000 K é luz de fogueira), cerca de 5200 K é branco de luz do dia, valores altos são frios e azulados (10000 K). Faixa de 2000 a 10000."
+        ],
+        [
+          "**Tom**",
+          "Uma cor aplicada sobre a temperatura, para quando você quer uma lâmpada verde ou rosa. Branco deixa a temperatura como está."
+        ],
+        [
+          "**Faixa**",
+          "Até onde a luz alcança, em metros (1 a 200). A luz perde intensidade com a distância por conta própria, e Faixa é onde ela é cortada de vez. Uma Faixa menor custa menos e impede que uma lâmpada forte ilumine coisas distantes. Luzes de área ignoram esta opção."
+        ],
+        [
+          "**Sombras**",
+          "Se objetos bloqueiam esta luz. Veja Sombras, abaixo."
+        ],
+        [
+          "**GI**",
+          "**Estática** ou **Dinâmica**: se o bake leva esta luz em conta. Veja Onde cada luz vive, abaixo."
+        ],
+        [
+          "**Condição**",
+          "Gatilhos de hora do dia, clima, água e vento. Salvos com a luz, mas ainda não são aplicados. Veja abaixo."
+        ]
+      ]
+    },
+    {
+      "t": "table",
+      "head": [
+        "Predefinição",
+        "Intensidade",
+        "Temp.",
+        "Parece com"
+      ],
+      "rows": [
+        [
+          "**Vela**",
+          "1 cd",
+          "1850 K",
+          "uma chama única"
+        ],
+        [
+          "**Tocha**",
+          "12 cd",
+          "2100 K",
+          "uma tocha de parede: laranja e tremeluzente"
+        ],
+        [
+          "**Lâmpada**",
+          "100 cd",
+          "2700 K",
+          "um abajur doméstico"
+        ],
+        [
+          "**Lanterna**",
+          "250 cd",
+          "3200 K",
+          "uma lanterna de acampamento ou de navio"
+        ],
+        [
+          "**Poste de rua**",
+          "800 cd",
+          "4000 K",
+          "uma calçada iluminada"
+        ],
+        [
+          "**Holofote**",
+          "5000 cd",
+          "5600 K",
+          "um estádio: duro e branco"
+        ],
+        [
+          "**Raio de lua**",
+          "30 cd",
+          "7500 K",
+          "um feixe frio e prateado"
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Luzes spot"
+    },
+    {
+      "t": "p",
+      "text": "Um spot brilha na direção para a qual aponta. Arraste a ponta do marcador para mirá-lo, ou selecione-o e use a **Inclinação da mira** (reto para baixo é −89°, plano é 0°) junto com a ferramenta Girar para a **Guinada**."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Ângulo do cone** é a largura total do feixe, de 1° a 90°. Um cone estreito é um feixe de tocha, um largo é um holofote.",
+        "**Penumbra** é quão suave é a borda do cone, medida como uma parcela do cone a partir da borda. 0% é um disco de luz duro; 100% desvanece suavemente desde o meio até a borda.",
+        "**Cookie** coloca uma imagem na frente do feixe. Veja Cookies, abaixo."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Luzes de área"
+    },
+    {
+      "t": "p",
+      "text": "Uma luz de Área é um painel plano e luminoso de **Largura** × **Altura** (1 a 50 m cada). Ela ilumina o que está à sua frente e nada atrás. **Forma** escolhe **Retângulo** ou **Disco**; a **Inclinação da mira** e a ferramenta Girar a apontam, e a **Rolagem** a gira em torno da própria frente. Como é uma superfície real, sua luz é suave: painéis largos criam sombras largas e gentis no bake."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Ao vivo, uma luz de Área não projeta sombras.** Sua luz atravessa colinas e paredes. Por isso, uma luz de Área estática recebe o bake, e sua cópia ao vivo é descartada. O bake traça sombras suaves de verdade para ela, e esse é justamente o motivo de fazer o bake dela.",
+        "Um **Disco** brilha como um retângulo na pré-visualização ao vivo. O bake sabe que ele é redondo.",
+        "Seu brilho é em **nits**, não em candelas: o brilho da própria superfície, então um painel maior emite mais luz com o mesmo número."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Sombras"
+    },
+    {
+      "t": "p",
+      "text": "**Sombras** vem desligado por padrão, porque uma sombra custa caro. **Ligado** deixa objetos e terreno bloquearem essa luz ao vivo, para luzes Ponto e Spot. **Qualidade de sombra** é a resolução da sombra: **Baixo** 512 px, **Médio** 1024 px, **Alto** 2048 px. Maior é mais nítida e mais pesada."
+    },
+    {
+      "t": "warn",
+      "text": "Só algumas lâmpadas ficam ativas ao mesmo tempo, para manter o mundo rápido. Por padrão, as 8 luzes pontuais e os 4 spots mais próximos da câmera ficam ligados, e só as 2 mais próximas entre elas que têm Sombras ligadas realmente projetam. Ao se afastar de uma lâmpada, ela se desliga discretamente; ao voltar, ela retorna. Se a sombra de uma lâmpada sumiu, conte as outras lâmpadas com sombra perto de você."
+    },
+    {
+      "t": "h",
+      "text": "Onde cada luz vive"
+    },
+    {
+      "t": "p",
+      "text": "Uma luz fica na cena ao vivo, no bake, ou em ambos, e nunca é contada duas vezes. **GI: Estática / Dinâmica** e o tipo da luz decidem qual:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Luz",
+        "Ao vivo",
+        "No bake",
+        "Observações"
+      ],
+      "rows": [
+        [
+          "**Ponto ou Spot, Estática**",
+          "Sim: luz direta, com sombras reais",
+          "Só o seu rebatimento",
+          "O padrão. O bake acrescenta a luz suave que as paredes e o chão devolvem; a luz direta com sombra continua ao vivo, então nada é iluminado duas vezes."
+        ],
+        [
+          "**Ponto ou Spot, Dinâmica**",
+          "Sim",
+          "Não",
+          "Para luzes que se movem ou ligam e desligam. Sem rebatimento."
+        ],
+        [
+          "**Área, Estática**",
+          "Antes do bake",
+          "Tudo, com sombras suaves",
+          "Depois que a iluminação recebe o bake, o painel ao vivo é descartado."
+        ],
+        [
+          "**Área, Dinâmica**",
+          "Sim",
+          "Não",
+          "Ao vivo e sem sombra, então atravessa paredes."
+        ],
+        [
+          "**Fonte GI**",
+          "Nunca",
+          "Tudo",
+          "Ela existe só para o bake."
+        ],
+        [
+          "**Qualquer luz com Condição**",
+          "Veja abaixo",
+          "Não",
+          "O bake a deixa de fora."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Uma cena só com luzes pontuais tem muito pouco para o bake fazer. A luz direta delas já está ao vivo, então o bake só acrescenta o rebatimento fraco. Se você quer que uma lâmpada ilumine uma sala sozinha, use uma luz de Área ou uma Fonte GI."
+    },
+    {
+      "t": "h",
+      "text": "Condições"
+    },
+    {
+      "t": "p",
+      "text": "**Condição** permite limitar uma luz a uma hora do dia, um tipo de clima, uma zona de água ou uma velocidade de vento. Elas são salvas com a luz, mas nada as lê ainda: a luz continua ligada qualquer que seja o clima, e o bake ignora qualquer luz que tenha uma condição definida. Deixe as caixas vazias para uma luz sempre ligada."
+    },
+    {
+      "t": "h",
+      "text": "Cookies"
+    },
+    {
+      "t": "p",
+      "text": "Um **cookie** é uma imagem através da qual um spot brilha, do jeito que uma janela, uma copa de folhas ou um estêncil quebram um feixe. Chama-se cookie porque as equipes de iluminação sempre o chamaram assim. Onde a imagem é branca, a luz passa. Onde é preta, a luz é bloqueada. Tons intermediários ficam parcialmente escurecidos, e uma imagem colorida **tinge** a luz."
+    },
+    {
+      "t": "fig",
+      "id": "spot-cookie",
+      "caption": "Um cookie é uma imagem na frente da lâmpada. A luz passa onde ela é branca e para onde é preta, então o feixe cai no chão como a mesma imagem.",
+      "labels": {
+        "alt": "Um cookie em forma de janela, uma vista lateral de um spot brilhando através dele, e o padrão de luz deixado no chão",
+        "cookie": "o cookie",
+        "cookieNote": "branco deixa a luz passar",
+        "spot": "luz spot",
+        "plate": "cookie",
+        "ground": "o chão",
+        "side": "de lado",
+        "pool": "a luz, de cima",
+        "poolNote": "o cone é o círculo"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Somente spots.** Um cookie é projetado através do cone do feixe, então uma luz Ponto, que não tem direção, não tem por onde projetar, e uma luz de Área também não consegue fazer isso. Escolha Tipo: **Spot** e o campo **Cookie** aparece.",
+        "**A imagem preenche o quadrado do cone.** Ela é esticada pela largura do feixe, então uma imagem circular se encaixa no círculo do cone, e uma imagem com centro brilhante produz um ponto claro. Faça-a quadrada para o melhor resultado. A área de fora não é afetada.",
+        "**Funciona com Sombras desligadas.** A Penumbra ainda suaviza a borda do cone, como de costume.",
+        "**Somente ao vivo.** O bake trata o spot como um cone comum, então um cookie aparece na luz em tempo real e não aparece no rebatimento do bake.",
+        "**Boas imagens:** folhas salpicadas, vidraças, persianas, uma parede rachada, os anéis de uma tocha. Alto contraste é o que se lê melhor. Mantenha simples, e tão escuro quanto a sombra que você quer."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Os cookies ficam em sua própria biblioteca. Abra-a com **Biblioteca de cookies** nas opções do spot e **Importe** os seus como **PNG**, **JPG**, **WebP** ou **GIF**. Um GIF animado mostra apenas o primeiro quadro. Exclua um cookie da biblioteca e todo spot que o usava volta a ser uma luz comum."
+    },
+    {
+      "t": "h",
+      "text": "Fonte GI"
+    },
+    {
+      "t": "p",
+      "text": "Uma Fonte GI é uma superfície que brilha, apenas para o bake. Quando você faz o **Bake de iluminação**, a luz sai da superfície, atinge o chão e os objetos próximos, e continua quicando. Então uma luz colorida e suave se acumula nos vizinhos, o que é grande parte do que faz uma cena parecer iluminada, e uma lâmpada sozinha não consegue isso. Ela não projeta luz ao vivo, então você não verá o brilho dela até o bake terminar."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Opção",
+        "O que faz"
+      ],
+      "rows": [
+        [
+          "**Forma**",
+          "**Esfera** brilha igualmente em todas as direções, como uma bola de lava ou uma lanterna. **Retângulo** e **Disco** são painéis planos que iluminam o lado para o qual estão voltados, como uma janela ou um letreiro. **Malha personalizada** deixa você escolher um dos seus objetos, e **toda cópia posicionada** dele brilha."
+        ],
+        [
+          "**Cor**",
+          "A cor do brilho."
+        ],
+        [
+          "**Emissivo**",
+          "Quão brilhante é a superfície, em nits (0 a 1000). O brilho multiplica a cor."
+        ],
+        [
+          "**Rebatimento GI**",
+          "Quanto da luz dela o bake deixa quicar, como uma parcela: 100% é físico, 200% é o dobro, 0% desliga por completo."
+        ],
+        [
+          "**Condição**",
+          "Como nas lâmpadas: salva, não aplicada, e o bake ignora uma fonte que tenha uma."
+        ]
+      ]
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Dimensione com a ferramenta Escala.** O raio de uma esfera, ou a largura e a altura de um painel, é o seu tamanho. Brilhos maiores iluminam mais.",
+        "**Aponte um painel** com a Inclinação da mira, a ferramenta Girar e a Rolagem. Um painel ilumina apenas o lado para o qual está voltado.",
+        "**Malha personalizada** trata cada cópia posicionada como uma bola brilhante no centro da sua caixa, com o mesmo raio que a média da meia-dimensão da caixa. É grosseiro. Serve para cor e queda de intensidade, e não para forma."
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "A Fonte GI padrão é uma esfera de 1 m com 100 nt. Isso põe quase nenhuma luz no chão a algumas dezenas de metros, então uma Fonte GI nova parece que o bake não fez nada. Aumente o **Emissivo** e deixe-a **maior**. Confira o relatório do console do bake, que lista cada luz que ele usou e cada uma que deixou de fora."
+    },
+    {
+      "t": "h",
+      "text": "O sol"
+    },
+    {
+      "t": "p",
+      "text": "O painel Propriedades da camada de iluminação tem as seções **Sol** e **Sombras do sol**. A posição do sol segue o céu; aqui você ajusta como ele fica e como as sombras dele se comportam."
+    },
+    {
+      "t": "h",
+      "text": "Bake de iluminação"
+    },
+    {
+      "t": "p",
+      "text": "O **Bake de iluminação** preenche o mundo com sondas de luz e dados de oclusão ambiente, para que a luz refletida e os cantos sombreados fiquem corretos. Escolha uma qualidade:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Qualidade",
+        "Tempo",
+        "Use para"
+      ],
+      "rows": [
+        [
+          "Rascunho",
+          "segundos",
+          "Posicionar e apontar luzes. Terreno grosseiro (8 m), poucos raios."
+        ],
+        [
+          "Médio",
+          "cerca de 40 s",
+          "O padrão. Terreno de 4 m, raios equilibrados."
+        ],
+        [
+          "Alto",
+          "2 a 3 min",
+          "Rebatimento mais limpo, penumbras mais suaves. Terreno de 2 m."
+        ],
+        [
+          "Ultra",
+          "cerca de 5 min",
+          "Orçamento completo de raios: 3 rebatimentos, 96 raios de hemisfério, 128 amostras de sombra."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Você não precisa fazer o bake antes de compilar: o **Compilar Land** faz o bake da iluminação por conta própria, na qualidade que você escolheu, e reaproveita um bake que ainda esteja atual. Faça você mesmo para ver o resultado ou para ajustá-lo."
+    },
+    {
+      "t": "tip",
+      "text": "Um ponto ou spot estático continua sendo uma luz em tempo real e também deixa o rebatimento no bake. Uma luz de **Área** estática é colocada no bake por completo, e a cópia ao vivo dela é descartada. Veja **Onde cada luz vive**, acima."
+    },
+    {
+      "t": "banter",
+      "text": "O Ultra leva cinco minutos. Tempo suficiente para fazer um chá e se perguntar se alguém vai notar o rebatimento extra. Ninguém vai. Você vai."
+    }
+  ]
+}

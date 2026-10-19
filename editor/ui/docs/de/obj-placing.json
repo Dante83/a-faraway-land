@@ -1,0 +1,29 @@
+{
+  "id": "obj-placing",
+  "group": "surface",
+  "order": 43,
+  "title": "Objekte platzieren und verschieben",
+  "blurb": "Setze sie einzeln ab, streue sie tausendweise aus und rücke sie dann an ihren Platz.",
+  "blocks": [
+    {"t": "p", "text": "Platzierte Kopien gehören zur aktiven Ebene in der Gruppe **Objekte**, wähle also zuerst eine Objekt-Ebene aus. Alles Folgende verwendet das Objekt, das du in der Bibliothek gewählt hast (siehe das Kapitel Objekte)."},
+    { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
+      ["{{Place}}**Einzeln**", "Klicken, um eines zu platzieren. Optionen: **Skalierung**, **Skalierung Var.**, **Neigungs-Jitter** und **Ausrichten** an der Welt oder an der Oberflächennormalen (der Standard)."],
+      ["{{Scatter}}**Streuen**", "Ziehen, um innerhalb des Pinsels zu streuen. **Malen** ist **Füllen** (fügt weiter hinzu, solange du stillhältst) oder **Sprenkeln** (ein Tupfer pro Bewegung). **Dichte** legt fest, wie gedrängt es ist, und **Abstand** überschreibt sie in Zentimetern (0 ist automatisch). **Meiden: Bestehende** füllt Lücken, statt zu stapeln, und **Nur Strich** lässt zwei Arten ineinander verschachteln. **Skalierung Var.**, **Rotation Var.** und **Gruppenskalierung** bringen Abwechslung."],
+      ["{{Line}}**Linie**", "Ziehe einen geraden Verlauf. Objekte werden daran entlang im Abstand von **Abstand** (in Metern) mit etwas **Jitter** verlegt und **richten sich** am Pfad oder an der Welt aus."],
+      ["{{Path}}**Pfad**", "Punkte anklicken; Doppelklick oder [[Enter]] beendet, [[Esc]] bricht ab. Dieselben Optionen wie bei Linie."],
+      ["{{Ruler}}**Markierung skalieren**", "Hinterlässt eine Größenreferenz (Box, Mensch oder Baum, mit einer Höhe, die du festlegen kannst), damit du die Größe beurteilen kannst. Die Beschriftung kann Aus, Inline oder Schwebend sein. Markierungen sind keine platzierten Objekte. **Markierungen löschen** entfernt sie."],
+      ["{{Eraser}}**Radieren**", "Ziehen, um jedes Objekt unter dem Pinsel zu löschen."]
+    ] },
+    {"t": "p", "text": "Streuen, Linie und Pfad verwenden eine **Palette**, die zur aktiven Objekt-Ebene gehört. Klicke Kacheln an, um Objekte oder Gruppen hinzuzufügen, und jeder Eintrag bekommt einen Gewichtsregler, mit dem du festlegst, wie oft er auftaucht. Eine leere Palette verwendet das Objekt, das du gewählt hast. **Skalierung** multipliziert die ganze Palette."},
+    {"t": "h", "text": "Dinge verschieben"},
+    { "t": "list", "items": [
+      "{{Select}}**Objekt wählen** und {{Marquee}}**Auswahlrahmen** wählen Objekte aus. [[Umschalt]] fügt hinzu, [[Strg]] nimmt weg.",
+      "{{Move}}**Verschieben**, {{Rotate}}**Drehen** und {{Scale}}**Skalieren** bieten dir einen Gizmo mit Griffen. Skalieren geht entlang jeweils einer Achse. Ein Transformationsfenster lässt dich genaue Werte eintippen.",
+      "**Verschieben** lässt sich auf eine Achse sperren und funktioniert im Raum **Welt** oder **Lokal**.",
+      "Für Drehen und Skalieren: [[Umschalt]]-Klick auf den Boden, um den Pivot-Cursor (bernsteinfarben) dorthin zu setzen, wo du drehen oder wachsen lassen willst.",
+      "**Einrasten** ist standardmäßig aus. Wähle **Raster** in den Verschieben-Optionen, um eine **Rastergröße** und einen **Rasterversatz** festzulegen, und halte [[Strg]], um das Raster für einen Zug zu ignorieren. Drehen hat **Am Winkel einrasten** und einen **Winkelschritt**.",
+      "{{Link}}**Verknüpfen / Lösen** verbindet mehrere ausgewählte Objekte (auch Lichter und Klänge) zu einem zusammengesetzten Objekt. Wähle ein verknüpftes Objekt aus und drücke die Schaltfläche erneut, um es zu lösen."
+    ] },
+    {"t": "banter", "text": "Warnung: 40.000 Gänseblümchen zu streuen ist einfach. Sie so aussehen zu lassen, als hättest du es geplant, ist die Kunst."}
+  ]
+}

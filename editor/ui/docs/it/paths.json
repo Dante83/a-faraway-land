@@ -1,0 +1,57 @@
+{
+  "id": "paths",
+  "group": "surface",
+  "order": 30,
+  "title": "Strade e sentieri",
+  "blurb": "Clicchi qualche punto e ottieni una strada. Il terreno viene livellato, la superficie dipinta e la mesh posata.",
+  "blocks": [
+    { "t": "h", "text": "Disegnare un percorso" },
+    { "t": "p", "text": "Passa alla modalità **Percorsi** e scegli {{Road}}**Strada / Sentiero**." },
+    { "t": "steps", "items": [
+      "Clicca per posizionare i punti del percorso lungo la strada che vuoi fare.",
+      "Doppio clic o premi [[Invio]] per terminare. [[Esc]] annulla.",
+      "Trascina un punto per rimodellare il percorso.",
+      "[[Maiusc]]-clic su un punto per eliminare l'intero percorso."
+    ] },
+    { "t": "p", "text": "Riporta un percorso su se stesso per un anello, oppure fallo terminare su un altro percorso per un incrocio." },
+    { "t": "h", "text": "Cosa fa un percorso al terreno" },
+    { "t": "fig", "id": "road-carve", "caption": "Una strada su un pendio scava nel lato a monte e costruisce il lato a valle.",
+      "labels": { "alt": "Sezione trasversale di una strada scavata in un fianco di collina", "road": "superficie stradale", "cut": "scavo", "fill": "riporto", "orig": "terreno originale" } },
+    { "t": "h", "text": "Opzioni" },
+    { "t": "table", "head": ["Opzione", "Cosa fa"], "rows": [
+      ["**Larghezza**", "Quanto è larga la strada."],
+      ["**Superficie**", "**Texture** dipinge il terreno, **Mesh** posa una strada 3D, **Entrambi** fa entrambe le cose."],
+      ["**Materiale percorso** e **Ruota texture**", "Quale texture dipingere, e in che direzione corre la sua grana."],
+      ["**Kit**", "L'insieme di pezzi mesh usati per la strada. Un kit si costruisce direttamente nelle opzioni dello strumento con modelli che hai già importato, quindi non c'è alcun file separato da portare. Vedi Oggetti nel capitolo Superficie per importare modelli."],
+      ["**Pendenza max**", "La pendenza più ripida che il percorso può avere prima di essere livellato."],
+      ["**Taglia ▸ Riempi**", "Inclina la strada verso lo scavo nella collina o la costruzione sopra di essa."],
+      ["**Altezza superficie**", "Solleva la superficie stradale un po' sopra il terreno livellato."],
+      ["**Spalla**", "Quanto il terreno sfuma fuori dal bordo della strada."],
+      ["**Dissolvenza finale**", "Ammorbidisce le estremità del percorso nel paesaggio."],
+      ["**Affonda**", "Preme la strada nel terreno."],
+      ["**Gradini**", "Trasforma automaticamente i tratti troppo ripidi in scalini. **Alzata del gradino** imposta l'altezza del gradino."],
+      ["**Ponti**", "Posa automaticamente impalcati dove il terreno cade via, se il kit ha pezzi Ponte. **Max impalcato** limita la lunghezza dell'impalcato. Disattivato per impostazione predefinita."],
+      ["**Miscela**", "Come la strada si combina con il terreno sottostante."]
+    ] },
+    { "t": "h", "text": "Gradini" },
+    { "t": "p", "text": "{{Stairs}}**Gradini** disegna un percorso nello stesso modo, ma l'intero tratto diventa una sola rampa di scalini. Inizia e finisce a terra dove hai cliccato, ed è scavato nel pendio nel mezzo. **Alzata del gradino** imposta quanto è alto ogni gradino. Una Strada / Sentiero con Gradini in Automatico crea scalini solo dove il terreno diventa troppo ripido. Questo strumento li crea su tutto il tratto." },
+    { "t": "p", "text": "Nel kit, i pezzi **Gradini** sono posati uno per gradino e allungati per adattarsi. Un kit senza pezzi Gradini posa invece i suoi pezzi Strada sui gradini." },
+    { "t": "h", "text": "Ponti" },
+    { "t": "p", "text": "{{Bridge}}**Ponte**: clicca una sponda, poi l'altra. Aggiungi punti in mezzo se vuoi che curvi. L'impalcato corre dritto da sponda a sponda e lascia intatto il terreno sotto, così il fiume o il burrone resta un fiume o un burrone." },
+    { "t": "list", "items": [
+      "I pezzi **Ponte** si allungano per adattarsi all'impalcato. Imposta il ruolo di un pezzo su **inizio** o **fine** per una spalla a ciascuna sponda.",
+      "Imposta il ruolo di un pezzo su **pilone** e sta sotto l'impalcato ogni **Distanza piloni**, scendendo dall'impalcato fino al terreno. Non ci sono piloni dove l'impalcato è appena sollevato da terra.",
+      "Un kit senza pezzi Ponte posa invece i suoi pezzi Strada sull'impalcato. Un ponte richiede un kit: senza, non c'è nulla su cui camminare."
+    ] },
+    { "t": "h", "text": "Costruire i pezzi di un kit" },
+    { "t": "p", "text": "Un kit ha tre insiemi di pezzi: **Strada**, **Gradini** e **Ponte**. Scegli un kit sotto **Kit mesh**, oppure premi **＋** per un nuovo kit vuoto, poi scegli quale insieme stai modificando con il selettore **Bit**. Gli strumenti Gradini e Ponte si aprono direttamente sul proprio insieme." },
+    { "t": "steps", "items": [
+      "Clicca un modello nella barra degli oggetti per aggiungerlo all'insieme corrente.",
+      "Clicca un pezzo per far ciclare il suo ruolo: **ripeti**, **inizio**, **fine**, e per i pezzi Ponte **pilone**.",
+      "[[Maiusc]]-clic su un pezzo per toglierlo dal kit."
+    ] },
+    { "t": "tip", "text": "Hai cambiato idea? Seleziona il percorso e cambia il suo **Tipo** tra Strada, Gradini e Ponte nel pannello del percorso. I gradini mostrano **Alzata del gradino** e i ponti mostrano **Distanza piloni**. Pendenza max, Taglia ▸ Riempi e i gradini e i ponti automatici sono solo per le strade. Un anello è sempre una Strada, quindi Tipo è nascosto sugli anelli." },
+    { "t": "tip", "text": "Se una strada sembra fluttuare o sprofondare dopo che hai modificato il terreno vicino, l'editor ti avviserà quando compili che il percorso non è aggiornato. Salva, poi compila di nuovo per risolvere." },
+    { "t": "banter", "text": "Tutte le strade portano a Roma. Le tue portano dove clicchi." }
+  ]
+}

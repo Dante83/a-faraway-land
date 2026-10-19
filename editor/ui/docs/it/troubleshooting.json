@@ -1,0 +1,99 @@
+{
+  "id": "troubleshooting",
+  "group": "reference",
+  "order": 30,
+  "title": "Trappole e avvertimenti",
+  "blurb": "Ciò che l'editor ti avvisa, e ciò che non ti avvisa, finché non chiedi prima qui.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Le altezze vengono limitate"
+    },
+    {
+      "t": "warn",
+      "text": "Ogni altezza vive dentro l'intervallo di elevazione scelto per il progetto. Pennelli, rumore e precalcoli si fermano ai suoi limiti. Esporta mappa altezze lo dice chiaramente: le altezze fuori dall'intervallo verranno limitate."
+    },
+    {
+      "t": "p",
+      "text": "Cambiare l'intervallo in **Proprietà del progetto** riscrive ogni tessera di altezza. Se il tuo terreno verrebbe tagliato, ti viene detto quanto (percentuale della mappa, e quanti metri) e ti viene offerto **Appiattisci e applica**."
+    },
+    {
+      "t": "h",
+      "text": "La dimensione del mondo è per sempre"
+    },
+    {
+      "t": "p",
+      "text": "Larghezza e profondità si impostano quando crei il progetto e non possono essere cambiate in seguito. Crea prima un mondo di prova se non sei sicuro."
+    },
+    {
+      "t": "h",
+      "text": "Strade che stanno male"
+    },
+    {
+      "t": "p",
+      "text": "Se una strada è stata modificata dopo che il terreno sotto di essa è cambiato, il suo scavo può non essere più aggiornato, e la build la disegnerebbe sospesa o affondata. Compila il terreno ti avvisa con il numero di strade non aggiornate."
+    },
+    {
+      "t": "steps",
+      "items": [
+        "Clicca **Salva e compila di nuovo** nell'avviso. L'editor ricalcola lo scavo delle strade e le controlla.",
+        "Se alcune non toccano ancora il loro terreno, l'editor le elenca con quanto distano e dove."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Precalcoli parziali o falliti"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Precalcolo fallito**: le tessere nella build sono quelle già su disco, non quelle nuove. Viene mostrato l'errore.",
+        "**Parziale**: il precalcolo è terminato con alcune parti fallite. Le parti fallite sono indicate per nome."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "L'illuminazione precalcolata resta in memoria"
+    },
+    {
+      "t": "warn",
+      "text": "Un precalcolo dell'illuminazione vive solo nella memoria dell'editor finché non compili. Precalcola l'illuminazione e compila nella stessa sessione, senza ricaricare la pagina, altrimenti la build dirà **No baked lighting**."
+    },
+    {
+      "t": "p",
+      "text": "La qualità dell'illuminazione scambia tempo con bellezza: Bozza richiede secondi, Medio circa 40 secondi, Alta da due a tre minuti, Ultra circa cinque."
+    },
+    {
+      "t": "h",
+      "text": "Il mio modello importato è nero o senza texture"
+    },
+    {
+      "t": "list",
+      "items": [
+        "L'editor non sa decodificare le texture **TGA**. Superano il selettore file ma escono nere. Convertile in PNG o JPG.",
+        "Alcuni marketplace distribuiscono le texture come secondo download in una cartella sorella. Cercala.",
+        "I modelli che fanno riferimento a file esterni (.bin, texture) che l'importatore non riesce a trovare non si importeranno."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Niente galleggia nell'editor"
+    },
+    {
+      "t": "p",
+      "text": "Gli oggetti galleggianti ondeggiano solo nel mondo in esecuzione, non nell'editor, che non ha una superficie d'acqua viva per loro."
+    },
+    {
+      "t": "tip",
+      "text": "Salva spesso. Un crash può farti perdere solo ciò che hai fatto dall'ultimo salvataggio."
+    },
+    {
+      "t": "banter",
+      "text": "Ogni trappola di questa pagina è stata una sorpresa per qualcuno. Di solito per noi."
+    },
+    {
+      "t": "banter",
+      "text": "Prima di segnalare un bug, controlla che non sia colpa di Mayor."
+    }
+  ]
+}

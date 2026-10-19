@@ -1,0 +1,63 @@
+{
+  "id": "offset",
+  "group": "terrain",
+  "order": 70,
+  "title": "Bù, làm mượt và bake",
+  "blurb": "Menu ⋯ trong thanh công cụ Các lớp. Những công cụ nhỏ mạnh mẽ cho cả lớp cùng lúc.",
+  "blocks": [
+    { "t": "p", "text": "Mở menu {{More}} phía trên danh sách lớp (nó chỉ có cho các lớp Địa hình). Ba mục đầu thay đổi **lớp đang chọn**. Ba mục dưới đường kẻ **tạo ra một lớp mới**." },
+    { "t": "h", "text": "Nâng / Hạ…" },
+    { "t": "p", "text": "Di chuyển lớp đang chọn lên hoặc xuống một số mét, nhưng **chỉ ở chỗ nó có nét vẽ**. Đây là cách bạn hạ một bản đồ độ cao đã nhập mà quá cao." },
+    { "t": "list", "items": [
+      "**Bù**: số mét cần dịch chuyển.",
+      "**Ngưỡng cắt**: những chỗ mà lớp làm mặt đất di chuyển ít hơn mức này sẽ không được tính. Tăng lên để cắt bớt các mép cọ mềm.",
+      "**Làm mờ viền**: làm dịch chuyển hòa dần từ mép của nét vẽ, trong khoảng cách này.",
+      "Các lần nhập luôn được tính trọn vẹn."
+    ] },
+    { "t": "p", "text": "Nó cập nhật trực tiếp khi bạn kéo. Nhấp ra ngoài để giữ thay đổi, [[Esc]] để hủy. Đây là một bước hoàn tác, và độ mờ đục của lớp vẫn điều chỉnh phần dịch chuyển." },
+    { "t": "h", "text": "Làm mượt…" },
+    { "t": "p", "text": "Làm mềm toàn bộ lớp đang chọn, và thêm việc làm mềm này như một chỉnh sửa duy nhất trên lớp đó." },
+    { "t": "list", "items": [
+      "**Độ phân giải**: 512², 1024², 2048² hoặc Gốc. Cao hơn thì chậm hơn, và giữ được nhiều chi tiết mịn hơn.",
+      "**Chiều rộng (phạm vi)**: việc làm mượt lan xa đến đâu. Nó đếm số lượt làm mờ, và mỗi lượt là một ô của độ phân giải bạn chọn, nên **cùng một Chiều rộng sẽ đi xa hơn ở độ phân giải thấp hơn**. Nếu chưa đủ mượt, hãy tăng Chiều rộng hoặc giảm độ phân giải.",
+      "**Lượng**: bạn muốn bao nhiêu phần của nền đã được làm mượt. Ở 100% lớp trở thành phiên bản đã làm mượt. Ở 50% nó nằm ở giữa hai phiên bản."
+    ] },
+    { "t": "h", "text": "Xóa" },
+    { "t": "p", "text": "Làm trống lớp đang chọn. Có thể hoàn tác." },
+    { "t": "h", "text": "Bake xói mòn…" },
+    { "t": "p", "text": "Phong hóa toàn bộ địa hình bằng mưa mô phỏng và đá trượt, rồi đặt kết quả vào một **lớp mới**. Vì nó là một lớp, bạn có thể làm mờ nó, che nó vào một vùng, hoặc ẩn nó để so sánh. Nó không giống công cụ cọ Xói mòn. Xem **Hai loại xói mòn** trong chương Điêu khắc của Địa hình." },
+    { "t": "table", "head": ["Điều khiển", "Tác dụng"], "rows": [
+      ["**Độ phân giải**", "Kích thước lưới mà sự xói mòn được mô phỏng trên: 512², 1024², 2048², hoặc Gốc. Nó thay đổi **diện mạo** cũng như tốc độ. Xem bên dưới."],
+      ["**Mưa (cường độ)**", "Lượng nước rơi xuống. Mưa nhiều hơn thì có nhiều giọt hơn, nên có nhiều khe rãnh hơn."],
+      ["**Cường độ (đào)**", "Nước cắt và cuốn đất đi mạnh đến đâu. Tăng lên để có khe sâu hơn."],
+      ["**Độ sâu kênh**", "Các khe rãnh sâu đến đâu."],
+      ["**Đào thung lũng**", "Các thung lũng lớn, phân nhánh được đào bằng cách định tuyến nước xuống dốc, tính bằng mét. Càng sâu thì các con sông càng khoét sâu và mở rộng khi chảy. Bằng không nghĩa là chỉ có giọt nước, không có thung lũng lớn."],
+      ["**Góc sườn đá vụn**", "Độ dốc lớn nhất mà đá vụn có thể giữ được."],
+      ["**Lượt nhiệt**", "Đá vụn trượt xuống bao nhiêu lần. Nhiều lượt hơn sẽ làm các khe rãnh tròn trịa hơn."],
+      ["**Hạt giống**", "Một cơn mưa ngẫu nhiên khác."]
+    ] },
+    { "t": "h", "text": "Độ phân giải không chỉ là tốc độ" },
+    { "t": "p", "text": "Lớn hơn thì chậm hơn, đúng vậy. Nhưng độ phân giải cũng thay đổi **loại xói mòn bạn nhận được**, vì mỗi vết cắt của giọt nước được trải trên cùng một số ô lưới nhỏ. Vậy nên kích thước của ô quyết định một kênh có thể rộng đến đâu:" },
+    { "t": "table", "head": ["Độ phân giải", "Thường bạn sẽ nhận được"], "rows": [
+      ["**512² và 1024²**", "Các kênh rộng, đậm nét và thung lũng rộng, với hệ thoát nước lớn và đơn giản. Các hẻm núi to khỏe và ấn tượng. Nhanh, nên bạn có thể thử nhiều thứ."],
+      ["**2048²**", "Điểm cân bằng: nhiều nhánh rẽ và chi tiết. Đây là nơi hộp thoại bắt đầu."],
+      ["**Gốc**", "Vết cắt mịn nhất: các khe rãnh hẹp, phức tạp và nhiều nhánh phụ. Chậm, thường mất vài phút với một thế giới lớn."]
+    ] },
+    { "t": "p", "text": "Kênh hẹp hơn một ô thì không thể tồn tại, nên độ phân giải thấp không bao giờ tạo ra được các khe rãnh mịn. Cùng một hạt giống và cài đặt có thể cho ra các hẻm núi trông khác hẳn ở những độ phân giải khác nhau. Đó không phải lỗi. Đó là một cách miễn phí để có phong cách khác." },
+    { "t": "tip", "text": "Hãy thử ở **1024²** trước và xem bạn nghĩ gì. Chọn phong cách bạn thích, rồi tăng lên 2048² hoặc Gốc cho bake cuối cùng nếu muốn chi tiết mịn hơn. Hãy kỳ vọng nó trông hơi khác, chứ không chỉ sắc nét hơn." },
+    { "t": "h", "text": "Lớp nhiễu" },
+    { "t": "p", "text": "**Lớp nhiễu** cũng nằm trong menu này, nhưng nó có cả một chương riêng, vì nó tự cho mình là đặc biệt. Công bằng mà nói, đúng là vậy. Mọi mục khác ở đây đều là công cụ dùng một lần. Một lớp nhiễu luôn **sống**, nên bạn có thể tiếp tục thay đổi loại và các thanh trượt của nó. Xem chương Bộ tạo nhiễu của Địa hình." },
+    { "t": "h", "text": "Bake bờ…" },
+    { "t": "p", "text": "Tạo hình mép nước, ở bất cứ nơi nào địa hình cắt qua mặt nước, và đặt kết quả vào một **lớp mới**. Nó cần một đường mép nước: chọn **Đại dương** (đặt mực biển trước trong Thuộc tính dự án) hoặc một trong các hồ bạn đã đặt. Nó có cùng điều khiển Độ phân giải như các công cụ khác." },
+    { "t": "list", "items": [
+      "**Chiều rộng bãi**, **Độ dốc bãi**: cát, và nó dốc lên nhanh đến mức nào.",
+      "**Chiều rộng thềm**, **Độ sâu thềm**: vùng nước nông dốc xuống ngoài khơi trước khi có vực.",
+      "**Phù sa đáy biển**, **Làm mượt phù sa**: đáy biển được bồi đắp nhiều đến đâu, và được làm mượt ra sao.",
+      "**Độ mềm**: mọi thứ hòa vào vùng đất xung quanh nhẹ nhàng đến mức nào.",
+      "**Vật liệu bãi biển**: tùy chọn sơn dải bờ bằng một vật liệu, như một lớp kết cấu riêng."
+    ] },
+    { "t": "p", "text": "Hồ và đại dương bắt đầu từ các bộ cài đặt sẵn khác nhau: một hồ có bờ hẹp hơn và dốc hơn so với bãi biển đại dương." },
+    { "t": "tip", "text": "Các bake không chạy trực tiếp. Chạy một cái, xem, và dùng Hoàn tác nếu bạn không thích. Hạt giống cho bạn một lượt ngẫu nhiên mới, và Bake bờ cần chạy lại sau khi bạn định hình lại bờ biển." },
+    { "t": "banter", "text": "Xói mòn thường mất vài triệu năm. Ở đây nó mất khoảng thời gian bằng một tách trà." }
+  ]
+}

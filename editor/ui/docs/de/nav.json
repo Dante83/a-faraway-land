@@ -1,0 +1,54 @@
+{
+  "id": "nav",
+  "group": "basics",
+  "order": 20,
+  "title": "Sich bewegen",
+  "blurb": "Welten sind groß. So kommst du durch eine, ohne einen sehr langen Weg zu gehen.",
+  "blocks": [
+    { "t": "h", "text": "Mit der Kamera fliegen" },
+    { "t": "keys", "rows": [
+      ["[[W]] [[A]] [[S]] [[D]]", "Vorwärts, links, zurück und rechts fliegen."],
+      ["[[Q]] [[E]]", "Nach unten und nach oben."],
+      ["Rechte Maustaste ziehen", "Tut, was der gerade gewählte Navigationsmodus sagt: umsehen, schwenken oder zoomen (siehe unten)."],
+      ["Mittlere Maustaste ziehen", "Dasselbe, für alle, die ihre mittlere Taste lieber mögen."]
+    ] },
+    { "t": "h", "text": "Die Steuerelemente der Ansicht" },
+    { "t": "p", "text": "Zwei kleine Leisten schweben über der 3D-Ansicht. Die oben links steuert, wie du die Welt **siehst**. Die unten rechts steuert, wie du dich durch sie **bewegst**." },
+    { "t": "fig", "id": "viewport-tour", "caption": "Die beiden Leisten, so wie sie über der Ansicht erscheinen.",
+      "labels": { "alt": "Die obere linke Leiste der Ansicht und das Navigationsfeld unten rechts", "viewMode": "Ansichtsmodus", "snap": "Rasterfang", "camera": "Kameratyp", "fly": "Fliegen", "pan": "Schwenken", "zoom": "Zoomen", "snapshot": "Snapshot", "fullscreen": "Vollbild" } },
+    { "t": "h", "text": "Das Navigationsfeld (unten rechts)" },
+    { "t": "p", "text": "Wähle eins der ersten drei. Welches leuchtet, bestimmt, was das Ziehen mit der rechten und der mittleren Maustaste tut. Die Statusleiste zeigt den aktuellen an." },
+    { "t": "icons", "items": [
+      { "icon": "Fly", "title": "Fliegen", "text": "Ziehen, um umzusehen, und mit [[W]] [[A]] [[S]] [[D]] sowie [[Q]] [[E]] bewegen. Das wirst du am meisten benutzen." },
+      { "icon": "Pan", "title": "Schwenken", "text": "Ziehen, um die Kamera seitlich sowie nach oben und unten zu verschieben, ohne sich zu drehen." },
+      { "icon": "Zoom", "title": "Zoomen", "text": "Ziehen, um entlang der Blickrichtung vor- und zurückzufahren." },
+      { "icon": "Camera", "title": "Snapshot", "text": "Speichert ein Bild der Ansicht auf der Festplatte. Dabei gibt es ein Auslösegeräusch, natürlich." },
+      { "icon": "Fullscreen", "title": "Vollbild", "text": "Füllt den Bildschirm mit der Ansicht. Drücke [[Esc]], um zurückzukehren." }
+    ] },
+    { "t": "h", "text": "Die obere Leiste (oben links)" },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Ansichtsmodus", "text": "Wie die Welt gezeichnet wird: **Drahtgitter**, **Fest** (Ton), **Textur**, **Vorschau** (volle Beleuchtung und Himmel), **Ambience** (gemalte Klangbetten) oder **Masken** (die gewählte Maske in Rot). Das Menü hat außerdem zwei Schalter, **Wasser anzeigen** und **Masken anzeigen**." },
+      { "icon": "Snap", "title": "Am Raster einrasten", "text": "Wähle einen **Schritt** (Frei, 0,5, 1, 5 oder 10 m) und einen **Versatz**, dann springen platzierte Dinge ins Raster. Es startet auf **Frei**." },
+      { "icon": "Camera", "title": "Kamera", "text": "**Perspektive** (mit einer Brennweite, zu Beginn 50 mm) oder **Orthogonal**, flach und ohne Perspektive, praktisch zum Ausrichten von Dingen." }
+    ] },
+    { "t": "tip", "text": "Im Orthogonal-Modus nutzt du Schwenken und Zoomen, um die Ansicht zu positionieren. Sie bleibt, bis du zurück zur Perspektive wechselst." },
+    { "t": "h", "text": "Die Minikarte" },
+    { "t": "p", "text": "Ganz oben im rechten Bereich, mit **Vorschau** beschriftet, liegt eine Vogelperspektive der ganzen Welt, mit einem Punkt für deine Kamera." },
+    { "t": "fig", "id": "minimap-tour", "caption": "Die Minikarte und die drei Dinge, die sie kann.",
+      "labels": { "alt": "Die Vorschau der Minikarte", "click": "klicken, um dorthin zu fliegen", "fold": "einklappen", "toggle": "diese Ebene oder alle Ebenen" } },
+    { "t": "list", "items": [
+      "**Klicke irgendwo darauf**, und die Kamera fliegt dorthin, behält dabei ihre Höhe und die Blickrichtung.",
+      "**Klicke den Pfeil** neben dem Wort Vorschau, um die Karte einzuklappen, und noch einmal, um sie zurückzuholen. Der Editor merkt sich deine Wahl.",
+      "**Ebene / Alle** schaltet um zwischen der Anzeige nur der gewählten Ebene und der Anzeige von allem."
+    ] },
+    { "t": "icons", "items": [
+      { "icon": "Chev", "title": "Der Einklapp-Pfeil", "text": "Klein, aber er spart viel Platz im rechten Bereich, wenn du mehr Raum für Ebenen brauchst." }
+    ] },
+    { "t": "h", "text": "Sonstige Kleinigkeiten" },
+    { "t": "list", "items": [
+      "**Achsenkreuz und Koordinatenanzeige**: wo Norden ist und wo der Cursor ist, in Metern."
+    ] },
+    { "t": "tip", "text": "Verloren? Klicke auf die Minikarte, um dich wiederzufinden, oder flieg einfach nach oben. Aus großer Höhe passt die ganze Welt auf den Bildschirm." },
+    { "t": "banter", "text": "Keine Welt ist zu groß zum Durchqueren. Manche sind nur zu groß, um sie zu Fuß zu durchqueren, deshalb kannst du fliegen." }
+  ]
+}

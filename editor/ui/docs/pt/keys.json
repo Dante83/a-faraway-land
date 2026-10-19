@@ -1,0 +1,166 @@
+{
+  "id": "keys",
+  "group": "reference",
+  "order": 10,
+  "title": "Atalhos e teclas modificadoras",
+  "blurb": "Uma regra cobre a maior parte do editor: o Shift faz o oposto. Aprenda isso e você já conhece metade dos atalhos.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "A regra do Shift"
+    },
+    {
+      "t": "p",
+      "text": "[[Shift]] é a **ação alternativa** para o que você estiver fazendo. [[Ctrl]] vem em segundo lugar, e só onde o Shift já estiver ocupado. [[Alt]] funciona em alguns lugares como um apelido discreto do Shift, mas alguns gerenciadores de janelas do Linux interceptam arrastos com Alt, então não conte com ele."
+    },
+    {
+      "t": "fig",
+      "id": "modifier-card",
+      "caption": "Shift: o mesmo gesto, o outro sentido.",
+      "labels": {
+        "alt": "O que o Shift faz",
+        "head": "= a outra coisa",
+        "stroke": "traço",
+        "strokeA": "Arraste um pincel",
+        "strokeB": "Inverte: Elevar escava, pintar apaga, vermelho da máscara vira escuro",
+        "click": "clique",
+        "clickA": "Clique com Nivelar, Clonar, Girar, Escala",
+        "clickB": "Escolhe uma altura, define uma fonte, posiciona um pivô",
+        "select": "selecionar",
+        "selectA": "Marquee, laço, escolher",
+        "selectB": "Shift adiciona, Ctrl subtrai",
+        "world": "mundo",
+        "worldA": "Clique numa rota ou marcador de água",
+        "worldB": "Exclui"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Teclas fixas"
+    },
+    {
+      "t": "p",
+      "text": "Estas fazem o seu trabalho no meio do que você estiver fazendo, então não podem ser redefinidas."
+    },
+    {
+      "t": "keys",
+      "rows": [
+        [
+          "[[W]] [[A]] [[S]] [[D]]",
+          "Voam com a câmera."
+        ],
+        [
+          "[[Q]] [[E]]",
+          "Para baixo e para cima."
+        ],
+        [
+          "[[Esc]]",
+          "Limpa a seleção, cancela um caminho, rota ou linha em andamento, encerra a edição de máscara, fecha os painéis flutuantes."
+        ],
+        [
+          "[[Enter]] ou clique duplo",
+          "Finaliza um caminho, rota ou linha de sondagem."
+        ],
+        [
+          "[[Delete]] ou [[Backspace]]",
+          "Exclui os objetos, sons, luzes ou rotas selecionados."
+        ],
+        [
+          "[[Espaço]]",
+          "Panorâmica, no Espaço Mundo."
+        ],
+        [
+          "[[F]]",
+          "Tela cheia. Esta tecla pertence ao motor por baixo, então não pode ser redefinida."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Atalhos redefiníveis"
+    },
+    {
+      "t": "p",
+      "text": "A lista abaixo é lida ao vivo do editor, então mostra as suas próprias atribuições se você as tiver mudado. As teclas de ferramenta são letras únicas e só funcionam enquanto o modo daquela ferramenta estiver ativo, então a mesma letra pode significar Pincel em um modo e Posicionar em outro. Elas nunca disparam enquanto você digita em um campo ou com uma caixa de diálogo aberta."
+    },
+    {
+      "t": "hotkeys"
+    },
+    {
+      "t": "p",
+      "text": "No Mac, [[⌘]] equivale a [[Ctrl]] e [[⌥]] a [[Alt]]. Os menus mostram os símbolos do Mac."
+    },
+    {
+      "t": "h",
+      "text": "Mouse e Shift, por ferramenta"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Onde",
+        "O que o Shift faz"
+      ],
+      "rows": [
+        [
+          "Pincéis de escultura e pintura",
+          "Inverte o traço."
+        ],
+        [
+          "Nivelar",
+          "Clique no chão para escolher a altura dele como alvo."
+        ],
+        [
+          "Clonar",
+          "Clique para definir a fonte, depois arraste para copiar a partir dela."
+        ],
+        [
+          "Girar e Escala",
+          "Clique no chão para posicionar o pivô. No Espaço Mundo, arraste com Shift para encaixar a rotação em 15°."
+        ],
+        [
+          "Marquee, Laço, Escolher",
+          "Adiciona à seleção. [[Ctrl]] subtrai."
+        ],
+        [
+          "Balde de tinta e Preenchimento de ambiência",
+          "Esvazia em vez de preencher."
+        ],
+        [
+          "Caminhos e água",
+          "Clique numa rota para excluí-la. Arraste para apagar a pintura de lago ou uma zona seca."
+        ],
+        [
+          "Máscaras: + Gerar",
+          "Subtrai o gerador."
+        ],
+        [
+          "Ferramentas de altura (Espaço Mundo)",
+          "Clique no mapa para escolher uma altura."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Ctrl, a segunda tecla"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Segurar [[Ctrl]] ao arrastar objetos desliga o encaixe só para aquele arraste.",
+        "[[Ctrl]] subtrai nas ferramentas de seleção, porque o Shift já adiciona."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Todo atalho mostrado em um menu funciona, e os menus e as dicas das ferramentas mostram a tecla que você atribuiu. Nenhum deles dispara enquanto você digita em um campo."
+    },
+    {
+      "t": "p",
+      "text": "Para mudar um, abra Arquivo ▸ Preferências… ▸ Atalhos, clique no atalho e pressione as novas teclas. Se outra ação já usa essas teclas, ela as perde e um aviso diz qual. Backspace limpa um atalho, Esc cancela, e Redefinir tudo restaura os padrões. O navegador guarda algumas combinações para si (Ctrl W, Ctrl T, Ctrl N, F5 e similares), então elas são recusadas."
+    },
+    {
+      "t": "banter",
+      "text": "Shift é a estrela do espetáculo. Ctrl fica nos bastidores, caso o Shift esteja ocupado."
+    }
+  ]
+}

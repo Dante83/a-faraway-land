@@ -1,0 +1,166 @@
+{
+  "id": "keys",
+  "group": "reference",
+  "order": 10,
+  "title": "Skróty klawiszowe i klawisze modyfikujące",
+  "blurb": "Jedna zasada obejmuje większość edytora: Shift robi coś przeciwnego. Naucz się jej, a połowę skrótów już znasz.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Zasada Shift"
+    },
+    {
+      "t": "p",
+      "text": "[[Shift]] to **drugie działanie** dla tego, co właśnie robisz. [[Ctrl]] idzie na drugim miejscu, ale tylko tam, gdzie Shift jest już zajęty. [[Alt]] działa w kilku miejscach jako ciche zastępstwo Shift, ale niektóre menedżery okien w Linuksie przechwytują przeciąganie z Alt, więc na nim nie polegaj."
+    },
+    {
+      "t": "fig",
+      "id": "modifier-card",
+      "caption": "Shift: ten sam gest, inne znaczenie.",
+      "labels": {
+        "alt": "Co robi Shift",
+        "head": "= inna rzecz",
+        "stroke": "pociągnięcie",
+        "strokeA": "Przeciągnij pędzlem",
+        "strokeB": "Odwraca go: podnoszenie kopie, malowanie wymazuje, czerwień maski staje się ciemnością",
+        "click": "kliknięcie",
+        "clickA": "Kliknij przy Spłaszcz, Klonuj, Obróć, Skala",
+        "clickB": "Wybiera wysokość, ustawia źródło, stawia oś",
+        "select": "zaznaczenie",
+        "selectA": "Prostokąt, lasso, wybór",
+        "selectB": "Shift dodaje, Ctrl odejmuje",
+        "world": "świat",
+        "worldA": "Kliknij trasę albo znacznik wody",
+        "worldB": "Usuwa go"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Stałe klawisze"
+    },
+    {
+      "t": "p",
+      "text": "Działają w trakcie tego, co robisz, więc nie da się ich przypisać na nowo."
+    },
+    {
+      "t": "keys",
+      "rows": [
+        [
+          "[[W]] [[A]] [[S]] [[D]]",
+          "Porusza kamerą."
+        ],
+        [
+          "[[Q]] [[E]]",
+          "W dół i w górę."
+        ],
+        [
+          "[[Esc]]",
+          "Czyści zaznaczenie, anuluje ścieżkę, trasę lub linię w trakcie, kończy edycję maski, zamyka wyskakujące okienka."
+        ],
+        [
+          "[[Enter]] albo dwuklik",
+          "Kończy ścieżkę, trasę lub linię dźwięku."
+        ],
+        [
+          "[[Delete]] albo [[Backspace]]",
+          "Usuwa zaznaczone obiekty, dźwięki, światła lub trasy."
+        ],
+        [
+          "[[Space]]",
+          "Przesuwa widok, w przestrzeni Świat."
+        ],
+        [
+          "[[F]]",
+          "Pełny ekran. Ten należy do silnika pod spodem, więc nie da się go przypisać na nowo."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Skróty do przypisania"
+    },
+    {
+      "t": "p",
+      "text": "Poniższa lista jest odczytywana na żywo z edytora, więc pokazuje twoje własne przypisania, jeśli je zmieniałeś. Klawisze narzędzi to pojedyncze litery i działają tylko wtedy, gdy włączony jest tryb tego narzędzia, więc ta sama litera może oznaczać Pędzel w jednym trybie, a Postaw w innym. Nigdy nie reagują, gdy piszesz w polu albo gdy otwarte jest okno dialogowe."
+    },
+    {
+      "t": "hotkeys"
+    },
+    {
+      "t": "p",
+      "text": "Na Macu [[⌘]] zastępuje [[Ctrl]], a [[⌥]] zastępuje [[Alt]]. Menu pokazują symbole Maca."
+    },
+    {
+      "t": "h",
+      "text": "Mysz i Shift, według narzędzia"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Gdzie",
+        "Shift robi"
+      ],
+      "rows": [
+        [
+          "Pędzle rzeźby i malowania",
+          "Odwraca pociągnięcie."
+        ],
+        [
+          "Spłaszcz",
+          "Kliknij ziemię, by wybrać jej wysokość jako cel."
+        ],
+        [
+          "Klonuj",
+          "Kliknij, by ustawić źródło, potem przeciągnij, by kopiować z niego."
+        ],
+        [
+          "Obróć i Skala",
+          "Kliknij ziemię, by postawić oś. W przestrzeni Świat przeciągnij z Shift, by przyciągnąć obrót do 15°."
+        ],
+        [
+          "Prostokąt, Lasso, Wybierz",
+          "Dodaje do zaznaczenia. [[Ctrl]] odejmuje."
+        ],
+        [
+          "Wiadro malarskie i Wypełnienie otoczeniem",
+          "Opróżnia zamiast wypełniać."
+        ],
+        [
+          "Ścieżki i woda",
+          "Kliknij trasę, by ją usunąć. Przeciągnij, by wymazać farbę jeziora lub suchą strefę."
+        ],
+        [
+          "Maski: + Generuj",
+          "Odejmuje generator."
+        ],
+        [
+          "Narzędzia wysokości (Świat)",
+          "Kliknij mapę, by wybrać wysokość."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Ctrl, drugi klawisz"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Trzymanie [[Ctrl]] przy przeciąganiu obiektów wyłącza przyciąganie na czas tego przeciągnięcia.",
+        "[[Ctrl]] odejmuje w narzędziach zaznaczania, bo Shift już dodaje."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Każdy skrót pokazany w menu działa, a menu i podpowiedzi narzędzi pokazują klawisz, który przypisałeś. Żaden z nich nie reaguje, gdy piszesz w polu."
+    },
+    {
+      "t": "p",
+      "text": "Aby zmienić skrót, otwórz Plik ▸ Preferencje… ▸ Skróty klawiszowe, kliknij skrót i naciśnij nowe klawisze. Jeśli inne działanie już je używa, traci je, a powiadomienie mówi które. **Backspace** czyści skrót, **Esc** anuluje, a **Resetuj wszystko** przywraca wartości domyślne. Przeglądarka zachowuje kilka kombinacji dla siebie (Ctrl W, Ctrl T, Ctrl N, F5 i podobne), więc są odrzucane."
+    },
+    {
+      "t": "banter",
+      "text": "Shift jest gwiazdą przedstawienia. Ctrl czeka za kulisami, na wypadek gdyby Shift był zajęty."
+    }
+  ]
+}

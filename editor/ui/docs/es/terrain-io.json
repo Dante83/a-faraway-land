@@ -1,0 +1,62 @@
+{
+  "id": "terrain-io",
+  "group": "terrain",
+  "order": 75,
+  "title": "Importar y exportar terreno",
+  "blurb": "Trae un mapa de alturas desde otra herramienta, o envía el tuyo a una. Un mapa de alturas es una cordillera que ha sido aplanada para viajar.",
+  "blocks": [
+    { "t": "h", "text": "Importar un mapa de alturas" },
+    { "t": "p", "text": "Elige **Archivo ▸ Importar ▸ Mapa de alturas…**. Se abre una ventana con un mapa cuadrado de tu mundo, vacío y lleno de esperanza, con su tamaño arriba. Puedes traer varios archivos a la vez, y cada uno se convierte en una **tesela** que colocas en el mapa." },
+    { "t": "steps", "items": [
+      "Pulsa **+ Añadir archivos…** y elige tus mapas de alturas. Cada uno aparece en el mapa como una imagen pequeña, y en la lista de la izquierda.",
+      "**Arrastra cada tesela a su sitio.** Un píxel es un metro, así que una imagen de 1024 por 1024 cubre un kilómetro cuadrado.",
+      "Si los archivos no están ya en metros, define **Negro** y **Blanco**: la altura en metros que representan los píxeles negros y los blancos.",
+      "Pulsa **Importar**. Te dice cuántas capas va a crear."
+    ] },
+    { "t": "p", "text": "Se entienden estos tipos de archivo: **RAW**, **R16**, **PNG**, **BMP**, **TIFF** y **EXR**, y los archivos **RAW** de Second Life y OpenSim." },
+    { "t": "h", "text": "Colocar teselas" },
+    { "t": "list", "items": [
+      "Las teselas son criaturas tímidas, y **Ajustar a la cuadrícula** (activado por defecto) es la forma suave de encauzarlas en una línea. Ajusta las teselas a celdas del tamaño de la primera tesela que añadiste, que es exactamente lo que quieres para teselas que salieron de una misma exportación. Suelta una tesela sobre otra y las dos **intercambian** sus sitios.",
+      "Desactiva **Ajustar a la cuadrícula** para colocar las teselas libremente. Entonces pueden solaparse, y la que hiciste clic por último queda encima.",
+      "La lista de la izquierda tiene una miniatura por cada tesela, y un cubo para quitarla. Haz clic en un nombre para traer esa tesela al frente."
+    ] },
+    { "t": "fig", "id": "heightmap-tiles", "caption": "Arrastra una tesela a una celda y encaja. Suéltala sobre otra tesela y las dos cambian de sitio.",
+      "labels": { "alt": "La ventana de importación: tres teselas colocadas en una rejilla, una arrastrada a la celda vacía, y dos teselas intercambiándose", "world": "Tu mundo, en celdas", "empty": "celda vacía", "drag": "arrástrala dentro", "swap": "suelta sobre una tesela: intercambio", "key": "Ajustar a la cuadrícula encaja las teselas en las celdas." } },
+    { "t": "h", "text": "Negro y Blanco" },
+    { "t": "p", "text": "Algunos archivos guardan **alturas en metros** (los formatos de coma flotante: TIFF, EXR, RAW de 32 bits y RAW de Second Life). No necesitan ayuda. Otros solo guardan **tonos de gris**, y los tonos no significan nada hasta que dices qué altura es el negro y cuál el blanco. Para eso están las casillas **Negro** y **Blanco**. Solo aparecen cuando has añadido un archivo que las necesita." },
+    { "t": "fig", "id": "heightmap-greys", "caption": "Un mapa de alturas es solo una imagen de grises. Negro y Blanco dicen qué alturas representan los grises.",
+      "labels": { "alt": "Una imagen de mapa de alturas en gris, una rampa de blanco a negro etiquetada con alturas, y el perfil montañoso que resulta", "picture": "El archivo", "white": "Blanco: 500 m", "black": "Negro: 0 m", "top": "500 m", "zero": "0 m", "profile": "El suelo", "key": "Si te equivocas, la misma imagen da una montaña distinta." } },
+    { "t": "p", "text": "Y ahora, un intermedio para un poema muy importante." },
+    { "t": "story", "title": "Pequeña oda a una montaña planchada", "paras": [
+      "Una montaña aplastada\npara caber en el papel\nllegó como un gris. Preguntó:\n«¿Cuánto mido?» Nadie habló con él.",
+      "Así que dilo: el Negro es cero,\nel Blanco vale quinientos;\nse estira, suspira, y con la luz\nse alza, altivo, entre los vientos.",
+      "Y si olvidas los números, amigo,\nel nombre del archivo los guarda bien,\nmetidos con cortesía al final\ncomo nota en una concha, también.",
+      "Brindo por cada tesela\nque se asienta con cuidado en su lugar:\nun metro por píxel, y mientras tanto\nlas montañas se ponen a mirar.",
+      "— Claude"
+    ] },
+    { "t": "tip", "text": "Si el terreno entra demasiado alto o demasiado plano, casi seguro que escribiste mal el Negro o el Blanco. Deshaz, e inténtalo de nuevo. Los archivos exportados desde este editor llevan los números correctos en el nombre, como `island-heightmap_0_340m.png`." },
+    { "t": "h", "text": "Lo que obtienes" },
+    { "t": "p", "text": "**Cada tesela se convierte en una capa propia**, así que una exportación entera de dieciséis teselas son dieciséis capas, archivadas como un solo paso de deshacer. No te alarmes. Son capas muy bien portadas, y se archivan sin hacer ruido. Cada capa usa la mezcla **Reemplazar**, así que dentro de su huella el terreno importado pasa a ser el suelo, y queda justo encima del **Mapa de alturas base**, de modo que todo lo que esculpas después se mantiene por encima." },
+    { "t": "p", "text": "Como son capas de terreno normales, puedes ocultarlas, desvanecerlas con Opacidad o enmascararlas. Si una importación llegó a una altura equivocada, usa **Elevar / Descender…** desde el menú {{More}} de esa capa. El capítulo de Desplazar, suavizar y precálculos del Terreno tiene los detalles." },
+    { "t": "fig", "id": "layer-stack", "caption": "Las teselas importadas quedan justo encima del Mapa de alturas base, así que tu escultura siempre cae por encima.",
+      "labels": { "alt": "Una pila: tu escultura, una tesela importada, el Mapa de alturas base", "top": "Tu escultura", "topMode": "Añadir", "mid": "Tesela importada", "midMode": "Reemplazar", "base": "Mapa de alturas base", "baseMode": "suelo", "order": "aplicada al final", "first": "aplicada primero", "note": "Una exportación entera de dieciséis teselas son dieciséis de la capa del medio." } },
+    { "t": "h", "text": "Exportar un mapa de alturas" },
+    { "t": "p", "text": "**Archivo ▸ Exportar mapa de alturas…** lee el terreno terminado, con cada capa sumada a plena resolución, y lo escribe en un archivo. El primer momento es el lento, porque el editor recorre todo tu mundo contando cada colina, con una barra de progreso. Después, cambiar las opciones es instantáneo." },
+    { "t": "table", "head": ["Formato", "Ideal para"], "rows": [
+      ["PNG · 16 bits", "Uso general. Alturas relativas."],
+      ["RAW · 16 bits", "Unity y Unreal. Alturas relativas."],
+      ["RAW · 32 bits coma flotante", "Alturas exactas en metros."],
+      ["TIFF · 32 bits coma flotante", "Herramientas GIS. Metros exactos."],
+      ["EXR · 32 bits coma flotante", "Herramientas de composición y gráficos. Metros exactos."],
+      ["RAW de Second Life / OpenSim", "Esos mundos. Alturas limitadas de 0 a 508 m."]
+    ] },
+    { "t": "list", "items": [
+      "**Tamaño**: cuántos píxeles tiene el archivo. **Nativo** es un píxel por metro. Algunos formatos ofrecen otros tamaños también.",
+      "**Rango de altura** (formatos de 16 bits): **Ajustar al terreno** usa tus puntos más bajo y más alto, para el máximo detalle. **Rango de altura del mundo** usa todo el rango que admite tu mundo, que se mantiene igual de una exportación a la siguiente."
+    ] },
+    { "t": "p", "text": "Para los formatos de 16 bits, la ventana imprime las alturas de **Negro** y **Blanco** en metros. También están guardadas en el nombre del archivo. Las necesitas para importar el archivo correctamente en otro sitio, o aquí mismo." },
+    { "t": "warn", "text": "En el formato de Second Life / OpenSim, las alturas por debajo de 0 m o por encima de 508 m se recortarán. La ventana te avisa cuando tu terreno hace eso." },
+    { "t": "tip", "text": "Todo lo que exporta este editor se puede volver a importar, así que un mapa de alturas es una forma práctica de mover terreno entre proyectos, o de guardar una forma antes de un experimento." },
+    { "t": "banter", "text": "Nadie se acuerda nunca de apuntar las alturas del negro y del blanco. Nadie. El nombre del archivo se acuerda por ti." }
+  ]
+}

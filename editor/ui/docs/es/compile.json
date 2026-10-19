@@ -1,0 +1,118 @@
+{
+  "id": "compile",
+  "group": "output",
+  "order": 20,
+  "title": "Compilar el terreno",
+  "blurb": "El único camino desde tu proyecto hasta un mundo que puedes entregar a otra persona.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**Archivo ▸ Compilar terreno…** precalcula lo que haga falta y luego copia una carpeta `dist/` autocontenida. Esa carpeta son archivos estáticos normales: aloja en cualquier sitio, o ábrela tal cual."
+    },
+    {
+      "t": "fig",
+      "id": "bake-flow",
+      "caption": "Compilar precalcula primero y luego empaqueta.",
+      "labels": {
+        "alt": "Autor, guardar, compilar, carpeta dist",
+        "author": "Autor",
+        "authorSub": "esculpir, pintar, colocar",
+        "save": "Guardar",
+        "saveSub": "Ctrl+S",
+        "compile": "Compilar terreno",
+        "compileSub": "precalcula y luego empaqueta",
+        "tiles": "teselas",
+        "lights": "luces",
+        "water": "agua",
+        "sound": "sonido",
+        "nav": "malla de navegación",
+        "dist": "dist/  (lista para alojar)",
+        "note": "Guardar nunca precalcula."
+      }
+    },
+    {
+      "t": "h",
+      "text": "Qué acaba en dist/"
+    },
+    {
+      "t": "list",
+      "items": [
+        "`index.html`: la página de entrada.",
+        "`map.json` y `lights.json`: el mundo y sus luces.",
+        "Teselas, modelos y audio: todo lo que usa el mundo.",
+        "`dist.json`: un registro de lo que se escribió.",
+        "Tu imagen de carga, si elegiste una.",
+        "No incluido: `layers.json`. Tu historial de cambios se queda en el proyecto."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Un indicador de progreso muestra la fase actual, los archivos copiados y el porcentaje completado."
+    },
+    {
+      "t": "h",
+      "text": "La pantalla de carga"
+    },
+    {
+      "t": "p",
+      "text": "Un mundo tarda unos segundos en llegar. Las teselas se van cargando, se tienden los caminos, la luz se asienta y un personaje pasa de ser un muñeco de madera a ser él mismo. Nadie necesita mirar eso, así que un mundo compilado se abre con una pantalla de carga y espera detrás de ella."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Muestra tu **imagen de carga** llenando la ventana, con el nombre del proyecto y una barra de progreso fina encima. Sin imagen, es negra y el nombre aparece en el centro.",
+        "Debajo de la barra dice qué está esperando: **Terreno**, **Objetos y caminos** o **Iluminación**.",
+        "Cuando todo se ha asentado, la barra se convierte en un botón **Enter**. Haz clic en él o pulsa [[Intro]].",
+        "Al entrar también arranca el sonido. Los navegadores mantienen una página en silencio hasta que haces clic en algo, y Enter es ese clic."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Elige la imagen en **Archivo ▸ Propiedades del proyecto…**, en **Pantalla de carga**. JPEG, PNG o WebP. Se recorta para llenar la forma que tenga la ventana, así que deja la parte interesante cerca del centro."
+    },
+    {
+      "t": "tip",
+      "text": "Si algo tarda más de 30 segundos, Enter se desbloquea igualmente y la pantalla enumera lo que sigue llegando. Un servidor lento no debería significar una puerta cerrada con llave."
+    },
+    {
+      "t": "banter",
+      "text": "Es el telón antes de la función. Detrás, los tramoyistas clavan caminos y alguien está encendiendo el sol."
+    },
+    {
+      "t": "h",
+      "text": "Avisos que puedes ver"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Un precálculo ha fallado o ha terminado a medias.** La compilación se entrega igualmente, pero con esa pieza que falta. El diálogo dice cuál.",
+        "**Caminos o tallados desactualizados.** Tu terreno se ha movido desde que se ajustaron los caminos. Pulsa **Guardar y volver a compilar** para arreglarlo.",
+        "**Archivos que no se pudieron copiar.** Revisa la lista y los originales.",
+        "**No hay iluminación precalculada en esta compilación.** El precálculo de iluminación ha fallado o no ha producido nada. Mira más abajo."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Compilar precalcula la iluminación por ti, con la calidad que hayas puesto en el panel de Iluminación. Un precálculo reciente se reutiliza y uno desactualizado se rehace, así que Alta y Ultra hacen que compilar tarde minutos. Si el precálculo de iluminación falla, la compilación se entrega sin él y el diálogo dice **No hay iluminación precalculada en esta compilación**. Arregla la causa (la consola la nombra) y vuelve a compilar."
+    },
+    {
+      "t": "tip",
+      "text": "Compilar vuelve a resolver el agua con la resolución de tu última solución, así que asegúrate de que esa era la que querías."
+    },
+    {
+      "t": "story",
+      "title": "Pip entrega el mundo",
+      "paras": [
+        "Pip, a quien quizá recuerdes, había construido un mundo. Tenía montañas, un río con opiniones, un prado que zumbaba y un ganso con cargo público. Vivía en una carpeta, y se estaba muy a gusto allí.",
+        "«No puedes quedarte en la carpeta para siempre», dijo Pip. «La gente quiere visitarlo». El mundo no entendía por qué la gente no podía visitar la carpeta. Pip explicó que los desconocidos no tienen tu carpeta, y el mundo se quedó callado un rato, porque nunca había pensado en los desconocidos.",
+        "Así que Pip pulsó **Compilar terreno**. La luz se precalculó para que el mundo no tuviera que resolverla por el camino. Los sonidos se empaquetaron, los caminos se tendieron para siempre y cada tesela se plegó con cuidado dentro de `dist/`. Pip también le preparó un almuerzo, aunque nadie sabe muy bien dónde acabó.",
+        "Mayor insistió en ir también. Pip le dijo que los gansos no formaban parte de la compilación. Mayor no dijo nada, que es la manera de discrepar de un ganso, y luego lo encontraron dentro de `dist/`, sentado encima de una tesela. Por eso cada mundo, por muy cuidadosamente compilado que esté, sale con exactamente un error con forma de ganso.",
+        "El mundo salió a internet con su pantalla de carga puesta y su nombre escrito correctamente. Pip saludó con la mano. En algún lugar, un desconocido pulsó Enter, y un río con opiniones empezó a contarle de todo."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Compilar terreno: porque «en mi máquina funciona» no es una estrategia de alojamiento."
+    }
+  ]
+}

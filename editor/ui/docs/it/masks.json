@@ -1,0 +1,57 @@
+{
+  "id": "masks",
+  "group": "terrain",
+  "order": 60,
+  "title": "Maschere",
+  "blurb": "Una maschera dice dove qualcosa è permesso accadere. Il rosso lascia passare; lo scuro dice no.",
+  "blocks": [
+    { "t": "h", "text": "Cosa fa una maschera" },
+    { "t": "fig", "id": "mask-gate", "caption": "Un livello moltiplicato per una maschera ti dà solo la parte che volevi. Inverti la maschera e ottieni tutto il resto.",
+      "labels": { "alt": "Un livello moltiplicato per una maschera, e per la stessa maschera invertita", "layer": "Livello", "mask": "Maschera", "maskInv": "Maschera, invertita", "result": "Risultato", "resultInv": "Risultato, invertito", "key": "Rosso = passa. Scuro = nascosto." } },
+    { "t": "p", "text": "Le maschere sono una **libreria** riutilizzabile, nella propria sezione in fondo all'elenco dei livelli. Una maschera può essere collegata a molti livelli e cartelle. Modificala una volta e tutti la seguono. Livelli e cartelle di terreno, texture e oggetti possono essere tutti mascherati." },
+    { "t": "p", "text": "**Una maschera è rossa dove lascia passare le cose e scura dove non lo fa.** Lo vedi sul terreno mentre lavori su una maschera, nella modalità di visualizzazione **Maschere** e nello spazio di lavoro Mondo. Nella miniatura della maschera nell'elenco è la stessa mappa in bianco e nero, dove il bianco corrisponde alle parti rosse." },
+    { "t": "h", "text": "Costruire una maschera" },
+    { "t": "p", "text": "Una maschera è un elenco di **passi**. Ogni passo è qualcosa generato dal mondo oppure qualcosa che hai dipinto, e i passi si combinano con **Aggiungi, Sub, Mol., Max, Min** o **Imposta**. Clicca **+ Genera** per il menu. [[Maiusc]] + clic su un generatore per sottrarlo invece." },
+    { "t": "table", "head": ["Generatore", "Legge"], "rows": [
+      ["**Rumore**", "Un motivo con seme."],
+      ["**Altezza**", "Quanto è alto il terreno."],
+      ["**Pendenza**", "Quanto è ripido."],
+      ["**Proporzioni**", "Da che parte è rivolto."],
+      ["**Curvatura**", "Creste contro avvallamenti."],
+      ["**Insolazione**", "Quanto sole riceve. **Richiede un precalcolo.**"],
+      ["**Esposizione al vento**", "Quanto è battuto dal vento."],
+      ["**Linea di costa**", "Vicinanza al bordo del mare. **Richiede un livello del mare.**"],
+      ["**Sotto l'acqua**", "Se è sotto il mare. **Richiede un livello del mare.**"],
+      ["**Riempimento solido**", "Un valore costante."]
+    ] },
+    { "t": "warn", "text": "**L'insolazione richiede un precalcolo.** Non usa un angolo del sole inventato. Calcola i minuti di sole reali a partire da un luogo e una data, con le ombre, e questo lo fa un precalcolo. Il passo ha il proprio pulsante **Precalcola** (e **Impostazioni…** per luogo e data). Finché non lo precalcoli non c'è un sole reale da leggere, quindi non fidarti. Se in seguito rimodelli il terreno, **Ri-precalcola**." },
+    { "t": "warn", "text": "**Linea di costa e Sotto l'acqua richiedono un livello del mare.** Non vengono precalcolati. Misurano rispetto al livello del mare che imposti in **Proprietà del progetto**, e senza un livello del mare mascherano tutto **fuori**, quindi il passo sembra non fare nulla. Conta solo il mare: i laghi fatti con gli strumenti Acqua non vengono letti." },
+    { "t": "p", "text": "I passi che leggono il terreno hanno un minimo e un massimo, una sfumatura e un interruttore di inversione. Le maschere hanno anche cartelle e possono essere duplicate." },
+    { "t": "tip", "text": "Roccia sui pendii ripidi, erba su quelli dolci, sabbia vicino all'acqua: sono tre maschere e nessuna pittura a mano." },
+    { "t": "h", "text": "Dipingere una maschera" },
+    { "t": "p", "text": "Dipingere una maschera richiede qualche passo per iniziare. Eccoli in ordine:" },
+    { "t": "steps", "items": [
+      "**Crea la maschera.** Il modo veloce: scegli un livello o una cartella, apri la sezione **Maschera** delle sue proprietà e scegli **Nuova maschera (nera)** o **Nuova maschera (bianca)**. Questo crea la maschera, la collega a questo livello e ti porta dritto a dipingere. Il nero parte con nulla che passa, quindi dipingi di rosso dove vuoi il livello. Il bianco parte con tutto che passa, quindi dipingi di scuro dove vuoi che sia nascosto. Il modo più lento: clicca la riga **Maschere** in fondo all'elenco dei livelli e premi {{Plus}} **Nuova maschera**. Anche questo ti porta dritto a dipingere, ma la maschera non è ancora collegata a nessun livello.",
+      "**Dipingila.** Una volta selezionata una maschera, la barra a sinistra passa alla modalità **Maschere**, con gli strumenti di pittura puntati sulla maschera, e il terreno diventa rosso dove la maschera lascia passare le cose.",
+      "**Finisci.** Premi **Fatto** nelle proprietà della maschera, oppure premi [[Esc]], oppure scegli un livello.",
+      "**Collegala,** se l'hai creata dalla libreria: sceglila nella sezione **Maschera** del livello che deve usarla."
+    ] },
+    { "t": "table", "head": ["Strumento", "Normale", "Con Maiusc"], "rows": [
+      ["{{Brush}}**Pennello**", "Dipinge di rosso: i livelli passano.", "Dipinge di scuro."],
+      ["{{Eraser}}**Gomma**", "Dipinge di scuro: i livelli sono nascosti.", "Dipinge di rosso."],
+      ["{{Bucket}}**Riempi**", "Riempie di rosso. Ha un'opzione Gradiente.", "Riempie di scuro."]
+    ] },
+    { "t": "p", "text": "Due pulsanti nelle proprietà della maschera meritano attenzione. **Duplica** copia l'intera maschera, passi e pittura, e ti porta a dipingere la copia: è il modo rapido per fare una variante senza rovinare l'originale. **Fatto** termina la modifica della maschera e rimette a posto gli strumenti del livello." },
+    { "t": "tip", "text": "Le maschere costruite con i passi e poi dipinte sopra sono le più utili: lascia che i passi facciano il lavoro generale (per esempio, roccia sui pendii ripidi), poi ritocca a mano i punti isolati." },
+    { "t": "h", "text": "Collegamento" },
+    { "t": "p", "text": "Scegli un livello o una cartella e usa la sezione **Maschera** delle sue proprietà per collegare una maschera dalla libreria. Accanto alla maschera trovi:" },
+    { "t": "list", "items": [
+      "**Inverti**: usa la maschera al contrario solo per questo livello. Il rosso diventa scuro e lo scuro diventa rosso, quindi il livello appare ovunque tranne dove la maschera lo lascia passare. La maschera stessa non cambia, e gli altri livelli che la usano non ne sono influenzati.",
+      "**Quantità**: quanto fortemente si applica la maschera, da 0% (come se non ci fosse maschera) a 100%.",
+      "**Rendi unico**: appare quando più livelli condividono una maschera. Dà a questo livello una propria copia da modificare.",
+      "**Modifica**: seleziona la maschera così puoi dipingerla o cambiarne i passi."
+    ] },
+    { "t": "p", "text": "Per vedere una maschera mentre lavori su un livello che la usa, attiva **Mostra maschere** nel menu di visualizzazione della viewport. Selezionando il livello appare allora una versione rossa e tenue della maschera, così come il livello la applica." },
+    { "t": "banter", "text": "Una maschera è solo uno stencil molto ostinato. Ha opinioni forti sui pendii." }
+  ]
+}

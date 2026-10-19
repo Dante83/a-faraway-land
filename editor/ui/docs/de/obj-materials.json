@@ -1,0 +1,31 @@
+{
+  "id": "obj-materials",
+  "group": "surface",
+  "order": 41,
+  "title": "Objektmaterialien",
+  "blurb": "Das Aussehen eines Modells reparieren, ohne den Editor zu verlassen: Gib ihm die richtigen Karten, ein Material nach dem anderen.",
+  "blocks": [
+    {"t": "p", "text": "Manchmal kommt ein Modell falsch aussehend an. Grau, wo es grün sein sollte. Schwarz, wo es alles Mögliche sein könnte. Ein Blatt, das ein massives Rechteck ist. Der Reiter **Materialien** ist die Reparaturwerkstatt: Du öffnest das Fenster **Import konfigurieren** eines Objekts, drückst **Materialien** und gibst jedem Teil des Modells die Bilddateien, die es tragen soll."},
+    {"t": "h", "text": "Steckplätze, nicht Flächen"},
+    {"t": "p", "text": "Wer das Modell gemacht hat, hat seine Flächen bereits sortiert, eine Gruppe pro Material: die Wände, das Dach, das Glas. Diese Gruppen heißen **Steckplätze**, und der Reiter gibt dir **eine Karte pro Steckplatz**. Du malst nie einzelne Flächen an. Flächen neu zu sortieren hieße, das Modell neu zu bauen, und das ist Aufgabe eines Modellierprogramms."},
+    {"t": "fig", "id": "material-slots", "caption": "Dach und Wände sind zwei Steckplätze, also bekommen sie zwei Karten. Jede Karte hat dieselben vier Kartenhalter.", "labels": {"alt": "Eine kleine Hütte, deren Dach und Wände getrennte Materialsteckplätze sind, jeweils mit eigener Kartenreihe", "model": "das Modell", "slot1": "Dach", "slot2": "Wände", "albedo": "Albedo", "normal": "Normal", "surface": "Oberfläche", "emissive": "Leuchten", "faces": "Flächen: Auto"}},
+    {"t": "p", "text": "Jede Karte zeigt den Namen des Materials, wie viele Dreiecke es trägt und zu welchen Teilen des Modells es gehört. Die Vorschau links bleibt beim Arbeiten stehen, sodass du zusehen kannst, wie sich das Modell verändert, während du Dateien auswählst. Hat das Modell ein paar Karten mitgebracht, erscheinen sie schon in den Haltern, markiert mit **aus der importierten Datei**."},
+    {"t": "h", "text": "Die vier Karten"},
+    { "t": "table", "head": ["Karte", "Was sie ist"], "rows": [
+      ["**Albedo**", "Die Grundfarbe, ohne eingemalte Beleuchtung. Hat sie Transparenz, werden die durchsichtigen Teile zur Form (Blätter, Grashalme): so funktionieren Ausschnitte. Wird als sRGB gelesen."],
+      ["**Normal**", "Gefälschte Unebenheiten. Sie lassen eine flache Fläche Licht fangen, als wäre sie geschnitzt. Sobald eine Normal Map drin ist, erscheint ein Schalter **GL +Y / DX −Y**. Wirken die Unebenheiten nach innen gedrückt, wo sie herausragen sollten, schalte um (Karten für DirectX-Engines brauchen −Y)."],
+      ["**Oberfläche**", "Ein Bild, drei Aufgaben: **R** ist Umgebungsverdeckung (das Dunkel der Ritzen), **G** ist Rauheit (von glänzend bis matt) und **B** ist Metallizität. Kleine Chips unter der Karte zeigen, welche Kanäle daraus genommen werden. Der Editor liest das Bild und stellt sie für dich ein: Ein einfaches graues Bild wird nur als Rauheit behandelt, ein farbiges als alle drei. Klick auf einen Chip, um es zu überschreiben."],
+      ["**Emission**", "Was von selbst leuchtet: Lampenfenster, Glut, Zauberpilze."]
+    ] },
+    {"t": "p", "text": "Klicke auf einen Halter, um eine Datei auszuwählen (**PNG, JPG, WebP, BMP oder GIF**; `.tga` kann nicht gelesen werden). Klick noch einmal, um sie zu ersetzen, und drücke das ✕, um eine Karte wieder zu entfernen. Karten erscheinen sofort; es gibt nichts zu übernehmen."},
+    {"t": "p", "text": "Liefert die Oberflächenkarte keinen Kanal, springt ein flacher Regler ein: **Rauheit** und **Metallizität**, 0 bis 1. Liefert sie einen, verbirgt sich der Regler selbst, weil er nur die gerade gewählte Karte multiplizieren und dunkler machen würde. Das will niemand, deshalb erspart dir der Editor dieses Rätsel."},
+    {"t": "tip", "text": "FBX-Dateien haben gar keinen Rauheitsplatz, deshalb kann eine Rauheitskarte hier nur von Hand hineinkommen. Sagt der Reiter Importoptionen, dass manche Texturen nicht gefunden wurden, ist dies der Ort, sie nachzureichen."},
+    {"t": "h", "text": "Flächen: Vorder-, Rückseite, beide"},
+    {"t": "p", "text": "Normalerweise wird nur die Außenseite einer Fläche gezeichnet, was für eine massive Hütte richtig und für ein Blatt falsch ist, denn ein Blatt ist eine flache Karte, die man von beiden Seiten sieht. Jede Karte hat einen Schalter **Flächen**: **Auto** (der Editor entscheidet anhand der Textur), **Nur Vorderseite** oder **Beide**. Verschwindet die Hälfte deines Grases, je nachdem, wo du stehst, stell auf **Beide**."},
+    {"t": "h", "text": "Detailstufen"},
+    {"t": "p", "text": "Hast du unter Import konfigurieren verkleinerte Modelle angehängt (siehe das Kapitel Objekte), erscheint oben im Reiter eine Reihe Knöpfe **LOD0, LOD1…**. Jede Stufe ist ein eigenes Mesh mit eigenen Materialien, und eine Impostor-Karte hat ein völlig anderes Bild als das echte Modell. Eine Stufe, die du nicht angefasst hast, ist als **geerbt** markiert: Sie leiht sich die Karten der Stufe darunter, weil LOD0 und LOD1 meist dieselbe Pflanze sind. Die erste Änderung, die du dort vornimmst, gibt dieser Stufe eine eigene Kopie."},
+    {"t": "h", "text": "Wo es gespeichert wird"},
+    {"t": "p", "text": "Die Karten, die du zuweist, werden als gewöhnliche Bilddateien in deinem Projekt neben dem Objekt abgelegt und bei jedem Laden über das Modell gelegt. Sie werden nicht in die Modelldatei eingebacken, sodass die eigene Datei des Modells unberührt bleibt."},
+    {"t": "banter", "text": "Ein schwarzes Modell ist keine düstere Stimmung. Es ist eine Textur, die nie angekommen ist. Geh und such sie."}
+  ]
+}

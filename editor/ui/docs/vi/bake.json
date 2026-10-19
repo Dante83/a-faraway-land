@@ -1,0 +1,147 @@
+{
+  "id": "bake",
+  "group": "output",
+  "order": 10,
+  "title": "Các bake",
+  "blurb": "Bake là việc trình chỉnh sửa làm một phép tính dài để người chơi của bạn không phải làm. Có những cái bạn tự nhấn. Có những cái Biên dịch sẽ nhấn cho bạn.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Có hai loại bake. Một số làm thay đổi thế giới của bạn theo cách **Biên dịch sẽ không làm lại**, nên bạn phải tự chạy, và chúng quan trọng. Phần còn lại **Biên dịch chạy cho bạn** khi chúng đã cũ, nên bạn chỉ nhấn để tinh chỉnh hoặc xem kết quả trước."
+    },
+    {
+      "t": "warn",
+      "text": "**Không có mục Bake trong menu**. Mỗi bake là một nút ở đúng vị trí của nó."
+    },
+    {
+      "t": "h",
+      "text": "Các bake bạn tự chạy"
+    },
+    {
+      "t": "p",
+      "text": "**Biên dịch không chạy những cái này.** Bỏ qua một cái và thế giới sẽ thiếu nó, nên đừng quên."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Bake",
+        "Ở đâu",
+        "Làm gì",
+        "Khi nào bạn cần"
+      ],
+      "rows": [
+        [
+          "**Bake xói mòn**",
+          "Menu ⋯ của lớp địa hình",
+          "Đào thung lũng như nước sẽ làm, theo công suất dòng chảy. Nó tạo ra một lớp địa hình mới.",
+          "Để làm núi trông cổ xưa. Chạy lại để đổi nó."
+        ],
+        [
+          "**Bake bờ**",
+          "Menu ⋯ của lớp địa hình",
+          "Định hình mặt đất nơi đất gặp nước. Nó tạo ra một lớp địa hình mới.",
+          "Sau khi đặt hồ hoặc biển, hoặc bất cứ khi nào bờ thay đổi."
+        ],
+        [
+          "**Độ chiếu sáng**",
+          "Bộ sinh mặt nạ",
+          "Tính xem mỗi điểm nhận bao nhiêu nắng trong một năm.",
+          "Mỗi khi một mặt nạ dùng bước Độ chiếu sáng. **Bake lại** sau khi bạn định hình lại đất."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Các bake Biên dịch chạy cho bạn"
+    },
+    {
+      "t": "p",
+      "text": "**Biên dịch Land** chạy lại những cái này khi chúng đã cũ, theo đúng thứ tự. Nhấn một cái tự mình để đổi cài đặt của nó, hoặc để xem nó đã tạo ra gì."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Bake",
+        "Ở đâu",
+        "Làm gì",
+        "Biên dịch làm gì",
+        "Nhấn tự mình để…"
+      ],
+      "rows": [
+        [
+          "**Giải nước**",
+          "Lớp nước",
+          "Suy ra hồ, sông và thác từ các ý định của bạn.",
+          "Giải lại ở độ phân giải của lần giải cuối.",
+          "Xem và chỉnh nước, hoặc nâng độ phân giải của nó."
+        ],
+        [
+          "**Chiếu sáng**",
+          "Lớp chiếu sáng",
+          "Đầu dò và che khuất môi trường cho ánh sáng phản xạ.",
+          "Dùng lại một bake còn mới và làm lại một bake cũ, ở chất lượng đặt trong bảng.",
+          "Xem trước vẻ đã bake, hoặc chọn chất lượng."
+        ],
+        [
+          "**Navmesh**",
+          "Lớp Navmesh",
+          "Dựng bản đồ nơi có thể đi lại.",
+          "Bake lại nếu thế giới có bất kỳ khai báo navmesh nào hoặc một bake cũ hơn.",
+          "Kiểm tra các lớp phủ sau khi vẽ vùng đi được hoặc bị chặn."
+        ],
+        [
+          "**Âm học**",
+          "Nghe & âm học",
+          "Hiệu ứng của địa hình và đối tượng lên âm thanh.",
+          "Bake lại nếu thế giới có lớp âm thanh hoặc âm thanh môi trường.",
+          "Nghe tiếng vọng và tiếng bị bóp nghẹt khi bạn đang nghe."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Biên dịch cũng tính lại vài thứ không có nút nào cả: gió, âm thanh của nước chảy, và bóng nắng trên mặt đất. Không cần làm gì ở đó."
+    },
+    {
+      "t": "h",
+      "text": "Bake nào nuôi mặt nạ"
+    },
+    {
+      "t": "p",
+      "text": "Một mặt nạ đọc thế giới qua các bước của nó (xem chương Mặt nạ). Rất ít bước phụ thuộc vào bake:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Độ chiếu sáng** là bước mặt nạ duy nhất **cần bake riêng**. Cho đến khi bạn nhấn **Bake** của nó, sẽ không có mặt trời thật để đọc. Nhấn **Bake lại** mỗi khi bạn định hình lại đất.",
+        "**Độ cao, Độ dốc, Hướng, Độ cong và Mức phơi gió** đọc trực tiếp mặt đất, đúng như nó lúc này. Không cần bake. Chúng theo đất trực tiếp, kể cả đất đã bị **Bake xói mòn**, **Bake bờ** hoặc các kênh được đào bởi **Giải nước** định hình lại.",
+        "**Đường bờ và Dưới mặt nước** đo theo **mực biển** trong Thuộc tính dự án. Cũng không phải bake.",
+        "**Chiếu sáng, Navmesh, Âm học và các mặt nước của Giải nước** không được mặt nạ nào đọc cả."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bake đã cũ"
+    },
+    {
+      "t": "p",
+      "text": "Đa số bake nhớ thế giới trông như thế nào khi chúng chạy. Đổi đất và dòng đó sẽ báo là **đã cũ**. Biên dịch làm lại những cái cũ trong bảng thứ hai cho bạn. Nó **không** làm lại **Bake xói mòn**, **Bake bờ** hoặc **Độ chiếu sáng**, nên nếu bạn đã định hình lại đất dưới một trong những cái đó, hãy tự chạy lại. Biên dịch Land sẽ cảnh báo về những bake bị lỗi hoặc mới làm xong một phần."
+    },
+    {
+      "t": "h",
+      "text": "Độ cao và việc san phẳng cuối cùng"
+    },
+    {
+      "t": "p",
+      "text": "Khi bạn biên dịch, tất cả các lớp được san phẳng thành các ô độ cao cuối cùng. Địa hình được kẹp trong khoảng độ cao của dự án bạn."
+    },
+    {
+      "t": "tip",
+      "text": "Chạy các bake rẻ trong khi bạn làm việc (Chiếu sáng bản nháp chỉ mất vài giây) và để dành các bake đắt cho Biên dịch. Nếu bạn để chất lượng chiếu sáng ở Cực cao, Biên dịch sẽ mất đủ năm phút để tôn trọng nó."
+    },
+    {
+      "t": "banter",
+      "text": "Bake chỉ là một phép tính rất kiên nhẫn. Biên dịch làm hầu hết cho bạn, còn ba cái kia thì giận dỗi cho đến khi bạn nhấn nút."
+    }
+  ]
+}

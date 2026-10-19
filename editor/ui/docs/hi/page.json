@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "अपनी दुनिया को एक पेज में इस्तेमाल करना",
+  "blurb": "Compile आपको एक सादी दुनिया देता है। यहाँ बताया गया है कि उसमें आसमान, समुद्र और ध्वनि कैसे जोड़ें, और उसके हिस्से कहाँ रखें।",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Compile द्वारा बना `dist/` फ़ोल्डर पहले से ही एक पेज के रूप में खुलता है: टेरेन, वस्तुएँ, सड़कें और रोशनियाँ सब वहाँ हैं। उसमें अभी **आसमान**, **पानी** या **ध्वनि** नहीं है। ये तीन सगी लाइब्रेरी से आते हैं, और हर एक पेज में जोड़ी जाने वाली एक सादी स्क्रिप्ट है: **a-starry-sky** (सूरज, चाँद, तारे, बादल), **a-restless-ocean** (समुद्र, झीलें, नदियाँ और झरने, जिन्हें कुछ जगह अब भी a-water कहा जाता है) और **echo-engine** (वह सब कुछ जो आप सुनते हैं)। ये वैकल्पिक हैं और एक-दूसरे से स्वतंत्र हैं, और तीनों a-faraway-land की दुनिया को पढ़ना जानते हैं। इनके घर हैं [a-starry-sky](https://github.com/Dante83/A-Starry-Sky), [a-water](https://github.com/Dante83/a-water) (a-restless-ocean) और [echo-engine](https://github.com/Dante83/echo-engine), और a-faraway-land स्वयं [a-faraway-land](https://github.com/Dante83/a-faraway-land) पर है।"
+    },
+    {
+      "t": "p",
+      "text": "हर लाइब्रेरी के अपने `dist/` फ़ोल्डर की **संकलित** फ़ाइलें लें, यानी वे जो `.min.js` पर खत्म होती हैं, सोर्स नहीं। संस्करण फ़ाइल के नाम का हिस्सा है, इसलिए आपके नाम इस पेज पर दिए नामों से अलग हो सकते हैं।"
+    },
+    {
+      "t": "h",
+      "text": "चीज़ें कहाँ जाती हैं"
+    },
+    {
+      "t": "warn",
+      "text": "**Compile हर बार `dist/index.html` फिर से लिखता है।** उसमें जो भी जोड़ेंगे, अगली कंपाइल के बाद वह गायब हो जाएगा। उसे `world.html` जैसी अपनी फ़ाइल में कॉपी करें और कॉपी को संपादित करें। Compile `lib/` में सब कुछ भी बदल देता है, इसलिए अपनी फ़ाइलें उस फ़ोल्डर से बाहर रखें।"
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          हर बार Compile इसे फिर से लिखता है\n  world.html          आपकी कॉपी: इसे संपादित करें\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   दुनिया (Compile की)\n  lib/                a-land का अपना रनटाइम (Compile का)\n  vendor/             आपका: Compile इसे कभी नहीं छूता\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, और .wasm फ़ाइलें\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         फ़ोम की बनावटें और caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "Compile अपनी फ़ाइलें `dist/` में लिखता है और बाकी को अकेला छोड़ देता है, इसलिए `world.html` और `vendor/` दोबारा कंपाइल करने पर भी बचे रहते हैं। हर लाइब्रेरी की फ़ाइलें एक बार कॉपी कर लें। अगर आप दुनिया भेजते हैं, तो पूरा `dist/` फ़ोल्डर भेजें, `vendor/` समेत।"
+    },
+    {
+      "t": "h",
+      "text": "पेज का शीर्ष भाग (head)"
+    },
+    {
+      "t": "p",
+      "text": "क्रम थोड़ा मायने रखता है: आसमान समुद्र से पहले, और A-Frame सब चीज़ों से पहले। लाइब्रेरी की स्क्रिप्ट अपनी कॉपी के `<head>` में जोड़ें, उन स्क्रिप्ट के पास जो Compile वहाँ पहले ही रख चुका है।"
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- आसमान। wasm फ़ाइल उसके बाद आती है। -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- पानी। आसमान के बाद, ताकि वह उसे ढूँढ सके। -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land स्वयं: index.html की हर <script src=\"./lib/...\"> टैग, जैसी है वैसी ही कॉपी की गई। -->\n\n<!-- ध्वनि। -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "दृश्य (scene)"
+    },
+    {
+      "t": "p",
+      "text": "आपकी कॉपी में `<a-scene>` पर चार बदलाव करें: **`background` और `fog` हटा दें** (आसमान अपना वायुमंडल और धुंध खुद बनाता है, और दोनों रखने से दोहरी धुंध दिखती है), **आसमान** जोड़ें, **समुद्र** जोड़ें, और ध्वनि के लिए **`echo-soundscape`** जोड़ें। बाकी सब वैसा ही रहता है जैसा Compile ने लिखा था।"
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- आसमान। ये टैग इसी पेज में लिखे जाने चाहिए। -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- आपके बनाए समुद्र, झीलें, नदियाँ और झरने। -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- दुनिया: Compile द्वारा लिखी गई टेरेन पंक्ति को उसके lod-bands के साथ रखें।\n       नीचे का कैमरा स्थान केवल एक उदाहरण है। जहाँ चाहें वहाँ से शुरू करें। -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "आसमान"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**आसमान के टैग पेज में ही लिखें।** इन्हें पेज लोड होते समय पढ़ा जाता है, इसलिए JavaScript से बाद में जोड़ा गया टैग कभी नहीं पढ़ा जाता, और आसमान चुपचाप कभी दिखता ही नहीं। यही सबसे आम तरीका है जिससे एक दोपहर बर्बाद होती है।",
+        "**जगह और समय तय करें।** `<sky-location>` के बिना आसमान सैन फ़्रांसिस्को पर होता है। अक्षांश सूरज के चाप और आपको दिखने वाले तारों को बदलता है; देशांतर और UTC offset घड़ी को सही जगह पर मिलाते हैं। `<sky-date>` उस जगह का स्थानीय समय है। `<sky-speed>` बताता है कि हर असली सेकंड में कितने सेकंड बीतते हैं, तो 1 असली समय है और 100 लगभग पंद्रह मिनट में एक दिन चला देता है।",
+        "**हर एसेट फ़ोल्डर का रास्ता दें।** आसमान अपनी सारी तस्वीरें मिलने तक कुछ भी नहीं बनाता। `milky-way-path` छूट जाए, या किसी फ़ोल्डर में वर्तनी की गलती हो, तो वह कभी नहीं बनता। ब्राउज़र कंसोल में 404 दिखता है।",
+        "**Exposure को न छेड़ें।** a-faraway-land आसमान की रोशनी मापता है और कैमरे का exposure हर फ़्रेम पर खुद तय करता है। और जैसे ही आसमान अपना सूरज जोड़ता है, इसका अपना सूरज खुद पीछे हट जाता है।",
+        "**इसके लिए अच्छा ग्राफ़िक्स कार्ड चाहिए।** आसमान भारी है। फ़ोन पर इसकी उम्मीद न रखें।"
+      ]
+    },
+    {
+      "t": "h",
+      "text": "समुद्र, झीलें और नदियाँ"
+    },
+    {
+      "t": "p",
+      "text": "एक टैग काफ़ी है: `<a-restless-ocean>`। दुनिया अपने आप मिल जाती है, क्योंकि उसकी टेरेन सेटिंग डिफ़ॉल्ट रूप से `auto` होती है। यह आपका वॉटर बेक पढ़ता है और **समुद्र** बनाता है, अपने तय स्तर पर **झीलें**, करंट और फ़ोम वाली **नदियाँ**, मिस्ट वाले **झरने**, और तट के साथ सर्फ़ और गीली रेत। इसके बिना संकलित दुनिया में पानी की कोई सतह नहीं बनती, और **तैरने वाली वस्तुओं के नीचे तैरने को कुछ नहीं होता**। इसकी बनावटें डिफ़ॉल्ट रूप से `./image-dir/a-water-assets/` पर होती हैं, इसलिए `<ocean-assets-dir>` वाली पंक्ति उसे आपके `vendor/` फ़ोल्डर की ओर इशारा करती है।"
+    },
+    {
+      "t": "h",
+      "text": "ध्वनि"
+    },
+    {
+      "t": "p",
+      "text": "स्क्रिप्ट जोड़ें और सीन पर `echo-soundscape` रखें। इसका `src` वही `soundscape.json` है जो Compile ने `map.json` के साथ लिखी थी। यह टेरेन खुद ढूँढता है और कैमरे को श्रोता मानकर उसके साथ चलता है, इसलिए और कुछ जोड़ने की ज़रूरत नहीं। आपने जो कुछ रखा है, वह सब उसके साथ आता है: उत्सर्जक (emitters), एम्बिएंस बेड, हवा और बहते पानी की आवाज़।"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**ब्राउज़र किसी क्लिक तक पेज को शांत रखते हैं।** लोडिंग स्क्रीन का **Enter** बटन वही क्लिक है, इसलिए जैसे ही दर्शक भीतर आता है, दुनिया बजने लगती है।",
+        "`defaultBiome` वह ज़मीन है जिसे बिखरी हुई प्रकृति की आवाज़ें पहले एक-दो सेकंड के लिए मान लेती हैं, उससे पहले कि आपके नीचे की ज़मीन लोड हो। अपनी मुख्य ज़मीन का नाम लें, जैसे `meadow`।",
+        "**यह किसी भी स्टैटिक होस्ट पर चलता है।** सबसे तेज़ ध्वनि रास्ते के लिए सर्वर दो हेडर भेज सकता है, `Cross-Origin-Opener-Policy: same-origin` और `Cross-Origin-Embedder-Policy: require-corp`। उनके बिना echo-engine खुद दूसरा रास्ता ले लेता है, और ज़्यादातर दुनियाओं में आपको फ़र्क सुनाई नहीं देगा।"
+      ]
+    },
+    {
+      "t": "h",
+      "text": "आज़माना"
+    },
+    {
+      "t": "p",
+      "text": "जो पेज फ़ाइलें लोड करता है, उसे डबल-क्लिक से नहीं, सर्व किया जाना चाहिए। `dist/` फ़ोल्डर में एक लाइन का सर्वर काफ़ी है: `python3 -m http.server 8000`, फिर `http://localhost:8000/world.html` खोलें।"
+    },
+    {
+      "t": "table",
+      "head": [
+        "अगर आप देखें",
+        "इसे जाँचें"
+      ],
+      "rows": [
+        [
+          "काला आसमान, या बिल्कुल आसमान नहीं",
+          "आसमान के टैग पेज में लिखे हैं, स्क्रिप्ट से जोड़े नहीं गए, और हर एसेट फ़ोल्डर मौजूद है। कंसोल गायब फ़ाइल का नाम बताता है।"
+        ],
+        [
+          "कोई पानी नहीं",
+          "`a-restless-ocean` A-Frame के बाद लोड हुआ है, और पानी हल (solve) हो चुका है। यह Compile आपके लिए करता है।"
+        ],
+        [
+          "खामोशी",
+          "आपने Enter दबाया? फिर जाँचें कि `soundscape.json`, `map.json` के बगल में है।"
+        ],
+        [
+          "`ALand is not defined`",
+          "आपकी कॉपी ने `index.html` से `lib/` वाले स्क्रिप्ट टैग खो दिए हैं।"
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "तीन लाइब्रेरी एक पेज में दाखिल होती हैं। आसमान जल्दी पहुँचता है, समुद्र गीला होकर हाज़िर होता है, और आवाज़ किसी के ताली बजाने तक चुपचाप इंतज़ार करती है।"
+    }
+  ]
+}

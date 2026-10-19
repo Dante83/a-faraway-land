@@ -1,0 +1,142 @@
+{
+  "id": "glossary",
+  "group": "reference",
+  "order": 40,
+  "title": "Glossar",
+  "blurb": "Wörter, die hier etwas Bestimmtes bedeuten.",
+  "blocks": [
+    {
+      "t": "table",
+      "head": [
+        "Begriff",
+        "Bedeutung"
+      ],
+      "rows": [
+        [
+          "**Ebene**",
+          "Eine Einheit der Bearbeitung: eine Modellierung, eine Textur, eine Gruppe von Objekten, eine Straße. Ebenen stapeln sich, von unten nach oben."
+        ],
+        [
+          "**Chunk**",
+          "Eine Familie von Ebenen derselben Art (Terrain, Textur, Objekte, Sound, Wasser, Pfade, Licht, Navmesh, Ambiente). Jede hat einen Wurzelordner."
+        ],
+        [
+          "**Modus**",
+          "Was die linke Leiste gerade zeigt. Folgt meist der gewählten Ebene."
+        ],
+        [
+          "**Arbeitsbereich**",
+          "Terrain (3D) oder Welt (flache Karte)."
+        ],
+        [
+          "**Mischmodus**",
+          "Wie sich eine Terrain-Ebene mit den darunterliegenden kombiniert: Addieren, Ersetzen, Nur anheben, Nur absenken."
+        ],
+        [
+          "**Maske**",
+          "Ein Bild, das sagt, wo etwas gilt. Es zeigt Rot, wo etwas durchgelassen wird, und Dunkel, wo es verborgen wird."
+        ],
+        [
+          "**Ordner / Gruppe**",
+          "Eine Ebene, die andere enthält. Sie kann sie als Einheit zusammensetzen (Isolieren) oder einfach durchreichen."
+        ],
+        [
+          "**Weiche Kante**",
+          "Ein weicher Rand um eine Auswahl oder eine Maske."
+        ],
+        [
+          "**Pivot**",
+          "Der Punkt, um den sich eine Drehung oder Skalierung dreht. Umschalt-Klick auf den Boden setzt ihn."
+        ],
+        [
+          "**Einrasten**",
+          "Bewegungen auf ein Raster oder einen Winkel runden. Standardmäßig aus."
+        ],
+        [
+          "**Material**",
+          "Ein Satz von Texturkarten (Albedo, Normal, ORM, Emission), den du auf den Boden malst."
+        ],
+        [
+          "**ORM**",
+          "Eine Textur, die Occlusion, Rauheit und Metallizität in ihren Kanälen enthält."
+        ],
+        [
+          "**Streuen**",
+          "Viele Objekte mit zufälliger Größe und Drehung verteilen."
+        ],
+        [
+          "**Kachel**",
+          "Ein quadratisches Stück der Welt, auf der Festplatte gespeichert und bei Bedarf nachgeladen."
+        ],
+        [
+          "**LOD**",
+          "Detailstufe. Fernes Gelände und ferne Objekte nutzen gröbere Versionen."
+        ],
+        [
+          "**Operationsprotokoll**",
+          "Die geordnete Liste jeder Bearbeitung, die du gemacht hast. Es ist dein Projekt."
+        ],
+        [
+          "**Einbacken**",
+          "Etwas Aufwendiges im Voraus berechnen: Licht, Wasser, Erosion, Navmesh, Klang."
+        ],
+        [
+          "**Kompilieren**",
+          "Alles einbacken und in einen fertigen dist-Ordner packen."
+        ],
+        [
+          "**dist**",
+          "Der Ordner, den Kompilieren erzeugt: ein eigenständiger Build, den du überall hosten kannst."
+        ],
+        [
+          "**Globale Beleuchtung (GI)**",
+          "Licht, das von Fläche zu Fläche springt, sodass eine besonnte Wand den Boden daneben sanft erhellt. Eine GI-Quelle („GI-Quelle“ in der Leiste) ist eine Fläche, die leuchtet."
+        ],
+        [
+          "**Cookie**",
+          "Ein Bild, durch das ein Spotlicht scheint, sodass sein Strahl die Form eines Fensters, eines Blätterdachs oder einer Schablone annimmt. Nur bei Spotlichtern."
+        ],
+        [
+          "**Candela (cd)**",
+          "Wie hell ein Punkt- oder Spotlicht ist. Eine Kerze hat etwa 1 cd, eine Haushaltsglühbirne etwa 100 cd."
+        ],
+        [
+          "**Nit (nt)**",
+          "Wie hell eine leuchtende Fläche ist. Flächenlichter und GI-Quellen verwenden sie."
+        ],
+        [
+          "**Halbschatten**",
+          "Der weiche Rand des Lichtkegels eines Spotlichts. 0 % ist eine harte Kante."
+        ],
+        [
+          "**Emitter**",
+          "Etwas, das von einer Stelle in der Welt aus Klang erzeugt."
+        ],
+        [
+          "**Klangbett**",
+          "Eine Ambiente-Ebene: eine Klang- oder Musik-Wiedergabeliste, die in einem gemalten Bereich zu hören ist."
+        ],
+        [
+          "**Navmesh**",
+          "Die Karte, auf der Figuren gehen können."
+        ],
+        [
+          "**Insolation**",
+          "Wie viel Sonne ein Stück Boden bekommt. Wird von Masken verwendet."
+        ],
+        [
+          "**Meeresspiegel**",
+          "Die Höhe der Meeresoberfläche."
+        ],
+        [
+          "**Mayor**",
+          "Eine Gans. Bekleidet ein Amt. Kein Fachbegriff, aber du wirst ihr trotzdem begegnen (siehe Erste Schritte)."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Keine Angst vor dem Fachjargon. Es sind nur gewöhnliche Wörter mit sehr ernsten Hüten."
+    }
+  ]
+}

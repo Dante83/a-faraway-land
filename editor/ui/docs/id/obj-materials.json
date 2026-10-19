@@ -1,0 +1,31 @@
+{
+  "id": "obj-materials",
+  "group": "surface",
+  "order": 41,
+  "title": "Material objek",
+  "blurb": "Perbaiki tampilan sebuah model tanpa meninggalkan editor: berikan file peta yang tepat, satu material per satu.",
+  "blocks": [
+    {"t": "p", "text": "Kadang sebuah model datang dengan tampilan yang keliru. Abu-abu padahal seharusnya hijau. Hitam padahal seharusnya apa saja selain hitam. Daun yang berupa persegi panjang padat. Tab **Materials** adalah bengkel perbaikannya: Anda membuka jendela **Configure import** sebuah objek, menekan **Materials**, lalu memberikan kepada setiap bagian model file gambar yang seharusnya dikenakannya."},
+    {"t": "h", "text": "Slot, bukan sisi"},
+    {"t": "p", "text": "Siapa pun yang membuat model itu sudah mengelompokkan sisinya, satu kelompok per material: dinding, atap, kaca. Kelompok-kelompok itu disebut **slot**, dan tab ini memberi Anda **satu kartu per slot**. Anda tidak pernah melukis sisi satu per satu. Menyusun ulang sisi berarti membangun ulang model, dan itu pekerjaan program pemodelan."},
+    {"t": "fig", "id": "material-slots", "caption": "Atap dan dinding adalah dua slot, jadi mereka mendapat dua kartu. Setiap kartu memiliki empat wadah peta yang sama.", "labels": {"alt": "Gubuk kecil yang atap dan dindingnya adalah slot material terpisah, masing-masing dengan kartu petanya sendiri", "model": "model", "slot1": "Atap", "slot2": "Dinding", "albedo": "Albedo", "normal": "Normal", "surface": "Permukaan", "emissive": "Emisif", "faces": "Permukaan: Otomatis"}},
+    {"t": "p", "text": "Setiap kartu menampilkan nama material, berapa banyak segitiga yang memakainya, dan bagian mana dari model yang menjadi miliknya. Pratinjau di sebelah kiri tetap diam selama Anda bekerja, sehingga Anda bisa melihat model berubah saat Anda memilih berkas. Jika model itu membawa beberapa peta bersamanya, peta-peta itu sudah muncul di wadahnya, ditandai **dari berkas impor**."},
+    {"t": "h", "text": "Keempat peta"},
+    { "t": "table", "head": ["Peta", "Apa itu"], "rows": [
+      ["**Albedo**", "Warna dasar, tanpa pencahayaan yang dilukis di dalamnya. Jika ia punya transparansi, bagian yang transparan menjadi bentuknya (daun, helai rumput): begitulah cara kerja potongan siluet. Dibaca sebagai sRGB."],
+      ["**Normal**", "Tonjolan palsu. Ia membuat sisi yang datar menangkap cahaya seolah-olah diukir. Setelah peta normal dimasukkan, sebuah sakelar **GL +Y / DX −Y** muncul. Jika tonjolannya tampak mendorong ke dalam padahal seharusnya menonjol keluar, balikkan (peta yang dibuat untuk mesin DirectX memerlukan −Y)."],
+      ["**Surface**", "Satu gambar, tiga tugas: **R** adalah ambient occlusion (kegelapan celah), **G** adalah roughness (dari mengilap ke buram) dan **B** adalah metalness. Chip kecil di bawah peta menyatakan kanal mana yang diambil darinya. Editor membaca gambar dan mengatur kanal-kanal itu untuk Anda: gambar abu-abu polos diperlakukan sebagai roughness saja, gambar berwarna sebagai ketiganya. Klik chip untuk menimpanya."],
+      ["**Emissive**", "Apa yang menyala dengan sendirinya: jendela lampu, bara api, jamur ajaib."]
+    ] },
+    {"t": "p", "text": "Klik sebuah wadah untuk memilih berkas (**PNG, JPG, WebP, BMP atau GIF**; `.tga` tidak bisa dibaca). Klik lagi untuk menggantinya, dan tekan ✕ untuk menghapus peta. Peta langsung muncul; tidak ada yang perlu diterapkan."},
+    {"t": "p", "text": "Jika peta Surface tidak menyediakan sebuah kanal, sebuah penggeser datar menggantikannya: **Roughness** dan **Metalness**, 0 sampai 1. Jika peta itu menyediakannya, penggeser akan menyembunyikan diri, karena penggeser itu hanya akan mengalikan peta yang baru saja Anda pilih dan membuatnya lebih gelap. Tidak ada yang menginginkan itu, jadi editor membebaskan Anda dari kebingungannya."},
+    {"t": "tip", "text": "Berkas FBX sama sekali tidak punya slot roughness, jadi peta roughness hanya bisa masuk secara manual di sini. Jika tab Import options mengatakan beberapa tekstur tidak ditemukan, di sinilah tempat untuk memberikannya kembali."},
+    {"t": "h", "text": "Sisi: depan, belakang, keduanya"},
+    {"t": "p", "text": "Biasanya hanya bagian luar sebuah sisi yang digambar, yang benar untuk gubuk padat tetapi salah untuk daun, yang merupakan kartu datar yang bisa Anda lihat dari kedua sisi. Setiap kartu memiliki sakelar **Faces**: **Auto** (editor memutuskan dari teksturnya), **Front only** atau **Both**. Jika setengah rumput Anda menghilang tergantung di mana Anda berdiri, atur ke **Both**."},
+    {"t": "h", "text": "Tingkat detail"},
+    {"t": "p", "text": "Jika Anda telah melampirkan model yang disederhanakan di Configure import (lihat bab Objek), sederet tombol **LOD0, LOD1…** muncul di bagian atas tab. Setiap tingkat adalah mesh tersendiri dengan material sendiri, dan kartu impostor memiliki gambar yang sama sekali berbeda dari model sungguhannya. Tingkat yang belum Anda sentuh ditandai **diwarisi**: ia meminjam peta dari tingkat di bawahnya, karena LOD0 dan LOD1 biasanya adalah tanaman yang sama. Perubahan pertama yang Anda buat akan memberi tingkat itu salinan miliknya sendiri."},
+    {"t": "h", "text": "Tempat penyimpanannya"},
+    {"t": "p", "text": "Peta yang Anda tetapkan disimpan sebagai berkas gambar biasa di dalam proyek Anda, di sebelah objeknya, dan dilapiskan di atas model setiap kali dimuat. Peta itu tidak dipanggang ke dalam berkas model, jadi berkas model itu tetap utuh."},
+    {"t": "banter", "text": "Model hitam bukanlah suasana hati yang muram. Itu tekstur yang tidak pernah sampai. Pergilah cari teksturnya."}
+  ]
+}

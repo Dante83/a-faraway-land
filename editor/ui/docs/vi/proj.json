@@ -1,0 +1,38 @@
+{
+  "id": "proj",
+  "group": "basics",
+  "order": 30,
+  "title": "Dự án và lưu",
+  "blurb": "Một dự án chỉ là một thư mục. Đây là những gì nằm trong nó, và sự khác biệt giữa Lưu và Biên dịch.",
+  "blocks": [
+    { "t": "h", "text": "Trang Bắt đầu" },
+    { "t": "p", "text": "Khi trình chỉnh sửa mở ra, bạn sẽ thấy **Trang Bắt đầu**: các dự án gần đây của bạn, kèm chi tiết (lần lưu cuối, kích thước thế giới, dải độ cao) ở bên phải. **Duyệt…** mở một dự án từ bất kỳ đâu, **Dự án mới** tạo một dự án mới. Nhấp chuột phải vào một dự án để gỡ nó khỏi danh sách hoặc mở thư mục chứa nó." },
+    { "t": "h", "text": "Tạo dự án mới" },
+    { "t": "list", "items": [
+      "**Tên và Vị trí**: dự án trở thành một thư mục nằm trong vị trí bạn chọn. Tên thư mục là tên của bạn viết thường và nối bằng dấu gạch ngang (**Island Sholes** sẽ tạo thành `island-sholes`). Bản thân tên được giữ nguyên như bạn đã gõ, và bạn có thể đổi sau.",
+      "**Chiều rộng và chiều sâu thế giới**: tính bằng mét, theo bước 256 m, tối đa 65.536 m. **Không thể thay đổi sau này.**",
+      "**Độ cao cao nhất và thấp nhất có thể**, và một **độ cao khởi đầu** cho mặt đất phẳng ban đầu.",
+      "**Mực biển**: nước nằm ở mức nào."
+    ] },
+    { "t": "h", "text": "Thuộc tính dự án" },
+    { "t": "p", "text": "**Tệp ▸ Thuộc tính dự án…** cho phép bạn đổi tên dự án, xem kích thước thế giới, thay đổi mực biển, thay đổi dải độ cao (từ -11.000 m đến 9.000 m, cách nhau ít nhất 10 m), và chọn ảnh **Màn hình tải** mà một thế giới đã biên dịch sẽ mở ra. Ô xem trước cho thấy nó sẽ trông như thế nào. **Gỡ bỏ** đưa về màu đen với tên dự án. Xem chương Đầu ra về Biên dịch Land để biết màn hình tải làm gì." },
+    { "t": "tip", "text": "**Tên** là thứ người xem thấy: tiêu đề tab trình duyệt, màn hình tải và tiêu đề trang của một thế giới đã biên dịch. Đổi tên không bao giờ di chuyển hay đổi tên thư mục, nên các liên kết và Trang Bắt đầu vẫn hoạt động. Biên dịch lại để đưa tên mới vào bản dựng." },
+    { "t": "warn", "text": "Đổi dải độ cao sẽ viết lại mọi ô độ cao. Nếu dải mới cắt bớt một phần địa hình của bạn, trình chỉnh sửa sẽ cảnh báo trước và đưa ra **San phẳng và áp dụng**. Độ cao nằm ngoài dải sẽ bị kẹp lại." },
+    { "t": "h", "text": "Lưu không phải là Biên dịch" },
+    { "t": "fig", "id": "bake-flow", "caption": "Lưu giữ công việc của bạn. Biên dịch tạo ra thế giới bạn có thể phát hành.",
+      "labels": { "alt": "Tác giả, lưu, biên dịch, thư mục dist", "author": "Tác giả", "authorSub": "tạc, vẽ, đặt", "save": "Lưu", "saveSub": "Ctrl+S", "compile": "Biên dịch Land", "compileSub": "bake, rồi đóng gói", "tiles": "ô", "lights": "đèn", "water": "nước", "sound": "âm thanh", "nav": "navmesh", "dist": "dist/  (sẵn sàng để đưa lên máy chủ)", "note": "Lưu không bao giờ bake." } },
+    { "t": "list", "items": [
+      "**Lưu** ([[Ctrl]] [[S]]) ghi lại các lớp, tài nguyên và thiết lập của bạn để bạn có thể quay lại sau. Nó không bake bất cứ thứ gì.",
+      "**Biên dịch Land** bake thế giới và sao chép một thư mục `dist/` hoàn chỉnh, tự đứng được. Xem các chương Đầu ra."
+    ] },
+    { "t": "h", "text": "Trong thư mục có gì" },
+    { "t": "table", "head": ["Tệp", "Nội dung"], "rows": [
+      ["`<folder>.aland`", "Tệp chính của dự án: tên, thiết lập và phiên bản định dạng."],
+      ["`layers.json`", "Mọi chỉnh sửa bạn đã làm, theo đúng thứ tự. Đây là công việc thật sự của bạn."],
+      ["`map.json`", "Thứ mà bản chạy đọc để tải thế giới."],
+      ["ô, mô hình, âm thanh", "Phần nhị phân nặng."]
+    ] },
+    { "t": "tip", "text": "Dự án là một thư mục thuần túy, nên sao lưu chỉ cần sao chép nó. Đồng bộ, nén thành zip, hay chép vào một chiếc USB đều được." },
+    { "t": "banter", "text": "Hãy lưu thường xuyên. Con ngỗng không tin vào tự động lưu, và con ngỗng hiếm khi sai." }
+  ]
+}

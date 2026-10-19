@@ -1,0 +1,63 @@
+{
+  "id": "obj-collision",
+  "group": "surface",
+  "order": 42,
+  "title": "Colisão e física",
+  "blurb": "Em que um personagem que anda esbarra, o que ele consegue escalar, e o pequeno motor que decide.",
+  "blocks": [
+    {"t": "p", "text": "Você vê uma rocha. O jogo precisa saber o que uma rocha **é**, para que algo com corpo não a atravesse andando. Um modelo bonito com 80.000 triângulos é uma péssima coisa para se esbarrar, então todo objeto também carrega uma segunda forma, secreta, que é quem faz o esbarrão. Ela é invisível no mundo, e a aba **Colisão** é onde você a vê e a molda."},
+    {"t": "h", "text": "O motor de física"},
+    {"t": "p", "text": "O motor é o **Rapier**, uma biblioteca de física escrita em Rust e compilada para WebAssembly, então roda no navegador. O editor o carrega na primeira vez que algo precisa dele (cerca de 1,6 MB, uma única vez). É também o mesmo motor que o seu mundo final usa."},
+    {"t": "p", "text": "Ele faz um trabalho só: **responder perguntas**. O corpo de um personagem é uma cápsula (uma pílula alta). A cada momento, o personagem pergunta coisas como “se eu pisar aqui, estou dentro de alguma coisa?” ou “o que está debaixo dos meus pés?”, e o motor diz para onde empurrar o corpo, ou em que pisar. Nada é simulado: os objetos não caem, não rolam, não são empurrados nem quicam. Uma rocha continua sendo uma rocha."},
+    {"t": "fig", "id": "physics-pipeline", "caption": "Uma pergunta passa por duas etapas. A primeira é barata e é nossa; a segunda é exata e é do Rapier.", "labels": {"alt": "Um personagem faz uma pergunta, uma grade espacial encontra objetos próximos, o Rapier testa as formas exatas, e a resposta é onde ficar em pé", "ask": "O personagem pergunta", "ask2": "“Posso ir aqui?”", "grid": "Objetos próximos", "grid2": "uma busca rápida em grade", "rapier": "Rapier", "rapier2": "teste de forma exata", "answer": "Resposta", "answer2": "ficar ou empurrar", "ours": "nosso código", "theirs": "o motor", "note": "As formas são criadas sob demanda, perto do personagem,", "note2": "e esquecidas de novo quando ninguém as está olhando."}},
+    {"t": "p", "text": "Por que duas etapas? Uma floresta tem milhares de árvores, e perguntar ao motor sobre todas elas a cada momento seria lento. Então uma grade simples de células escolhe primeiro o punhado de objetos ao alcance, e só esses são entregues ao Rapier. É por isso que você pode ter um bosque de dez mil árvores e ainda atravessá-lo com suavidade."},
+    {"t": "p", "text": "O próprio chão não é trabalho do Rapier. O terreno responde por si mesmo, e os objetos ficam por cima: você pode pisar numa rocha que está sobre uma colina."},
+    {"t": "h", "text": "A aba Colisão, passo a passo"},
+    {"t": "p", "text": "Abra um objeto com **Configurar importação**, depois aperte **Colisão**. A grande prévia mostra o modelo como um fantasma transparente, com a forma de colisão desenhada por cima. A coluna da direita tem três seções: **Colide**, **Forma** e **Andando**."},
+    {"t": "fig", "id": "collision-tab-map", "caption": "A aba Colisão. A prévia é para olhar; a coluna da direita é para decidir.", "labels": {"alt": "A aba Colisão: uma prévia com uma forma verde e vermelha à esquerda, e as seções Colide, Forma e Andando à direita", "preview": "o modelo, como um fantasma", "colours": "verde te carrega · vermelho te para", "collides": "Colide", "shape": "Forma", "walking": "Andando", "gen": "Caixa / Casco / Peças"}},
+    {"t": "p", "text": "As cores são a linguagem inteira. Faces **verdes** são planas o bastante para ficar em pé. Faces **vermelhas** são íngremes demais, então são paredes. Tudo na prévia acompanha o controle **Inclinação de caminhada** enquanto você o arrasta."},
+    {"t": "h", "text": "Colide: sim, não, ou pergunte à pasta"},
+    {"t": "p", "text": "A primeira pergunta é se este objeto colide **de jeito nenhum**."},
+    {"t": "fig", "id": "collides-rule", "caption": "Todo objeto tem uma configuração Colide. A maioria deixa a pasta decidir.", "labels": {"alt": "A configuração Colide pode ser Sólido, Pasta ou Fantasma; Pasta segue a etiqueta da própria pasta", "collides": "Colide", "solid": "Sólido", "folder": "Pasta · …", "phantom": "Fantasma", "solidr": "sempre esbarra", "phantomr": "atravessa direto", "tag": "a etiqueta da pasta", "t1": "Auto: árvores e rochas sim,", "t2": "grama e coisinhas não", "t3": "ou Sólido / Fantasma"}},
+    { "t": "table", "head": ["Configuração", "O que faz"], "rows": [
+      ["**Pasta**", "Segue a pasta em que o objeto está guardado. Clique na pequena etiqueta ao lado do nome de uma pasta na biblioteca para mudá-la. Tudo na pasta obedece, a menos que tenha configuração própria. Uma pasta **Grama** definida como Fantasma significa que você nunca mais precisa pensar em grama."],
+      ["**Sólido**", "Sempre colide, usando a forma que você escolher abaixo. Até grama. Até uma margarida, se você insistir."],
+      ["**Fantasma**", "Atravessa direto. As seções Forma e Andando ficam em cinza, já que não sobra nada para moldar."]
+    ] },
+    {"t": "p", "text": "A etiqueta de uma pasta tem mais uma opção, **Auto**. É a pasta usando o próprio critério: rochas e muros colidem como são, árvores colidem pelo tronco, e grama, arbustos e qualquer coisa minúscula são deixados passar. (Uma planta que balança só conta como árvore se o tronco for fino em comparação com a largura; grama é só copa, então nunca conta.) Em um objeto, Colide é só Pasta, Sólido ou Fantasma; quando você escolhe Sólido, a seção Forma abaixo decide como ele é sólido."},
+    {"t": "h", "text": "Forma: como ele colide"},
+    {"t": "fig", "id": "collision-shapes", "caption": "As quatro formas. O fantasma é o modelo; a cor é a forma que faz o esbarrão.", "labels": {"alt": "Quatro formas de colisão: casco Auto ao redor de uma rocha, primitivas em uma cabana, um poste de tronco numa árvore, uma malha de várias partes num arco", "auto": "Auto", "auto2": "um casco do modelo", "prim": "Primitiva", "prim2": "formas que você posiciona", "trunk": "Tronco", "trunk2": "um poste, tão alto quanto ele", "mesh": "Malha", "mesh2": "suas próprias partes"}},
+    { "t": "table", "head": ["Forma", "O que é"], "rows": [
+      ["**Auto**", "O contorno do modelo que você vê, envolvido bem justo como filme plástico, ou um tronco para uma árvore que balança. Perfeito para uma rocha: ela para você na rocha, e você pode subir pelos lados suaves. Ele preenche as cavidades, então um arco vira um montinho (veja Peças abaixo)."],
+      ["**Primitiva**", "Uma lista de formas simples que você posiciona: **Caixa**, **Plano**, **Cilindro**, **Cápsula** ou **Esfera**. Ótimo para cabanas, cercas e tudo com bordas retas."],
+      ["**Tronco**", "Um poste tão alto quanto o modelo. Arraste a alça ● do anel na prévia, ou use o controle **Raio**; **Medir** coloca de volta o raio medido. A resposta certa para uma árvore, em que você quer esbarrar no tronco e não na copa inteira."],
+      ["**Malha**", "Um modelo de colisão feito em outro programa, com **Substituir…** e **Limpar** embaixo. Ele colide como um sólido só, sem falhas, **por parte**, então uma forma oca ou arqueada precisa de várias partes. Clique no botão Malha para enviar uma (`.glb`, `.gltf` ou `.fbx`)."]
+    ] },
+    {"t": "p", "text": "A linha abaixo dos botões diz em que você realmente vai esbarrar, por exemplo “3 primitivas — 11 de 14 faces andáveis.”"},
+    {"t": "h", "text": "Primitivas"},
+    { "t": "list", "items": [
+      "Clique numa forma na prévia, ou na linha dela na lista, para selecioná-la. **+ Adicionar primitiva** acrescenta uma caixa, o menu suspenso de uma linha muda o tipo dela, e × a remove.",
+      "Arraste seus cantos ▢ e faces ● para dimensioná-la, o ◆ no meio para movê-la, e os anéis coloridos para girá-la (segure [[Shift]] para girar em passos de 15°). Os controles deslizantes embaixo fazem o mesmo, com números.",
+      "Um **Plano** é uma placa fina que colide dos dois lados. Incline um para cima de uma escada e você sobe por ele como uma rampa, então um plano só já é uma escada inteira para os seus pés."
+    ] },
+    {"t": "h", "text": "Gerar: deixe o editor fazer o primeiro rascunho"},
+    {"t": "p", "text": "Arrastar caixas sobre um castelo não é o jeito favorito de ninguém passar a tarde. Escolha um método ao lado de **Gerar** e aperte-o. Ele preenche a lista de primitivas a partir do modelo; a lista que ele substitui some, mas tudo o que ele cria pode ser editado, ampliado ou apagado."},
+    { "t": "table", "head": ["Método", "O que você recebe"], "rows": [
+      ["**Caixa**", "Uma caixa ao redor do modelo inteiro."],
+      ["**Casco**", "Uma forma envolvendo tudo, como Auto, mas como uma peça editável."],
+      ["**Peças**", "Várias formas que seguem as cavidades. Um arco mantém a porta; uma tigela mantém o interior. O controle deslizante **Peças** (de 2 a 32) é o número que ele tenta alcançar. É uma meta, não uma promessa: o motor pode lhe dar algumas a mais. Pode levar um momento para um modelo pesado."]
+    ] },
+    {"t": "h", "text": "Andando: a inclinação"},
+    {"t": "fig", "id": "walk-slope", "caption": "Uma face mais plana que a Inclinação de caminhada te carrega. Uma mais íngreme é uma parede.", "labels": {"alt": "Uma rocha com faces planas em verde e faces íngremes em vermelho, ao lado de um diagrama de ângulo", "you": "você", "angle": "Inclinação de caminhada", "limit": "mais íngreme = parede", "carry": "te carrega", "block": "te para", "key": "50° por padrão, que também é o que o chão usa"}},
+    {"t": "p", "text": "**Inclinação de caminhada** é a face mais íngreme em que você pode ficar em pé, de 10° a 89°. O padrão é 50°, o mesmo do chão, então uma rocha parece parte da colina. Diminua e a rocha fica mais difícil de subir; aumente e você a escala como uma cabra."},
+    {"t": "h", "text": "Andar sobre ele: a opinião do navmesh"},
+    {"t": "p", "text": "Há uma segunda pergunta, separada, que mora na aba **Opções de importação**: **Andar sobre ele**. Colisão é aquilo em que o seu corpo esbarra **agora**, enquanto você anda. O **navmesh** é o mapa de chão andável que os personagens usam para planejar por onde podem ir. **Andar sobre ele** diz o que o bake do navmesh tem permissão de pôr nesse mapa."},
+    { "t": "table", "head": ["Configuração", "O que faz"], "rows": [
+      ["**Não**", "Um obstáculo comum. O navmesh contorna e nunca passa por cima."],
+      ["**Topo da caixa**", "A parte de cima plana da sua caixa delimitadora conta como chão (plataformas, telhados planos, uma mesa)."],
+      ["**Malha de colisão**", "Toda face voltada para cima da malha de colisão enviada conta, então telhados inclinados e escadas são de verdade. Isto exige uma malha de colisão."]
+    ] },
+    {"t": "tip", "text": "Andar numa rocha à mão precisa só da aba Colisão. Andar sobre ele importa quando algo **planeja** seu caminho por cima do objeto, e quando você faz o bake do navmesh."},
+    {"t": "banter", "text": "O motor de física não sabe o que é uma árvore. Sabe que há um poste. É muito bom com postes."}
+  ]
+}

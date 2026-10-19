@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "Usando seu mundo em uma página",
+  "blurb": "O Compilar Land entrega um mundo nu. Aqui está como acrescentar um céu, um mar e um pouco de som, e onde guardar as peças.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "A pasta `dist/` que o Compilar Land cria já abre como uma página: o terreno, os objetos, as estradas e as luzes estão todos lá. O que ela não tem é um **céu**, **água** ou **som**. Esses vêm de três bibliotecas irmãs, cada uma um script simples que você adiciona à página: **a-starry-sky** (sol, lua, estrelas, nuvens), **a-restless-ocean** (o mar, lagos, rios e cachoeiras, ainda chamado de a-water em alguns lugares) e **echo-engine** (tudo o que você ouve). Elas são opcionais e independentes, e as três sabem ler um mundo do a-faraway-land. Seus endereços são [a-starry-sky](https://github.com/Dante83/A-Starry-Sky), [a-water](https://github.com/Dante83/a-water) (o a-restless-ocean) e [echo-engine](https://github.com/Dante83/echo-engine), e o próprio a-faraway-land fica em [a-faraway-land](https://github.com/Dante83/a-faraway-land)."
+    },
+    {
+      "t": "p",
+      "text": "Use os arquivos **compilados** da pasta `dist/` de cada biblioteca, os que terminam em `.min.js`, não o código-fonte. A versão faz parte do nome do arquivo, então os seus podem ter nomes diferentes dos desta página."
+    },
+    {
+      "t": "h",
+      "text": "Onde cada coisa vai"
+    },
+    {
+      "t": "warn",
+      "text": "**O Compilar Land reescreve `dist/index.html` toda vez.** Qualquer coisa que você acrescentar nele some na próxima compilação. Copie para um arquivo seu, por exemplo `world.html`, e edite a cópia. A compilação também substitui tudo dentro de `lib/`, então mantenha seus próprios arquivos fora dessa pasta."
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          o Compilar Land reescreve isto a cada vez\n  world.html          sua cópia: edite esta\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   o mundo (do Compilar Land)\n  lib/                o runtime próprio do a-land (do Compilar Land)\n  vendor/             seu: o Compilar Land nunca toca nele\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js e os arquivos .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         as texturas de espuma e caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "O Compilar Land escreve seus próprios arquivos dentro de `dist/` e deixa os outros em paz, então `world.html` e `vendor/` sobrevivem a uma nova compilação. Copie os arquivos de cada biblioteca uma vez. Se for distribuir o mundo, envie a pasta `dist/` inteira, incluindo `vendor/`."
+    },
+    {
+      "t": "h",
+      "text": "O cabeçalho da página"
+    },
+    {
+      "t": "p",
+      "text": "A ordem importa um pouco: o céu antes do mar, e o A-Frame antes de tudo. Adicione os scripts das bibliotecas ao `<head>` da sua cópia, junto aos que o Compilar Land já colocou lá."
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- O céu. O arquivo wasm vem depois dele. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- A água. Depois do céu, para que ele possa encontrá-la. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- O próprio a-land: todas as tags <script src=\"./lib/...\"> do index.html,\n     copiadas exatamente como estão. -->\n\n<!-- O som. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "A cena"
+    },
+    {
+      "t": "p",
+      "text": "Na sua cópia, faça quatro mudanças no `<a-scene>`: **remova `background` e `fog`** (o céu desenha sua própria atmosfera e névoa, e fazer as duas coisas fica com neblina dupla), adicione o **céu**, adicione o **mar** e adicione **`echo-soundscape`** para o som. O resto fica como o Compilar Land escreveu."
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- O céu. Estas tags devem ser escritas aqui, na própria página. -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- O mar, os lagos, rios e cachoeiras que você fez. -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- O mundo: mantenha a linha de terreno que o Compilar Land escreveu, com seus lod-bands.\n       A posição da câmera abaixo é só um exemplo. Comece onde quiser. -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "O céu"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Escreva as tags do céu na própria página.** Elas são lidas enquanto a página carrega, então uma tag acrescentada depois com JavaScript nunca é lida, e o céu simplesmente nunca aparece. É a forma mais comum de perder uma tarde inteira.",
+        "**Defina o lugar e a hora.** Sem `<sky-location>`, o céu fica sobre San Francisco. A latitude muda o arco do sol e quais estrelas você vê; a longitude e o deslocamento UTC acertam o relógio. `<sky-date>` é a hora local naquele lugar. `<sky-speed>` é quantos segundos passam a cada segundo real, então 1 é tempo real e 100 faz um dia em cerca de quinze minutos.",
+        "**Aponte todas as pastas de recursos.** O céu espera por todas as suas imagens antes de desenhar qualquer coisa. Um `milky-way-path` faltando, ou um erro de digitação em qualquer pasta, e ele nunca desenha. O console do navegador mostra o 404.",
+        "**Não mexa na exposição.** O a-faraway-land mede a luz do céu e ajusta a exposição da câmera sozinho, a cada quadro. E o sol dele sai do caminho assim que o céu acrescenta um próprio.",
+        "**Precisa de uma placa de vídeo potente.** O céu é pesado. Não espere que funcione em celular."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Mar, lagos e rios"
+    },
+    {
+      "t": "p",
+      "text": "Uma tag faz tudo: `<a-restless-ocean>`. Encontrar o mundo é automático, porque a configuração de terreno vem como `auto`. Ele lê o seu bake de água e desenha o **mar**, **lagos** nos níveis definidos, **rios** com correnteza e espuma, **cachoeiras** com névoa, além de arrebentação e areia molhada na costa. Sem ele, um mundo compilado não desenha superfície de água, e **objetos flutuantes não têm onde boiar**. Suas texturas vêm por padrão de `./image-dir/a-water-assets/`, então a linha `<ocean-assets-dir>` aponta para a pasta `vendor/` de vocês."
+    },
+    {
+      "t": "h",
+      "text": "O som"
+    },
+    {
+      "t": "p",
+      "text": "Adicione o script e coloque `echo-soundscape` na cena. Seu `src` é o `soundscape.json` que o Compilar Land escreveu ao lado de `map.json`. Ele encontra o terreno sozinho e segue a câmera como ouvinte, então não há mais nada para conectar. Tudo o que você posicionou chega junto: emissores, camas de ambiência, o vento e o som de água em movimento."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Os navegadores mantêm a página em silêncio até alguém clicar.** O botão **Enter** da tela de carregamento é esse clique, então o mundo começa a soar no momento em que o visitante entra.",
+        "`defaultBiome` é o chão que os sons de natureza espalhados supõem durante o primeiro segundo ou dois, antes que o chão sob você tenha carregado. Use o nome do seu chão principal, como `meadow`.",
+        "**Funciona em qualquer hospedagem estática.** Para o caminho de som mais rápido, um servidor pode enviar dois cabeçalhos, `Cross-Origin-Opener-Policy: same-origin` e `Cross-Origin-Embedder-Policy: require-corp`. Sem eles, o echo-engine se vira sozinho, e você provavelmente não notará a diferença na maioria dos mundos."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Testando"
+    },
+    {
+      "t": "p",
+      "text": "Uma página que carrega arquivos precisa ser servida, não aberta com duplo clique. Na pasta `dist/`, um servidor de uma linha basta: `python3 -m http.server 8000`, depois abra `http://localhost:8000/world.html`."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Se você vir",
+        "Veja"
+      ],
+      "rows": [
+        [
+          "Céu preto, ou nenhum céu",
+          "As tags do céu estão escritas na página, não acrescentadas por script, e todas as pastas de recursos existem. O console informa qual arquivo falta."
+        ],
+        [
+          "Sem água",
+          "O `a-restless-ocean` é carregado depois do A-Frame, e a água foi resolvida. O Compilar Land faz isso por você."
+        ],
+        [
+          "Silêncio",
+          "Você clicou em Enter? Então confirme que `soundscape.json` está ao lado de `map.json`."
+        ],
+        [
+          "`ALand is not defined`",
+          "Sua cópia perdeu as tags `<script>` da `lib/` no `index.html`."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Três bibliotecas entram numa página. O céu chega cedo, o mar aparece molhado, e o som espera quietinho até alguém bater palmas."
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "id": "panels",
+  "group": "reference",
+  "order": 20,
+  "title": "Pannelli e menu",
+  "blurb": "Un giro guidato di ogni angolo, con gli angoli nell'ordine giusto.",
+  "blocks": [
+    { "t": "fig", "id": "panels-map", "caption": "Dove vive ogni cosa.",
+      "labels": { "alt": "Schema della finestra dell'editor", "menu": "Barra dei menu", "workspace": "Terreno | Mondo", "rail": "Barra sinistra", "options": "Opzioni strumento", "viewport": "Vista 3D", "overlays": "modalità di vista, aggancio, camera", "minimap": "mini-mappa", "layers": "Livelli", "props": "Proprietà", "status": "Barra di stato" } },
+    { "t": "h", "text": "Barra dei menu" },
+    { "t": "list", "items": [
+      "**File**: Nuovo progetto, Apri, Apri recenti, Salva, Proprietà del progetto, Importa (Texture, Mappa altezze, Oggetto), Esporta mappa altezze, Compila terreno, Preferenze.",
+      "**Modifica**: Annulla, Ripeti, Taglia, Copia, Incolla.",
+      "**Aiuto**: questo libro, e Info.",
+      "A destra: il **selettore di area di lavoro** (Terreno o Mondo), {{Undo}}Annulla, {{Redo}}Ripeti, {{History}}**Cronologia**, e l'interruttore del tema chiaro/scuro."
+    ] },
+    { "t": "h", "text": "Barra sinistra" },
+    { "t": "p", "text": "Un titolo di modalità, le sue sezioni di strumenti (richiudibili), poi **Opzioni strumento** per lo strumento scelto, poi un piccolo ispettore per le modalità che ne hanno bisogno (oggetti, suoni, luci, percorsi). Trascina il bordo per ridimensionarla." },
+    { "t": "h", "text": "Sovrapposizioni della vista" },
+    { "t": "list", "items": [
+      "**Striscia superiore**: Modalità vista, Aggancia alla griglia, Camera.",
+      "**Widget di navigazione**: {{Fly}}Vola, {{Pan}}Sposta, {{Zoom}}Zoom, {{Camera}}istantanea, {{Fullscreen}}schermo intero.",
+      "**Chip**: MONDO, ALTEZZA e TRI ti dicono qualcosa sul mondo e sulla scena.",
+      "**Indicatore degli assi e HUD delle coordinate**."
+    ] },
+    { "t": "h", "text": "Pannello destro" },
+    { "t": "p", "text": "Dall'alto in basso: la **mini-mappa**, le schede **Livelli** e **Asset**, una barra degli strumenti, l'elenco dei livelli e il riquadro **Proprietà**." },
+    { "t": "h", "text": "La barra degli strumenti dei livelli" },
+    { "t": "list", "items": [
+      "**Miscela** (livelli di terreno): Aggiungi, Sostituisci, Solo alza, Solo abbassa.",
+      "{{ArrowUp}}**Sposta su**, {{ArrowDown}}**Sposta giù**, {{Folder}}**Nuova sottocartella**, {{Duplicate}}**Duplica**, {{Plus}}**Nuovo livello**.",
+      "Cursore **Opacità** per ogni livello che non sia di primo livello.",
+      "{{More}}**Operazioni sul livello** (solo terreno): Levigatura, Alza/Abbassa, Cancella, Precalcolo dell'erosione, Livello rumore, Precalcolo della riva."
+    ] },
+    { "t": "p", "text": "Nell'elenco: clicca l'occhio ({{Eye}}) per nascondere, la freccia per richiudere, doppio clic su un nome per rinominarlo, trascina per riordinare. Doppio clic su un livello di texture per aprire il suo materiale. La sezione **Maschere** sta in fondo all'elenco." },
+    { "t": "h", "text": "Riquadro Proprietà" },
+    { "t": "p", "text": "Sezioni richiudibili per il livello selezionato. L'Acqua ha una riga Risolvi acqua, l'Illuminazione ha il precalcolo e il Sole, la Navmesh ha il proprio precalcolo, i Percorsi hanno Adattamento strada, le Cartelle hanno Componi. Trascina il divisore per ridimensionarlo, doppio clic per ripristinarlo." },
+    { "t": "h", "text": "Barra di stato" },
+    { "t": "p", "text": "Strumento, modalità, navigazione, memoria e contatore di annullamento. Clicca il contatore di annullamento per cambiare il limite." },
+    { "t": "h", "text": "Cronologia" },
+    { "t": "p", "text": "Il pulsante {{History}}Cronologia nella barra dei menu apre l'elenco delle operazioni." },
+    { "t": "h", "text": "Finestre che incontrerai" },
+    { "t": "table", "head": ["Finestra", "Uso"], "rows": [
+      ["Importa", "Porta le texture dei materiali (Albedo, Normale, ORM, Emissiva)."],
+      ["Librerie asset", "Scegli oggetti, suoni e cookie di luce; la Libreria ambiente per fondi e playlist."],
+      ["Importa / Esporta terreno", "Mappe di altezza in entrata e in uscita."],
+      ["Erosione, Levigatura, Riva, Insolazione", "Strumenti di precalcolo del terreno."],
+      ["Compila terreno", "Costruisce il mondo finito."],
+      ["Proprietà del progetto e Preferenze", "Impostazioni del mondo e lingua."],
+      ["Limite di annullamento", "Quanti passi tenere."]
+    ] },
+    { "t": "banter", "text": "Se un pannello sparisce, non è perduto. È timido. Clicca la modalità che lo ospita, e lui uscirà a salutare." }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "obj",
+  "group": "surface",
+  "order": 40,
+  "title": "Objek",
+  "blurb": "Pohon, batu, gubuk, tiang lampu. Bawa masuk sebuah model, lalu tempatkan satu, atau sepuluh ribu.",
+  "blocks": [
+    {"t": "p", "text": "Objek adalah model 3D yang berdiri di atas tanah: pohon, batu, gubuk, tiang lampu, atau patung kurcaci taman yang sangat serius. Anda memasukkan setiap model ke dalam **pustaka** sekali saja, memberi tahu editor cara perilakunya, lalu menempatkan salinan sebanyak yang Anda mau. Salinan yang ditempatkan menjadi milik lapisan aktif di grup **Objek**, jadi pilih lapisan Objek terlebih dahulu. Proyek baru dimulai dengan satu lapisan bernama Scatter. Topik besarnya punya bab sendiri: **Material objek** (cara model terlihat), **Tabrakan dan fisika** (apa yang ditabraknya) dan **Menempatkan dan memindahkan objek** (alatnya)."},
+    {"t": "h", "text": "Pustaka objek"},
+    {"t": "p", "text": "Bukanya lewat **Berkas ▸ Impor ▸ Objek…**, atau tekan tombol **Pustaka Objek** di opsi alat penempatan mana pun. Cara kerjanya mirip pustaka material: **folder** dan **grup** di sebelah kiri, kartu di tengah, dan pratinjau di sebelah kanan yang bisa diseret untuk memutar dan digulir untuk memperbesar."},
+    { "t": "list", "items": [
+      "**Impor** menerima **GLB** dan **glTF**, **FBX**, dan **OBJ**. OBJ tidak membawa material sendiri, jadi pilih berkas **MTL**-nya dan teksturnya dalam satu pilihan yang sama. Tekstur bisa berupa PNG, JPG, WebP, BMP, atau GIF. Model yang bukan glTF akan dikonversi dan disimpan sebagai GLB di dalam proyek Anda.",
+      "Setiap kartu menampilkan jumlah segitiga, dan pratinjau mencantumkan ukuran dalam meter, jumlah material, serta apakah model itu bertulang atau punya klip animasi. Pilih satu klip dan tekan putar untuk melihatnya bergerak.",
+      "**Klik dua kali** sebuah kartu, atau tekan **Atur impor…**, untuk menyiapkan objek. **Gunakan Objek** memilihnya untuk alat tempat Anda datang. Tanda ✕ pada kartu menghapusnya dari pustaka.",
+      "**Folder** merapikan pustaka. Tekan **Folder** untuk menambah satu dan klik dua kali salah satunya untuk mengganti nama. Kotak pencarian mencari di semua folder.",
+      "Setiap folder punya default **Tabrakan**: **Otomatis**, **Padat**, atau **Phantom**. Klik tag di sebelah nama folder untuk mengubahnya. Semua isinya mengikuti default itu kecuali Anda mengatur **Bertabrakan** pada objeknya sendiri, dan objek yang Anda impor saat sebuah folder terbuka akan masuk ke folder itu. Folder **Rumput** yang diatur ke Phantom berarti Anda tidak perlu lagi memikirkan rumput.",
+      "**Grup** adalah kumpulan objek yang diberi nama. Tekan **Grup**, klik objek yang Anda inginkan, lalu **Buat Grup**. Grup bisa masuk ke palet sebar sebagai satu kesatuan, jadi satu sapuan kuas bisa menaburkan seluruh hutan."
+    ] },
+    {"t": "warn", "text": "`.tga` tidak bisa didekode, dan tekstur yang hilang tampil sebagai model hitam. Jika model Anda terlihat tanpa tekstur, periksa folder tekstur di sebelahnya (paket aset sering mengirim petanya sebagai unduhan kedua) atau ubah petanya menjadi PNG."},
+    {"t": "h", "text": "Atur impor"},
+    {"t": "p", "text": "Atur objek sekali saja dan setiap salinan yang Anda tempatkan akan mewarisinya. Ada tab untuk **Opsi impor**, **Material** dan **Tabrakan**, dan tab **Daya apung** muncul jika Anda mencentang **Memiliki daya apung**. Bab ini membahas Opsi impor; tab lainnya punya bab sendiri."},
+    { "t": "table", "head": ["Pengaturan", "Fungsinya"], "rows": [
+      ["**Skala dunia nyata**", "Pilih acuan (Kotak, Manusia, Pohon, atau Rumah) atau ketik tinggi target, dan model akan diubah ukurannya agar sesuai. Begitulah impor yang terlalu besar bisa masuk dengan wajar."],
+      ["**Tabrakan**", "Satu baris yang menjelaskan apa yang ditabrak karakter yang berjalan. **Sunting di Tabrakan** membuka tab Tabrakan (lihat Tabrakan dan fisika)."],
+      ["**Poros**", "Tempat objek dipegang saat ditempatkan: Tengah, Bawah (kaki di atas tanah), atau Asal (titik asal model itu sendiri)."],
+      ["**Sumbu atas**", "Y atau Z. Ganti jika model berbaring telentang. Pratinjau diperbarui langsung."],
+      ["**Tingkat detail**", "LOD tunggal menggambar mesh yang sama pada setiap jarak. Kustom memungkinkan Anda melampirkan versi yang lebih sederhana yang mengambil alih saat objek mengecil di layar, masing-masing dengan ukuran pindahnya sendiri. Pembuatan otomatis belum tersedia."],
+      ["**Folder**", "Folder pustaka tempat objek ini disimpan. Default Tabrakan folder berlaku jika Bertabrakan diatur ke Folder."]
+    ] },
+    {"t": "h", "text": "Duduk di atas tanah"},
+    { "t": "list", "items": [
+      "**Kontak dengan tanah.** Secara default objek itu kaku: ia jatuh dari satu titik, jadi di lereng ia melayang di sisi bawah bukit dan tenggelam di sisi atas. Ganti ke **Menyesuaikan dengan tanah** dan bagian bawah mesh akan melengkung mengikuti medan sungguhan, memudar di atas **Tinggi campuran**. Gunakan untuk rumput, akar, puing, dan apa pun yang pangkalnya harus menyatu dengan tanah.",
+      "**Tenggelamkan ke tanah** mendorong seluruh objek turun beberapa sentimeter. Pemilihan, navmesh, dan bake cahaya semuanya melihat objek yang tenggelam, bukan hanya piksel-pikselnya.",
+      "**Pembentukan tanah** membiarkan objek mengubah tanah di sekitarnya. **Gundukan** menaikkan bukit yang halus (pohon dengan pelat akarnya, batu besar) dan **Dataran** meratakan tanah (rumah, gudang). **Jangkauan** adalah seberapa jauh ia menyebar, dan **Naik** atau **Potong / isi maks** adalah seberapa banyak. Ini data medan sungguhan, jadi air, erosi, dan navmesh semuanya ikut melihatnya."
+    ] },
+    {"t": "tip", "text": "Biarkan Pembentukan tanah di Tidak ada untuk apa pun yang Anda sebar secara massal. Sepuluh ribu gundukan kecil adalah banyak sekali suntingan medan."},
+    {"t": "h", "text": "Dedaunan, angin, dan transparansi"},
+    { "t": "list", "items": [
+      "**Dedaunan · angin** membuat objek bergoyang tertiup angin. Seberapa banyak ditentukan oleh tingginya: rumput berkilau, anakan pohon bergoyang, batang dewasa hampir tak bergerak. **Cabang bergerak terpisah** menemukan cabang-cabangnya dan membiarkan masing-masing berputar di porosnya sendiri, sehingga tajuk tidak ikut kaku mengikuti batang. **Kekakuan** membuatnya sedikit lebih lunak atau lebih kaku dari yang disarankan tingginya, dan **Terdengar seperti** memilih bunyi angin di dalamnya (berdaun jarum, berdaun lebar, palem, rumput, dedaunan, kayu, atau senyap).",
+      "**Transparansi** menentukan bagaimana alfa gambar dibaca. **Otomatis** memutuskannya dari tekstur. **Potong** memperlakukan alfa sebagai bentuk (daun, rumput, pagar kawat), jadi gunakan jika dedaunan masuk sebagai persegi panjang padat. **Campur** adalah tembus pandang (kaca, asap). **Tidak tembus pandang** mengabaikan alfa. Untuk potongan, **Batas potong** menentukan di mana tepinya jatuh dan **Tepi** memilih Antialias atau Tajam. Ini berlaku langsung, jadi Anda bisa melihat tepinya berubah."
+    ] },
+    {"t": "h", "text": "Apa yang dilakukan sistem lain terhadapnya"},
+    {"t": "p", "text": "Pengaturan ini memberi tahu sistem lain cara memperlakukan objek. (**Berjalan di atasnya**, yang memberi tahu navmesh, ada di Tabrakan dan fisika, bersama hal-hal lain tentang kaki.)"},
+    { "t": "table", "head": ["Pengaturan", "Fungsinya"], "rows": [
+      ["**Menghalangi cahaya**", "Apa yang dilacak oleh bake cahaya. **Padat** adalah kotak buram (bangunan, batu). **Dedaunan** membiarkan cahaya menembus bercak-bercak (pohon, semak). **Tidak ada** mengabaikannya (rumput, properti kecil)."],
+      ["**Terdengar seperti**", "Permukaan yang diperlakukan bake suara terhadapnya. Jenis permukaan memberinya penyerapan, hamburan, dan transmisi material itu. **Transparan** menghapusnya sebagai penghalang bagi suara."],
+      ["**Memiliki daya apung**", "Menambahkan tab **Daya apung**, dengan kotak tabrakan, preset kepadatan, **Masker air** yang menjaga laut tetap di luar lambung (lihat Daya apung), dan pratinjau angin. Objek berdaya apung mengapung di laut a-water. Editor tidak punya laut, jadi objek itu hanya akan mengapung di dunia yang sudah dibangun."]
+    ] },
+    {"t": "h", "text": "Memisahkan objek"},
+    {"t": "p", "text": "Beberapa model datang sebagai satu gumpalan besar: seluruh desa dalam satu berkas. **Pisahkan menjadi aset terpisah** memecah satu model menjadi banyak. Pilih **Pisahkan objek (menurut kedekatan)**, **Menurut node**, atau **Kisi spasial**, lalu tekan **Pisahkan**. Fitur ini dinonaktifkan untuk model yang bertulang karena pemisahan akan merusak kerangkanya. Ini juga kebalikan dari melampirkan LOD, yang menambah tingkat detail pada satu objek."},
+    {"t": "banter", "text": "Sebuah model adalah janji. Pustaka adalah tempat Anda mengetahui apakah janji itu ditepati."}
+  ]
+}

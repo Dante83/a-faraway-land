@@ -1,0 +1,38 @@
+{
+  "id": "proj",
+  "group": "basics",
+  "order": 30,
+  "title": "Progetti e salvataggio",
+  "blurb": "Un progetto è solo una cartella. Ecco cosa contiene, e la differenza tra Salva e Compila.",
+  "blocks": [
+    { "t": "h", "text": "La pagina iniziale" },
+    { "t": "p", "text": "Quando l'editor si apre arrivi nella **pagina iniziale**: i tuoi progetti recenti, con i dettagli (ultimo salvataggio, dimensione del mondo, intervallo di altezza) a destra. **Sfoglia…** apre un progetto da qualsiasi posto, **Nuovo progetto** ne crea uno. Fai clic destro su un progetto per rimuoverlo dall'elenco o mostrarlo nella sua cartella." },
+    { "t": "h", "text": "Creare un nuovo progetto" },
+    { "t": "list", "items": [
+      "**Nome e posizione**: il progetto diventa una cartella dentro la posizione che scegli. Il nome della cartella è il tuo nome in minuscolo con trattini (**Island Sholes** diventa `island-sholes`). Il nome stesso resta come l'hai scritto, e puoi cambiarlo in seguito.",
+      "**Larghezza e profondità del mondo**: in metri, a passi di 256 m, fino a 65.536 m. **Non può essere cambiato in seguito.**",
+      "**Quota massima e minima possibile**, e una **quota iniziale** per il terreno piatto da cui parti.",
+      "**Livello del mare**: dove si trova l'acqua."
+    ] },
+    { "t": "h", "text": "Proprietà del progetto" },
+    { "t": "p", "text": "**File ▸ Proprietà del progetto…** ti permette di rinominare il progetto, leggere la dimensione del mondo, cambiare il livello del mare, cambiare l'intervallo di quota (tra -11.000 m e 9.000 m, distanti almeno 10 m) e scegliere l'immagine della **Schermata di caricamento** su cui si apre un mondo compilato. L'anteprima piccola mostra come apparirà. **Rimuovi** torna al nero con il nome del progetto. Vedi il capitolo su Compila terreno, nella sezione Output, per ciò che fa la schermata di caricamento." },
+    { "t": "tip", "text": "**Nome** è ciò che vede una persona: la scheda del browser, la schermata di caricamento e il titolo della pagina di un mondo compilato. Cambiarlo non sposta né rinomina mai la cartella, quindi i collegamenti e la pagina iniziale continuano a funzionare. Compila di nuovo per mettere un nuovo nome in una build." },
+    { "t": "warn", "text": "Cambiare l'intervallo di quota riscrive ogni tile di altezza. Se il nuovo intervallo tagliasse via parte del tuo terreno, l'editor ti avvisa prima e ti propone **Appiattisci e applica**. Le altezze fuori dall'intervallo vengono limitate." },
+    { "t": "h", "text": "Salvare non è compilare" },
+    { "t": "fig", "id": "bake-flow", "caption": "Salva conserva il tuo lavoro. Compila crea il mondo che puoi distribuire.",
+      "labels": { "alt": "Crea, salva, compila, cartella dist", "author": "Crea", "authorSub": "scolpisci, dipingi, posiziona", "save": "Salva", "saveSub": "Ctrl+S", "compile": "Compila terreno", "compileSub": "precalcola, poi impacchetta", "tiles": "tile", "lights": "luci", "water": "acqua", "sound": "suono", "nav": "navmesh", "dist": "dist/  (pronta da ospitare)", "note": "Salvare non precalcola mai nulla." } },
+    { "t": "list", "items": [
+      "**Salva** ([[Ctrl]] [[S]]) scrive i tuoi livelli, asset e impostazioni così puoi tornarci. Non precalcola nulla.",
+      "**Compila terreno** precalcola il mondo e copia una cartella `dist/` finita e autonoma. Vedi i capitoli di Output."
+    ] },
+    { "t": "h", "text": "Cosa c'è nella cartella" },
+    { "t": "table", "head": ["File", "Cos'è"], "rows": [
+      ["`<cartella>.aland`", "Il file principale del progetto: il suo nome, le impostazioni e la versione del formato."],
+      ["`layers.json`", "Ogni modifica che hai fatto, in ordine. È il tuo vero lavoro."],
+      ["`map.json`", "Ciò che il runtime legge per caricare il mondo."],
+      ["tile, modelli, audio", "La roba binaria pesante."]
+    ] },
+    { "t": "tip", "text": "Un progetto è una semplice cartella, quindi fare un backup significa copiarla. Sincronizzala, comprimila, mettila su una chiavetta USB." },
+    { "t": "banter", "text": "Salva spesso. L'oca non crede nel salvataggio automatico, e l'oca raramente sbaglia." }
+  ]
+}

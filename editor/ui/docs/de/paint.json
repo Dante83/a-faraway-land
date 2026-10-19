@@ -1,0 +1,51 @@
+{
+  "id": "paint",
+  "group": "surface",
+  "order": 20,
+  "title": "Malen",
+  "blurb": "Wähle eine Texturebene, wähle einen Pinsel und male den Boden an. Halte Umschalt, um Farbe wegzunehmen.",
+  "blocks": [
+    { "t": "p", "text": "Malen verändert die **Abdeckung der aktiven Ebene**, also die Karte, wo das Material dieser Ebene sichtbar wird. Wähle zuerst eine Texturebene im rechten Panel aus, sonst malst du vielleicht liebevoll Schnee auf die falsche Ebene. Welches Material sie malt, wird an der Ebene festgelegt. Siehe das Kapitel Texturen und Materialien." },
+    { "t": "h", "text": "Die Pinsel" },
+    { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
+      ["{{Brush}}**Pinsel**", "Malt die Abdeckung unter dem Cursor."],
+      ["{{Bucket}}**Farbeimer**", "Füllt die aktive Ebene, innerhalb der Auswahl, falls du eine hast."],
+      ["{{Eraser}}**Radierer**", "Entfernt Abdeckung."],
+      ["{{Blur}}**Weichzeichnen**", "Weicht die Kante zwischen bemaltem und unbemaltem Boden auf."]
+    ] },
+    { "t": "p", "text": "Pinsel, Radierer und Weichzeichnen teilen sich dieselben Optionen." },
+    { "t": "list", "items": [
+      "**Größe** ist der Pinselradius in Metern.",
+      "**Stärke** ist, wie viel jeder Strich aufträgt.",
+      "**Fluss** ist, wie viel jeder Tupfer beim Ziehen hinzufügt. Kleiner Fluss baut sich allmählich auf, wie Sprühfarbe; großer Fluss trägt sie sofort auf. (Weichzeichnen hat keinen Fluss.)",
+      "**Pinselspitze** wählt die Form des Tupfers. Siehe unten."
+    ] },
+    { "t": "h", "text": "Pinselspitzen" },
+    { "t": "p", "text": "Malen hat seine eigenen Pinselspitzen, getrennt von denen zum Modellieren. Ein frisches Projekt hat nur eine, **Rund**, mit zwei Schiebereglern: **Härte** legt fest, wie weich der Rand ist, und **Eckigkeit** schiebt den Kreis in Richtung Quadrat." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Eine weiche Spitze verblasst langsam zu nichts. Eine harte Spitze bleibt bis direkt an ihrem Rand stark.", "labels": {"alt": "Pinselabfall für weiche, mittlere und harte Spitzen", "soft": "Weich", "medium": "Mittel", "hard": "Hart"} },
+    { "t": "h", "text": "Eigene Pinselspitzen" },
+    { "t": "p", "text": "Drück die Importschaltfläche ({{Import}}) neben der Pinselspitze, um eigene Bilder hinzuzufügen: Blätter, Körnung, Kratzer, ein Drache. Helle Stellen malen am stärksten, und Schwarz malt nichts. Farbbilder werden nach ihrer Helligkeit gelesen, und durchsichtige Stellen malen nichts. Mehr dazu im Kapitel Modellieren." },
+    { "t": "p", "text": "Eine Bildspitze kann um einen festen Winkel **gedreht** werden, und **Rotationsjitter** dreht jeden Tupfer um einen zufälligen Betrag, damit ein Strich nicht wie gestempelt aussieht." },
+    { "t": "p", "text": "Importierte Spitzen werden beim nächsten Speichern mit dem Projekt gesichert, sodass Striche mit ihnen nach einem Neuladen gleich aussehen. Um eine loszuwerden, wähle sie aus und drück {{Trash}}. Striche, die sie verwendet haben, fallen auf Rund zurück." },
+    { "t": "h", "text": "Umschalt tut das Gegenteil" },
+    { "t": "p", "text": "Halte [[Umschalt]] beim Malen, und der Pinsel radiert stattdessen. Dasselbe gilt für den Farbeimer: [[Umschalt]]-Klick leert, statt zu füllen." },
+    { "t": "h", "text": "Der Farbeimer im Detail" },
+    { "t": "p", "text": "Klick, um die aktive Ebene zu füllen, innerhalb der Auswahl, falls es eine gibt. Der Farbeimer hat drei Arten von Füllung, und die Optionen ändern sich entsprechend." },
+    { "t": "table", "head": ["Füllung", "Was sie tut"], "rows": [
+      ["**Fest**", "Überall dieselbe Menge, eingestellt mit **Stärke**."],
+      ["**Farbverlauf**", "Verblasst entlang einer Linie, die du vom Start zum Ende ziehst. **Form** ist Linear oder Radial, und **Start** und **Ende** sind die Mengen an jedem Ende."],
+      ["**Muster**", "Füllt mit einem Muster. **Rauschen** erzeugt Flecken, mit **Skalierung** (in Metern), **Deckung** (wie viel gefüllt wird), **Weichheit** und einem **Seed** für eine andere Anordnung. **Bild** kachelt stattdessen ein eigenes Bild."]
+    ] },
+    { "t": "p", "text": "**Region** bestimmt, wohin die Füllung geht:" },
+    { "t": "list", "items": [
+      "**Alle**: die ganze Auswahl, oder die ganze Welt, wenn nichts ausgewählt ist.",
+      "**Zusammenhängend**: nur der verbundene Bereich um deinen Klick, der innerhalb der **Toleranz** liegt.",
+      "**Ähnlich**: überall innerhalb der Toleranz des Klicks, verbunden oder nicht.",
+      "**Probe** (für Zusammenhängend und Ähnlich): vergleicht die eigene Abdeckung dieser **Ebene**, oder **Alle**, also das, was du tatsächlich siehst: die Mischung aller sichtbaren Texturebenen."
+    ] },
+    { "t": "tip", "text": "Wenn du nur an Hängen oder nur oberhalb einer bestimmten Höhe malen willst, male es nicht von Hand. Gib der Ebene eine Maske, die das für dich erledigt." },
+    { "t": "h", "text": "Innerhalb der Linien bleiben" },
+    { "t": "p", "text": "Mach zuerst eine Auswahl mit dem **Auswahlrahmen** oder dem **Lasso**, dann bleibt die Farbe innerhalb. [[Umschalt]] fügt zur Auswahl hinzu, [[Strg]] zieht ab, und [[Esc]] leert sie. **Weiche Kante** weicht den Rand der Auswahl auf, in Metern, sodass die Farbe ausblendet, statt an einer harten Linie zu enden." },
+    { "t": "banter", "text": "Bob Ross würde sagen: Es gibt keine Fehler, nur glückliche kleine Rückgängig-Schritte." }
+  ]
+}

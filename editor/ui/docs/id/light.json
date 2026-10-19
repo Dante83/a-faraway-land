@@ -1,0 +1,400 @@
+{
+  "id": "light",
+  "group": "world",
+  "order": 20,
+  "title": "Pencahayaan dan langit",
+  "blurb": "Matahari itu gratis. Selebihnya adalah lampu yang Anda tempatkan, permukaan bercahaya yang Anda bake, dan bake yang membuatnya terlihat seperti sungguhan.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Dua jenis objek cahaya"
+    },
+    {
+      "t": "p",
+      "text": "**Cahaya Real-time** adalah lampu. Ia menerangi dunia secara langsung saat Anda bergerak, dan dapat menghasilkan bayangan. **Sumber GI** adalah permukaan yang berpendar. Ia tidak memancarkan cahaya saat Anda menyunting (hanya penandanya yang terlihat), dan baru berfungsi setelah Anda **Bake Pencahayaan**, ketika ia menyinari tanah dan objek di sekitarnya dengan cahaya berwarna yang lembut. Lampu untuk apa yang sedang terlihat terang sekarang. Sumber GI untuk pendaran lembut yang dipantulkan permukaan terang ke tetangganya: kolam lava, jendela kaca patri, lampu neon."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Alat",
+        "Apa itu"
+      ],
+      "rows": [
+        [
+          "{{Lighting}}**Cahaya Real-time**",
+          "Lampu Point, Spot, atau Area dengan kecerahan, warna, dan jangkauan. Aktif di editor dan di dunia jadi."
+        ],
+        [
+          "{{GiSource}}**Sumber GI**",
+          "(“Sumber global illumination”.) Bola, Persegi, Cakram, atau model milik Anda sendiri yang berpendar. Hanya untuk bake: tidak menampilkan apa pun sampai pencahayaan di-bake."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Klik untuk menempatkan salah satunya. Cahaya baru melayang 3 m di atas tanah. Klik penanda yang sudah ditempatkan untuk memilihnya dan menyeretnya, dan gunakan alat Pindahkan, Putar, dan Duplikat seperti objek lainnya. {{Link}}**Lampirkan** menempelkan cahaya ke sebuah objek: pilih cahaya, lalu klik objeknya, dan cahaya itu ikut bergerak seperti lentera di atas tiang."
+    },
+    {
+      "t": "h",
+      "text": "Cahaya Real-time"
+    },
+    {
+      "t": "p",
+      "text": "Setiap cahaya real-time memakai pengaturan fisik yang sama. Mereka menggunakan satuan nyata, jadi sebuah angka berarti apa adanya."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Opsi",
+        "Apa fungsinya"
+      ],
+      "rows": [
+        [
+          "**Tipe**",
+          "**Point** memancar ke segala arah, seperti bohlam. **Spot** memancar dalam kerucut, seperti senter atau lampu panggung. **Area** adalah panel bercahaya yang menerangi permukaan di depannya, seperti jendela atau lampu strip. Opsi di bawahnya berubah menyesuaikan."
+        ],
+        [
+          "**Preset**",
+          "Titik awal: ia mengisi **Intensitas** dan **Suhu** untuk Anda, dan Anda bisa menyesuaikan keduanya setelahnya. Lihat tabel di bawah."
+        ],
+        [
+          "**Intensitas**",
+          "Seberapa terang. **cd** (kandela) untuk Point dan Spot: 1 cd adalah lilin, sekitar 100 cd adalah bohlam rumah tangga. Untuk lampu Area satuannya **nt** (nit), yaitu kecerahan permukaan panelnya. Rentang 0 sampai 5000."
+        ],
+        [
+          "**Suhu**",
+          "Warna cahaya sebagai suhu dalam kelvin. Rendah berarti hangat dan oranye (2000 K adalah cahaya api unggun), sekitar 5200 K adalah putih siang hari, tinggi berarti dingin dan biru (10000 K). Rentang 2000 sampai 10000."
+        ],
+        [
+          "**Rona**",
+          "Warna yang dilapiskan di atas suhu, untuk saat Anda ingin lampu hijau atau merah muda. Putih membiarkan suhu apa adanya."
+        ],
+        [
+          "**Rentang**",
+          "Seberapa jauh cahaya mencapai, dalam meter (1 sampai 200). Cahaya meredup seiring jarak dengan sendirinya, dan Rentang adalah titik ketika cahaya dipotong sepenuhnya. Rentang yang lebih kecil lebih ringan dan mencegah lampu terang menerangi benda yang jauh. Lampu Area mengabaikannya."
+        ],
+        [
+          "**Bayangan**",
+          "Apakah objek menghalangi cahaya ini. Lihat Bayangan di bawah."
+        ],
+        [
+          "**GI**",
+          "**Statis** atau **Dinamis**: apakah bake mengetahui lampu ini. Lihat Di mana setiap cahaya berada di bawah."
+        ],
+        [
+          "**Kondisi**",
+          "Gerbang waktu siang, cuaca, air, dan angin. Disimpan bersama lampu, tetapi belum diberlakukan. Lihat di bawah."
+        ]
+      ]
+    },
+    {
+      "t": "table",
+      "head": [
+        "Preset",
+        "Intensitas",
+        "Suhu",
+        "Mirip"
+      ],
+      "rows": [
+        [
+          "**Lilin**",
+          "1 cd",
+          "1850 K",
+          "satu nyala api"
+        ],
+        [
+          "**Obor**",
+          "12 cd",
+          "2100 K",
+          "obor dinding: oranye dan berkedip"
+        ],
+        [
+          "**Bohlam**",
+          "100 cd",
+          "2700 K",
+          "lampu rumah tangga"
+        ],
+        [
+          "**Lentera**",
+          "250 cd",
+          "3200 K",
+          "lentera kemah atau kapal"
+        ],
+        [
+          "**Lampu jalan**",
+          "800 cd",
+          "4000 K",
+          "trotoar yang diterangi"
+        ],
+        [
+          "**Lampu sorot**",
+          "5000 cd",
+          "5600 K",
+          "stadion: keras dan putih"
+        ],
+        [
+          "**Sinar bulan**",
+          "30 cd",
+          "7500 K",
+          "berkas perak yang dingin"
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Lampu spot"
+    },
+    {
+      "t": "p",
+      "text": "Spot menyinari ke arah ia menghadap. Seret ujung penandanya untuk membidiknya, atau pilih dan gunakan **Kemiringan bidik** (lurus ke bawah adalah −89°, datar adalah 0°) bersama alat Putar untuk sudut horizontalnya."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Sudut Kerucut** adalah lebar penuh berkas, 1° sampai 90°. Kerucut sempit adalah berkas senter, yang lebar adalah lampu sorot.",
+        "**Penumbra** adalah seberapa lembut tepi kerucut, sebagai porsi dari kerucut yang diukur masuk dari tepinya. 0% adalah cakram cahaya yang keras, 100% memudar halus dari tengah hingga ke luar.",
+        "**Cookie** menempatkan sebuah gambar di depan berkas. Lihat Cookie di bawah."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Lampu area"
+    },
+    {
+      "t": "p",
+      "text": "Lampu Area adalah panel datar bercahaya dengan **Lebar** × **Tinggi** (masing-masing 1 sampai 50 m). Ia menerangi apa yang ada di depannya dan tidak ada yang di belakangnya. **Bentuk** memilih **Persegi** atau **Cakram**; **Kemiringan bidik** dan alat Putar mengarahkannya, dan **Guling** memutarnya di sekitar bagian depannya sendiri. Karena ia adalah permukaan nyata, cahayanya lembut: panel yang lebar menghasilkan bayangan yang lebar dan halus di dalam bake."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Saat real-time, lampu Area tidak bisa menghasilkan bayangan.** Cahayanya menembus bukit dan dinding. Lampu Area yang statis karena itu di-bake, dan salinan real-time-nya dibuang. Bake menelusuri bayangan lembut yang sesungguhnya untuknya, dan itulah alasan utama mem-bake-nya.",
+        "Sebuah **Cakram** tampak sebagai persegi di pratinjau real-time. Bake mengetahui bahwa ia bundar.",
+        "Kecerahannya dalam **nit**, bukan kandela: kecerahan permukaan itu sendiri, sehingga panel yang lebih besar memancarkan lebih banyak cahaya pada angka yang sama."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bayangan"
+    },
+    {
+      "t": "p",
+      "text": "**Bayangan** dimatikan secara default, karena bayangan memakan banyak biaya. **Aktif** membiarkan objek dan medan menghalangi cahaya itu secara real-time, untuk lampu Point dan Spot. **Kualitas Bayangan** adalah resolusi bayangan: **Rendah** 512 px, **Sedang** 1024 px, **Tinggi** 2048 px. Lebih tinggi lebih tajam tetapi lebih berat."
+    },
+    {
+      "t": "warn",
+      "text": "Hanya beberapa lampu yang aktif sekaligus, agar dunia tetap cepat. Secara default, 8 lampu titik dan 4 spot terdekat dari kamera dinyalakan, dan hanya 2 yang terdekat di antaranya yang memiliki Bayangan aktif yang benar-benar menghasilkan bayangan. Saat Anda menjauh dari sebuah lampu, ia diam-diam mati; saat Anda kembali, ia menyala lagi. Jika bayangan sebuah lampu tidak ada, hitung berapa lampu berbayangan lainnya di dekat Anda."
+    },
+    {
+      "t": "h",
+      "text": "Di mana setiap cahaya berada"
+    },
+    {
+      "t": "p",
+      "text": "Sebuah cahaya berada di adegan real-time, di dalam bake, atau keduanya, dan tidak pernah dihitung dua kali. **GI: Statis / Dinamis** dan jenis lampu menentukan yang mana:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Cahaya",
+        "Real-time",
+        "Di-bake",
+        "Catatan"
+      ],
+      "rows": [
+        [
+          "**Point atau Spot, Statis**",
+          "Ya: cahaya langsung, dengan bayangan sungguhan",
+          "Hanya pantulannya",
+          "Bawaan. Bake menambahkan cahaya lembut yang dipantulkan dinding dan tanah; cahaya langsung yang berbayangan tetap real-time, sehingga tidak ada yang disinari dua kali."
+        ],
+        [
+          "**Point atau Spot, Dinamis**",
+          "Ya",
+          "Tidak",
+          "Untuk lampu yang bergerak atau menyala-mati. Tanpa pantulan."
+        ],
+        [
+          "**Area, Statis**",
+          "Sebelum bake",
+          "Seluruhnya, dengan bayangan lembut",
+          "Setelah pencahayaan di-bake, panel real-time-nya dibuang."
+        ],
+        [
+          "**Area, Dinamis**",
+          "Ya",
+          "Tidak",
+          "Real-time dan tanpa bayangan, jadi ia menembus dinding."
+        ],
+        [
+          "**Sumber GI**",
+          "Tidak pernah",
+          "Seluruhnya",
+          "Hanya ada untuk bake."
+        ],
+        [
+          "**Cahaya apa pun dengan Kondisi**",
+          "Lihat di bawah",
+          "Tidak",
+          "Bake membiarkannya keluar."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Adegan yang hanya berisi lampu point hampir tidak punya apa-apa untuk di-bake. Cahaya langsungnya sudah real-time, jadi bake hanya menambahkan pantulannya yang samar. Jika Anda ingin sebuah lampu menerangi sebuah ruangan sendirian, gunakan lampu Area atau Sumber GI."
+    },
+    {
+      "t": "h",
+      "text": "Kondisi"
+    },
+    {
+      "t": "p",
+      "text": "**Kondisi** memungkinkan sebuah lampu dibatasi pada waktu siang, jenis cuaca, zona air, atau kecepatan angin tertentu. Kondisi disimpan bersama lampu, tetapi belum ada yang membacanya: lampu tetap menyala apa pun yang dilakukan cuaca, dan bake mengabaikan cahaya mana pun yang punya kondisi. Biarkan kotak kosong untuk lampu yang selalu menyala."
+    },
+    {
+      "t": "h",
+      "text": "Cookie"
+    },
+    {
+      "t": "p",
+      "text": "**Cookie** adalah gambar yang disinari lampu spot, seperti jendela, kanopi dedaunan, atau stensil yang memecah berkas cahaya. Dinamai cookie karena para kru pencahayaan sudah lama menyebutnya begitu. Di bagian gambar yang putih cahaya lolos. Di bagian yang hitam cahaya terhalang. Bagian di antaranya diredupkan sebagian, dan gambar berwarna akan **memberi warna** pada cahaya."
+    },
+    {
+      "t": "fig",
+      "id": "spot-cookie",
+      "caption": "Cookie adalah gambar di depan lampu. Cahaya lolos di bagian yang putih dan berhenti di bagian yang hitam, sehingga berkas jatuh ke tanah sebagai gambar yang sama.",
+      "labels": {
+        "alt": "Cookie berbentuk jendela, tampak samping sebuah lampu spot yang menyinarinya, dan pola cahaya yang jatuh di tanah",
+        "cookie": "cookie",
+        "cookieNote": "putih meloloskan cahaya",
+        "spot": "lampu spot",
+        "plate": "cookie",
+        "ground": "tanah",
+        "side": "dari samping",
+        "pool": "cahayanya, dari atas",
+        "poolNote": "kerucut adalah lingkarannya"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Hanya lampu spot.** Cookie diproyeksikan melalui kerucut berkas, jadi lampu Point, yang tidak punya arah, tidak punya apa-apa untuk diproyeksikan melalui, dan lampu Area juga tidak bisa melakukannya. Pilih Tipe: **Spot** dan kolom **Cookie** akan muncul.",
+        "**Gambar mengisi persegi kerucut.** Gambar itu direntangkan selebar berkas, sehingga gambar bundar pas dengan lingkaran kerucut, dan gambar dengan pusat terang membuat titik terang. Buat gambar persegi untuk hasil terbaik. Area di luarnya tidak terpengaruh.",
+        "**Bekerja dengan Bayangan mati.** Penumbra tetap melembutkan tepi kerucut seperti biasa.",
+        "**Hanya real-time.** Bake memperlakukan spot sebagai kerucut biasa, jadi cookie tampak di cahaya real-time dan tidak muncul di pantulan yang di-bake.",
+        "**Gambar yang bagus:** dedaunan yang berbintik-bintik, kaca jendela, tirai jalusi, dinding retak, cincin obor. Kontras tinggi paling terbaca. Buat sederhana, dan segelap bayangan yang Anda inginkan."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Cookie punya pustakanya sendiri. Bukalah dengan **Pustaka Cookie** di opsi lampu Spot dan **Impor…** milik Anda sendiri sebagai **PNG**, **JPG**, **WebP**, atau **GIF**. GIF animasi hanya menampilkan bingkai pertamanya. Hapus sebuah cookie dari pustaka dan setiap spot yang memakainya kembali menjadi cahaya biasa."
+    },
+    {
+      "t": "h",
+      "text": "Sumber GI"
+    },
+    {
+      "t": "p",
+      "text": "Sumber GI adalah permukaan yang berpendar, hanya untuk bake. Saat Anda **Bake Pencahayaan**, cahaya meninggalkan permukaannya, mengenai tanah dan objek di sekitarnya, lalu memantul lagi. Cahaya berwarna yang lembut kemudian menggenang di tetangganya, dan itulah sebagian besar yang membuat sebuah adegan terlihat diterangi, yang tidak bisa dilakukan sebuah lampu sendirian. Ia tidak memancarkan cahaya real-time, jadi Anda tidak akan melihat pendarnya sampai bake selesai."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Opsi",
+        "Apa fungsinya"
+      ],
+      "rows": [
+        [
+          "**Bentuk**",
+          "**Bola** berpendar merata ke segala arah, seperti bola lava atau lentera. **Persegi** dan **Cakram** adalah panel datar yang menerangi sisi yang menghadapnya, seperti jendela atau papan tanda. **Mesh kustom** membiarkan Anda memilih salah satu objek Anda, dan **setiap salinan yang ditempatkan** darinya akan berpendar."
+        ],
+        [
+          "**Warna**",
+          "Warna pendarnya."
+        ],
+        [
+          "**Emisif**",
+          "Seberapa terang permukaannya, dalam nit (0 sampai 1000). Kecerahan dikalikan dengan warna."
+        ],
+        [
+          "**Pantulan GI**",
+          "Seberapa banyak cahayanya yang boleh dipantulkan oleh bake, sebagai porsi: 100% itu fisis, 200% dua kali lipat, 0% mematikannya sepenuhnya."
+        ],
+        [
+          "**Kondisi**",
+          "Sama seperti lampu: disimpan, belum diberlakukan, dan bake mengabaikan sumber yang punya kondisi."
+        ]
+      ]
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Atur ukurannya dengan alat Skala.** Jari-jari sebuah bola, atau lebar dan tinggi sebuah panel, adalah ukurannya. Pendar yang lebih besar memancarkan lebih banyak cahaya.",
+        "**Arahkan panel** dengan Kemiringan bidik, alat Putar, dan Guling. Panel hanya menerangi sisi yang menghadapnya.",
+        "**Mesh kustom** memperlakukan setiap salinan yang ditempatkan sebagai bola berpendar di tengah kotaknya, dengan jari-jari yang sama dengan setengah ukuran rata-rata kotak. Itu kasar. Cocok untuk warna dan peluruhan, tidak untuk bentuk."
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "Sumber GI bawaan adalah bola 1 m pada 100 nt. Itu hampir tidak memberi cahaya pada tanah yang berjarak beberapa puluh meter, jadi Sumber GI yang baru tampak seolah bake tidak melakukan apa-apa. Naikkan **Emisif** dan buat **lebih besar**. Periksa laporan konsol bake, yang mencantumkan setiap lampu yang dipakainya dan setiap lampu yang dilewatkannya."
+    },
+    {
+      "t": "h",
+      "text": "Matahari"
+    },
+    {
+      "t": "p",
+      "text": "Panel Properti lapisan pencahayaan memiliki bagian **Matahari** dan **Bayangan matahari**. Posisi matahari mengikuti langit; di sini Anda mengatur bagaimana tampilannya dan bagaimana bayangannya berperilaku."
+    },
+    {
+      "t": "h",
+      "text": "Bake pencahayaan"
+    },
+    {
+      "t": "p",
+      "text": "**Bake Pencahayaan** mengisi dunia dengan probe cahaya dan data oklusi ambien, sehingga cahaya yang dipantulkan dan sudut yang berbayang tampak benar. Pilih kualitas:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Kualitas",
+        "Waktu",
+        "Gunakan untuk"
+      ],
+      "rows": [
+        [
+          "Draf",
+          "detik",
+          "Menempatkan dan membidik lampu. Medan kasar (8 m), sedikit sinar."
+        ],
+        [
+          "Sedang",
+          "sekitar 40 dtk",
+          "Bawaan. Medan 4 m, sinar yang seimbang."
+        ],
+        [
+          "Tinggi",
+          "2 sampai 3 mnt",
+          "Pantulan yang lebih bersih, penumbra yang lebih lembut. Medan 2 m."
+        ],
+        [
+          "Ultra",
+          "sekitar 5 mnt",
+          "Anggaran sinar penuh: 3 pantulan, 96 sinar belahan, 128 sampel bayangan."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Anda tidak harus mem-bake sebelum mengompilasi: **Kompilasi Daratan** mem-bake pencahayaannya sendiri, pada kualitas yang Anda pilih, dan memakai ulang bake yang masih segar. Bake sendiri untuk melihat hasilnya, atau untuk menyetelnya."
+    },
+    {
+      "t": "tip",
+      "text": "Lampu point atau spot statis tetap menjadi lampu real-time dan juga meninggalkan pantulannya di dalam bake. Lampu Area statis di-bake sepenuhnya dan salinan real-time-nya dibuang. Lihat **Di mana setiap cahaya berada**, di atas."
+    },
+    {
+      "t": "banter",
+      "text": "Ultra butuh lima menit. Itu waktu yang cukup untuk membuat teh sambil bertanya-tanya apakah ada yang akan memperhatikan pantulan tambahannya. Tidak akan ada. Andalah yang akan memperhatikannya."
+    }
+  ]
+}

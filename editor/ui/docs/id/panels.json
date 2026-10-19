@@ -1,0 +1,54 @@
+{
+  "id": "panels",
+  "group": "reference",
+  "order": 20,
+  "title": "Panel dan menu",
+  "blurb": "Tur terpandu ke setiap sudut, dengan sudut-sudutnya dalam urutan yang benar.",
+  "blocks": [
+    { "t": "fig", "id": "panels-map", "caption": "Tempat semuanya berada.",
+      "labels": { "alt": "Diagram jendela editor", "menu": "Bilah menu", "workspace": "Medan | Dunia", "rail": "Bilah kiri", "options": "Opsi alat", "viewport": "Viewport 3D", "overlays": "mode tampilan, tangkap, kamera", "minimap": "peta kecil", "layers": "Lapisan", "props": "Properti", "status": "Bilah status" } },
+    { "t": "h", "text": "Bilah menu" },
+    { "t": "list", "items": [
+      "**File**: Proyek Baru, Buka, Buka Terbaru, Simpan, Properti Proyek, Impor (Tekstur, Peta Ketinggian, Objek), Ekspor Peta Ketinggian, Kompilasi Daratan, Preferensi.",
+      "**Edit**: Urungkan, Ulangi, Potong, Salin, Tempel.",
+      "**Help**: buku ini, dan Tentang.",
+      "Di sisi kanan: pengalih ruang kerja (Medan atau Dunia), {{Undo}}Urungkan, {{Redo}}Ulangi, {{History}}**Riwayat**, dan tombol tema terang/gelap."
+    ] },
+    { "t": "h", "text": "Bilah kiri" },
+    { "t": "p", "text": "Judul mode, bagian-bagian alatnya (bisa dilipat), lalu **Opsi alat** untuk alat yang Anda pilih, lalu inspektur kecil untuk mode yang membutuhkannya (objek, suara, lampu, rute). Seret tepinya untuk mengubah ukurannya." },
+    { "t": "h", "text": "Overlay viewport" },
+    { "t": "list", "items": [
+      "**Strip atas**: Mode Tampilan, Tangkap ke Kisi, Kamera.",
+      "**Widget navigasi**: {{Fly}}Terbang, {{Pan}}Geser, {{Zoom}}Zoom, {{Camera}}jepretan, {{Fullscreen}}layar penuh.",
+      "**Chip**: WORLD, HEIGHT dan TRIS memberi tahu Anda tentang dunia dan adegan.",
+      "**Gizmo sumbu dan HUD koordinat**."
+    ] },
+    { "t": "h", "text": "Panel kanan" },
+    { "t": "p", "text": "Dari atas ke bawah: **peta kecil**, tab **Lapisan** dan **Aset**, bilah alat, daftar lapisan, dan panel **Properti**." },
+    { "t": "h", "text": "Bilah alat lapisan" },
+    { "t": "list", "items": [
+      "**Campur** (lapisan medan): Tambah, Ganti, Naikkan saja, Turunkan saja.",
+      "{{ArrowUp}}**Pindah ke atas**, {{ArrowDown}}**Pindah ke bawah**, {{Folder}}**Subgrup baru**, {{Duplicate}}**Duplikat**, {{Plus}}**Lapisan baru**.",
+      "Penggeser **Opasitas** untuk lapisan apa pun yang bukan akar.",
+      "{{More}}**Operasi lapisan** (hanya medan): Haluskan, Naikkan/Turunkan, Hapus, Bake erosi, Lapisan noise, Bake pantai."
+    ] },
+    { "t": "p", "text": "Di dalam daftar: klik mata ({{Eye}}) untuk menyembunyikan, panah untuk melipat, klik ganda nama untuk mengganti nama, seret untuk mengurutkan ulang. Klik ganda lapisan tekstur untuk membuka materialnya. Bagian **Masker** ada di bagian bawah daftar." },
+    { "t": "h", "text": "Panel properti" },
+    { "t": "p", "text": "Bagian yang bisa dibuka-tutup untuk lapisan yang dipilih. Air mendapat baris solusi, Pencahayaan mendapat bake dan Matahari, Navmesh punya bake sendiri, Jalur punya Penyesuaian jalan, Folder punya Komposisi. Seret pembatasnya untuk mengubah ukurannya, klik ganda untuk mengatur ulang." },
+    { "t": "h", "text": "Bilah status" },
+    { "t": "p", "text": "Alat, mode, navigasi, memori dan penghitung urung. Klik penghitung urung untuk mengubah batasnya." },
+    { "t": "h", "text": "Riwayat" },
+    { "t": "p", "text": "Tombol {{History}}Riwayat di bilah menu membuka daftar operasi." },
+    { "t": "h", "text": "Dialog yang akan Anda temui" },
+    { "t": "table", "head": ["Dialog", "Kegunaan"], "rows": [
+      ["Impor", "Memasukkan tekstur material (Albedo, Normal, ORM, Emissive)."],
+      ["Peramban aset", "Memilih objek, suara dan cookie lampu; Pustaka Ambience untuk bed dan daftar putar."],
+      ["Impor / Ekspor Medan", "Peta ketinggian masuk dan keluar."],
+      ["Erosi, Haluskan, Pantai, Insolasi", "Alat bake medan."],
+      ["Kompilasi Daratan", "Membangun dunia jadi."],
+      ["Properti Proyek dan Preferensi", "Pengaturan dunia dan bahasa."],
+      ["Batas Urung", "Berapa banyak langkah yang disimpan."]
+    ] },
+    { "t": "banter", "text": "Kalau sebuah panel bersembunyi, bukan berarti hilang. Ia cuma pemalu. Klik mode yang memilikinya." }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "id": "compile",
+  "group": "output",
+  "order": 20,
+  "title": "Kompiluj teren",
+  "blurb": "Jedyna droga od Twojego projektu do świata, który możesz oddać komuś innemu.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**Plik ▸ Kompiluj teren…** najpierw zapieka to, co wymaga zapieczenia, a potem kopiuje samodzielny folder `dist/`. To zwykłe pliki statyczne: hostuj je gdziekolwiek albo otwórz osobno."
+    },
+    {
+      "t": "fig",
+      "id": "bake-flow",
+      "caption": "Kompiluj najpierw zapieka, potem pakuje.",
+      "labels": {
+        "alt": "Tworzenie, zapis, kompilacja, folder dist",
+        "author": "Tworzenie",
+        "authorSub": "rzeźbisz, malujesz, stawiasz",
+        "save": "Zapisz",
+        "saveSub": "Ctrl+S",
+        "compile": "Kompiluj teren",
+        "compileSub": "zapieka, potem pakuje",
+        "tiles": "kafelki",
+        "lights": "światła",
+        "water": "woda",
+        "sound": "dźwięk",
+        "nav": "siatka nawigacyjna",
+        "dist": "dist/  (gotowy do hostowania)",
+        "note": "Zapisz nigdy nie zapieka."
+      }
+    },
+    {
+      "t": "h",
+      "text": "Co trafia do dist/"
+    },
+    {
+      "t": "list",
+      "items": [
+        "`index.html`: strona wejściowa.",
+        "`map.json` i `lights.json`: świat i jego światła.",
+        "Kafelki, modele i audio: wszystko, czego używa świat.",
+        "`dist.json`: rejestr tego, co zostało zapisane.",
+        "Twój obraz ekranu ładowania, jeśli go wybrałeś.",
+        "Nie trafia do paczki: `layers.json`. Historia Twoich edycji zostaje w projekcie."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Pasek postępu pokazuje bieżącą fazę, liczbę skopiowanych plików i procent ukończenia."
+    },
+    {
+      "t": "h",
+      "text": "Ekran ładowania"
+    },
+    {
+      "t": "p",
+      "text": "Świat potrzebuje kilku sekund, żeby dotrzeć. Kafelki wpływają strumieniem, drogi są układane, światło się ustala, a postać zmienia się z zastępczej w siebie. Nikt nie musi tego oglądać, więc skompilowany świat otwiera się na ekranie ładowania i czeka za nim."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Pokazuje Twój **obraz ładowania** wypełniający okno, z nazwą projektu i cienkim paskiem postępu nad nim. Bez obrazu jest czarny, z nazwą pośrodku.",
+        "Pod paskiem pisze, na co czeka: **Teren**, **Obiekty i drogi** albo **Oświetlenie**.",
+        "Gdy wszystko się ustabilizuje, pasek zamienia się w przycisk **Enter**. Kliknij go albo naciśnij [[Enter]].",
+        "Wejście uruchamia też dźwięk. Przeglądarki utrzymują stronę w ciszy, dopóki nie klikniesz czegoś, a Enter to właśnie takie kliknięcie."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Wybierz obraz w **Plik ▸ Właściwości projektu…**, w sekcji **Ekran ładowania**. JPEG, PNG lub WebP. Jest przycinany, by wypełnić dowolny kształt okna, więc trzymaj najciekawszą część blisko środka."
+    },
+    {
+      "t": "tip",
+      "text": "Jeśli coś trwa dłużej niż 30 sekund, Enter odblokowuje się mimo to, a ekran wypisuje, co wciąż jest dostarczane. Wolny serwer nie powinien oznaczać zamkniętych drzwi."
+    },
+    {
+      "t": "banter",
+      "text": "To kurtyna przed przedstawieniem. Za nią ekipa techniczna wbija drogi, a ktoś zapala słońce."
+    },
+    {
+      "t": "h",
+      "text": "Ostrzeżenia, które możesz zobaczyć"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Zapieczenie się nie powiodło albo skończyło się częściowo.** Build i tak się wysyła, ale z brakującym elementem. Okno dialogowe mówi, którym.",
+        "**Nieaktualne drogi lub wykopy.** Teren przesunął się od czasu wyznaczenia dróg. Naciśnij **Zapisz i kompiluj ponownie**, żeby to naprawić.",
+        "**Pliki, których nie udało się skopiować.** Sprawdź listę i oryginały.",
+        "**Brak zapieczonego oświetlenia w tym buildzie.** Zapiekanie oświetlenia się nie powiodło albo nic nie wyprodukowało. Zobacz niżej."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Kompiluj teren zapieka oświetlenie za Ciebie, z jakością ustawioną w panelu Oświetlenie. Świeże zapiekanie jest używane ponownie, a nieaktualne jest robione od nowa, więc Wysoka i Ultra sprawiają, że kompilacja trwa minuty. Jeśli zapiekanie oświetlenia się nie powiedzie, build wysyła się bez niego, a okno mówi **Brak zapieczonego oświetlenia w tym buildzie**. Napraw przyczynę (konsola ją podaje) i skompiluj ponownie."
+    },
+    {
+      "t": "tip",
+      "text": "Kompiluj teren ponownie rozwiązuje wodę w rozdzielczości Twojego ostatniego rozwiązania, więc upewnij się, że to była ta, której chciałeś."
+    },
+    {
+      "t": "story",
+      "title": "Pip pakuje świat",
+      "paras": [
+        "Pip, którego być może pamiętasz, zbudował świat. Miał góry, rzekę z poglądami, łąkę, która pobrzmiewała, i jedną gęś na urzędzie publicznym. Mieszkał w folderze i było mu tam bardzo wygodnie.",
+        "„Nie możesz zostać w folderze na zawsze”, powiedział Pip. „Ludzie chcą przyjeżdżać.” Świat nie widział, czemu ludzie nie mogą przyjechać do folderu. Pip wyjaśnił, że obcy nie mają Twojego folderu, i świat przez chwilę milczał, bo nigdy nie myślał o obcych.",
+        "Więc Pip nacisnął **Kompiluj teren**. Światło zostało zapieczone, żeby świat nie musiał go liczyć po drodze. Dźwięki zostały spakowane, drogi położone na stałe, a każdy kafelek starannie złożony do `dist/`. Pip zapakował mu też prowiant, choć nikt nie wie, gdzie on się podział.",
+        "Burmistrz też uparł się, że pojedzie. Pip powiedział, że gęsi nie są częścią builda. Burmistrz nic nie powiedział, co u gęsi oznacza sprzeciw, i znaleziono go później w `dist/`, siedzącego na kafelku. Dlatego każdy świat, choćby najstaranniej skompilowany, wysyła się z dokładnie jednym błędem w kształcie gęsi.",
+        "Świat wyruszył do internetu z włączonym ekranem ładowania i poprawnie napisaną nazwą. Pip pomachał. Gdzieś nieznajomy nacisnął Enter, a rzeka z poglądami zaczęła mu opowiadać o wszystkim."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Kompiluj teren: bo „u mnie działa” to jeszcze nie strategia hostingu."
+    }
+  ]
+}

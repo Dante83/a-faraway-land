@@ -1,0 +1,20 @@
+{
+  "title": "Dokumentasi",
+  "search": "Cari di buku",
+  "noMatch": "Tidak ada bab yang cocok.",
+  "goose": "Mayor menolak berkomentar.",
+  "choose": "Pilih bab di sebelah kiri.",
+  "prev": "Sebelumnya",
+  "next": "Berikutnya",
+  "close": "Tutup",
+  "onThisPage": "Di halaman ini",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "Dasar",
+    "terrain": "Medan",
+    "surface": "Permukaan",
+    "world": "Dunia",
+    "output": "Keluaran",
+    "reference": "Referensi"
+  }
+}

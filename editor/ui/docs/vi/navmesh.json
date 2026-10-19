@@ -1,0 +1,132 @@
+{
+  "id": "navmesh",
+  "group": "world",
+  "order": 40,
+  "title": "Navmesh",
+  "blurb": "Người ta thực sự đi được ở đâu? Navmesh biết, và bạn được tranh luận với nó.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "**Navmesh** là bản đồ các mặt đất đi được mà nhân vật dùng để di chuyển. Nó được xây từ địa hình, đường sá và đối tượng của bạn, rồi được chỉnh tay bằng ba công cụ vẽ."
+    },
+    {
+      "t": "warn",
+      "text": "A Faraway Land **không có hệ thống avatar hay nhân vật**. Không có gì ở đây tự đi cả. Navmesh là bản đồ dành cho một nhân vật **bạn** mang đến hoặc tự làm: nó trả lời “mình có thể đứng ở đây không, và mặt này trơn đến mức nào?”, còn nhân vật của bạn quyết định sẽ làm gì với câu trả lời đó. Nếu bạn chỉ làm một thế giới để ngắm, bạn có thể bỏ qua chương này."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Công cụ",
+        "Tác dụng"
+      ],
+      "rows": [
+        [
+          "{{Walk}}**Vẽ khu vực đi được**",
+          "Ép một vùng thành đi được."
+        ],
+        [
+          "{{Block}}**Vẽ khối**",
+          "Ép một vùng thành nơi không được vào, như một đường hàng rào bạn chưa làm thành mô hình."
+        ],
+        [
+          "{{Footprint}}**Vẽ lún**",
+          "Đánh dấu mặt đất là chỗ lún, như bùn hoặc tuyết. Đặt **Độ sâu lún**."
+        ],
+        [
+          "{{Pin}}**Điểm sinh**",
+          "Đặt các điểm sinh. Bật hoặc tắt nhãn."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Các công cụ vẽ dùng chung Kích thước, Cường độ và Cọ. Giữ [[Shift]] để làm ngược lại."
+    },
+    {
+      "t": "h",
+      "text": "Đối tượng tự đi"
+    },
+    {
+      "t": "p",
+      "text": "Bạn không cần vẽ quanh đối tượng. Mỗi đối tượng mang hình dạng va chạm riêng, và bộ máy vật lý trả lời thay cho nó: nhân vật dừng lại ở bức tường, bước lên sườn thoải của một tảng đá và đứng trên mái nhà. Navmesh bao phủ **mặt đất** và để các đối tượng cho vật lý. Muốn biết cách tạo hình cho phần đó, xem chương **Va chạm và vật lý**."
+    },
+    {
+      "t": "h",
+      "text": "Bake"
+    },
+    {
+      "t": "p",
+      "text": "Trong phần Thuộc tính của **Lớp Lưới điều hướng**, **Bake Navmesh** dựng lưới. Thường bạn không cần nhấn nó: **Biên dịch Land** sẽ bake lại cho bạn nếu thế giới có bất kỳ thiết lập navmesh nào. Hãy tự nhấn để xem các lớp phủ, cho thấy lưới đã quyết định những gì. Nếu sau đó bạn đổi địa hình, dòng đó sẽ cho biết bake đã cũ."
+    },
+    {
+      "t": "tip",
+      "text": "Đường và cầu đi được trên bề mặt của chúng, không phải ở mặt đất bên dưới. Nếu có người dường như đi dưới một con đường, hãy bake lại sau khi sửa đường."
+    },
+    {
+      "t": "h",
+      "text": "Hỏi navmesh (nâng cao)"
+    },
+    {
+      "t": "p",
+      "text": "Phần này dành cho những ai tự viết bộ điều khiển nhân vật. Thế giới trả lời các câu hỏi về một điểm thông qua thành phần **land-terrain** của nó, khi đã tải xong. Hàm chính là `getGroundAt`: truyền vào vị trí của bạn và, tùy chọn, độ cao của chân bạn."
+    },
+    {
+      "t": "code",
+      "text": "const land = document.querySelector('[land-terrain]');\nconst api = land.components['land-terrain'].api;\n\n// Mình đứng ở đâu? fromY là chân mình, nên một cây cầu trên đầu sẽ bị bỏ qua.\nconst g = api.getGroundAt(x, z, { fromY: feetY });\nif (g) {\n  feetY = g.y;                        // độ cao mặt đất tại đây\n  if (g.zone === 3) { /* BỊ CHẶN: từ chối bước này */ }\n  const speed = walkSpeed * g.traction;   // 0 đến 1: đế giày bám tốt đến đâu\n}\n\n// Lạc, hoặc rơi vào chỗ tệ? Tìm điểm gần nhất bạn có thể đứng.\nconst safe = api.nearestSafePoint(x, z, { maxRadiusM: 30 });   // { x, y, z } hoặc null\n\n// Thế giới này muốn bạn bắt đầu ở đâu?\nconst start = api.getSpawnPoint();    // hoặc getSpawnPoint('id')"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Bạn nhận được",
+        "Ý nghĩa"
+      ],
+      "rows": [
+        [
+          "`y`, `normal`",
+          "Độ cao và hướng mà mặt đất quay về."
+        ],
+        [
+          "`zone`",
+          "`0` đi bộ, `1` lội, `2` bơi, `3` bị chặn, `4` lún sâu."
+        ],
+        [
+          "`traction`",
+          "Đế chân bám tốt đến đâu, từ 0 đến 1. Bùn và băng thì thấp."
+        ],
+        [
+          "`slide`, `slideKind`",
+          "Mặt đất có đẩy bạn xuống dốc hay không, và theo kiểu nào: `none`, `slide`, `tumble` hoặc `fall`."
+        ],
+        [
+          "`sinkM`",
+          "Bạn lún sâu bao nhiêu, tính bằng mét."
+        ],
+        [
+          "`animTag`",
+          "Loại mặt đất, để chọn tiếng bước chân hoặc hoạt ảnh."
+        ],
+        [
+          "`surfaceId`",
+          "`'terrain'`, hoặc đối tượng hay đường bạn đang đứng trên."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Còn có `getNavmeshAt(x, z)`, chỉ đọc mặt đất, và `resolveBody(x, z, { radius, fromY, height })`, đẩy một thân ra khỏi các đối tượng xung quanh và trả về nơi để đứng. Mỗi hàm trả về `null` khi không có gì để nói, nên hãy kiểm tra trước khi dùng. Nếu một thế giới chưa bao giờ được bake, các đáp án sẽ được tính trực tiếp."
+    },
+    {
+      "t": "story",
+      "title": "Bài thơ tụng Navmesh",
+      "paras": [
+        "Ôi navmesh, bạn biết đường,\nĐồng xanh, bùn chậm, lối thường đã quen.\nVách cao chối bỏ, chẳng lên.\nChẳng ai cảm tạ, bạn yên mãi thôi.",
+        "Bạn vẽ rào giả nơi đây,\nVũng lầy, bạn vẽ cho đầy khắp nơi.\nKhông ai cảm tạ, một lời.\n(Đến khi ngã xuống, trời ơi!)",
+        "Nâng ly bạn, kẻ không tên,\nDưới gót giày anh hùng bên lối thường.\nBạn tính từng bước dọc đường,\nKẻo ai mắc rễ dưới tường đá cũ."
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Navmesh không bao giờ có tượng đài. Nó nhận được điều tốt hơn: không ai để ý đến nó cả."
+    }
+  ]
+}

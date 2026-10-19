@@ -1,0 +1,34 @@
+{
+  "id": "sound",
+  "group": "world",
+  "order": 30,
+  "title": "Klang und Atmosphäre",
+  "blurb": "Eine Welt, die wunderschön aussieht und nach nichts klingt, ist eine sehr aufwendige Fotografie.",
+  "blocks": [
+    { "t": "h", "text": "Zwei Arten, Geräusche zu machen" },
+    { "t": "fig", "id": "sound-range", "caption": "Emitter sitzen an einem Punkt und werden mit der Entfernung leiser. Betten füllen einen gemalten Bereich mit gleichbleibendem Pegel: außerhalb stumm, und sie blenden nur über ihre weiche Kante ein.",
+      "labels": { "alt": "Ein Emitter mit Reichweitenringen und ein gemalter Atmosphärenbereich mit einem Loch", "emitter": "Emitter: hörbar innerhalb seiner Reichweite", "bed": "Bett: hörbar innerhalb des gemalten Bereichs", "hole": "radierte Lichtung" } },
+    { "t": "h", "text": "Klänge importieren" },
+    { "t": "p", "text": "Klänge leben in der **Klangbibliothek**. Öffne sie über die Klangwerkzeuge und drücke **Importieren…**, um Dateien hinzuzufügen: **OGG**, **MP3**, **WAV**, **M4A**, **AAC**, **FLAC**, **WebM** oder **Opus**. Du kannst mehrere auf einmal hinzufügen. Alles, was du platzierst, Emitter wie Betten, wählt dann seine Klänge aus der Bibliothek." },
+    { "t": "h", "text": "Emitter (Klang-Modus)" },
+    { "t": "list", "items": [
+      "{{PointEmit}}**Punkt-Emitter**: zum Platzieren klicken. Ein Ring zeigt seine hörbare Reichweite.",
+      "{{Line}}**Linien-/Spline-Emitter**: Klang entlang eines Pfades, etwa an einem Bachufer. Wähle Gerade oder Kurve.",
+      "Beide nehmen einen **Clip**, eine **Lautstärke** (0 bis 200 %), einen **Auslöser** und eine **Bedingung** (Tageszeit, Wetter, Wasser)."
+    ] },
+    { "t": "tip", "text": "Lautstärke und Reichweite gehören zum **Clip** in der Klangbibliothek, nicht zum Emitter. Wenn ein Klang zu leise ist oder zu weit trägt, korrigiere ihn am Clip." },
+    { "t": "h", "text": "Atmosphärenbetten (Atmosphäre-Modus)" },
+    { "t": "p", "text": "Ein **Bett** ist eine Ebene mit Hintergrundklang oder -musik, die aus einer wiederverwendbaren **Playlist** abgespielt wird. Die Atmosphärenwerkzeuge malen, wo es zu hören ist:" },
+    { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
+      ["{{Brush}}**Malen**", "Male, wo das Bett zu hören ist. Außerhalb der Farbe ist es stumm. Innerhalb spielt es mit gleichmäßigem Pegel, und eine weiche Pinselkante blendet es über ein paar Meter ein. [[Shift]]-Ziehen radiert."],
+      ["{{Bucket}}**Füllen**", "Macht das Bett überall hörbar, wie ein Titelthema. [[Shift]]-Klick leert es."],
+      ["{{Eraser}}**Radieren**", "Schneidet den Bereich zurück. Radieren gewinnt immer gegen Malen, du kannst also eine Lichtung aus einem Waldbett herausschneiden."]
+    ] },
+    { "t": "p", "text": "Ein Bett hat **keinen Entfernungsabfall**. Es klingt nicht von einer Stelle in der Welt: Innerhalb des gemalten Bereichs spielt es gleichmäßig nah an deinen Ohren, egal wo du stehst, und außerhalb spielt es gar nicht. Für einen Klang, der über eine Entfernung trägt, etwa einen Wasserfall, nimm einen Emitter. Wind und Ozean kommen schon mit der Welt, daher sind Betten für alles andere da: Grillen auf einer Wiese, Möwen an der Küste, das Geschwätz eines Waldes. Playlists sind benannte Assets, die du über Betten hinweg wiederverwenden kannst. Verwalte sie in der Atmosphäre-Bibliothek, und wähle eine im Abschnitt **Spielt ab** einer Bettebene aus." },
+    { "t": "h", "text": "Hören und Akustik" },
+    { "t": "p", "text": "Der Abschnitt **Hören & Akustik** lässt dich mit offenen Ohren durch die Welt gehen. Ohne Einbacken ist es nur eine Vorschau mit Entfernung. **Akustik einbacken** fügt die Wirkung hinzu, dass Gelände und Objekte Schall blockieren und zurückwerfen. Wenn du das Land änderst, sagt dir ein Chip **Einbacken veraltet**, dass du neu einbacken sollst." },
+    { "t": "h", "text": "Wind- und Wasserstimmen" },
+    { "t": "p", "text": "Wind und Wasser bekommen einen eigenen Klang, der live aus der Form des Landes und dem Wetter entsteht und nicht aus festen Clips. Sie kommen mit der Welt und brauchen keine Einrichtung. Ihre Qualität folgt deinem Einbacken." },
+    { "t": "banter", "text": "Irgendwo singt ein Vogel für niemanden. Mal ihm ein Bett darüber, und verschaff ihm ein Publikum." }
+  ]
+}

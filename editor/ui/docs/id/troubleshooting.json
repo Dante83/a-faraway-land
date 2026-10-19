@@ -1,0 +1,99 @@
+{
+  "id": "troubleshooting",
+  "group": "reference",
+  "order": 30,
+  "title": "Jebakan dan peringatan",
+  "blurb": "Hal-hal yang akan diperingatkan editor, dan hal-hal yang tidak, sampai kamu bertanya di sini dulu.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Tinggi dipotong"
+    },
+    {
+      "t": "warn",
+      "text": "Setiap tinggi berada di dalam rentang elevasi yang kamu pilih untuk proyek. Kuas, noise dan bake semuanya dipotong di batasnya. Ekspor Peta Ketinggian mengatakannya dengan jelas: tinggi di luar rentang akan dipotong."
+    },
+    {
+      "t": "p",
+      "text": "Mengubah rentang di **Properti Proyek** menulis ulang setiap ubin tinggi. Jika tanahmu akan terpotong, kamu diberi tahu seberapa banyak (persen dari peta, dan berapa meter) dan ditawari **Ratakan dan terapkan**."
+    },
+    {
+      "t": "h",
+      "text": "Ukuran dunia bersifat permanen"
+    },
+    {
+      "t": "p",
+      "text": "Lebar dan kedalaman ditetapkan saat kamu membuat proyek dan tidak bisa diubah nanti. Buat dunia uji dulu jika kamu tidak yakin."
+    },
+    {
+      "t": "h",
+      "text": "Jalan yang salah posisi"
+    },
+    {
+      "t": "p",
+      "text": "Jika sebuah jalan disunting setelah tanah di bawahnya berubah, galiannya bisa basi, dan build akan menggambarnya melayang atau tenggelam. Kompilasi Daratan memperingatkanmu dengan jumlah jalan yang basi."
+    },
+    {
+      "t": "steps",
+      "items": [
+        "Klik **Simpan & kompilasi lagi** di peringatan itu. Editor menggali ulang jalan-jalan dan memeriksanya.",
+        "Jika beberapa masih tidak mengenai tanahnya, editor akan mendaftarkannya beserta seberapa jauh meleset dan di mana."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bake yang sebagian atau gagal"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Bake gagal**: ubin di build adalah yang sudah ada di disk, bukan yang baru. Kesalahannya ditampilkan.",
+        "**Sebagian**: bake selesai dengan beberapa bagian gagal. Bagian yang gagal akan disebutkan namanya."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Pencahayaan yang di-bake tetap di memori"
+    },
+    {
+      "t": "warn",
+      "text": "Bake pencahayaan hanya hidup di memori editor sampai kamu mengompilasi. Bake pencahayaan dan kompilasi dalam sesi yang sama, tanpa memuat ulang halaman, atau build akan mengatakan Tidak ada pencahayaan yang di-bake."
+    },
+    {
+      "t": "p",
+      "text": "Kualitas pencahayaan menukar waktu dengan keindahan: Draf memakan beberapa detik, Sedang sekitar 40 detik, Tinggi dua sampai tiga menit, dan Ultra sekitar lima menit."
+    },
+    {
+      "t": "h",
+      "text": "Model impormu hitam atau tanpa tekstur"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Editor tidak bisa membaca tekstur **TGA**. Mereka lolos dari pemilih berkas tetapi keluar hitam. Ubah ke PNG atau JPG.",
+        "Beberapa pasar menyediakan teksturnya sebagai unduhan kedua di folder saudara. Periksa apakah ada.",
+        "Model yang mengacu pada berkas luar (.bin, tekstur) yang tidak bisa ditemukan pengimpor akan gagal diimpor."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Tidak ada yang mengapung di editor"
+    },
+    {
+      "t": "p",
+      "text": "Objek yang memiliki daya apung hanya terombang-ambing di dunia yang sedang berjalan, bukan di editor, yang tidak memiliki permukaan air hidup untuk mereka."
+    },
+    {
+      "t": "tip",
+      "text": "Simpan sering-sering. Kerusakan hanya bisa menghilangkan apa yang kamu kerjakan sejak Simpan terakhir."
+    },
+    {
+      "t": "banter",
+      "text": "Setiap jebakan di halaman ini pernah menjadi kejutan bagi seseorang. Biasanya kami."
+    },
+    {
+      "t": "banter",
+      "text": "Sebelum melaporkan bug, pastikan itu bukan angsanya."
+    }
+  ]
+}

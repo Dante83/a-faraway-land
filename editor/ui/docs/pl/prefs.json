@@ -1,0 +1,64 @@
+{
+  "id": "prefs",
+  "group": "output",
+  "order": 40,
+  "title": "Preferencje",
+  "blurb": "Dwa pokrętła: język, w którym czytasz, i klawisze, które naciskasz.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Otwórz **Plik ▸ Preferencje…**. Lewa lista ma dwie sekcje."
+    },
+    {
+      "t": "h",
+      "text": "Język"
+    },
+    {
+      "t": "p",
+      "text": "Wybiera język edytora i tej księgi, zapamiętywany w tej przeglądarce. Edytor jest przetłumaczony na każdy poniższy język. Księga także jest tłumaczona, a rozdział, którego jeszcze nie ma, pokazuje się po angielsku. Edytor mówi w językach:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**English**",
+        "**Bahasa Indonesia** (indonezyjski)",
+        "**Deutsch** (niemiecki)",
+        "**Español** (hiszpański)",
+        "**Français** (francuski)",
+        "**Italiano** (włoski)",
+        "**Polski** (polski)",
+        "**Português** (portugalski)",
+        "**Tiếng Việt** (wietnamski)",
+        "**Русский** (rosyjski)",
+        "**اردو** (urdu)",
+        "**العربية** (arabski)",
+        "**हिन्दी** (hindi)",
+        "**বাংলা** (bengalski)",
+        "**ไทย** (tajski)",
+        "**中文** (chiński)",
+        "**日本語** (japoński)",
+        "**한국어** (koreański)"
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Język tylko częściowo przetłumaczony też działa. Wszystko, czego brakuje, wraca do angielskiego, jeden ciąg naraz."
+    },
+    {
+      "t": "h",
+      "text": "Skróty klawiszowe"
+    },
+    {
+      "t": "p",
+      "text": "Lista każdego działania i jego skrótu, z polem wyszukiwania. Kliknij skrót, potem naciśnij nowe klawisze. Jeśli inne działanie już je używa, traci je, a powiadomienie mówi które. **Backspace** czyści skrót, **Esc** anuluje, strzałka obok zmienionego skrótu przywraca ten jeden, a **Resetuj wszystko** przywraca każdą wartość domyślną. Twoje wybory są zapamiętane w tej przeglądarce i są tam następnym razem, gdy otworzysz edytor. Same skróty są wymienione w rozdziale Skróty klawiszowe i klawisze modyfikujące."
+    },
+    {
+      "t": "tip",
+      "text": "Pozostałe ustawienia są tam, gdzie ich używasz: poziom morza i zakres wysokości są we **Właściwościach projektu**, limit cofania jest na pasku stanu, a jasny lub ciemny motyw to przycisk na pasku menu."
+    },
+    {
+      "t": "banter",
+      "text": "Preferencje to bardzo mały pokój, a każdy klawisz w nim jest twój do przestawienia."
+    }
+  ]
+}

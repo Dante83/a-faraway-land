@@ -1,0 +1,135 @@
+{
+  "id": "noise",
+  "group": "terrain",
+  "order": 40,
+  "title": "Generator noise",
+  "blurb": "Seluruh lanskap dari sebuah benih dan beberapa penggeser. Ini adalah lapisan langsung, jadi Anda bisa terus mengutak-atik sampai tampilannya pas.",
+  "blocks": [
+    { "t": "h", "text": "Membuatnya" },
+    { "t": "p", "text": "Di bilah Lapisan, buka menu {{More}} dan pilih **Lapisan noise**. Lapisan noise tetap langsung: pilih lapisan itu dan bagian **Noise** di panel Properti memungkinkan Anda mengubah jenis dan penggeser-nya, lalu medannya ikut berubah. Saat Anda menyeret penggeser, Anda melihat pratinjau kasar yang cepat, dan saat Anda melepasnya, lapisan digambar ulang dengan detail penuh." },
+    { "t": "list", "items": [
+      "**Benih** memilih lanskapnya. Benih yang sama dengan pengaturan yang sama menghasilkan daratan yang sama setiap kali, di dunia mana pun. **Acak ulang** memberi Anda yang berbeda dengan pengaturan yang sama.",
+      "Setiap jenis punya penggeser **ukuran** (skala log, dalam meter) dan penggeser **tinggi**. Temukan ukurannya dulu, lalu tingginya, baru yang lain.",
+      "**Ratakan untuk bake** membekukan hasilnya menjadi medan biasa. Lihat bagian akhir halaman ini."
+    ] },
+    { "t": "h", "text": "Pembangun, pemahat, dan penggoyang" },
+    { "t": "p", "text": "Jenisnya terbagi menjadi tiga keluarga, dan keluarga itu memberi tahu apa yang dilakukan lapisan terhadap tanah tempatnya berada:" },
+    { "t": "list", "items": [
+      "**Pembangun** sebagian besar **menaikkan** tanah: gumuk pasir, mesa, karst, medan vulkanik, dan stratovolkano.",
+      "**Pemahat** sebagian besar **memotong** ke dalamnya: ngarai dan lembah glasial.",
+      "**Penggoyang** naik dan turun di sekitar tanah: bukit, pegunungan (dengan cekungan yang sedikit melandai), teras, dan badlands."
+    ] },
+    { "t": "tip", "text": "Lapisan noise adalah lapisan medan biasa, jadi ia punya mode campur, opasitas, dan masker. Beri masker agar ia hanya muncul di tempat yang Anda inginkan untuk pegunungan. Atur campuran ke **Naikkan saja** pada Penggoyang dan Anda hanya menyimpan bukit. Atur ke **Turunkan saja** dan Anda hanya menyimpan lembah." },
+    { "t": "table", "head": ["Saya ingin...", "Coba"], "rows": [
+      ["Pedesaan yang landai dan bisa ditanami", "**Bukit bergelombang**"],
+      ["Rangkaian pegunungan dengan punggung bukit", "**Pegunungan**"],
+      ["Satu gunung besar yang menonjol", "**Stratovolkano**"],
+      ["Gurun", "**Bukit pasir**, **Mesa**, **Badlands**"],
+      ["Sesuatu yang dramatis dan bergaya fantasi", "**Karst**"],
+      ["Medan dengan celah untuk dijelajahi", "**Ngarai**, **Lembah glasial**"],
+      ["Ladang di lereng bukit, atau gaya yang distilisasi", "**Teras**"],
+      ["Pulau vulkanik atau dataran abu", "**Medan vulkanik**, **Stratovolkano**"]
+    ] },
+    { "t": "h", "text": "Bukit pasir" },
+    { "t": "p", "text": "Angin mendorong pasir menjadi punggungan panjang yang melintang di jalurnya. Masing-masing punya **sisi angin yang landai** yang naik ke puncak tajam, dan **lereng curam yang pendek** di sisi yang terlindung, dibuat pada sudut tempat pasir benar-benar menumpuk (sekitar 34 derajat, jadi Anda tidak bisa membuat tebing pasir). Di antara gumuk, tanahnya datar. Medannya datang dalam bercak-bercak, dengan dataran gundul di antaranya, dan tidak ada dua gumuk yang tingginya persis sama. Sebuah pembangun." },
+    { "t": "list", "items": [
+      "**Panjang gelombang**: jarak dari satu puncak ke puncak berikutnya. Lebar berarti gumuk besar dan malas, sempit berarti medan yang beriak.",
+      "**Tinggi gumuk**: seberapa tinggi puncaknya. Gumuk yang sangat tinggi pada panjang gelombang pendek mendapat lereng panjang yang curam, bukan tebing.",
+      "**Arah**: ke mana angin bertiup, dalam derajat. Puncak-puncaknya membentang tegak lurus terhadapnya.",
+      "**Asimetri**: seberapa panjang sisi angin yang landai dibandingkan lereng curamnya. Naikkan untuk gumuk klasik yang miring sebelah.",
+      "**Kelok-kelok**: seberapa jauh puncak-puncak itu melenceng. Nol berarti lurus, punggungan seperti digambar dengan penggaris. Lebih tinggi terlihat lebih mirip gumuk asli yang berliku."
+    ] },
+    { "t": "h", "text": "Bukit bergelombang" },
+    { "t": "p", "text": "Negeri yang sederhana dan jujur: gundukan berbagai ukuran ditumpuk satu di atas yang lain, tanpa bentuk atau cerita tertentu. Tidak ada yang dramatis di sini, dan itulah intinya. Ini adalah dasar terbaik untuk menaruh sesuatu yang lebih seru di atasnya. Sebuah penggoyang." },
+    { "t": "list", "items": [
+      "**Ukuran fitur**: seberapa lebar bukit-bukit itu, dari puncak ke puncak.",
+      "**Relief**: seberapa jauh tanah naik dan turun dari permukaannya, dalam meter.",
+      "**Oktaf detail**: berapa banyak ukuran gundukan yang ditumpuk. Satu menghasilkan gumpalan halus. Lebih tinggi menambahkan bukit-bukit kecil di atas bukit. Detail yang terlalu kecil untuk resolusi dunia akan dibuang otomatis.",
+      "**Kekasaran**: seberapa banyak lapisan gundukan yang lebih kecil ikut bertahan. Rendah berarti halus dan berumput. Tinggi berarti berbulu dan patah-patah."
+    ] },
+    { "t": "h", "text": "Pegunungan" },
+    { "t": "p", "text": "Pegunungan terbuat dari **punggung bukit**, bukan gumpalan: garis tegas dari tanah tinggi yang bercabang menjadi tonjolan dan turun ke lembah, dengan detail paling kasar berada di punggung bukit. Jenis ini menggambar persis seperti itu, lalu memutarnya agar rangkaiannya melengkung. Di antara rangkaian, tanah turun sedikit di bawah posisi awalnya, yang menghasilkan cekungan. Sebuah penggoyang yang condong ke atas." },
+    { "t": "list", "items": [
+      "**Ukuran rangkaian**: ukuran sebuah massif, kira-kira seberapa jauh rangkaian utama berjarak satu sama lain.",
+      "**Relief**: seberapa tinggi puncak menjulang di atas cekungan, dalam meter.",
+      "**Ketajaman punggung**: rendah menghasilkan bukit yang membulat dan aus seperti gunung tua (Appalachian). Tinggi menghasilkan punggung setajam pisau seperti gunung muda (Alpen).",
+      "**Kelokan**: seberapa banyak rangkaian dibengkokkan dan dilipat. Pada nol, rangkaian membentang dalam sapuan lebar yang cukup teratur. Lebih tinggi menghasilkan rantai yang berliku dan kusut."
+    ] },
+    { "t": "h", "text": "Mesa" },
+    { "t": "p", "text": "Tudung batu keras di atas lapisan yang lebih lunak: batu lunak di sekitarnya terkikis, dan tudung itu tertinggal berdiri sebagai meja beratap datar dengan sisi-sisi curam (Monument Valley, Amerika Barat Daya). Sebuah pembangun." },
+    { "t": "list", "items": [
+      "**Ukuran mesa**: seberapa besar mesa-mesa itu, dan seberapa jauh jaraknya.",
+      "**Tinggi tebing**: seberapa tinggi mesa berdiri di atas dataran.",
+      "**Luas dataran tinggi**: porsi peta yang berupa puncak mesa. Ini persentase sungguhan, jadi 35 persen benar-benar menutupi sekitar sepertiga. Rendah berarti beberapa bukit mesa yang sendirian. Tinggi berarti dataran tinggi dengan beberapa lembah yang terpahat di dalamnya.",
+      "**Lebar tebing**: seberapa curam sisi-sisinya. Rendah menghasilkan tebing yang tegak lurus. Tinggi menghasilkan rok yang landai.",
+      "**Kekasaran puncak**: tonjolan di atas mesa. Nol berarti rata seperti meja biliar."
+    ] },
+    { "t": "h", "text": "Ngarai" },
+    { "t": "p", "text": "Sungai memotong ke dalam dataran tinggi selama jutaan tahun dan meninggalkan jurang sempit (Grand Canyon). Di sini saluran digambar sebagai garis berliku yang **selalu tersambung**, sehingga ia bisa meander dan melingkar tetapi tidak pernah berhenti mendadak. Sekumpulan anak ngarai kedua yang lebih sempit bergabung dengannya seperti anak sungai, dan dindingnya turun dalam undakan. Sebuah pemahat. Ia hanya memotong, jadi berikan tanah tinggi untuk dipotong." },
+    { "t": "list", "items": [
+      "**Ukuran jaringan**: seberapa besar seluruh jaringan itu. Kecil membuat labirin parit yang sempit. Besar membuat beberapa ngarai besar.",
+      "**Kedalaman**: seberapa dalam dasar ngarai, dalam meter.",
+      "**Lebar saluran**: porsi peta yang diambil oleh ngarai. Biarkan rendah untuk celah tipis. Sekitar 60 persen ke atas, sebagian besar peta menjadi ngarai.",
+      "**Lapisan dinding**: jumlah undakan pada dinding ngarai. Satu berarti lereng yang halus. Banyak memberikan tangga bergaris yang klasik."
+    ] },
+    { "t": "tip", "text": "Untuk memotong ngarai ke dalam dataran tinggi, letakkan lapisan Mesa atau Bukit bergelombang **di bawah** lapisan ngarai. Ngarai menggali dari apa pun yang ada di bawahnya." },
+    { "t": "h", "text": "Karst" },
+    { "t": "p", "text": "Air hujan perlahan melarutkan batu kapur. Batunya tertinggal sebagai menara gemuk berlereng curam yang menjulang dari dataran datar, sering berkelompok, dengan lubang runtuh yang bundar di antara mereka tempat tanah ambles (Guilin di Tiongkok, Teluk Ha Long). Terlihat seperti dari dunia lain, jadi sangat disukai untuk fantasi. Sebuah pembangun, dengan beberapa lubang di dalamnya." },
+    { "t": "list", "items": [
+      "**Jarak menara**: kira-kira seberapa jauh jarak antar menara. Ukuran tiap menara mengikuti dari sini.",
+      "**Tinggi menara**: seberapa tinggi mereka berdiri di atas dataran.",
+      "**Kepadatan menara**: berapa banyak dari kemungkinan titik yang mendapat menara. Rendah menyisakan beberapa pilar sendirian. Tinggi membuatnya berdesakan menjadi hutan batu.",
+      "**Kedalaman lubang runtuh**: seberapa dalam lubang ambles di antara menara. Nol berarti tidak ada."
+    ] },
+    { "t": "h", "text": "Badlands" },
+    { "t": "p", "text": "Batuan berlapis yang lunak tanpa tanaman untuk menahannya, dipotong oleh hujan menjadi jurang dan punggungan yang curam. Lapisan batuan tampak sebagai pita, dan air hujan mengalir turun di dinding dalam alur-alur halus (Dakota Badlands, Zabriskie Point). Ini menggambarkan semua itu: relief bergerigi yang terpotong ke dalam pita keras, dengan alur-alur yang menggaris sisi-sisinya. Sebuah penggoyang dengan nuansa bertingkat." },
+    { "t": "list", "items": [
+      "**Ukuran fitur**: ukuran punggungan dan parit.",
+      "**Relief**: seberapa tinggi keseluruhannya.",
+      "**Tinggi lapisan**: ketebalan tiap lapisan batuan, dalam meter. Ini menentukan seberapa besar undakannya.",
+      "**Alur**: alur vertikal yang ditinggalkan hujan pada dinding. Nol berarti halus. Lebih tinggi berarti bergaris dan berusuk."
+    ] },
+    { "t": "h", "text": "Lembah glasial" },
+    { "t": "p", "text": "Gletser adalah pengampelas yang lambat dan berat. Ia mengambil lembah sungai berbentuk V dan menggerusnya menjadi **U**: dasar datar, dinding curam, dan bahu tinggi tempat lembah-lembah samping berakhir di udara (Yosemite, fjord Norwegia). Ini dimulai dengan dataran tinggi dan menarik jaringan palung yang terhubung melalui dalamnya. Dasar palung tidak rata, jadi cekungan bisa terisi air sebagai danau pita yang panjang. Sebuah pemahat yang bekerja di dataran tinggi." },
+    { "t": "list", "items": [
+      "**Ukuran lembah**: seberapa besar seluruh sistem lembah.",
+      "**Kedalaman lembah**: seberapa dalam palung dipotong di bawah dataran tinggi.",
+      "**Lebar lembah**: lebar tiap lembah sebagai porsi dari sistem.",
+      "**Kerataan dasar**: seberapa banyak lembah berupa dasar datar, bukan lengkung U. Tinggi menghasilkan dasar lebar yang datar dengan dinding curam.",
+      "**Relief makro**: seberapa tinggi dan kasar dataran tinggi di antara lembah.",
+      "**Cekungan dasar**: mengangkat dan menurunkan dasar lembah menjadi undakan batu dan cekungan dalam, sehingga ia menampung danau pita saat airnya cukup tinggi."
+    ] },
+    { "t": "h", "text": "Medan vulkanik" },
+    { "t": "p", "text": "Bukan satu gunung berapi tetapi sekawanan: puluhan kerucut kecil tersebar di satu wilayah, masing-masing dengan kaldera berbentuk mangkuk di puncaknya, tempat kerucut yang tumpang tindih menyatu menjadi satu perisai yang bergelombang (Chaîne des Puys di Prancis adalah gambaran yang bagus). Sebuah pembangun." },
+    { "t": "list", "items": [
+      "**Jarak kerucut**: seberapa jauh jarak antara titik-titik kerucut yang mungkin.",
+      "**Tinggi kerucut**: seberapa tinggi mereka.",
+      "**Kepadatan kerucut**: berapa banyak titik yang tumbuh kerucut. Rendah memberikan beberapa gunung berapi yang tersebar. Tinggi memberikan medan yang padat.",
+      "**Radius kerucut**: seberapa lebar jejak tiap kerucut, sebagai porsi dari jarak. Lewat sekitar 100 persen mereka saling menyentuh dan menyatu menjadi satu massa besar yang bergelombang.",
+      "**Radius kaldera**: seberapa besar kawahnya, sebagai porsi dari kerucut.",
+      "**Kedalaman kaldera**: seberapa dalam kawahnya dipotong. Pada 100 persen ia mencapai dasar kerucut. Lebih tinggi menggali di bawah dataran, untuk lubang yang sungguhan."
+    ] },
+    { "t": "h", "text": "Teras" },
+    { "t": "p", "text": "Lereng bukit yang bertingkat, seperti sawah berteras yang dipotong petani atau bekas tepian sungai yang selalu berubah pikiran. Tanahnya dikuantisasi menjadi lantai datar dengan tebing pendek di antaranya. Sama bergunanya untuk lanskap bergaya dan ramah permainan maupun untuk pertanian. Sebuah penggoyang." },
+    { "t": "list", "items": [
+      "**Ukuran fitur**: seberapa besar bukit tempat teras berada.",
+      "**Relief**: total tinggi lereng bukit.",
+      "**Tinggi undakan**: tinggi tiap teras, dalam meter. Relief dibagi dengan ini adalah jumlah undakannya.",
+      "**Kelembutan tebing**: seberapa tajam tepi undakan. Rendah berarti tebing vertikal yang keras. Tinggi berarti rampa yang landai, sehingga teras kembali menyatu menjadi lereng."
+    ] },
+    { "t": "h", "text": "Stratovolkano" },
+    { "t": "p", "text": "Gunung berapi klasik: kerucut tinggi dengan lereng curam di dekat puncak yang melandai menjadi serambi panjang dan landai di bagian bawah (Gunung Fuji, Rainier). Tidak seperti semua jenis lainnya, yang ini adalah **penanda**, bukan tekstur: satu lapisan membuat **satu gunung**, diletakkan tepat di tempat yang Anda tentukan. Parit-parit mengalir di sisinya seperti jari-jari, sebuah kawah ada di puncak, dan kerucut-kerucut sisa kecil berkerumun di sekitar dasarnya. Sebuah pembangun. Beberapa lapisan membuat sebuah rangkaian." },
+    { "t": "list", "items": [
+      "**Radius dasar**: seberapa lebar gunung di bagian bawah. Kemiringan kerucut mengikuti dari ini dan tingginya.",
+      "**Tinggi puncak**: seberapa tinggi ia berdiri, dalam meter.",
+      "**Pusat X** dan **Pusat Z**: di mana ia diletakkan, sebagai persentase melintasi dunia. 50 dan 50 menaruhnya di tengah.",
+      "**Radius kawah**: ukuran kawah, sebagai porsi dari radius dasar.",
+      "**Kedalaman kawah**: seberapa dalam mangkuknya.",
+      "**Ngarai**: seberapa dalam parit di lerengnya. Nol memberikan kerucut yang halus. Tinggi memberikan kerucut yang sangat terkikis.",
+      "**Kerucut sisa**: berapa banyak kerucut satelit kecil yang mengelilinginya. Nol berarti puncak yang sendirian."
+    ] },
+    { "t": "h", "text": "Meratakannya menjadi lapisan sungguhan" },
+    { "t": "p", "text": "Selagi lapisan noise masih langsung, pengaturannya masih bisa berubah. Saat Anda puas dan ingin menggambar di atasnya, tekan **Ratakan untuk bake** di pengaturan noise agar bentuknya terkunci. Meratakan adalah cara noise menjadi medan biasa yang bisa disunting. Setelah diratakan, penggesernya hilang, tetapi Urungkan akan mengembalikannya." },
+    { "t": "banter", "text": "Setiap benih adalah planet rumah seseorang. Acak ulang dengan bijak." }
+  ]
+}

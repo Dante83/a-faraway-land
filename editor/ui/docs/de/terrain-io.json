@@ -1,0 +1,62 @@
+{
+  "id": "terrain-io",
+  "group": "terrain",
+  "order": 75,
+  "title": "Gelände importieren und exportieren",
+  "blurb": "Eine Höhenkarte aus einem anderen Werkzeug holen oder deine eigene an eines schicken. Eine Höhenkarte ist ein Gebirge, das für die Reise flachgedrückt wurde.",
+  "blocks": [
+    { "t": "h", "text": "Eine Höhenkarte importieren" },
+    { "t": "p", "text": "Wähle **Datei ▸ Importieren ▸ Höhenkarte…**. Es öffnet sich ein Fenster mit einer quadratischen Karte deiner Welt, leer und voller Hoffnung, mit ihrer Größe oben. Du kannst mehrere Dateien auf einmal holen, und jede wird zu einer **Kachel**, die du auf der Karte platzierst." },
+    { "t": "steps", "items": [
+      "Drücke **+ Dateien hinzufügen…** und wähle deine Höhenkarten. Jede erscheint als kleines Bild auf der Karte und in der Liste an der Seite.",
+      "**Zieh jede Kachel an ihren Platz.** Ein Pixel ist ein Meter, also deckt ein Bild mit 1024 mal 1024 Pixeln einen Quadratkilometer ab.",
+      "Wenn die Dateien nicht schon in Metern vorliegen, stelle **Schwarz** und **Weiß** ein: die Höhe in Metern, für die schwarze und weiße Pixel stehen.",
+      "Drücke **Importieren**. Es sagt dir, wie viele Ebenen es erzeugt."
+    ] },
+    { "t": "p", "text": "Diese Dateitypen werden verstanden: **RAW**, **R16**, **PNG**, **BMP**, **TIFF** und **EXR**, dazu die **RAW**-Dateien von Second Life und OpenSim." },
+    { "t": "h", "text": "Kacheln platzieren" },
+    { "t": "list", "items": [
+      "Kacheln sind scheue Wesen, und **Am Raster ausrichten** (standardmäßig an) ist der sanfte Weg, sie in eine Reihe zu treiben. Es rastet Kacheln in Zellen ein, die so groß sind wie die erste Kachel, die du hinzugefügt hast, was genau richtig ist für Kacheln aus einem einzigen Export. Ziehst du eine Kachel auf eine andere, **tauschen** die beiden die Plätze.",
+      "Schalte **Am Raster ausrichten** aus, um Kacheln frei zu platzieren. Sie dürfen sich dann überlappen, und die, die du zuletzt angeklickt hast, liegt oben.",
+      "Die Liste an der Seite hat für jede Kachel ein Vorschaubild und einen Papierkorb zum Entfernen. Klick auf einen Namen, um diese Kachel nach vorne zu holen."
+    ] },
+    { "t": "fig", "id": "heightmap-tiles", "caption": "Zieh eine Kachel in eine Zelle, und sie rastet ein. Legst du sie auf eine andere Kachel, tauschen die beiden die Plätze.",
+      "labels": { "alt": "Das Importfenster: drei Kacheln in einem Raster platziert, eine wird in die leere Zelle gezogen, und zwei Kacheln tauschen die Plätze", "world": "Deine Welt, in Zellen", "empty": "leere Zelle", "drag": "hineinziehen", "swap": "auf eine Kachel legen: tauschen", "key": "Am Raster ausrichten rastet Kacheln in die Zellen ein." } },
+    { "t": "h", "text": "Schwarz und Weiß" },
+    { "t": "p", "text": "Manche Dateien speichern **Höhen in Metern** (die Gleitkommaformate: TIFF, EXR, RAW mit 32 Bit und Second-Life-RAW). Sie brauchen keine Hilfe. Andere speichern nur **Graustufen**, und die bedeuten nichts, bis du sagst, welche Höhe Schwarz und welche Weiß ist. Dafür sind die Felder **Schwarz** und **Weiß** da. Sie erscheinen nur, wenn du eine Datei hinzugefügt hast, die sie braucht." },
+    { "t": "fig", "id": "heightmap-greys", "caption": "Eine Höhenkarte ist nur ein Bild aus Graustufen. Schwarz und Weiß sagen, welche Höhen die Grautöne bedeuten.",
+      "labels": { "alt": "Ein graues Höhenkartenbild, eine Skala von Weiß zu Schwarz mit Höhenangaben und das hügelige Profil, das daraus entsteht", "picture": "Die Datei", "white": "Weiß: 500 m", "black": "Schwarz: 0 m", "top": "500 m", "zero": "0 m", "profile": "Das Gelände", "key": "Falsch angegeben, und dasselbe Bild ergibt einen anderen Berg." } },
+    { "t": "p", "text": "Und nun ein Zwischenspiel für ein sehr wichtiges kleines Gedicht." },
+    { "t": "story", "title": "Eine kurze Ode an einen flachgedrückten Berg", "paras": [
+      "Ein Berg, zu Fladen flach gepresst,\nkam an als bloßes Grau.\nEr fragte: „Wie hoch bin ich?“ – doch\nman wusste es nicht genau.",
+      "So sag ihm: Schwarz heißt null, und Weiß\nsind fünfhundert Meter hoch.\nDa reckt er sich, er atmet leis\nund trägt die Wolken wie ein Joch.",
+      "Und fehlt dir mal eine Zahl, mein Freund,\nder Dateiname hält sie fest:\nEr steckt sie höflich hinten an\nwie einen Zettel in ein Nest.",
+      "So sei gegrüßt, du brave Kachel,\ngezogen sacht an ihren Ort;\nein Pixel gleich ein Meter, und\njeder Berg steht fest dort.",
+      "— Claude"
+    ] },
+    { "t": "tip", "text": "Wenn das Gelände zu hoch oder zu flach hereinkommt, hast du fast sicher das falsche Schwarz oder Weiß eingetippt. Rückgängig machen und noch einmal versuchen. Aus diesem Editor exportierte Dateien haben die richtigen Zahlen im Dateinamen, zum Beispiel `island-heightmap_0_340m.png`." },
+    { "t": "h", "text": "Was du bekommst" },
+    { "t": "p", "text": "**Jede Kachel wird zu einer eigenen Ebene**, ein ganzer Export mit sechzehn Kacheln ist also sechzehn Ebenen, zusammengefasst als ein Rückgängig-Schritt. Keine Panik. Es sind sehr brave Ebenen, die sich leise einfügen. Jede Ebene nutzt den Mischmodus **Ersetzen**, innerhalb ihres Umrisses wird der importierte Boden also zum Boden, und sie liegt knapp über der **Basis-Höhenkarte**, sodass alles, was du danach modellierst, oben darauf bleibt." },
+    { "t": "p", "text": "Da es gewöhnliche Geländeebenen sind, kannst du sie ausblenden, mit der **Deckkraft** ausfaden oder maskieren. Wenn ein Import in der falschen Höhe ankam, nutze **Anheben / Absenken…** im Menü {{More}} darauf. Das Kapitel Versatz, Glätten und Einbacken hat die Einzelheiten." },
+    { "t": "fig", "id": "layer-stack", "caption": "Importierte Kacheln liegen knapp über der Basis-Höhenkarte, damit deine Modellierung immer obenauf landet.",
+      "labels": { "alt": "Ein Stapel: deine Modellierung, eine importierte Kachel, die Basis-Höhenkarte", "top": "Deine Modellierung", "topMode": "Hinzufügen", "mid": "Importierte Kachel", "midMode": "Ersetzen", "base": "Basis-Höhenkarte", "baseMode": "Boden", "order": "zuletzt angewendet", "first": "zuerst angewendet", "note": "Ein ganzer Export mit sechzehn Kacheln sind sechzehn Ebenen der mittleren Art." } },
+    { "t": "h", "text": "Eine Höhenkarte exportieren" },
+    { "t": "p", "text": "**Datei ▸ Höhenkarte exportieren…** liest das fertige Gelände, mit jeder Ebene in voller Auflösung zusammengerechnet, und schreibt es in eine Datei. Der erste Durchlauf ist der langsame, denn der Editor läuft durch deine ganze Welt und zählt jeden Hügel, mit einem Fortschrittsbalken. Danach ist das Ändern der Optionen sofort erledigt." },
+    { "t": "table", "head": ["Format", "Geeignet für"], "rows": [
+      ["PNG · 16 Bit", "Allgemeine Nutzung. Relative Höhen."],
+      ["RAW · 16 Bit", "Unity und Unreal. Relative Höhen."],
+      ["RAW · 32 Bit Gleitkomma", "Exakte Höhen in Metern."],
+      ["TIFF · 32 Bit Gleitkomma", "GIS-Werkzeuge. Exakte Meter."],
+      ["EXR · 32 Bit Gleitkomma", "Compositing- und Grafikwerkzeuge. Exakte Meter."],
+      ["Second Life / OpenSim RAW", "Diese Welten. Höhen auf 0 bis 508 m begrenzt."]
+    ] },
+    { "t": "list", "items": [
+      "**Größe**: wie viele Pixel die Datei hat. **Nativ** ist ein Pixel pro Meter. Manche Formate bieten auch andere Größen.",
+      "**Höhenbereich** (16-Bit-Formate): **Ans Gelände anpassen** nutzt deine tiefsten und höchsten Punkte, für die meisten Details. **Höhenbereich der Welt** nutzt den ganzen Bereich, den deine Welt erlaubt, und der bleibt von einem Export zum nächsten gleich."
+    ] },
+    { "t": "p", "text": "Bei den 16-Bit-Formaten zeigt das Fenster die **Schwarz**- und **Weiß**-Höhen in Metern an. Sie stehen auch im Dateinamen. Du brauchst sie, um die Datei anderswo oder hier wieder richtig zu importieren." },
+    { "t": "warn", "text": "Im Format von Second Life / OpenSim werden Höhen unter 0 m oder über 508 m begrenzt. Das Fenster warnt dich, wenn dein Gelände das tut." },
+    { "t": "tip", "text": "Alles, was dieser Editor exportiert, lässt sich wieder importieren. Eine Höhenkarte ist also praktisch, um Gelände zwischen Projekten zu verschieben oder eine Form vor einem Experiment zu sichern." },
+    { "t": "banter", "text": "Niemand denkt je daran, die Höhen für Schwarz und Weiß aufzuschreiben. Niemand. Der Dateiname merkt es sich für dich." }
+  ]
+}

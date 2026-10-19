@@ -1,0 +1,105 @@
+{
+  "id": "tex",
+  "group": "surface",
+  "order": 10,
+  "title": "Texturas y materiales",
+  "blurb": "Hierba, roca, barro, nieve. Un material es un conjunto de mapas de imagen; una capa de textura decide dónde en el suelo se ve.",
+  "blocks": [
+    { "t": "h", "text": "Materiales y capas de textura" },
+    { "t": "p", "text": "Dos ideas, y conviene mantenerlas separadas. Un **material** es el aspecto de una superficie: un conjunto de imágenes (color, bultos, brillo) más unos cuantos ajustes. Una **capa de textura** es un lugar: un mapa de cobertura pintado que dice dónde en el suelo se ve un material. Los materiales viven en la biblioteca. Las capas solo apuntan a uno." },
+    { "t": "p", "text": "Si suena abstracto: un material es un bote de pintura, y una capa es una plantilla. Puedes tener cien plantillas para un solo bote. No puedes tener una plantilla que sea también un bote, y el editor no te deja intentarlo." },
+    { "t": "h", "text": "Capas de textura" },
+    { "t": "p", "text": "En el panel derecho, el grupo **Textura** guarda tus capas de textura. Un proyecto nuevo empieza con tres: **Roca** en las pendientes empinadas, **Tierra** en el terreno bajo, y **Hierba** como suelo base en todo lo demás. Las dos primeras tienen máscara, así que solo aparecen donde la máscara las deja pasar. Mira el capítulo Máscaras de Terreno." },
+    { "t": "list", "items": [
+      "**Doble clic** en una capa de textura para elegir su material de la biblioteca.",
+      "Las capas se apilan de abajo arriba, así que una capa más alta en la lista pinta sobre las de debajo.",
+      "Dale a una capa una **máscara** y el material solo aparece donde la máscara sea roja.",
+      "La **opacidad** de una capa escala cuánto se nota su material sobre lo que hay debajo."
+    ] },
+    { "t": "fig", "id": "layer-stack", "caption": "Las capas superiores ganan. La capa base se ve donde nada de encima se ha pintado.", "labels": {"alt": "Capas de textura apiladas", "top": "Nieve", "topMode": "máscara: tierras altas", "mid": "Roca", "midMode": "máscara: pendientes empinadas", "base": "Hierba", "baseMode": "capa base", "order": "pintada al final", "first": "pintada primero", "note": "Cada capa es un material + un mapa de cobertura."} },
+    { "t": "h", "text": "Cómo funciona aquí la mezcla" },
+    { "t": "p", "text": "Si vienes de un editor de imágenes, olvídate de la transparencia. Nada de esto es una imagen translúcida puesta sobre otra imagen. En cambio, cada punto del suelo guarda una receta corta: «tanta hierba, tanta tierra, una pizca de roca». Las capas no mezclan píxeles. Deciden la receta." },
+    { "t": "list", "items": [
+      "**De arriba abajo.** La capa superior toma su parte de cada punto (cuánto has pintado, por su opacidad, por su máscara). Lo que queda pasa a la capa de debajo, y así hacia abajo. La capa base es el suelo: se queda con lo que sobra.",
+      "**Una capa totalmente pintada oculta todo lo que hay debajo.** No queda nada que pase. Los puntos a medio pintar se reparten.",
+      "**Mismo material, mismo cubo.** Dos capas que usan el mismo material simplemente suman sus partes.",
+      "**Se mezclan materiales, no imágenes.** El suelo se dibuja con el conjunto completo de mapas de cada material (color, bultos, brillo) y los resultados se mezclan según la receta. Mitad roca y mitad hierba es una superficie intermedia real que sigue iluminándose bien, no un fantasma de roca sobre hierba.",
+      "**Sin modos de mezcla de textura.** Multiplicar, pantalla y compañía no existen para las capas de textura. Solo las capas de terreno tienen modos de mezcla.",
+      "**Ocho a la vez.** Un proyecto puede tener tantos materiales como quieras, pero en un punto concreto pueden encontrarse hasta ocho. Si intentan más, los más débiles se caen. Nadie lo notará nunca."
+    ] },
+    { "t": "h", "text": "Mezcla por altura" },
+    { "t": "p", "text": "Una mezcla simple de dos materiales parece un borrón. Cuando un material tiene un mapa de desplazamiento, los puntos donde se encuentran dos materiales los deciden sus alturas: las piedras asoman por la tierra, y la tierra se asienta en las grietas entre ellas. Este es el ajuste **Mezcla por altura**, y se activa automáticamente en cualquier material que tenga mapa de altura. Ponlo a 0 en un material para recuperar la mezcla lisa y normal." },
+    { "t": "tip", "text": "La opacidad de una capa de textura significa tomar menos del punto, así que una capa al 50 % deja la mitad del punto para lo que haya debajo. El resultado es una mezcla de los dos materiales, no una copia desvanecida de uno solo." },
+    { "t": "h", "text": "La biblioteca de materiales" },
+    { "t": "p", "text": "Hay tres formas de entrar:" },
+    { "t": "list", "items": [
+      "**Doble clic en una capa de textura.** La biblioteca se abre con esa capa como destino. Selecciona un material y pulsa **Asignar a capa**, o haz doble clic en la tarjeta.",
+      "**Archivo ▸ Importar ▸ Texturas…** abre la misma biblioteca sin destino. Aquí, haz doble clic en una tarjeta para editarla, o pulsa **Nuevo** para añadir un material.",
+      "La casilla **…** al final de una tira de materiales, en las opciones de la herramienta de pintura o en el Material de superficie de la herramienta de caminos, también la abre."
+    ] },
+    { "t": "p", "text": "A la izquierda están tus **carpetas**. Pulsa **Carpeta** para añadir una, haz doble clic en una para cambiarle el nombre, y usa su ✕ para borrarla. **Todos los materiales** lo muestra todo. El cuadro de búsqueda mira en todas las carpetas a la vez. En el centro están las tarjetas de material, cada una con su mosaico y si tiene mapa de altura. A la derecha hay una bola de vista previa en vivo que puedes arrastrar para girar, y desplazar con la rueda para hacer zoom, con **Editar material…** y **Eliminar material…** debajo." },
+    { "t": "warn", "text": "Borrar un material renumera todos los materiales que vienen después, y esos números se escriben en el propio suelo pintado. Así que borrar reescribe los datos de material de todo el mundo, lo que puede tardar un rato, y el editor espera a que termine. Es el único botón de esta ventana que reorganiza el mundo entero, así que pide confirmación primero. Sé amable con él, y hazlo a propósito." },
+    { "t": "h", "text": "Crear un material nuevo" },
+    { "t": "p", "text": "Pulsa **Nuevo** en la biblioteca. Dale un **Nombre** (no se puede cambiar después), luego haz clic en una ranura de abajo para elegir un archivo de imagen para ella. Solo el mapa de color es obligatorio. Lo que dejes fuera recibe un valor neutro razonable por defecto." },
+    { "t": "table", "head": ["Ranura", "Qué contiene"], "rows": [
+      ["**Albedo**", "El color base. **Obligatorio.** Se lee como sRGB."],
+      ["**Normal**", "Pequeños bultos y hendiduras, como mapa de espacio tangente. Lineal."],
+      ["**ORM empaquetado**", "Oclusión ambiental, rugosidad y metalicidad empaquetadas en los canales rojo, verde y azul de una sola imagen. Lineal."],
+      ["**Desplazamiento**", "Un mapa de altura: lo alto que se sitúa cada punto de la superficie. Lineal. Esto es lo que hace que los adoquines parezcan adoquines."],
+      ["**Emisivo**", "Brillo. sRGB. El negro no brilla nada, y los colores brillantes brillan en su propio color, de noche o de día, a la sombra o no. **Resplandor** indica lo brillante, en nits: en blanco son 100, una pantalla de teléfono unos cientos, lava incandescente unos miles. A la luz del día un resplandor débil es fácil de pasar por alto, igual que en la vida real."]
+    ] },
+    { "t": "p", "text": "La bola de vista previa y las pequeñas casillas **Mapas**, **VRAM est.** y **Resolución** se actualizan a medida que añades mapas. Los puntos debajo de ellas muestran qué mapas tiene el material." },
+    { "t": "h", "text": "Ajustes de normal y ORM" },
+    { "t": "list", "items": [
+      "**GL +Y / DX −Y** está debajo de la ranura Normal. El valor por defecto es GL. Si tus bultos se ven del revés, con colinas donde deberían ir hendiduras, tu mapa normal viene de un universo donde la Y apunta al otro lado. Cambia a DX.",
+      "Las fichas **R▸AO, G▸Rough, B▸Metal** debajo de ORM indican qué canal de color de tu imagen alimenta cada propiedad. El orden estándar ya está puesto. Haz clic en una ficha para rotarla por R, G y B si tu archivo empaqueta los canales en otro orden."
+    ] },
+    { "t": "h", "text": "Los ajustes de arriba" },
+    { "t": "table", "head": ["Ajuste", "Qué hace"], "rows": [
+      ["**Mosaico**", "Cuántos **metros de suelo cubre una copia de la imagen**. Demasiado pequeño y tu ladera parece el suelo de un baño. Demasiado grande y cada guijarro es del tamaño de una vaca. El valor por defecto es 4."],
+      ["**Relieve**", "Lo profunda que se ve la superficie, en metros, cuando tiene mapa de desplazamiento. El valor por defecto es 0,15."],
+      ["**Mezcla por altura**", "Cuánto deciden los bultos propios del material sus bordes: adoquines que suben desde la tierra, mortero que se hunde bajo ella. Déjalo en blanco para **auto**, que está activado para un material con mapa de altura y desactivado para uno sin él. Un número de 0 a 1 lo fija a mano, y 0 fuerza un fundido cruzado simple."],
+      ["**Carpeta**", "En qué carpeta de la biblioteca se archiva el material."]
+    ] },
+    { "t": "h", "text": "Sonido" },
+    { "t": "p", "text": "Debajo de los mapas hay una sección **Sonido**. Va unida al material porque el suelo pintado ya sabe qué material hay en cada sitio, así que nunca lo pintas por separado." },
+    { "t": "list", "items": [
+      "**Sonido: acústica de superficie.** Elige un **Tipo de superficie** (roca, nieve, madera y demás) y los ecos se comportan en consecuencia: las superficies blandas como la nieve y el musgo los absorben, las duras los devuelven. El mismo tipo también decide cómo suena el viento al soplar sobre el suelo. Marca las opciones personalizadas para fijar a mano la absorción y la transmisión por banda (grave, medio, agudo). La **dispersión** puede derivarse automáticamente del mapa de desplazamiento."
+    ] },
+    { "t": "h", "text": "Movimiento", "hidden": true },
+    { "t": "p", "text": "Los materiales también llevan números de movimiento (cuánto agarran, cuánto se hunde un pie, huellas). El editor para ellos está oculto por ahora, hasta que esté listo un personaje que los use.", "hidden": true },
+    { "t": "list", "items": [
+      "**Movimiento: bajo los pies.** El mismo tipo de superficie también dice cómo se mueve un cuerpo sobre ella. Marca **Movimiento personalizado** para anular los números del tipo. Mira abajo cuáles hacen algo."
+    ], "hidden": true },
+    { "t": "p", "text": "Land solo describe el suelo. El personaje que camina sobre él decide qué hacer con los números, así que algunos deslizadores funcionan hoy y otros esperan a un personaje que los use.", "hidden": true },
+    { "t": "table", "head": ["Deslizador", "Estado"], "rows": [
+      ["**Agarre**, **Fricción de deslizamiento**", "Activo. Dan forma al suelo transitable y resbaladizo. Una pendiente empinada se convierte en deslizamiento cuando pasa el ángulo de agarre."],
+      ["**Hundimiento del pie**, **Fondo del hundimiento**", "Activo. El suelo blando es más profundo para vadear, y un pantano te detiene en su fondo."],
+      ["**Arrastre**", "Activo para los personajes que lo aplican. Te frena en proporción a lo que te hundes."],
+      ["**Profundidad de huella**, **Recuperación de huella**", "Activo. Las huellas reales se presionan en el suelo y se rellenan despacio: la nieve las conserva una hora, la hierba recupera su forma en segundos. El suelo rígido (recuperación 0) nunca deja huellas. Las huellas solo aparecen donde un personaje las estampa, y solo cerca de él."],
+      ["**Etiqueta de animación / foley**", "Activo. Elige los sonidos de pisada y la forma de andar."],
+      ["**Succión**, **Rebote de impacto**, **Moja**, **Ensucia**", "Se guardan y se entregan al personaje, pero todavía nada los usa. Son ganchos para personajes que quieran reaccionar a ellos."]
+    ], "hidden": true },
+    { "t": "p", "text": "Pulsa **Crear** para añadir el material a la biblioteca, o **Actualizar** al editar uno. A partir de ahí, simplemente lo eliges de la biblioteca." },
+    { "t": "h", "text": "Los materiales iniciales son de relleno" },
+    { "t": "p", "text": "Los materiales que trae un proyecto nuevo son, por decirlo amablemente, una triste excusa de texturas. Son muestras diminutas de 64 por 64 de color plano, que están ahí solo para que el suelo no sea invisible el primer día. Trátalos como andamiaje. Sal a buscar unos de verdad: hay bibliotecas de materiales PBR gratuitas y de licencia generosa en internet (ambientCG y Poly Haven son buenos sitios por donde empezar, y comprueba siempre la licencia). Cada descarga viene como un conjunto de mapas que encajan con las ranuras de arriba." },
+    { "t": "warn", "text": "Elige un estilo y mantente en él. Una roca fotorrealista junto a una hierba de dibujo animado pintada a mano parece dos juegos distintos discutiendo sobre una misma ladera. Mezclar materiales realistas y estilizados no lo salvará ninguna máscara." },
+    { "t": "h", "text": "Lo que cuestan las texturas" },
+    { "t": "p", "text": "Los materiales no son gratis, y la factura llega por dos sitios: la descarga y la tarjeta gráfica." },
+    { "t": "list", "items": [
+      "**Almacenamiento y descarga.** Cada mapa se guarda como su propio PNG en su tamaño original, en la carpeta `materials` del proyecto, una carpeta por material. **Compilar terreno** copia todos ellos a la compilación, y el navegador de cada visitante descarga todos. Un material de 2048 por 2048 con cuatro mapas ocupa unos 10 MB en nuestro propio mundo de prueba. Con diez de esos, tu visitante espera 100 MB de tierra.",
+      "**Memoria en la tarjeta gráfica.** Al cargar, todos tus materiales se empaquetan en una sola pila compartida de capas, una capa por material, y cada capa tiene el mismo tamaño. Ese tamaño lo fija **el mapa más grande de todo el proyecto**. Los mapas más pequeños se estiran hasta igualarlo, lo que cuesta memoria sin añadir detalle.",
+      "**No hay un tamaño por defecto.** El editor no redimensiona nada por ti. Lo que importes es lo que obtienes, y la importación más grande fija el tamaño para todos. El único límite duro es 4096 por 4096, que existe como freno de «seguro que no querías esto»."
+    ] },
+    { "t": "table", "head": ["Tamaño del mapa", "Memoria gráfica por material (aprox.)"], "rows": [
+      ["512 × 512", "5 MB"],
+      ["1024 × 1024", "21 MB"],
+      ["2048 × 2048", "85 MB"],
+      ["4096 × 4096", "340 MB"]
+    ] },
+    { "t": "tip", "text": "Elige un tamaño y úsalo para todo. 1024 es un punto de partida cómodo, y 2048 es la elección de nuestro mundo de prueba para el suelo que verás de cerca. Como el mapa más grande fija el tamaño de todos, una sola importación de 4096 hace pagar a todos los demás materiales sin que se note. Omite los mapas que un material no necesita (un mapa emisivo en la hierba es puro coste: el suelo hace trabajo extra por cada material que brille), y recuerda que las muestras iniciales también se estiran para igualar, así que reemplázalas antes de añadir muchas más." },
+    { "t": "warn", "text": "Las imágenes `.tga` se pueden elegir en el selector de archivos, pero no se pueden decodificar, así que salen negras. Conviértelas antes a PNG. Algunos paquetes de recursos traen sus mapas como una segunda descarga (una carpeta `Textures` junto al modelo). Busca si existe." },
+    { "t": "tip", "text": "Las teselas de textura se cargan en cuanto te acercas. Si el suelo lejano se ve borroso durante un segundo tras un salto grande de cámara, es solo que las teselas están llegando." },
+    { "t": "banter", "text": "Cincuenta tonos de hierba es un objetivo de proyecto perfectamente respetable." }
+  ]
+}

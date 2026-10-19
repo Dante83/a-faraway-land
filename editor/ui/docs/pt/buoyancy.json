@@ -1,0 +1,49 @@
+{
+  "id": "buoyancy",
+  "group": "world",
+  "order": 15,
+  "title": "Flutuabilidade",
+  "blurb": "Faça um objeto flutuar: uma caixa para a água empurrar, uma densidade e um casco que mantém o mar do lado de fora.",
+  "blocks": [
+    {"t": "p", "text": "Um objeto flutuante balança na água do mundo em execução, acompanha as ondas e se inclina numa rajada de vento. Para criar um, abra a janela **Configurar importação** do objeto, vá em **Opções de importação** e marque **É flutuante**. Aparece uma aba **Flutuabilidade**. Na primeira vez que você marcar, a caixa é dimensionada a partir do modelo; desmarcar mantém a caixa, então marcar de novo não perde o seu trabalho."},
+    {"t": "warn", "text": "A janela de edição não tem água viva para os objetos flutuarem, então nada balança enquanto você edita. Julgue pela pré-visualização da aba Flutuabilidade e no mundo compilado."},
+    {"t": "h", "text": "A aba, em tour"},
+    {"t": "fig", "id": "buoyancy-tab-map", "caption": "A aba Flutuabilidade. A grande pré-visualização mostra seu objeto na caixa, com a linha d'água desenhada nele.", "labels": {"alt": "A aba Flutuabilidade: um barco numa caixa tracejada sobre uma linha d'água, com as seções Colisor de caixa, Densidade, Máscara de água e Pré-visualização à direita", "preview": "seu objeto, na caixa", "waterline": "linha d'água · 0,30 m submerso", "box": "Colisor de caixa", "density": "Densidade", "floats": "Flutua ~49 % debaixo d'água", "mask": "Máscara de água", "wind": "Pré-visualização"}},
+    {"t": "h", "text": "A caixa"},
+    {"t": "p", "text": "A água não empurra a forma fina do seu modelo. Ela empurra uma **caixa**, e é essa caixa que flutua. Por isso a caixa é a coisa mais importante da aba. Os controles deslizantes **Largura**, **Altura** e **Profundidade** a dimensionam em metros, e arrastar na pré-visualização também: arraste um canto ▢ ou uma face ● para esticá-la, e arraste um espaço vazio para girar a vista."},
+    {"t": "fig", "id": "buoyancy-box", "caption": "A caixa fica na água até que seu peso seja sustentado. Quanto ela afunda é altura vezes densidade, dividido pela densidade do mar.", "labels": {"alt": "Um barco dentro de uma caixa tracejada flutuando sobre uma linha d'água, com uma linha de densidade mostrando materiais de cortiça a aço contra a densidade da água do mar", "sea": "mar", "box": "o colisor de caixa", "height": "altura 1,0 m", "draft": "calado 0,29 m", "rule": "calado = altura × densidade ÷ 1,025", "seaD": "mar 1,025", "cork": "Cortiça", "hull": "Casco", "pine": "Pinheiro", "oak": "Carvalho", "ice": "Gelo", "sinks": "mais pesado afunda →", "floats": "mais leve flutua mais alto"}},
+    {"t": "tip", "text": "Ajuste a caixa à parte do objeto que realmente flutua: o casco, não o mastro nem a bandeira. Uma caixa alta com a mesma densidade afunda mais, porque é uma coisa maior para sustentar."},
+    {"t": "h", "text": "Densidade"},
+    {"t": "p", "text": "Densidade é o quão pesada é a caixa para o seu tamanho, em quilogramas por litro. A água do mar é **1,025**. Tudo o que é mais leve flutua, e **quanto fica debaixo d'água** é simplesmente a sua densidade dividida pela do mar: uma caixa de Pinheiro (0,50) flutua cerca de metade submersa. Tudo o que é mais pesado afunda, e a aba diz isso em vermelho: **Afunda, mais pesado que a água**."},
+    { "t": "table", "head": ["Predefinição", "Densidade", "Parece com"], "rows": [
+      ["**Cortiça**", "0,24", "uma boia; flutua alto e balança muito"],
+      ["**Casco**", "0,30", "um barco: um casco é quase todo ar"],
+      ["**Pinheiro**", "0,50", "uma balsa, um caixote, um bote; este é o padrão"],
+      ["**Carvalho**", "0,75", "madeira pesada; fica baixo"],
+      ["**Gelo**", "0,92", "um iceberg, com a maior parte escondida"],
+      ["**Aço**", "7,8", "um bloco que afunda; está ali para mostrar como é Afunda"]
+    ] },
+    {"t": "p", "text": "Clique numa predefinição, ou use o controle deslizante **Densidade** (0,05 a 1,5) para qualquer valor entre elas. A linha na parte de baixo da pré-visualização diz **linha d'água · N m submerso**, que é o quanto a caixa vai para debaixo d'água."},
+    {"t": "h", "text": "Máscara de água: sem mar dentro do barco"},
+    {"t": "p", "text": "Um casco é aberto por cima, então sem ajuda o mar entra direto por ele e todo barco fica alagado até a linha d'água. A **Máscara de água** esconde o mar dentro do casco. A máscara acompanha o barco, balançando e inclinando junto com ele."},
+    {"t": "fig", "id": "water-mask", "caption": "Sem máscara, o mar aparece através do casco. Com ela, a água dentro do contorno fica escondida, de baixo para cima.", "labels": {"alt": "Um casco com o mar preenchendo o interior à esquerda, e o mesmo casco com o mar escondido por dentro por uma máscara rosa à direita", "without": "Sem máscara", "with": "Com máscara", "mask": "a faixa rosa é a máscara", "flooded": "um barco alagado"}},
+    { "t": "list", "items": [
+      "**Nenhuma** é o padrão. Uma caixa fechada não tem o que ver por dentro, e uma máscara custa um pouco de desempenho.",
+      "**Auto** corta o casco onde a água o encontra e esconde o mar dentro desse contorno. **Margem** (0 a 1 m) mantém a máscara um pouco para dentro do casco, para que ela nunca esconda água aberta ao lado do barco.",
+      "**Malha** usa uma parte do seu modelo feita para isso: uma caixa que preenche uma cabine ou um convés de carga, por exemplo. Dê-lhe um nome no seu programa de modelagem, importe de novo e escolha-a na lista. Essa parte nunca é desenhada. A água dentro do contorno dela fica escondida, do ponto mais baixo para cima."
+    ] },
+    {"t": "p", "text": "A forma rosa na pré-visualização é a máscara (escondida de novo na Vista do mar). Ela fica na parte de baixo do barco de propósito: o mar fica escondido acima dela, então as cavas das ondas também ficam escondidas."},
+    {"t": "tip", "text": "A máscara é um pouco borrada nas bordas, cerca de meio metro. Se uma faixa de mar aparecer por dentro da borda do casco, diminua a **Margem**. Se água aberta bem ao lado do barco sumir, aumente-a."},
+    {"t": "h", "text": "Vista do mar: conferindo a máscara"},
+    {"t": "p", "text": "A pré-visualização normalmente mostra tudo como fantasmas transparentes, o que é ótimo para dimensionar uma caixa e inútil para julgar uma máscara. Pressione **Vista do mar** (na seção Pré-visualização) e a imagem muda para o que o mundo vai mostrar: o casco fica sólido, o mar vira uma superfície sólida com grade, e a caixa, suas alças e a faixa rosa saem do caminho. Arraste para orbitar e olhe para dentro do barco."},
+    { "t": "list", "items": [
+      "**Máscara ligada:** mar por todo o lado de fora, e um piso de casco seco por dentro.",
+      "**Máscara Nenhuma:** o mar enche o casco, até a linha d'água.",
+      "Uma fina faixa de mar entre a máscara e a parede do casco é a **Margem** em ação. Se parecer larga demais, diminua a Margem; se o mar passar por cima da pele do casco, aumente-a."
+    ] },
+    {"t": "p", "text": "Pressione **Voltar à caixa** para editar de novo. As alças ficam desligadas na Vista do mar, para que você não agarre uma sem querer. **Pré-visualizar com vento** também funciona na Vista do mar, então você pode ver a máscara acompanhar as ondas."},
+    {"t": "h", "text": "Pré-visualizar com vento"},
+    {"t": "p", "text": "Pressione **Pré-visualizar com vento** e a caixa balança num mar de mentira na área de pré-visualização, com o controle deslizante **Vento** (0 a 20 m/s) definindo a agitação. É só uma prévia para julgar o balanço, e não altera o vento do seu mundo. O mar do mundo final é o que um objeto colocado realmente acompanha."},
+    {"t": "banter", "text": "Um barco que afunda não é um barco fracassado. É um submarino muito lento."}
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "id": "proj",
+  "group": "basics",
+  "order": 30,
+  "title": "Proyectos y guardado",
+  "blurb": "Un proyecto es solo una carpeta. Aquí está lo que contiene y la diferencia entre Guardar y Compilar.",
+  "blocks": [
+    { "t": "h", "text": "La página de inicio" },
+    { "t": "p", "text": "Al abrir el editor llegas a la **página de inicio**: tus proyectos recientes, con detalles (último guardado, tamaño del mundo, rango de altura) a la derecha. **Explorar…** abre un proyecto desde cualquier lugar, **Nuevo proyecto** crea uno. Haz clic derecho en un proyecto para quitarlo de la lista o mostrarlo en su carpeta." },
+    { "t": "h", "text": "Crear un proyecto nuevo" },
+    { "t": "list", "items": [
+      "**Nombre y ubicación**: el proyecto se convierte en una carpeta dentro de la ubicación que elijas. El nombre de la carpeta es tu nombre en minúsculas con guiones (**Island Sholes** crea `island-sholes`). El nombre en sí se conserva tal como lo escribiste, y puedes cambiarlo después.",
+      "**Ancho y fondo del mundo**: en metros, en pasos de 256 m, hasta 65.536 m. **Esto no se puede cambiar después.**",
+      "**Elevación máxima y mínima posibles**, y una **elevación inicial** para el suelo plano con el que empiezas.",
+      "**Nivel del mar**: dónde se sitúa el agua."
+    ] },
+    { "t": "h", "text": "Propiedades del proyecto" },
+    { "t": "p", "text": "**Archivo ▸ Propiedades del proyecto…** te permite renombrar el proyecto, leer el tamaño del mundo, cambiar el nivel del mar, cambiar el rango de elevación (entre -11.000 m y 9.000 m, con al menos 10 m de separación) y elegir la imagen de la **pantalla de carga** con la que se abre un mundo compilado. La vista previa pequeña muestra cómo quedará. **Quitar** vuelve a negro con el nombre del proyecto. Mira el capítulo de Compilar terreno de Salida para saber qué hace la pantalla de carga." },
+    { "t": "tip", "text": "**Nombre** es lo que ve la persona: la pestaña del navegador, la pantalla de carga y el título de la página de un mundo compilado. Cambiarlo nunca mueve ni renombra la carpeta, así que los enlaces y la página de inicio siguen funcionando. Compila de nuevo para poner un nombre nuevo en una compilación." },
+    { "t": "warn", "text": "Cambiar el rango de elevación reescribe cada teselado de altura. Si el nuevo rango cortara parte de tu terreno, el editor te avisa primero y te ofrece **Aplanar y aplicar**. Las alturas fuera del rango se recortan." },
+    { "t": "h", "text": "Guardar no es Compilar" },
+    { "t": "fig", "id": "bake-flow", "caption": "Guardar conserva tu trabajo. Compilar crea el mundo que puedes publicar.",
+      "labels": { "alt": "Autor, guardar, compilar, carpeta dist", "author": "Autor", "authorSub": "esculpir, pintar, colocar", "save": "Guardar", "saveSub": "Ctrl+S", "compile": "Compilar terreno", "compileSub": "precalcula, luego empaqueta", "tiles": "teselas", "lights": "luces", "water": "agua", "sound": "sonido", "nav": "malla de navegación", "dist": "dist/  (listo para alojar)", "note": "Guardar nunca precalcula." } },
+    { "t": "list", "items": [
+      "**Guardar** ([[Ctrl]] [[S]]) escribe tus capas, recursos y ajustes para que puedas volver. No precalcula nada.",
+      "**Compilar terreno** precalcula el mundo y copia una carpeta `dist/` terminada y autocontenida. Mira los capítulos de Salida."
+    ] },
+    { "t": "h", "text": "Qué hay en la carpeta" },
+    { "t": "table", "head": ["Archivo", "Qué es"], "rows": [
+      ["`<carpeta>.aland`", "El archivo principal del proyecto: su nombre, sus ajustes y su versión de formato."],
+      ["`layers.json`", "Cada edición que hiciste, en orden. Este es tu trabajo real."],
+      ["`map.json`", "Lo que lee el entorno de ejecución para cargar el mundo."],
+      ["teselas, modelos, audio", "Las cosas binarias pesadas."]
+    ] },
+    { "t": "tip", "text": "Un proyecto es una carpeta normal, así que hacer una copia de seguridad es simplemente copiarla. Sincronízala, comprímela o ponla en un USB." },
+    { "t": "banter", "text": "Guarda a menudo. El ganso no cree en el autoguardado, y el ganso rara vez se equivoca." }
+  ]
+}

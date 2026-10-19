@@ -1,0 +1,166 @@
+{
+  "id": "keys",
+  "group": "reference",
+  "order": 10,
+  "title": "Scorciatoie e tasti modificatori",
+  "blurb": "Una regola copre gran parte dell'editor: Maiusc fa l'opposto. Impara quella e conosci già metà delle scorciatoie.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "La regola di Maiusc"
+    },
+    {
+      "t": "p",
+      "text": "[[Maiusc]] è l'**azione alternativa** per qualunque cosa tu stia facendo. [[Ctrl]] viene secondo, e solo dove Maiusc è già occupato. [[Alt]] funziona in alcuni punti come alias silenzioso di Maiusc, ma alcuni gestori di finestre Linux si mangiano i trascinamenti con Alt, quindi non farci affidamento."
+    },
+    {
+      "t": "fig",
+      "id": "modifier-card",
+      "caption": "Maiusc: lo stesso gesto, l'altro significato.",
+      "labels": {
+        "alt": "Cosa fa Maiusc",
+        "head": "= l'altra cosa",
+        "stroke": "trascinamento",
+        "strokeA": "Trascina un pennello",
+        "strokeB": "Lo inverte: Alza scava, dipingere cancella, il rosso della maschera diventa scuro",
+        "click": "clic",
+        "clickA": "Clic con Appiattisci, Clona, Ruota, Scala",
+        "clickB": "Sceglie un'altezza, imposta una sorgente, posiziona un perno",
+        "select": "selezione",
+        "selectA": "Riquadro, lazo, scegli",
+        "selectB": "Maiusc aggiunge, Ctrl sottrae",
+        "world": "mondo",
+        "worldA": "Clicca un percorso o un marcatore d'acqua",
+        "worldB": "Lo elimina"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Tasti fissi"
+    },
+    {
+      "t": "p",
+      "text": "Questi fanno il loro lavoro nel mezzo di qualunque cosa tu stia facendo, quindi non possono essere riassegnati."
+    },
+    {
+      "t": "keys",
+      "rows": [
+        [
+          "[[W]] [[A]] [[S]] [[D]]",
+          "Muovono la camera in volo."
+        ],
+        [
+          "[[Q]] [[E]]",
+          "Giù e su."
+        ],
+        [
+          "[[Esc]]",
+          "Annulla la selezione, interrompe un percorso, una strada o una linea in corso, termina la modifica della maschera, chiude i popover."
+        ],
+        [
+          "[[Invio]] o doppio clic",
+          "Termina un percorso, una strada o una linea sonora."
+        ],
+        [
+          "[[Canc]] o [[Backspace]]",
+          "Elimina gli oggetti, i suoni, le luci o i percorsi selezionati."
+        ],
+        [
+          "[[Spazio]]",
+          "Sposta la vista, nello spazio di lavoro Mondo."
+        ],
+        [
+          "[[F]]",
+          "Schermo intero. Questo appartiene al motore sottostante, quindi non può essere riassegnato."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Scorciatoie riassegnabili"
+    },
+    {
+      "t": "p",
+      "text": "L'elenco qui sotto viene letto in tempo reale dall'editor, quindi mostra le tue assegnazioni se ne hai cambiate. I tasti degli strumenti sono singole lettere e funzionano solo mentre la modalità di quello strumento è attiva, quindi la stessa lettera può significare Pennello in una modalità e Posiziona in un'altra. Non si attivano mai mentre scrivi in un campo o quando una finestra di dialogo è aperta."
+    },
+    {
+      "t": "hotkeys"
+    },
+    {
+      "t": "p",
+      "text": "Su Mac, [[⌘]] fa le veci di [[Ctrl]] e [[⌥]] di [[Alt]]. I menu mostrano i simboli Mac."
+    },
+    {
+      "t": "h",
+      "text": "Mouse e Maiusc, per strumento"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Dove",
+        "Cosa fa Maiusc"
+      ],
+      "rows": [
+        [
+          "Pennelli di scultura e pittura",
+          "Inverte il tratto."
+        ],
+        [
+          "Appiattisci",
+          "Clicca il terreno per prenderne l'altezza come obiettivo."
+        ],
+        [
+          "Clona",
+          "Clicca per impostare la sorgente, poi trascina per copiare da lì."
+        ],
+        [
+          "Ruota e Scala",
+          "Clicca il terreno per posizionare il perno. Nello spazio di lavoro Mondo, trascina con Maiusc per agganciare la rotazione a passi di 15°."
+        ],
+        [
+          "Riquadro, Lazo, Scegli",
+          "Aggiunge alla selezione. [[Ctrl]] sottrae."
+        ],
+        [
+          "Secchiello e Riempimento ambiente",
+          "Svuota invece di riempire."
+        ],
+        [
+          "Percorsi e acqua",
+          "Clicca un percorso per eliminarlo. Trascina per cancellare la pittura di un lago o una zona asciutta."
+        ],
+        [
+          "Maschere: + Genera",
+          "Sottrae il generatore."
+        ],
+        [
+          "Strumenti di altezza (Mondo)",
+          "Clicca la mappa per prendere un'altezza."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Ctrl, il secondo tasto"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Tenendo premuto [[Ctrl]] mentre trascini gli oggetti, lo snap si disattiva per quel trascinamento.",
+        "[[Ctrl]] sottrae negli strumenti di selezione, perché Maiusc aggiunge già."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Ogni scorciatoia mostrata in un menu funziona, e i menu e i suggerimenti degli strumenti mostrano il tasto che hai assegnato. Nessuna si attiva mentre scrivi in un campo."
+    },
+    {
+      "t": "p",
+      "text": "Per cambiarne una, apri File ▸ Preferenze… ▸ Scorciatoie, clicca la scorciatoia e premi i nuovi tasti. Se un'altra azione li usa già, perde la sua assegnazione e un avviso dice quale. [[Backspace]] cancella una scorciatoia, [[Esc]] annulla, e Ripristina tutto riporta i valori predefiniti. Il browser si tiene alcune combinazioni per sé (Ctrl W, Ctrl T, Ctrl N, F5 e simili), quindi quelle vengono rifiutate."
+    },
+    {
+      "t": "banter",
+      "text": "Maiusc è la star dello spettacolo. Ctrl aspetta in quinta, nel caso Maiusc sia occupato."
+    }
+  ]
+}

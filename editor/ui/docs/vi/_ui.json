@@ -1,0 +1,20 @@
+{
+  "title": "Tài liệu",
+  "search": "Tìm trong sách",
+  "noMatch": "Không có chương nào khớp.",
+  "goose": "Mayor từ chối bình luận.",
+  "choose": "Chọn một chương ở bên trái.",
+  "prev": "Trước",
+  "next": "Sau",
+  "close": "Đóng",
+  "onThisPage": "Trên trang này",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "Cơ bản",
+    "terrain": "Địa hình",
+    "surface": "Bề mặt",
+    "world": "Thế giới",
+    "output": "Đầu ra",
+    "reference": "Tham khảo"
+  }
+}

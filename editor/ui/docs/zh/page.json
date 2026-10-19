@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "在页面中使用你的世界",
+  "blurb": "编译会给你一个裸露的世界。下面说明如何加入天空、大海和声音，以及把这些组件放在哪里。",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "编译生成的 `dist/` 文件夹本身已经可以作为页面打开：地形、对象、道路和灯光都在里面。但它还缺少**天空**、**水体**和**声音**。这些由三个配套库提供，每个都是一个普通脚本，添加到页面即可：**a-starry-sky**（太阳、月亮、星星、云）、**a-restless-ocean**（海洋、湖泊、河流和瀑布，有些地方仍称为 a-water）以及 **echo-engine**（你听到的一切）。它们都是可选的，彼此独立，并且都能读取 a-faraway-land 的世界。它们的主页分别是 [a-starry-sky](https://github.com/Dante83/A-Starry-Sky)、[a-water](https://github.com/Dante83/a-water)（即 a-restless-ocean）和 [echo-engine](https://github.com/Dante83/echo-engine)，而 a-faraway-land 本身位于 [a-faraway-land](https://github.com/Dante83/a-faraway-land)。"
+    },
+    {
+      "t": "p",
+      "text": "请使用各库自身 `dist/` 文件夹中**已编译**的文件，即以 `.min.js` 结尾的那些，而不是源码。版本号是文件名的一部分，所以你的版本可能与本页所列的名称不同。"
+    },
+    {
+      "t": "h",
+      "text": "文件放在哪里"
+    },
+    {
+      "t": "warn",
+      "text": "**编译每次都会重写 `dist/index.html`。** 你在其中添加的内容会在下一次编译后消失。请把它复制为你自己的文件，例如 `world.html`，然后编辑这个副本。编译还会替换 `lib/` 中的全部内容，所以请把你自己的文件放在该文件夹之外。"
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          每次编译都会重写\n  world.html          你的副本：请编辑这个\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   世界本身（由编译生成）\n  lib/                a-land 自身的运行时（由编译生成）\n  vendor/             由你管理：编译从不改动\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js、starry-sky-web-worker.js，以及 .wasm 文件\n      assets/         moon、star_data、blue_noise、solar_eclipse、lunar_eclipse、aurora_maps、milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         泡沫纹理与 caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "编译只会在 `dist/` 中写入它自己的文件，其余文件保持不动，因此 `world.html` 和 `vendor/` 在重新编译后依然保留。请把每个库的文件各复制一次进来。如果要发布这个世界，请发布整个 `dist/` 文件夹，包括 `vendor/`。"
+    },
+    {
+      "t": "h",
+      "text": "页面的头部"
+    },
+    {
+      "t": "p",
+      "text": "顺序有一点讲究：先天空，后大海，并且 A-Frame 要排在所有内容之前。请把库脚本添加到你副本的 `<head>` 中，紧挨着编译已经放进去的那些脚本。"
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- 天空。wasm 文件紧随其后。 -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- 水体。位于天空之后，以便它能找到天空。 -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land 本身：把 index.html 中每一个 <script src=\"./lib/...\"> 标签原样复制过来。 -->\n\n<!-- 声音。 -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "场景"
+    },
+    {
+      "t": "p",
+      "text": "在你的副本中，对 `<a-scene>` 做四处改动：**去掉 `background` 和 `fog`**（天空会自己绘制大气和雾霭，两者同时使用会显得雾重复了），加入**天空**，加入**海洋**，并添加 **`echo-soundscape`** 来提供声音。其余内容保持编译写入时的样子。"
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- 天空。这些标签必须直接写在页面本身中。 -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- 你制作的海洋、湖泊、河流和瀑布。 -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- 世界：保留编译写入的地形行及其 lod-bands。\n       下面的相机位置只是一个示例，你可以从任何位置开始。 -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "天空"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**把天空标签写在页面本身中。** 它们在页面加载时读取，因此用 JavaScript 后加的标签永远不会被读取，天空会悄无声息地不出现。这是最常见的、让人白白浪费一下午的原因。",
+        "**设定地点和时间。** 没有 `<sky-location>` 时，天空会停在旧金山上空。纬度决定太阳的运行弧线以及你能看到的星星；经度和 UTC 偏移用来校准时钟。`<sky-date>` 是该地点的当地时间。`<sky-speed>` 表示每过去一秒真实时间，天空中过去多少秒，因此 1 是真实时间，而 100 则约十五分钟走完一天。",
+        "**为每个资源文件夹指定路径。** 天空会等待它所有的图片加载完成后才开始绘制。缺少 `milky-way-path`，或任何一个文件夹拼写错误，天空就永远不会绘制。浏览器控制台会显示那个 404。",
+        "**不要动曝光。** a-faraway-land 会测量天空的光照，并每一帧自行设定相机的曝光。而且当天空自己加入一个光源时，它的太阳会自动让开。",
+        "**需要一块性能强劲的显卡。** 天空相当吃资源，不要指望它能在手机上运行。"
+      ]
+    },
+    {
+      "t": "h",
+      "text": "海洋、湖泊和河流"
+    },
+    {
+      "t": "p",
+      "text": "只需一个标签：`<a-restless-ocean>`。找到世界是自动完成的，因为它的 terrain 设置默认为 `auto`。它读取你的水体烘焙结果，绘制**海洋**、按设定水位显示的**湖泊**、带有水流和泡沫的**河流**、带有水雾的**瀑布**，以及沿海岸的浪花和湿沙。若没有它，编译后的世界不会绘制任何水面，**可浮动的对象也就无处可浮**。它的纹理默认位于 `./image-dir/a-water-assets/`，因此 `<ocean-assets-dir>` 那一行会把它指向你的 `vendor/` 文件夹。"
+    },
+    {
+      "t": "h",
+      "text": "声音"
+    },
+    {
+      "t": "p",
+      "text": "添加该脚本，并在场景上放置 `echo-soundscape`。它的 `src` 指向编译写在 `map.json` 旁边的 `soundscape.json`。它会自行找到地形，并把相机当作听者来跟随，因此无需其他连线。你放置的一切都会随之而来：发声体、环境音层、风声以及流水声。"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**浏览器会让页面保持安静，直到有人点击。** 加载画面上的 **Enter** 按钮就是那次点击，因此访客一进入，世界便开始发声。",
+        "`defaultBiome` 是零散自然声音在最初一两秒（脚下的地面尚未加载完成之前）所假定的地面。请使用你主要地面的名称，例如 `meadow`。",
+        "**它可以运行在任何静态主机上。** 若要获得最快的声音路径，服务器可以发送两个响应头：`Cross-Origin-Opener-Policy: same-origin` 和 `Cross-Origin-Embedder-Policy: require-corp`。没有它们时，echo-engine 会自行回退，而在大多数世界中你听不出区别。"
+      ]
+    },
+    {
+      "t": "h",
+      "text": "试一试"
+    },
+    {
+      "t": "p",
+      "text": "加载文件的页面必须通过服务器提供，而不能直接双击打开。在 `dist/` 文件夹中，一行服务器命令就够了：`python3 -m http.server 8000`，然后打开 `http://localhost:8000/world.html`。"
+    },
+    {
+      "t": "table",
+      "head": [
+        "如果你看到",
+        "请检查"
+      ],
+      "rows": [
+        [
+          "漆黑的天空，或根本没有天空",
+          "天空标签是否直接写在页面中，而不是由脚本添加，并且每个资源文件夹都确实存在。控制台会指出缺失的文件。"
+        ],
+        [
+          "没有水",
+          "`a-restless-ocean` 是否在 A-Frame 之后加载，以及水体是否已经解算。编译会为你完成这一步。"
+        ],
+        [
+          "没有声音",
+          "你是否点击了 Enter。然后检查 `soundscape.json` 是否与 `map.json` 位于同一文件夹。"
+        ],
+        [
+          "`ALand is not defined`",
+          "你的副本是否丢失了 `index.html` 中的 `lib/` 脚本标签。"
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "三个库走进一个网页。天空来得最早，大海湿漉漉地跟在后面，而声音一直安静地等着，直到有人鼓掌。"
+    }
+  ]
+}

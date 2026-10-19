@@ -1,0 +1,44 @@
+{
+  "id": "select",
+  "group": "terrain",
+  "order": 30,
+  "title": "Selezione e trasformazioni",
+  "blurb": "Disegna un confine, poi prendi tutto ciò che sta dentro e spostalo altrove. Oppure impedisci semplicemente al pennello di sfuggire.",
+  "blocks": [
+    { "t": "h", "text": "Selezionare" },
+    { "t": "list", "items": [
+      "{{Marquee}}**Riquadro**: trascina un rettangolo.",
+      "{{Lasso}}**Lazo**: disegna una forma qualsiasi a mano libera.",
+      "**Sfumatura** ammorbidisce il bordo della selezione, e **Levigatura** arrotonda un lazo."
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + selezione", "Aggiunge alla selezione."],
+      ["[[Ctrl]] + selezione", "Toglie dalla selezione."],
+      ["[[Esc]]", "Cancella la selezione."]
+    ] },
+    { "t": "p", "text": "Pennelli e riempimenti restano **dentro** la selezione finché ne esiste una, quindi funziona anche come stencil." },
+    { "t": "tip", "text": "Senza nulla di selezionato, gli strumenti di trasformazione agiscono su tutto il livello. Una selezione vuota significa seleziona tutto." },
+    { "t": "h", "text": "Trasformare" },
+    { "t": "table", "head": ["Strumento", "Che cosa fa"], "rows": [
+      ["{{Move}}**Sposta**", "Trascina per portare ciò che copre la selezione. Usa **Aggancia** e **Asse** per vincolarla."],
+      ["{{Rotate}}**Ruota**", "Girala. **Aggancia all'angolo**, **Passo angolare** e **Angolo iniziale** la rendono esatta."],
+      ["{{Scale}}**Scala**", "Ingrandiscila o rimpicciliscila. **Assi di scala** può limitarla a una sola direzione, per esempio solo in altezza."]
+    ] },
+    { "t": "h", "text": "Il perno" },
+    { "t": "p", "text": "Ruota e Scala lavorano attorno al centro della selezione, a meno che tu non sposti il **perno**. [[Shift]] + clic sul terreno fa cadere il cursore ambra del perno, poi ruota o ingrandisci attorno ad esso. Riporta **Perno** su Centro quando vuoi." },
+    { "t": "h", "text": "Limitato al livello" },
+    { "t": "p", "text": "Una trasformazione agisce solo sulle modifiche del **livello attivo**, non sul risultato finale. Seleziona un altro livello e la stessa selezione sposta un altro mucchio di modifiche. Il terreno che lo spostamento lascia dietro di sé non diventa un buco: prende l’altezza attorno al suo bordo." },
+    { "t": "h", "text": "Copia, taglia e incolla" },
+    { "t": "p", "text": "[[Ctrl]] [[C]], [[Ctrl]] [[X]] e [[Ctrl]] [[V]] lavorano su una selezione in modalità Geometria. Questo non è limitato al livello come lo è Sposta, quindi vale la pena dedicarci un minuto:" },
+    { "t": "list", "items": [
+      "**Copia** fa una fotografia del terreno **come lo vedi**: tutti i livelli e l’heightmap di base, sommati. Non solo il livello attivo.",
+      "**Incolla** appoggia quella fotografia sul cursore come nuove modifiche sul **livello attivo**.",
+      "**Taglia** è una copia, e poi il terreno viene scavato via dalla selezione. Lo scavo viene registrato anch’esso sul **livello attivo**."
+    ] },
+    { "t": "p", "text": "Supponi che una collina venga dal tuo livello Scultura, e che il livello attivo sia il tuo livello Rumore. Copia la collina e ottieni la collina intera, non solo le gobbe del Rumore. Incollala e la copia finisce sul livello Rumore." },
+    { "t": "warn", "text": "Un taglio è una modifica sul livello attivo, non una cancellazione dai livelli che hanno costruito la collina. Nascondi o elimina quel livello e il terreno tagliato ritorna. Se vuoi spostare solo le modifiche proprie di un livello, usa invece **Sposta**. È limitato al livello." },
+    { "t": "tip", "text": "**Vuoi solo le modifiche di un livello?** Prima nascondi gli altri livelli con i loro occhi ({{EyeOff}}), poi copia, taglia o incolla, e riportali visibili dopo. Copia e Taglia vedono solo ciò che è visibile, quindi i livelli nascosti restano fuori. Ricorda che anche l’Heightmap di base è un livello." },
+    { "t": "tip", "text": "In modalità Dipingi, gli stessi tasti copiano e incollano la copertura dipinta del livello attivo, e le copie di Geometria portano con sé la pittura insieme all’altezza. Con oggetti selezionati, in modalità Oggetti, copiano gli oggetti." },
+    { "t": "banter", "text": "Far ruotare una collina è, nel senso più stretto, un atto di geologia. Tu sei un continente molto impaziente." }
+  ]
+}

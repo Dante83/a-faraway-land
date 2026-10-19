@@ -1,0 +1,54 @@
+{
+  "id": "nav",
+  "group": "basics",
+  "order": 20,
+  "title": "Como se mover",
+  "blurb": "Mundos são grandes. Aqui está como atravessar um sem uma caminhada muito longa.",
+  "blocks": [
+    { "t": "h", "text": "Voando com a câmera" },
+    { "t": "keys", "rows": [
+      ["[[W]] [[A]] [[S]] [[D]]", "Voe para frente, esquerda, trás e direita."],
+      ["[[Q]] [[E]]", "Para baixo e para cima."],
+      ["Arraste com o botão direito", "Faz o que o modo de navegação atual mandar: olhar, deslizar (Pan) ou aproximar (Zoom) (veja abaixo)."],
+      ["Arraste com o botão do meio", "A mesma coisa, para quem tem o dedo do meio mais feliz."]
+    ] },
+    { "t": "h", "text": "Os controles da janela de visualização" },
+    { "t": "p", "text": "Duas pequenas barras flutuam sobre a visão 3D. A do canto superior esquerdo controla como você **vê** o mundo. A do canto inferior direito controla como você **se move** por ele." },
+    { "t": "fig", "id": "viewport-tour", "caption": "As duas barras, como aparecem sobre a janela de visualização.",
+      "labels": { "alt": "A faixa superior esquerda da janela e o widget de navegação do canto inferior direito", "viewMode": "modo de visualização", "snap": "ajustar à grade", "camera": "tipo de câmera", "fly": "Voar", "pan": "Pan", "zoom": "Zoom", "snapshot": "Snapshot", "fullscreen": "Tela cheia" } },
+    { "t": "h", "text": "O widget de navegação (canto inferior direito)" },
+    { "t": "p", "text": "Escolha um dos três primeiros. O que estiver aceso define o que o arraste com o botão direito e com o botão do meio fazem. A barra de status mostra o atual." },
+    { "t": "icons", "items": [
+      { "icon": "Fly", "title": "Voar", "text": "Arraste para olhar ao redor, e use [[W]] [[A]] [[S]] [[D]] e [[Q]] [[E]] para se mover. O que você mais vai usar." },
+      { "icon": "Pan", "title": "Pan", "text": "Arraste para deslizar a câmera para os lados e para cima e para baixo, sem girar." },
+      { "icon": "Zoom", "title": "Zoom", "text": "Arraste para avançar e recuar a câmera ao longo do ponto para onde você olha." },
+      { "icon": "Camera", "title": "Snapshot", "text": "Salva uma imagem da janela de visualização no disco. Ela faz um som de obturador, porque é claro que faz." },
+      { "icon": "Fullscreen", "title": "Tela cheia", "text": "Preenche a tela com a janela de visualização. Pressione [[Esc]] para voltar." }
+    ] },
+    { "t": "h", "text": "A faixa superior (canto superior esquerdo)" },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Modo de visualização", "text": "Como o mundo é desenhado: **Wireframe**, **Sólido** (argila), **Textura**, **Pré-visualização** (iluminação e céu completos), **Ambiência** (camas de som pintadas) ou **Máscaras** (a máscara selecionada em vermelho). O menu também tem dois interruptores, **Exibir água** e **Exibir máscaras**." },
+      { "icon": "Snap", "title": "Ajustar à grade", "text": "Escolha um **Degrau** (Livre, 0,5, 1, 5 ou 10 m) e um **Deslocamento**, e as coisas posicionadas vão pular para a grade. Começa em **Livre**." },
+      { "icon": "Camera", "title": "Câmera", "text": "**Perspectiva** (com uma distância focal, 50 mm para começar) ou **Ortho**, plana e sem perspectiva, útil para alinhar coisas." }
+    ] },
+    { "t": "tip", "text": "Em Ortho, use Pan e Zoom para posicionar a visão. Ela continua assim até você voltar para a perspectiva." },
+    { "t": "h", "text": "O minimapa" },
+    { "t": "p", "text": "No topo do painel direito, com o rótulo **Pré-visualização**, fica um mapa do mundo visto de cima, com um ponto para a sua câmera." },
+    { "t": "fig", "id": "minimap-tour", "caption": "O minimapa e as três coisas que ele faz.",
+      "labels": { "alt": "A pré-visualização do minimapa", "click": "clique para voar até lá", "fold": "recolher", "toggle": "esta camada ou todas as camadas" } },
+    { "t": "list", "items": [
+      "**Clique em qualquer lugar dele** e a câmera voa até lá, mantendo a altura e a direção em que está olhando.",
+      "**Clique na seta** ao lado da palavra Pré-visualização para recolher o mapa, e de novo para trazê-lo de volta. O editor lembra a sua escolha.",
+      "**Camada / Todos** alterna entre mostrar só a camada selecionada e mostrar tudo."
+    ] },
+    { "t": "icons", "items": [
+      { "icon": "Chev", "title": "A seta de recolher", "text": "Pequena, mas economiza muito espaço no painel direito quando você quer mais lugar para as camadas." }
+    ] },
+    { "t": "h", "text": "Outros detalhes" },
+    { "t": "list", "items": [
+      "**Indicador de eixos e HUD de coordenadas**: para que lado fica o norte e onde está o cursor, em metros."
+    ] },
+    { "t": "tip", "text": "Perdido? Clique no minimapa para se encontrar, ou simplesmente suba. Lá do alto, o mundo inteiro cabe na tela." },
+    { "t": "banter", "text": "Nenhum mundo é grande demais para atravessar. Alguns são grandes demais para atravessar a pé, e por isso você pode voar." }
+  ]
+}

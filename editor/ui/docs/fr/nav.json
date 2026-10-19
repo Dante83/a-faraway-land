@@ -1,0 +1,54 @@
+{
+  "id": "nav",
+  "group": "basics",
+  "order": 20,
+  "title": "Se déplacer",
+  "blurb": "Les mondes sont grands. Voici comment en traverser un sans une très longue marche.",
+  "blocks": [
+    { "t": "h", "text": "Voler avec la caméra" },
+    { "t": "keys", "rows": [
+      ["[[W]] [[A]] [[S]] [[D]]", "Avancer, aller à gauche, reculer et aller à droite."],
+      ["[[Q]] [[E]]", "Descendre et monter."],
+      ["Glisser avec le bouton droit de la souris", "Fait ce que le mode de navigation actuel indique : regarder, panoramique ou zoom (voir ci-dessous)."],
+      ["Glisser avec le bouton du milieu", "La même chose, pour celles et ceux dont le bouton du milieu se sent plus à l'aise."]
+    ] },
+    { "t": "h", "text": "Les commandes de la fenêtre 3D" },
+    { "t": "p", "text": "Deux petites barres flottent au-dessus de la vue 3D. Celle du haut à gauche contrôle la façon dont vous **voyez** le monde. Celle du bas à droite contrôle la façon dont vous vous **déplacez** dedans." },
+    { "t": "fig", "id": "viewport-tour", "caption": "Les deux barres, telles qu'elles apparaissent au-dessus de la fenêtre 3D.",
+      "labels": { "alt": "La barre supérieure gauche et le widget de navigation inférieur droit de la fenêtre 3D", "viewMode": "mode d'affichage", "snap": "accrochage à la grille", "camera": "type de caméra", "fly": "Vol", "pan": "Panoramique", "zoom": "Zoom", "snapshot": "Instantané", "fullscreen": "Plein écran" } },
+    { "t": "h", "text": "Le widget de navigation (en bas à droite)" },
+    { "t": "p", "text": "Choisissez l'un des trois premiers. Celui qui est allumé décide de ce que font le glisser du bouton droit et celui du milieu. La barre d'état affiche le mode actuel." },
+    { "t": "icons", "items": [
+      { "icon": "Fly", "title": "Vol", "text": "Glissez pour regarder autour, et utilisez [[W]] [[A]] [[S]] [[D]] et [[Q]] [[E]] pour vous déplacer. Celui que vous utiliserez le plus." },
+      { "icon": "Pan", "title": "Panoramique", "text": "Glissez pour faire glisser la caméra latéralement et de haut en bas, sans tourner." },
+      { "icon": "Zoom", "title": "Zoom", "text": "Glissez pour avancer ou reculer le long de ce que vous regardez." },
+      { "icon": "Camera", "title": "Instantané", "text": "Enregistre une image de la fenêtre sur le disque. Elle fait un bruit d'obturateur, bien sûr." },
+      { "icon": "Fullscreen", "title": "Plein écran", "text": "Remplit l'écran avec la fenêtre 3D. Appuyez sur [[Esc]] pour revenir." }
+    ] },
+    { "t": "h", "text": "La barre supérieure (en haut à gauche)" },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Mode d'affichage", "text": "La façon dont le monde est dessiné : **Fil de fer**, **Plein** (argile), **Texture**, **Aperçu** (éclairage et ciel complets), **Ambiance** (nappes sonores peintes) ou **Masques** (le masque sélectionné en rouge). Le menu propose aussi deux interrupteurs, **Afficher l'eau** et **Afficher les masques**." },
+      { "icon": "Snap", "title": "Accrocher à la grille", "text": "Choisissez une **Marche** (Libre, 0,5, 1, 5 ou 10 m) et un **Décalage**, et les éléments placés sauteront sur la grille. Il démarre sur **Libre**." },
+      { "icon": "Camera", "title": "Caméra", "text": "**Perspective** (avec une focale, 50 mm pour commencer) ou **Ortho**, à plat et sans perspective, pratique pour aligner les choses." }
+    ] },
+    { "t": "tip", "text": "En Ortho, utilisez Panoramique et Zoom pour positionner la vue. Elle reste en place jusqu'à ce que vous repassiez en perspective." },
+    { "t": "h", "text": "La mini-carte" },
+    { "t": "p", "text": "En haut du panneau de droite, intitulé **Aperçu**, se trouve une carte à vol d'oiseau de tout le monde, avec un point pour votre caméra." },
+    { "t": "fig", "id": "minimap-tour", "caption": "La mini-carte, et les trois choses qu'elle peut faire.",
+      "labels": { "alt": "La mini-carte d'aperçu", "click": "cliquez pour y voler", "fold": "replier", "toggle": "ce calque ou tous les calques" } },
+    { "t": "list", "items": [
+      "**Cliquez n'importe où dessus** et la caméra vole jusque-là, en gardant sa hauteur et son orientation.",
+      "**Cliquez sur la flèche** à côté du mot Aperçu pour replier la carte, et encore pour la faire revenir. L'éditeur se souvient de votre choix.",
+      "**Calque / Tous** permet de basculer entre n'afficher que le calque sélectionné et tout afficher."
+    ] },
+    { "t": "icons", "items": [
+      { "icon": "Chev", "title": "La flèche de repli", "text": "Petite, mais elle fait gagner beaucoup de place dans le panneau de droite quand vous voulez plus d'espace pour les calques." }
+    ] },
+    { "t": "h", "text": "Autres petits détails" },
+    { "t": "list", "items": [
+      "**Repère d'axes et affichage des coordonnées** : où se trouve le nord, et où est le curseur, en mètres."
+    ] },
+    { "t": "tip", "text": "Perdu ? Cliquez sur la mini-carte pour vous retrouver, ou montez simplement. Très haut, le monde entier tient à l'écran." },
+    { "t": "banter", "text": "Aucun monde n'est trop grand pour être traversé. Certains sont juste trop grands pour être traversés à pied, c'est pourquoi vous pouvez voler." }
+  ]
+}

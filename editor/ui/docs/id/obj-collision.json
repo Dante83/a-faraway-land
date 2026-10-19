@@ -1,0 +1,63 @@
+{
+  "id": "obj-collision",
+  "group": "surface",
+  "order": 42,
+  "title": "Tabrakan dan fisika",
+  "blurb": "Apa yang ditabrak karakter yang berjalan, apa yang bisa ia panjat, dan mesin kecil yang memutuskannya.",
+  "blocks": [
+    {"t": "p", "text": "Anda melihat sebuah batu. Game perlu tahu apa itu batu: sesuatu yang punya tubuh dan tidak bisa ditembus. Model cantik dengan 80.000 segitiga adalah benda yang mengerikan untuk ditabrak, jadi setiap objek juga membawa bentuk kedua yang rahasia, yang melakukan urusan tabrakan itu. Bentuk itu tak terlihat di dunia, dan tab **Tabrakan** adalah tempat Anda melihat serta membentuknya."},
+    {"t": "h", "text": "Mesin fisika"},
+    {"t": "p", "text": "Mesinnya adalah **Rapier**, pustaka fisika yang ditulis dalam Rust dan dikompilasi ke WebAssembly, sehingga berjalan di browser. Editor memuatnya saat pertama kali dibutuhkan (sekitar 1,6 MB, sekali saja). Mesin yang sama juga dipakai oleh dunia jadi Anda."},
+    {"t": "p", "text": "Tugasnya hanya satu: **menjawab pertanyaan**. Tubuh karakter adalah kapsul (pil yang tinggi). Setiap saat, karakter bertanya hal-hal seperti “jika saya melangkah ke sini, apakah saya berada di dalam sesuatu?” atau “apa yang ada di bawah kaki saya?”, dan mesin memberi tahu ke mana tubuh harus didorong, atau apa yang bisa dipijak. Tidak ada yang disimulasikan: objek tidak jatuh, berguling, terdorong, atau memantul. Batu tetap batu."},
+    {"t": "fig", "id": "physics-pipeline", "caption": "Sebuah pertanyaan melewati dua tahap. Yang pertama murah dan milik kita; yang kedua tepat dan milik Rapier.", "labels": {"alt": "Karakter bertanya, sebuah grid spasial mencari objek terdekat, Rapier menguji bentuk yang tepat, dan jawabannya adalah di mana harus berdiri", "ask": "Karakter bertanya", "ask2": "“Bisakah saya ke sini?”", "grid": "Objek terdekat", "grid2": "pencarian grid yang cepat", "rapier": "Rapier", "rapier2": "uji bentuk yang tepat", "answer": "Jawaban", "answer2": "berdiri atau dorong", "ours": "kode kita", "theirs": "mesinnya", "note": "Bentuk dibuat sesuai kebutuhan, dekat karakter,", "note2": "dan dilupakan lagi saat tak ada yang melihatnya."}},
+    {"t": "p", "text": "Mengapa dua tahap? Sebuah hutan punya ribuan pohon, dan bertanya kepada mesin tentang semuanya setiap saat akan lambat. Jadi grid sel sederhana lebih dulu memilih segelintir objek yang terjangkau, dan hanya merekalah yang diberikan ke Rapier. Itulah sebabnya Anda bisa punya hutan dengan sepuluh ribu pohon dan tetap berjalan melewatinya dengan mulus."},
+    {"t": "p", "text": "Tanahnya sendiri bukan urusan Rapier. Medan menjawab untuk dirinya sendiri, dan objek ditumpuk di atasnya: Anda bisa berdiri di atas batu yang duduk di atas bukit."},
+    {"t": "h", "text": "Tur tab Tabrakan"},
+    {"t": "p", "text": "Buka objek dengan **Atur impor**, lalu tekan **Tabrakan**. Pratinjau besar menampilkan model sebagai hantu transparan dengan bentuk tabrakannya tergambar di atasnya. Kolom kanan punya tiga bagian: **Bertabrakan**, **Bentuk**, dan **Berjalan**."},
+    {"t": "fig", "id": "collision-tab-map", "caption": "Tab Tabrakan. Pratinjau untuk melihat; kolom di kanan untuk memutuskan.", "labels": {"alt": "Tab Tabrakan: sebuah pratinjau dengan bentuk hijau dan merah di sebelah kiri, serta bagian Bertabrakan, Bentuk dan Berjalan di sebelah kanan", "preview": "model, sebagai hantu", "colours": "hijau membawamu · merah menghentikanmu", "collides": "Bertabrakan", "shape": "Bentuk", "walking": "Berjalan", "gen": "Kotak / Cangkang / Potongan"}},
+    {"t": "p", "text": "Warna adalah seluruh bahasanya. Sisi **hijau** cukup datar untuk dipijak. Sisi **merah** terlalu curam, jadi itu dinding. Semua di pratinjau mengikuti penggeser **Lereng jalan** saat Anda menyeretnya."},
+    {"t": "h", "text": "Bertabrakan: ya, tidak, atau tanya folder"},
+    {"t": "p", "text": "Pertanyaan pertama adalah apakah objek ini bertabrakan **sama sekali**."},
+    {"t": "fig", "id": "collides-rule", "caption": "Setiap objek punya pengaturan Bertabrakan. Kebanyakan membiarkan folder-nya yang menjawab.", "labels": {"alt": "Pengaturan Bertabrakan bisa Padat, Folder, atau Phantom; Folder mengikuti tag folder itu sendiri", "collides": "Bertabrakan", "solid": "Padat", "folder": "Folder · …", "phantom": "Phantom", "solidr": "selalu bertabrakan", "phantomr": "tembus begitu saja", "tag": "tag folder", "t1": "Otomatis: pohon dan batu ya,", "t2": "rumput dan benda kecil tidak", "t3": "atau Padat / Phantom"}},
+    { "t": "table", "head": ["Pengaturan", "Fungsinya"], "rows": [
+      ["**Folder**", "Mengikuti folder tempat objek disimpan. Klik tanda kecil di samping nama folder di pustaka untuk mengubahnya. Semua yang ada di dalamnya ikut, kecuali kalau punya pengaturan sendiri. Folder **Rumput** yang diatur ke Phantom berarti Anda tidak perlu lagi memikirkan rumput."],
+      ["**Padat**", "Selalu bertabrakan, memakai bentuk yang Anda pilih di bawah. Bahkan rumput. Bahkan bunga aster, kalau Anda memaksa."],
+      ["**Phantom**", "Berjalan lurus tembus. Bagian Bentuk dan Berjalan menjadi abu-abu, karena tidak ada lagi yang perlu dibentuk."]
+    ] },
+    {"t": "p", "text": "Tag folder punya satu pilihan lagi, **Otomatis**. Itu folder yang memakai penilaiannya sendiri: batu dan dinding bertabrakan sebagai dirinya sendiri, pohon bertabrakan sebagai batangnya, dan rumput, semak serta apa pun yang kecil dibiarkan lewat. (Tanaman yang bergoyang dihitung sebagai pohon hanya jika batangnya ramping dibanding lebarnya; rumput hanya mahkota, jadi tidak pernah bertabrakan.) Pada sebuah objek, Bertabrakan hanya Folder, Padat, atau Phantom; begitu Anda memilih Padat, bagian Bentuk di bawah yang memutuskan ia padat **sebagai apa**."},
+    {"t": "h", "text": "Bentuk: sebagai apa ia bertabrakan"},
+    {"t": "fig", "id": "collision-shapes", "caption": "Empat bentuk. Hantunya adalah model; warnanya adalah bentuk yang melakukan penabrakan.", "labels": {"alt": "Empat bentuk tabrakan: cangkang Otomatis di sekitar batu, primitif pada gubuk, tiang batang di pohon, dan mesh multi-bagian pada gerbang lengkung", "auto": "Otomatis", "auto2": "cangkang dari model", "prim": "Primitif", "prim2": "bentuk yang Anda tempatkan", "trunk": "Batang", "trunk2": "tiang, setinggi modelnya", "mesh": "Mesh", "mesh2": "bagian buatan Anda"}},
+    { "t": "table", "head": ["Bentuk", "Apa itu"], "rows": [
+      ["**Otomatis**", "Garis luar model yang Anda lihat, dibungkus rapat seperti plastik wrap, atau batang untuk pohon yang bergoyang. Sempurna untuk batu: Anda terhenti di batu, dan bisa berjalan naik di sisinya yang landai. Ia mengisi lekukan, jadi sebuah gerbang lengkung menjadi gundukan (lihat Potongan di bawah)."],
+      ["**Primitif**", "Daftar bentuk sederhana yang Anda tempatkan sendiri: **Kotak**, **Bidang**, **Silinder**, **Kapsul** atau **Bola**. Bagus untuk gubuk, pagar, dan apa pun yang punya tepi lurus."],
+      ["**Batang**", "Tiang setinggi modelnya. Seret gagang ● pada cincin di pratinjau, atau pakai penggeser **Radius**; **Ukur** mengembalikan radius hasil pengukuran. Tepat untuk pohon, saat Anda ingin menabrak batangnya dan bukan seluruh mahkotanya."],
+      ["**Mesh**", "Model tabrakan yang Anda buat di tempat lain, dengan **Ganti…** dan **Hapus** di bawahnya. Ia bertabrakan sebagai satu bagian padat tanpa celah **per bagian**, jadi bentuk berongga atau melengkung memerlukan beberapa bagian. Pilih tombol Mesh untuk mengunggah satu (`.glb`, `.gltf` atau `.fbx`)."]
+    ] },
+    {"t": "p", "text": "Baris di bawah tombol menyatakan apa yang benar-benar akan Anda tabrak, misalnya “3 primitif — 11 dari 14 sisi dapat dilalui.”"},
+    {"t": "h", "text": "Primitif"},
+    { "t": "list", "items": [
+      "Klik sebuah bentuk di pratinjau, atau barisnya dalam daftar, untuk memilihnya. **+ Tambah primitif** menambah sebuah kotak, dropdown pada baris mengubah jenisnya, dan × menghapusnya.",
+      "Seret sudut ▢ dan sisi ● untuk mengubah ukurannya, ◆ di tengah untuk memindahkannya, dan cincin berwarna untuk memutarnya (tahan [[Shift]] untuk memutar per 15°). Penggeser di bawahnya melakukan hal yang sama dengan angka.",
+      "**Bidang** adalah lempengan tipis yang bertabrakan dari kedua sisi. Miringkan satu ke atas tangga dan Anda berjalan naik seperti landai, jadi satu bidang adalah seluruh tangga sejauh menyangkut kaki Anda."
+    ] },
+    {"t": "h", "text": "Buat: biarkan editor membuat draf pertama"},
+    {"t": "p", "text": "Menyeret kotak ke atas kastil bukan ide siapa pun tentang sore yang menyenangkan. Pilih metode di samping **Buat** lalu tekan. Ia mengisi daftar primitif dari modelnya; daftar yang digantikan akan hilang, tetapi semua yang dibuatnya bisa diubah, ditambah, atau dihapus."},
+    { "t": "table", "head": ["Metode", "Yang Anda dapat"], "rows": [
+      ["**Kotak**", "Satu kotak mengelilingi seluruh model."],
+      ["**Cangkang**", "Satu bentuk yang membungkusnya, seperti Otomatis tetapi sebagai bagian yang bisa diedit."],
+      ["**Potongan**", "Beberapa bentuk yang mengikuti lekukan. Gerbang lengkung tetap berpintu; mangkuk tetap berongga di dalamnya. Penggeser **Potongan** (2 sampai 32) adalah jumlah yang dituju. Itu target, bukan janji: mesin mungkin memberi Anda beberapa lagi. Bisa butuh waktu sejenak untuk model yang berat."]
+    ] },
+    {"t": "h", "text": "Berjalan: lereng"},
+    {"t": "fig", "id": "walk-slope", "caption": "Sisi yang lebih datar dari Lereng jalan membawa Anda. Yang lebih curam adalah dinding.", "labels": {"alt": "Batu dengan sisi datar berwarna hijau dan sisi curam berwarna merah, di samping diagram sudut", "you": "Anda", "angle": "Lereng jalan", "limit": "lebih curam = dinding", "carry": "membawa Anda", "block": "menghentikan Anda", "key": "50° secara default, sama dengan yang dipakai tanah"}},
+    {"t": "p", "text": "**Lereng jalan** adalah sisi tercuram yang bisa Anda pijak, dari 10° sampai 89°. Defaultnya 50°, sama dengan tanah, jadi batu terasa seperti bagian dari bukit. Turunkan, dan batu makin sulit didaki; naikkan, dan Anda bisa memanjatnya seperti kambing."},
+    {"t": "h", "text": "Berjalan di atasnya: pendapat navmesh"},
+    {"t": "p", "text": "Ada pertanyaan kedua yang terpisah dan tinggal di tab **Opsi impor**: **Berjalan di atasnya**. Tabrakan adalah apa yang ditabrak tubuh Anda **saat ini**, saat Anda berjalan. **Navmesh** adalah peta tanah yang dapat dilalui yang dipakai karakter untuk merencanakan ke mana mereka bisa pergi. **Berjalan di atasnya** menyatakan apa yang boleh dimasukkan bake navmesh ke peta itu."},
+    { "t": "table", "head": ["Pengaturan", "Fungsinya"], "rows": [
+      ["**Tidak**", "Rintangan biasa. Navmesh memutarinya dan tidak pernah melewatinya."],
+      ["**Puncak kotak**", "Bagian atas datar dari kotak pembatasnya dihitung sebagai tanah (platform, atap datar, meja)."],
+      ["**Mesh tabrakan**", "Setiap sisi yang menghadap ke atas pada mesh tabrakan yang diunggah dihitung, sehingga atap miring dan tangga menjadi nyata. Ini memerlukan mesh tabrakan."]
+    ] },
+    {"t": "tip", "text": "Berjalan ke atas batu dengan tangan hanya memerlukan tab Tabrakan. Berjalan di atasnya penting saat sesuatu **merencanakan** jalannya melintasi objek, dan saat Anda mem-bake navmesh."},
+    {"t": "banter", "text": "Mesin fisika tidak tahu apa itu pohon. Ia tahu ada sebuah tiang. Ia sangat pandai dalam urusan tiang."}
+  ]
+}

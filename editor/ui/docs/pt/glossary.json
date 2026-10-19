@@ -1,0 +1,142 @@
+{
+  "id": "glossary",
+  "group": "reference",
+  "order": 40,
+  "title": "Glossário",
+  "blurb": "Palavras que querem dizer algo específico por aqui.",
+  "blocks": [
+    {
+      "t": "table",
+      "head": [
+        "Termo",
+        "Significado"
+      ],
+      "rows": [
+        [
+          "**Camada**",
+          "Uma unidade de edição: um esculpido, uma textura, um conjunto de objetos, uma estrada. As camadas se empilham, de baixo para cima."
+        ],
+        [
+          "**Chunk**",
+          "Uma família de camadas do mesmo tipo (Terreno, Textura, Objetos, Som, Água, Caminhos, Iluminação, Navmesh, Ambiência). Cada uma tem uma pasta raiz."
+        ],
+        [
+          "**Modo**",
+          "O que a barra esquerda está mostrando. Em geral acompanha a camada selecionada."
+        ],
+        [
+          "**Espaço de trabalho**",
+          "Terreno (3D) ou Mundo (mapa plano)."
+        ],
+        [
+          "**Modo de mesclagem**",
+          "Como uma camada de terreno se combina com as de baixo: Somar, Substituir, Somente elevar, Somente rebaixar."
+        ],
+        [
+          "**Máscara**",
+          "Uma imagem que diz onde algo se aplica. Ela aparece vermelha onde deixa passar e escura onde esconde."
+        ],
+        [
+          "**Pasta / grupo**",
+          "Uma camada que contém outras. Ela pode compô-las como uma só (Isolar) ou deixá-las passar."
+        ],
+        [
+          "**Suavizar borda**",
+          "Uma borda suave numa seleção ou máscara."
+        ],
+        [
+          "**Pivô**",
+          "O ponto em torno do qual uma rotação ou escala gira. Shift+clique no chão para posicioná-lo."
+        ],
+        [
+          "**Ajustar**",
+          "Arredondar um movimento para uma grade ou ângulo. Desligado por padrão."
+        ],
+        [
+          "**Material**",
+          "Um conjunto de mapas de textura (Albedo, Normal, ORM, Emissivo) que você pinta sobre o chão."
+        ],
+        [
+          "**ORM**",
+          "Uma textura que guarda Oclusão, Rugosidade e Metalicidade em seus canais."
+        ],
+        [
+          "**Espalhar**",
+          "Pulverizar muitos objetos com escala e giro aleatórios."
+        ],
+        [
+          "**Ladrilho**",
+          "Um pedaço quadrado do mundo guardado em disco, transmitido conforme necessário."
+        ],
+        [
+          "**LOD**",
+          "Nível de detalhe. O chão e os objetos distantes usam versões mais simples."
+        ],
+        [
+          "**Registro de operações**",
+          "A lista ordenada de cada edição que você fez. Ele é o seu projeto."
+        ],
+        [
+          "**Bake**",
+          "Pré-calcular algo caro: iluminação, água, erosão, navmesh, som."
+        ],
+        [
+          "**Compilar**",
+          "Fazer o bake de tudo e empacotar numa pasta dist finalizada."
+        ],
+        [
+          "**dist**",
+          "A pasta que a Compilação gera: uma build autocontida que você pode hospedar em qualquer lugar."
+        ],
+        [
+          "**Iluminação global (GI)**",
+          "Luz que quica de superfície em superfície, para que uma parede ensolarada brilhe suavemente sobre o chão ao lado dela. Uma fonte de iluminação global (“Fonte GI” na barra) é uma superfície que brilha."
+        ],
+        [
+          "**Cookie**",
+          "Uma imagem que um holofote projeta, para que o feixe tome a forma de uma janela, de um dossel de folhas ou de um estêncil. Somente para holofotes."
+        ],
+        [
+          "**Candela (cd)**",
+          "Quão brilhante é uma luz pontual ou um holofote. Uma vela tem cerca de 1 cd e uma lâmpada doméstica cerca de 100 cd."
+        ],
+        [
+          "**Nit (nt)**",
+          "Quão brilhante é uma superfície luminosa. Luzes de área e fontes GI usam essa unidade."
+        ],
+        [
+          "**Penumbra**",
+          "A borda suave do cone de um holofote. 0% é uma borda dura."
+        ],
+        [
+          "**Emissor**",
+          "Algo que produz som a partir de um lugar no mundo."
+        ],
+        [
+          "**Base**",
+          "Uma camada de ambiência: uma playlist de sons ou músicas ouvida numa região pintada."
+        ],
+        [
+          "**Navmesh**",
+          "O mapa de onde os personagens podem andar."
+        ],
+        [
+          "**Insolação**",
+          "Quanto sol um ponto do chão recebe. Usada pelas máscaras."
+        ],
+        [
+          "**Nível do mar**",
+          "Altura da superfície do oceano."
+        ],
+        [
+          "**Prefeito**",
+          "Um ganso. Ocupa o cargo. Não é um termo técnico, mas você vai ouvir de qualquer forma (veja Primeiros passos)."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Não tema o jargão. São só palavras comuns usando chapéus muito sérios."
+    }
+  ]
+}

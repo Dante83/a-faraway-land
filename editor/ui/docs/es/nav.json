@@ -1,0 +1,54 @@
+{
+  "id": "nav",
+  "group": "basics",
+  "order": 20,
+  "title": "Moverse por el mundo",
+  "blurb": "Los mundos son grandes. Aquí se explica cómo cruzar uno sin una caminata muy larga.",
+  "blocks": [
+    { "t": "h", "text": "Volar con la cámara" },
+    { "t": "keys", "rows": [
+      ["[[W]] [[A]] [[S]] [[D]]", "Volar hacia delante, izquierda, atrás y derecha."],
+      ["[[Q]] [[E]]", "Abajo y arriba."],
+      ["Arrastrar con el botón derecho", "Hace lo que diga el modo de navegación actual: mirar, desplazar o hacer zoom (ver abajo)."],
+      ["Arrastrar con el botón central", "Lo mismo, para quienes tienen un dedo medio más contento."]
+    ] },
+    { "t": "h", "text": "Los controles de la vista" },
+    { "t": "p", "text": "Dos barritas flotan sobre la vista 3D. La de arriba a la izquierda controla cómo **ves** el mundo. La de abajo a la derecha controla cómo **te mueves** por él." },
+    { "t": "fig", "id": "viewport-tour", "caption": "Las dos barras, tal como aparecen sobre la vista.",
+      "labels": { "alt": "La franja superior izquierda de la vista y el widget de navegación inferior derecho", "viewMode": "modo de vista", "snap": "ajuste a la cuadrícula", "camera": "tipo de cámara", "fly": "Volar", "pan": "Desplazar", "zoom": "Zoom", "snapshot": "captura", "fullscreen": "pantalla completa" } },
+    { "t": "h", "text": "El widget de navegación (abajo a la derecha)" },
+    { "t": "p", "text": "Elige uno de los tres primeros. El que esté iluminado decide qué hacen el arrastre con el botón derecho y el arrastre con el botón central. La barra de estado muestra el actual." },
+    { "t": "icons", "items": [
+      { "icon": "Fly", "title": "Volar", "text": "Arrastra para mirar alrededor, y usa [[W]] [[A]] [[S]] [[D]] y [[Q]] [[E]] para moverte. El que más usarás." },
+      { "icon": "Pan", "title": "Desplazar", "text": "Arrastra para deslizar la cámara de lado, y arriba y abajo, sin girar." },
+      { "icon": "Zoom", "title": "Zoom", "text": "Arrastra para avanzar y retroceder a lo largo de hacia donde miras." },
+      { "icon": "Camera", "title": "Captura", "text": "Guarda una imagen de la vista en disco. Hace un sonido de obturador, porque claro que sí." },
+      { "icon": "Fullscreen", "title": "Pantalla completa", "text": "Llena la pantalla con la vista. Pulsa [[Esc]] para volver." }
+    ] },
+    { "t": "h", "text": "La franja superior (arriba a la izquierda)" },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Modo de vista", "text": "Cómo se dibuja el mundo: **Alámbrico**, **Sólido** (arcilla), **Textura**, **Vista previa** (iluminación y cielo completos), **Ambiente** (camas de sonido pintadas) o **Máscaras** (la máscara seleccionada en rojo). El menú también tiene dos interruptores, **Mostrar agua** y **Mostrar máscaras**." },
+      { "icon": "Snap", "title": "Ajustar a la cuadrícula", "text": "Elige un **Paso** (Libre, 0,5, 1, 5 o 10 m) y un **Desplazamiento**, y las cosas colocadas saltarán a la cuadrícula. Empieza en **Libre**." },
+      { "icon": "Camera", "title": "Cámara", "text": "**Perspectiva** (con una distancia focal, 50 mm para empezar) u **Orto**, plana y sin perspectiva, útil para alinear cosas." }
+    ] },
+    { "t": "tip", "text": "En Orto, usa Desplazar y Zoom para colocar la vista. Se queda así hasta que vuelvas a la perspectiva." },
+    { "t": "h", "text": "El minimapa" },
+    { "t": "p", "text": "En la parte superior del panel derecho, con la etiqueta **Vista previa**, hay un mapa aéreo de todo el mundo con un punto para tu cámara." },
+    { "t": "fig", "id": "minimap-tour", "caption": "El minimapa y sus tres funciones.",
+      "labels": { "alt": "La vista previa del minimapa", "click": "haz clic para volar allí", "fold": "plegar", "toggle": "esta capa o todas las capas" } },
+    { "t": "list", "items": [
+      "**Haz clic en cualquier punto** y la cámara volará hasta allí, manteniendo su altura y hacia dónde mira.",
+      "**Haz clic en la flecha** junto a la palabra Vista previa para plegar el mapa, y otra vez para mostrarlo. El editor recuerda tu elección.",
+      "**Capa / Todo** alterna entre mostrar solo la capa seleccionada y mostrarlo todo."
+    ] },
+    { "t": "icons", "items": [
+      { "icon": "Chev", "title": "La flecha de plegado", "text": "Pequeña, pero ahorra mucho espacio en el panel derecho cuando quieres más sitio para las capas." }
+    ] },
+    { "t": "h", "text": "Otras cosas" },
+    { "t": "list", "items": [
+      "**Gizmo de ejes y HUD de coordenadas**: hacia dónde está el norte, y dónde está el cursor, en metros."
+    ] },
+    { "t": "tip", "text": "¿Perdido? Haz clic en el minimapa para encontrarte, o simplemente vuela hacia arriba. Desde muy alto, el mundo entero cabe en pantalla." },
+    { "t": "banter", "text": "Ningún mundo es demasiado grande para cruzarlo. Algunos son demasiado grandes para cruzarlos a pie, por eso puedes volar." }
+  ]
+}

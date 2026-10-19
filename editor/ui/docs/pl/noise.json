@@ -1,0 +1,135 @@
+{
+  "id": "noise",
+  "group": "terrain",
+  "order": 40,
+  "title": "Generator szumu",
+  "blurb": "Całe krajobrazy z ziarna i kilku suwaków. To warstwa na żywo, więc możesz dalej kręcić, aż będzie dobrze wyglądać.",
+  "blocks": [
+    { "t": "h", "text": "Jak go zrobić" },
+    { "t": "p", "text": "Na pasku narzędzi Warstw otwórz menu {{More}} i wybierz **Warstwa szumu**. Warstwa szumu pozostaje na żywo: zaznacz ją, a sekcja **Szum** w panelu właściwości pozwoli zmienić jej typ i suwaki, a teren zaktualizuje się od razu. Podczas przeciągania suwaka widzisz szybki, zgrubny podgląd, a po puszczeniu rysuje się ponownie w pełnym szczególe." },
+    { "t": "list", "items": [
+      "**Ziarno** wybiera krajobraz. To samo ziarno z tymi samymi ustawieniami daje za każdym razem ten sam teren, na dowolnym świecie. **Losuj ponownie** daje inny, z tymi samymi ustawieniami.",
+      "Każdy typ ma suwak **rozmiaru** (skala logarytmiczna, w metrach) i suwak **wysokości**. Najpierw ustaw rozmiar, potem wysokość, a potem resztę.",
+      "**Spłaszcz do zapiekania** zamraża wynik w zwykły teren. Zobacz koniec tej strony."
+    ] },
+    { "t": "h", "text": "Budowniczowie, kopacze i falownicy" },
+    { "t": "p", "text": "Typy dzielą się na trzy rodziny, a rodzina mówi, co warstwa robi z gruntem, na którym leży:" },
+    { "t": "list", "items": [
+      "**Budowniczowie** głównie **podnoszą** grunt: wydmy, mesy, kras, pola wulkaniczne i stratowulkan.",
+      "**Kopacze** głównie **wcinają się** w grunt: kaniony i doliny lodowcowe.",
+      "**Falownicy** idą w obie strony, w górę i w dół wokół gruntu: pagórki, góry (z kotlinami lekko opadającymi), tarasy i pustkowia."
+    ] },
+    { "t": "tip", "text": "Warstwa szumu to zwykła warstwa terenu, więc ma tryb mieszania, krycie i maskę. Zamaskuj ją tylko tam, gdzie chcesz gór, i nigdzie indziej. Ustaw mieszanie na **Tylko podnoś** przy falowniku, a zostaną tylko wzgórza. Ustaw na **Tylko obniżaj**, a zostaną tylko doliny." },
+    { "t": "table", "head": ["Chcę...", "Spróbuj"], "rows": [
+      ["Łagodnego, uprawnego krajobrazu", "**Pagórki**"],
+      ["Pasma górskiego z grzbietami", "**Góry**"],
+      ["Jednej wielkiej góry-bohatera", "**Stratowulkan**"],
+      ["Pustyni", "**Wydmy piaszczyste**, **Mesy**, **Pustkowia**"],
+      ["Czegoś dramatycznego, w stylu fantasy", "**Kras**"],
+      ["Terenu z przejściem do odkrycia", "**Kaniony**, **Doliny lodowcowe**"],
+      ["Pól na zboczu albo stylizowanego wyglądu", "**Tarasy**"],
+      ["Wulkanicznej wyspy albo popielistej równiny", "**Pole wulkaniczne**, **Stratowulkan**"]
+    ] },
+    { "t": "h", "text": "Wydmy piaszczyste" },
+    { "t": "p", "text": "Wiatr spycha piasek w długie grzbiety, leżące w poprzek jego drogi. Każdy ma **łagodne zbocze nawietrzne**, które wspina się do ostrego grzbietu, oraz **krótkie, strome zbocze zawietrzne** po osłoniętej stronie, ustawione pod kątem, pod jakim piasek naprawdę się usypuje (około 34 stopni, więc nie da się zrobić piaszczystego klifu). Między wydmami grunt jest płaski. Pole pojawia się plamami, z gołymi płaszczyznami między nimi, i żadne dwie wydmy nie są dokładnie tej samej wysokości. Budowniczy." },
+    { "t": "list", "items": [
+      "**Długość fali**: odległość od grzbietu do grzbietu. Duża to wielkie, leniwe wydmy, mała to sfalowane pole.",
+      "**Wysokość wydm**: jak wysokie są grzbiety. Bardzo wysokie wydmy przy krótkiej fali dostają długie, strome zbocza zamiast klifów.",
+      "**Kierunek**: w którą stronę wieje wiatr, w stopniach. Grzbiety biegną pod kątem prostym do niego.",
+      "**Asymetria**: jak długie jest łagodne zbocze nawietrzne w porównaniu ze stromym. Podkręć, by dostać klasyczną, przekrzywioną wydmę.",
+      "**Falistość**: jak bardzo grzbiety się błąkają. Zero to proste, linijkowe grzbiety. Wyżej wyglądają bardziej jak prawdziwe, kręte wydmy."
+    ] },
+    { "t": "h", "text": "Pagórki" },
+    { "t": "p", "text": "Zwyczajny, uczciwy krajobraz: grudy różnej wielkości nałożone na siebie, bez szczególnego kształtu i historii. Nie ma tu nic dramatycznego i o to chodzi. To najlepsza podstawa, na którą można położyć coś bardziej ekscytującego. Falownik." },
+    { "t": "list", "items": [
+      "**Rozmiar cech**: jak szerokie są wzgórza, od grzbietu do grzbietu.",
+      "**Relief**: jak daleko ląd wychyla się w górę i w dół od gruntu, w metrach.",
+      "**Oktawy detali**: ile rozmiarów wybrzuszeń jest nałożonych. Jeden to gładkie kopuły. Wyżej dodaje mniejsze pagórki na pagórkach. Detale zbyt małe dla rozdzielczości świata są automatycznie pomijane.",
+      "**Chropowatość**: ile z każdej mniejszej warstwy wybrzuszeń zostaje. Nisko jest gładko i trawiasto. Wysoko jest kudłato i poszarpanie."
+    ] },
+    { "t": "h", "text": "Góry" },
+    { "t": "p", "text": "Góry składają się z **grzbietów**, a nie z grudek: ostrych linii wysokiego terenu, które rozgałęziają się na ostrogi i opadają w doliny, a najbardziej chropowaty detal jest na grzbietach. Ten typ rysuje dokładnie to, a potem wykręca, tak by pasma się wyginały. Między pasmami grunt opada nieco poniżej pierwotnego poziomu, co daje kotliny. Falownik, który lubi wysokość." },
+    { "t": "list", "items": [
+      "**Rozmiar zakresu**: wielkość masywu, mniej więcej jak daleko od siebie są główne pasma.",
+      "**Relief**: jak wysoko szczyty wznoszą się ponad kotliny, w metrach.",
+      "**Ostrość grzbietu**: nisko daje zaokrąglone, wytarte wzgórza jak stare góry (Appalachy). Wysoko daje ostre jak brzytwa grzbiety jak młode góry (Alpy).",
+      "**Skręt**: jak bardzo pasma są wygięte i sfałdowane. Przy zerze biegną szerokimi, dość regularnymi łukami. Wyżej tworzą kręte, splątane łańcuchy."
+    ] },
+    { "t": "h", "text": "Mesy" },
+    { "t": "p", "text": "Twarda pokrywa skały nad miększymi warstwami: miękka skała wokół niej się ściera, a pokrywa zostaje jako płaski szczyt o stromych bokach, jak stół (Monument Valley, amerykański Południowy Zachód). Budowniczy." },
+    { "t": "list", "items": [
+      "**Rozmiar mes**: jak duże są mesy i jak daleko od siebie.",
+      "**Wysokość klifu**: jak wysoko mesy wznoszą się ponad równinę.",
+      "**Powierzchnia płaskowyżu**: udział mapy, który zajmuje wierzch mesy. To prawdziwy procent, więc 35 procent naprawdę pokrywa około jednej trzeciej. Nisko to kilka samotnych pagórków. Wysoko to płaskowyż z kilkoma dolinami wciętymi w niego.",
+      "**Szerokość klifu**: jak strome są boki. Nisko daje pionową ścianę. Wysoko daje pochyłą spódnicę.",
+      "**Chropowatość wierzchu**: nierówności na szczycie mes. Zero to płaskość stołu bilardowego."
+    ] },
+    { "t": "h", "text": "Kaniony" },
+    { "t": "p", "text": "Rzeka przez miliony lat wcina się w płaskowyż i zostawia wąwóz (Wielki Kanion). Tutaj koryta są rysowane jako kręte linie, które **zawsze się łączą**, więc mogą meandrować i zapętlać się, ale nigdy nie urywają się w ślepej uliczce. Drugi, węższy zestaw bocznych kanionów przyłącza się do nich jak dopływy, a ściany schodzą w dół tarasami. Kopacz. Tylko wcina się, więc daj mu wysoki grunt, w który będzie się wcinał." },
+    { "t": "list", "items": [
+      "**Rozmiar sieci**: jak duża jest cała sieć. Mały daje labirynt ciasnych wąwozów. Duży daje kilka wielkich kanionów.",
+      "**Głębokość**: jak głęboko są dna kanionów, w metrach.",
+      "**Szerokość kanału**: udział mapy zajęty przez kanion. Nisko zostawia wąskie szczeliny. Około 60 procent i większość mapy to kanion.",
+      "**Warstwy ścian**: liczba tarasów na ścianach kanionu. Jeden to gładkie zbocze. Wiele daje klasyczne, pasiaste stopnie."
+    ] },
+    { "t": "tip", "text": "Aby wciąć kanion w płaskowyż, połóż warstwę **Mesy** albo **Pagórki** **pod** warstwą kanionu. Kanion kopie w to, co leży pod nim." },
+    { "t": "h", "text": "Kras" },
+    { "t": "p", "text": "Deszczówka powoli rozpuszcza wapień. Skała zostaje jako tłuste, strome wieże wyrastające z płaskiej równiny, często w skupiskach, z okrągłymi lejami zapadlisk tam, gdzie grunt zawalił się między nimi (Guilin w Chinach, Zatoka Ha Long). Wygląda obco, więc to ulubieniec fantasy. Budowniczy z kilkoma dziurami w środku." },
+    { "t": "list", "items": [
+      "**Odstęp wież**: mniej więcej jak daleko od siebie stoją wieże. Wielkość każdej wynika z tego.",
+      "**Wysokość wież**: jak wysoko wznoszą się nad równiną.",
+      "**Gęstość wież**: ile z możliwych miejsc dostaje wieżę. Nisko zostawia kilka samotnych słupów. Wysoko zagęszcza je w las skał.",
+      "**Głębokość lejów**: jak głębokie są zapadliska między wieżami. Zero oznacza brak."
+    ] },
+    { "t": "h", "text": "Pustkowia" },
+    { "t": "p", "text": "Miękka, warstwowa skała bez roślin, które by ją trzymały, pocięta przez deszcz na strome wąwozy i grzbiety. Warstwy skały widać jako pasy, a deszcz spływa po ścianach drobnymi bruzdami (Badlands w Dakocie, Zabriskie Point). Ten typ rysuje to wszystko: grzbietowy relief wycięty w twarde pasma, z bruzdami spływającymi po bokach. Falownik o stopniastym charakterze." },
+    { "t": "list", "items": [
+      "**Rozmiar cech**: wielkość grzbietów i wąwozów.",
+      "**Relief**: jak wysoka jest cała konstrukcja.",
+      "**Wysokość warstw**: grubość każdej warstwy skały, w metrach. Ustala wysokość stopni.",
+      "**Żłobkowanie**: pionowe bruzdy, które deszcz zostawia na ścianach. Zero to gładko. Wyżej jest pasiasto i żebrowato."
+    ] },
+    { "t": "h", "text": "Doliny lodowcowe" },
+    { "t": "p", "text": "Lodowiec to powolny, ciężki szlifierz. Bierze rzeczną dolinę w kształcie litery V i szlifuje ją w **U**: płaskie dno, strome ściany i wysokie bary, gdzie boczne doliny kończą się w powietrzu (Yosemite, norweskie fiordy). Zaczyna się od wyżyn i przeciąga przez nie połączoną siecią rynien. Dna rynien nie są równe, więc kotliny mogą wypełnić się wodą jako wstęgowe jeziora. Kopacz pracujący na wyżynach." },
+    { "t": "list", "items": [
+      "**Rozmiar doliny**: jak duży jest cały system dolin.",
+      "**Głębokość doliny**: jak głęboko rynny są wycięte poniżej wyżyn.",
+      "**Szerokość doliny**: szerokość każdej doliny jako udział całego systemu.",
+      "**Płaskość dna**: ile doliny to płaskie dno, a nie krzywizna litery U. Wysoko daje szerokie, płaskie dno ze stromymi ścianami.",
+      "**Relief makro**: jak wysokie i poszarpane są wyżyny między dolinami.",
+      "**Dna niecek**: podnosi i obniża dno doliny w skalne progi i głębokie wklęsłości, tak by przy wysokiej wodzie trzymało jeziora wstęgowe."
+    ] },
+    { "t": "h", "text": "Pole wulkaniczne" },
+    { "t": "p", "text": "Nie jeden wulkan, lecz całe stado: kilkadziesiąt małych stożków rozrzuconych po regionie, każdy z misową kalderą na szczycie, a nachodzące na siebie stożki zlewają się w jedną falistą tarczę (Chaîne des Puys we Francji dobrze to oddaje). Budowniczy." },
+    { "t": "list", "items": [
+      "**Odstęp stożków**: jak daleko od siebie są możliwe miejsca stożków.",
+      "**Wysokość stożka**: jak wysokie są.",
+      "**Gęstość stożków**: ile miejsc wyrasta w stożek. Nisko daje kilka rozrzuconych wulkanów. Wysoko daje zatłoczone pole.",
+      "**Promień stożka**: jak szeroka jest podstawa każdego stożka, jako udział odstępu. Powyżej około 100 procent stykają się i zlewają w jedną wielką, grudkowatą masę.",
+      "**Promień kaldery**: jak duży jest krater, jako udział stożka.",
+      "**Głębokość kaldery**: jak głęboko wcięty jest krater. Przy 100 procentach sięga do podstawy stożka. Wyżej kopie poniżej równiny, tworząc prawdziwą jamę."
+    ] },
+    { "t": "h", "text": "Tarasy" },
+    { "t": "p", "text": "Schodkowe zbocza, jak tarasy ryżowe wycięte przez rolników albo ławy zostawione przez rzekę, która ciągle zmienia zdanie. Grunt jest podzielony na płaskie stopnie z krótkimi podstopniami między nimi. Równie dobrze nadają się do stylizowanych, przyjaznych grze krajobrazów, jak do rolnictwa. Falownik." },
+    { "t": "list", "items": [
+      "**Rozmiar cech**: jak duże są wzgórza, na których leżą tarasy.",
+      "**Relief**: łączna wysokość zbocza.",
+      "**Wysokość stopnia**: wysokość każdego tarasu, w metrach. Relief podzielony przez tę wartość to liczba stopni.",
+      "**Miękkość stopnia**: jak ostre są krawędzie stopni. Nisko to twardy, pionowy podstopień. Wysoko to łagodna rampa, więc tarasy rozmywają się z powrotem w zbocze."
+    ] },
+    { "t": "h", "text": "Stratowulkan" },
+    { "t": "p", "text": "Klasyczny wulkan: wysoki stożek ze stromymi zboczami blisko szczytu, które łagodnieją w długi, łagodny fartuch u dołu (Fudżi, Rainier). W odróżnieniu od wszystkich innych typów to jest **punkt orientacyjny**, a nie tekstura: jedna warstwa tworzy **jedną górę**, postawioną dokładnie tam, gdzie wskażesz. Wąwozy biegną po jej bokach jak szprychy, na szczycie siedzi krater, a małe stożki popiołowe skupiają się u podstawy. Budowniczy. Kilka warstw tworzy pasmo." },
+    { "t": "list", "items": [
+      "**Promień podstawy**: jak szeroka jest góra u dołu. Nachylenie stoku wynika z tego i z wysokości.",
+      "**Wysokość szczytu**: jak wysoko stoi, w metrach.",
+      "**Środek X** i **Środek Z**: gdzie stoi, jako procent szerokości świata. 50 i 50 stawia ją pośrodku.",
+      "**Promień krateru**: rozmiar krateru, jako udział promienia podstawy.",
+      "**Głębokość krateru**: jak głęboka jest misa.",
+      "**Wąwozy**: jak głębokie są bruzdy na zboczach. Zero daje gładki stożek. Wysoko daje mocno zerodowany.",
+      "**Stożki popiołowe**: ile małych, satelitarnych stożków go otacza. Zero to samotny szczyt."
+    ] },
+    { "t": "h", "text": "Spłaszczanie w prawdziwą warstwę" },
+    { "t": "p", "text": "Gdy warstwa szumu jest na żywo, jej ustawienia mogą się zmieniać. Kiedy jesteś zadowolony i chcesz malować na wierzchu, naciśnij **Spłaszcz do zapiekania** w ustawieniach szumu, żeby kształt został ustalony. Spłaszczenie zamienia szum w zwykły, edytowalny teren. Po spłaszczeniu suwaki znikają, ale **Cofnij** je przywraca." },
+    { "t": "banter", "text": "Każde ziarno to czyjaś rodzinna planeta. Losuj z umiarem." }
+  ]
+}

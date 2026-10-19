@@ -1,0 +1,20 @@
+{
+  "title": "ドキュメント",
+  "search": "本を検索",
+  "noMatch": "一致する章はありません。",
+  "goose": "マイヤーはコメントを控えています。",
+  "choose": "左から章を選んでください。",
+  "prev": "前へ",
+  "next": "次へ",
+  "close": "閉じる",
+  "onThisPage": "このページの内容",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "基本",
+    "terrain": "地形",
+    "surface": "サーフェス",
+    "world": "ワールド",
+    "output": "出力",
+    "reference": "リファレンス"
+  }
+}

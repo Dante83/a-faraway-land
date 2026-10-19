@@ -1,0 +1,121 @@
+{
+  "id": "sculpt",
+  "group": "terrain",
+  "order": 20,
+  "title": "Rzeźbienie",
+  "blurb": "Tryb Geometrii: podnieś grunt, ugnij go i odłóż gdzie indziej.",
+  "blocks": [
+    { "t": "h", "text": "Pędzle" },
+    { "t": "p", "text": "Każdy pędzel rzeźbiarski maluje w **aktywnej warstwie terenu**, więc najpierw wybierz warstwę. Nic, co tu robisz, nie jest trwałe: to wszystko edycje na warstwie, a warstwy można ukrywać, maskować, wygaszać i usuwać." },
+    { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
+      ["{{Raise}}**Podnieś**", "Buduje grunt w górę. Wzgórza i kopce."],
+      ["{{Lower}}**Obniż**", "Kopie w dół. Rowy, koryta rzek, kratery."],
+      ["{{Smooth}}**Wygładź**", "Łagodzi nierówności. **Iteracje** ustawiają, jak mocno."],
+      ["{{Flatten}}**Spłaszcz**", "Ciągnie grunt ku docelowej wysokości. Patrz niżej."],
+      ["{{Ridge}}**Grzbiet**", "Ściska grzbiet. **Ostrość** ustawia, jak bardzo jest jak nóż."],
+      ["{{Erode}}**Erozja**", "Osuwa strome zbocza w dół. Nie to samo co zapiekanie erozji, patrz niżej."],
+      ["{{Noise}}**Szum**", "Chropowaci teren szumem. Patrz niżej."],
+      ["{{Stamp}}**Klonuj**", "Kopiuje teren z jednego miejsca w drugie."]
+    ] },
+    { "t": "h", "text": "Opcje pędzla" },
+    { "t": "p", "text": "Większość pędzli ma te same regulatory." },
+    { "t": "list", "items": [
+      "**Rozmiar**: promień pędzla, w metrach.",
+      "**Siła**: przy Podnieś, Obniż, Grzbiet i Szum to metry na jedno pociągnięcie, więc jest to realna zmiana wysokości.",
+      "**Przepływ**: jak szybko pociągnięcie narasta podczas przeciągania. Niski przepływ daje łagodne narastanie. Wysoki dochodzi szybko.",
+      "**Końcówka pędzla**: kształt pędzla. Patrz niżej."
+    ] },
+    { "t": "h", "text": "Końcówki pędzli" },
+    { "t": "p", "text": "Końcówka decyduje, jaki kształt zostawia każde pociągnięcie. To obrazek na dole opcji narzędzia, a pasek pod nim zawiera końcówki, które można wybrać." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Miększe pędzle wtapiają się w grunt. Twardsze zostawiają krawędź.",
+      "labels": { "alt": "Opadanie pędzla dla miękkiego, średniego i twardego pędzla", "soft": "Miękki", "medium": "Średni", "hard": "Twardy" } },
+    { "t": "table", "head": ["Końcówka", "Co daje"], "rows": [
+      ["**Okrągła**", "Zwykły pędzel. **Twardość** ustawia, jak miękka jest krawędź (obrazek powyżej). **Kwadratowość** przesuwa koło w stronę kwadratu, do brzegów, podkładów i wszystkiego, co zrobił człowiek."],
+      ["**Rozbryzg**, **Klif**, **Pęknięcie**", "Końcówki zrobione z obrazków zamiast kół, więc każde pociągnięcie zostawia postrzępiony, połamany, naturalnie wyglądający kształt. Spróbuj Pęknięcia do szczelin i Klifu do skalnych ścian."]
+    ] },
+    { "t": "p", "text": "Końcówki zrobione z obrazka można **obracać** o stały kąt, a **Drganie obrotu** obraca każde pociągnięcie o losową wartość, więc pociągnięcie nie wygląda na odbite pieczątką." },
+    { "t": "h", "text": "Zrób własną końcówkę" },
+    { "t": "p", "text": "Naciśnij przycisk importu ({{Import}}) obok końcówki pędzla, aby dodać własne obrazki. Użyj obrazu **czarno-białego** (w skali szarości): **biel naciska najmocniej, czerń nic nie naciska**, a szarości są pomiędzy. Czarno-biały obrazek skał, rys, łusek albo bardzo małego smoka zostawi dokładnie taki kształt w gruncie." },
+    { "t": "p", "text": "Końcówka jest odczytywana według **jasności**: biel naciska najmocniej, czerń wcale, a kolory liczą się jako szarość, jaką wyglądają. Przezroczyste części PNG liczą się jako czerń. Zaimportowane końcówki są zapisywane z projektem, a {{Trash}} usuwa wybraną." },
+    { "t": "p", "text": "Wbudowane końcówki Rozbryzg, Klif i Pęknięcie wyglądają jak kolorowy szum, jeśli otworzysz pliki. To celowe. Ukrywają znacznie gładszą rampę szarości w trzech kanałach kolorów, dzięki czemu ich krawędzie opadają bez widocznych schodków. Twoje własne obrazki w skali szarości mają zamiast tego 256 poziomów, co wystarcza do większości kształtów." },
+    { "t": "tip", "text": "Malowanie ma własny, osobny zestaw końcówek, bo dobra końcówka terenu i dobra końcówka tekstury to rzadko ten sam obrazek." },
+    { "t": "h", "text": "Shift odwraca" },
+    { "t": "p", "text": "[[Shift]] to działanie alternatywne. Przy pędzlu odwraca pociągnięcie: Podnieś staje się Obniż i odwrotnie. Z [[Shift]] korzysta też większość zadań wybierania." },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + przeciągnięcie", "Odwraca pociągnięcie."],
+      ["[[Shift]] + kliknięcie (Spłaszcz)", "Pobiera wysokość gruntu pod kursorem jako cel."],
+      ["[[Shift]] + kliknięcie (Klonuj)", "Ustawia źródło, oznaczone niebieskim celownikiem."]
+    ] },
+    { "t": "h", "text": "{{Flatten}}Spłaszcz" },
+    { "t": "p", "text": "Spłaszcz ciągnie grunt ku celowi. Dwa wybory decydują, co robi." },
+    { "t": "table", "head": ["Ustawienie", "Wybory"], "rows": [
+      ["**Cel**: do jakiej wysokości spłaszczyć", "**Średnia** to średnia wysokość pod pędzlem, więc wyrównuje miejsce wokół tego, gdzie już jest. **Wysokość** to stała wysokość w metrach, którą wpisujesz, albo wybierasz z gruntu pipetą ({{Dropper}}) lub [[Shift]] + kliknięciem."],
+      ["**Kierunek**: co wolno mu robić", "**Oba** ciągnie grunt do celu zarówno z góry, jak i z dołu. **Tylko obniżaj** tylko tnie, więc ścina szczyty i nigdy nie wypełnia. **Tylko podnoś** tylko wypełnia, więc zasypuje zagłębienia i nigdy nie tnie."]
+    ] },
+    { "t": "p", "text": "Ciekawie robi się przy kombinacjach:" },
+    { "t": "table", "head": ["Chcę...", "Użyj"], "rows": [
+      ["Wypoziomować plac pod budynek na zboczu", "**Wysokość** (wybranej w miejscu, na którym mi zależy) z **Oba**. Wykop i nasyp w jednym pociągnięciu."],
+      ["Wyciąć półkę albo taras w zboczu wzgórza", "**Wysokość** z **Tylko obniżaj**. Ścina wzgórze do poziomu półki i zostawia wszystko niżej w spokoju."],
+      ["Wypełnić zagłębienie albo dziurę", "**Średnia** z **Tylko podnoś**."],
+      ["Zbić szczyty nierównego terenu bez robienia dziur", "**Średnia** z **Tylko obniżaj**."],
+      ["Zrobić stopnie", "Kilka pociągnięć **Wysokością** z **Oba**, wybierając nową wysokość dla każdego stopnia."]
+    ] },
+    { "t": "h", "text": "{{Stamp}}Klonuj" },
+    { "t": "steps", "items": [
+      "[[Shift]] + kliknij grunt, który chcesz skopiować. Niebieski celownik go oznaczy.",
+      "Przeciągnij tam, gdzie ma się pojawić kopia.",
+      "Zmiana narzędzia czyści źródło."
+    ] },
+    { "t": "h", "text": "{{Noise}}Szum" },
+    { "t": "p", "text": "Szum dodaje nierówności: grudy na zboczu, chropowatą powierzchnię na górze, nierówny wygląd, którego płaski grunt nigdy nie ma. Zawsze jest taki sam, ustawiany przez **Ziarno**, więc malowanie tego samego miejsca dwa razy dodaje się w tym samym wzorze zamiast przetasowywać. Zmień ziarno, aby uzyskać inny wzór. [[Shift]] odejmuje te same garby, które by dodał, co daje niezły antyszum." },
+    { "t": "p", "text": "**Siła** to wysokość garbów w metrach. Pół metra daje łagodną nierówność. Dwadzieścia metrów daje pustkowie. Teren jest próbkowany mniej więcej co metr, więc garby mniejsze niż kilka metrów szerokości nie mogą się pojawić. Żwir, kamyki i pęknięcia to zadanie dla tekstur i reliefu materiału, a nie dla wysokości." },
+    { "t": "p", "text": "**Częstotliwość** ustawia, jak duże są garby, a **Oktawy** ustawia, ile rozmiarów garbów nakłada się na siebie. Te dwa warto zrozumieć." },
+    { "t": "table", "head": ["Częstotliwość", "Rozmiar garbów", "Wygląda jak"], "rows": [
+      ["1 do 4", "około 60 do 250 m", "Szerokie wybrzuszenia i długie, leniwe wzgórza."],
+      ["5 do 12", "około 20 do 50 m", "Pagórkowaty krajobraz. Domyślnie 12."],
+      ["13 do 32", "około 8 do 20 m", "Grudkowaty, garbaty grunt. Małe kopce i zagłębienia."],
+      ["33 do 64", "około 4 do 8 m", "Najdrobniejsze, na co ten pędzel potrafi: poszarpany, zdarty grunt, który jest nierówny z bliska."]
+    ] },
+    { "t": "table", "head": ["Oktawy", "Co dostajesz"], "rows": [
+      ["1", "Gładkie, kulistawe grudy jednego rozmiaru. Wygląda jak obłoki z gliny."],
+      ["2 do 3", "Miękkie, naturalnie wyglądające falowanie. Dobre na grunt, który nie ma zwracać uwagi."],
+      ["4 (domyślnie)", "Garby z mniejszymi garbami na sobie. Tak wygląda większość prawdziwego gruntu."],
+      ["5 do 8", "Postrzępione i zwietrzałe. Każda oktawa ma połowę rozmiaru poprzedniej, więc powyżej mniej więcej 5 dodajesz głównie szczegóły zbyt drobne, by były widoczne z normalnej odległości."]
+    ] },
+    { "t": "tip", "text": "Rozmiar największego garbu ustawia **Częstotliwość**, a najmniejszego **Częstotliwość i Oktawy razem**. Najpierw wybierz częstotliwość dla głównego kształtu, potem dokładaj oktawy, aż przestanie wyglądać jak bryła. Do całych krajobrazów, a nie tylko szorstkiej łaty, użyj **warstwy szumu**. Zobacz rozdział Teren: generator szumu." },
+    { "t": "h", "text": "Dwa rodzaje erozji" },
+    { "t": "p", "text": "W edytorze są dwie rzeczy z erozją w nazwie i są równie podobne do siebie, jak ogrodnik i lodowiec. Wybierzesz złą, a albo będziesz czekać na zapiekanie, które nie było tym, czego chciałeś, albo patrzeć, jak pędzel robi prawie nic. Więc:" },
+    { "t": "story", "title": "Ogrodnik i lodowiec", "paras": [
+      "**Pędzel Erozja** to ogrodnik. Mieszka w twojej dłoni. Podchodzisz do stromego, przesadnie pewnego siebie zbocza, machasz nim, a luźny kamień osuwa się w dół i piętrzy na dole, bo tak zdecydowała grawitacja. Nie ma w nim wody ani deszczu. Zna tylko jedną sztuczkę: to jest za strome, więc się przewraca. Działa tam, gdzie malujesz, działa od razu i jest po prostu kolejnym pociągnięciem pędzla na twojej warstwie.",
+      "**Zapiekanie erozji** to lodowiec. (Albo rzeka, albo deszcz. Dość blisko.) Nie obchodzi go, gdzie stoisz. Czyta **cały świat**, zrzuca nań mnóstwo maleńkich kropel deszczu, pozwala każdej spłynąć z góry, zabierając brud i odkładając go z powrotem, a potem pozwala luźnemu kamieniowi osunąć się na wierzch. Pojawiają się wąwozy. Doliny się pogłębiają. Trwa to chwilę, a gdy skończy, oddaje ci **zupełnie nową warstwę** z wynikiem i wraca do bycia skałą.",
+      "Ogrodnik porządkuje. Lodowiec decyduje, o czym jest krajobraz. Zwykle chcesz obu, w tej kolejności: najpierw zapiecz, potem posprzątaj."
+    ] },
+    { "t": "table", "head": ["", "{{Erode}}Pędzel Erozja", "{{More}}Zapiekanie erozji"], "rows": [
+      ["**Gdzie mieszka**", "Narzędzia rzeźbiarskie, lewy pasek.", "Menu ⋯ nad listą warstw. Tylko warstwy terenu."],
+      ["**Co symuluje**", "Tylko osuwanie: strome zbocza zrzucają skałę w dół. Bez wody.", "Deszcz spływający w dół, niosący brud i go odkładający, plus osuwanie. Potrafi wyrzeźbić całą dolinę."],
+      ["**Zasięg**", "Pod pędzlem.", "Cały świat naraz."],
+      ["**Szybkość**", "Natychmiast.", "Sekundy przy niskiej rozdzielczości, minuty przy Natywnej."],
+      ["**Dokąd trafia wynik**", "Do aktywnej warstwy jako zwykłe pociągnięcia.", "Do **nowej warstwy** na własność."],
+      ["**Sterowanie**", "**Rozmiar**, **Siła**, **Osad**.", "Okno: **Rozdzielczość**, **Deszcz**, **Siła**, **Głębokość kanału**, **Wyrzeźbienie doliny**, **Kąt piargu**, **Przejścia termiczne**, **Ziarno**."],
+      ["**Cofanie**", "[[Ctrl]] [[Z]] albo wymaż pociągnięcia.", "Ukryj, usuń albo wygaś warstwę, albo zamaskuj ją tylko do ulubionego fragmentu."],
+      ["**Najlepsze do**", "Łagodzenia ostrego, świeżo wyglądającego zbocza. Sprawienia, by klif wyglądał, jakby stał od dawna.", "Tworzenia terenu, który wygląda, jakby miał historię. Górach, które widziały trochę deszczu."]
+    ] },
+    { "t": "h", "text": "Pędzel Erozja" },
+    { "t": "list", "items": [
+      "**Osad**: ile zbyt stromej części osuwa się przy każdym pociągnięciu. Nisko to gryzienie, wysoko to lawina.",
+      "**Siła** i **Przepływ** decydują, ile robi każde pociągnięcie i jak szybko narasta.",
+      "[[Shift]] tylko osadza, więc materiał się piętrzy bez wycinania czegokolwiek. Dobry sposób na zbudowanie łagodnego fartucha ze zwałów u stóp klifu."
+    ] },
+    { "t": "p", "text": "Rusza tylko rzeczy stromsze niż kąt spoczynku, więc łagodny grunt zostawia w spokoju. Łagodny teren prawie się nie zmienia. O to chodzi." },
+    { "t": "h", "text": "Zapiekanie erozji" },
+    { "t": "p", "text": "Otwórz menu {{More}} nad listą warstw i wybierz **Zapiekanie erozji…**. Pełna lista ustawień jest w rozdziale Teren: przesunięcie, wygładzanie i zapiekanie. Przed naciśnięciem przycisku warto wiedzieć cztery rzeczy:" },
+    { "t": "list", "items": [
+      "**Wzmacnia to, co jest.** Krople deszczu sprawiają, że istniejące wzgórza i zbocza są bardziej dramatyczne, ale nie wymyślą kanionu na płaskim terenie. Do tego podnieś **Wyrzeźbienie doliny** albo zacznij od jakiegoś reliefu (dobrze się sprawdza warstwa szumu).",
+      "**Więcej przejść termicznych wygładza wąwozy.** Osuwanie wypełnia szczeliny, więc użyj jednego albo dwóch przejść przy ostrych wąwozach, a więcej dla zużytego, zaokrąglonego wyglądu.",
+      "**Niższa rozdzielczość tnie śmielej.** Natywna jest najdokładniejsza i najwolniejsza. Niższa rozdzielczość daje głębsze, bardziej dramatyczne koryta w ułamku czasu, więc zacznij nisko i patrz.",
+      "**To warstwa, więc podlega regułom warstw.** Wygaś ją przez Krycie, zamaskuj do jednej części świata albo ukryj, żeby porównać."
+    ] },
+    { "t": "tip", "text": "Masz ostrą krawędź? Wygładź ją. Masz miękką plamę? Przełącz na twardszy pędzel albo Grzbiet. Masz teren, który wygląda, jakby powstał wczoraj? Zapiecz trochę erozji, a potem uporządkuj najgorsze miejsca pędzlem Erozja." },
+    { "t": "banter", "text": "Plotka mówi, że pierwsza góra zrobiona tym edytorem była przypadkiem. Nie pozwól, by to cię powstrzymało." }
+  ]
+}

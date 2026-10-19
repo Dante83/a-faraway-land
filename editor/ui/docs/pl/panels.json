@@ -1,0 +1,54 @@
+{
+  "id": "panels",
+  "group": "reference",
+  "order": 20,
+  "title": "Panele i menu",
+  "blurb": "Przewodnik po każdym zakamarku, z zakamarkami we właściwej kolejności.",
+  "blocks": [
+    { "t": "fig", "id": "panels-map", "caption": "Gdzie co mieszka.",
+      "labels": { "alt": "Schemat okna edytora", "menu": "Pasek menu", "workspace": "Teren | Świat", "rail": "Lewy pasek", "options": "Opcje narzędzia", "viewport": "Widok 3D", "overlays": "tryby widoku, przyciąganie, kamera", "minimap": "mapa podglądowa", "layers": "Warstwy", "props": "Właściwości", "status": "Pasek stanu" } },
+    { "t": "h", "text": "Pasek menu" },
+    { "t": "list", "items": [
+      "**Plik**: Nowy projekt, Otwórz, Otwórz ostatnie, Zapisz, Właściwości projektu, Import (Tekstury, Mapa wysokości, Obiekt), Eksportuj mapę wysokości, Kompiluj teren, Preferencje.",
+      "**Edytuj**: Cofnij, Ponów, Wytnij, Kopiuj, Wklej.",
+      "**Pomoc**: ta książka oraz O programie.",
+      "Po prawej: przełącznik obszaru roboczego (Teren lub Świat), {{Undo}}Cofnij, {{Redo}}Ponów, {{History}}**Historia** oraz przełącznik jasnego/ciemnego motywu."
+    ] },
+    { "t": "h", "text": "Lewy pasek" },
+    { "t": "p", "text": "Tytuł trybu, jego sekcje narzędzi (można je zwijać), potem **Opcje narzędzia** dla wybranego narzędzia, a następnie mały inspektor dla trybów, które go potrzebują (obiekty, dźwięki, światła, trasy). Przeciągnij krawędź, aby zmienić szerokość." },
+    { "t": "h", "text": "Nakładki na widoku" },
+    { "t": "list", "items": [
+      "**Górny pasek**: Tryb widoku, Przyciągaj do siatki, Kamera.",
+      "**Widżet nawigacji**: {{Fly}}Lot, {{Pan}}Przesuwanie, {{Zoom}}Zoom, {{Camera}}migawka, {{Fullscreen}}pełny ekran.",
+      "**Znaczniki**: WORLD, HEIGHT i TRIS informują o świecie i scenie.",
+      "**Wskaźnik osi i panel współrzędnych**."
+    ] },
+    { "t": "h", "text": "Prawy panel" },
+    { "t": "p", "text": "Od góry do dołu: **mapa podglądowa**, zakładki **Warstwy** i **Zasoby**, pasek narzędzi, lista warstw oraz panel **Właściwości**." },
+    { "t": "h", "text": "Pasek narzędzi warstw" },
+    { "t": "list", "items": [
+      "**Mieszanie** (warstwy terenu): Dodaj, Zastąp, Tylko podnoś, Tylko obniżaj.",
+      "{{ArrowUp}}**Przesuń w górę**, {{ArrowDown}}**Przesuń w dół**, {{Folder}}**Nowa podgrupa**, {{Duplicate}}**Duplikuj**, {{Plus}}**Nowa warstwa**.",
+      "Suwak **Krycia** dla każdej warstwy, która nie jest korzeniem.",
+      "{{More}}**Operacje na warstwie** (tylko teren): Wygładź, Podnieś/Obniż, Wyczyść, Zapiekanie erozji, Warstwa szumu, Zapiekanie brzegu."
+    ] },
+    { "t": "p", "text": "Na liście: kliknij oko ({{Eye}}), by ukryć, strzałkę, by zwinąć, dwukrotnie kliknij nazwę, by ją zmienić, przeciągnij, by zmienić kolejność. Dwukrotne kliknięcie warstwy tekstury otwiera jej materiał. Sekcja **Maski** znajduje się na dole listy." },
+    { "t": "h", "text": "Panel właściwości" },
+    { "t": "p", "text": "Składane sekcje dla wybranej warstwy. Woda dostaje wiersz rozwiązania, Oświetlenie dostaje zapiekanie i Słońce, Siatka nawigacyjna ma własne zapiekanie, Ścieżki mają Dopasowanie drogi, a Foldery mają Komponowanie. Przeciągnij podział, aby zmienić rozmiar, dwukrotne kliknięcie przywraca domyślny." },
+    { "t": "h", "text": "Pasek stanu" },
+    { "t": "p", "text": "Narzędzie, tryb, nawigacja, pamięć i licznik cofania. Kliknij licznik cofania, aby zmienić limit." },
+    { "t": "h", "text": "Historia" },
+    { "t": "p", "text": "Przycisk {{History}}Historia w pasku menu otwiera listę operacji." },
+    { "t": "h", "text": "Okna dialogowe, które napotkasz" },
+    { "t": "table", "head": ["Okno", "Do czego"], "rows": [
+      ["Import", "Wprowadzenie tekstur materiałów (Albedo, Normalna, ORM, Emisja)."],
+      ["Przeglądarki zasobów", "Wybór obiektów, dźwięków i masek świateł; Biblioteka otoczenia dla podkładów i playlist."],
+      ["Import / Eksport terenu", "Mapy wysokości na wejściu i wyjściu."],
+      ["Erozja, Wygładź, Brzeg, Nasłonecznienie", "Narzędzia zapiekań terenu."],
+      ["Kompiluj teren", "Zbuduj gotowy świat."],
+      ["Właściwości projektu i Preferencje", "Ustawienia świata i języka."],
+      ["Limit cofania", "Ile kroków zachować."]
+    ] },
+    { "t": "banter", "text": "Jeśli panel się chowa, to nie znaczy, że zaginął. Jest po prostu nieśmiały. Kliknij tryb, który nim zarządza." }
+  ]
+}

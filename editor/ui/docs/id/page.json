@@ -1,0 +1,132 @@
+{
+  "id": "page",
+  "group": "output",
+  "order": 25,
+  "title": "Memakai dunia Anda di sebuah halaman",
+  "blurb": "Kompilasi memberi Anda dunia yang polos. Berikut cara menambahkan langit, laut, dan suara, serta tempat menyimpan potongan-potongannya.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Folder `dist/` yang dibuat Kompilasi sudah bisa dibuka sebagai halaman: medan, objek, jalan, dan lampu sudah ada di sana. Yang belum ada adalah **langit**, **air**, dan **suara**. Semuanya datang dari tiga pustaka pendamping, masing-masing berupa skrip biasa yang Anda tambahkan ke halaman: **a-starry-sky** (matahari, bulan, bintang, awan), **a-restless-ocean** (laut, danau, sungai, dan air terjun, yang di beberapa tempat masih disebut a-water) dan **echo-engine** (semua yang bisa didengar). Ketiganya opsional dan berdiri sendiri, dan ketiganya tahu cara membaca dunia a-faraway-land. Rumah mereka adalah [a-starry-sky](https://github.com/Dante83/A-Starry-Sky), [a-water](https://github.com/Dante83/a-water) (a-restless-ocean) dan [echo-engine](https://github.com/Dante83/echo-engine), dan a-faraway-land sendiri ada di [a-faraway-land](https://github.com/Dante83/a-faraway-land)."
+    },
+    {
+      "t": "p",
+      "text": "Gunakan file **terkompilasi** dari folder `dist/` masing-masing pustaka, yang berakhiran `.min.js`, bukan sumbernya. Versi ada di dalam nama file, jadi nama Anda mungkin berbeda dengan nama di halaman ini."
+    },
+    {
+      "t": "h",
+      "text": "Di mana semuanya disimpan"
+    },
+    {
+      "t": "warn",
+      "text": "**Kompilasi menulis ulang `dist/index.html` setiap kali.** Apa pun yang Anda tambahkan ke sana akan hilang setelah kompilasi berikutnya. Salin ke file milik Anda, misalnya `world.html`, lalu sunting salinannya. Kompilasi juga mengganti semua isi `lib/`, jadi simpan file Anda di luar folder itu."
+    },
+    {
+      "t": "code",
+      "text": "dist/\n  index.html          Kompilasi menulis ulang ini setiap kali\n  world.html          salinan Anda: sunting yang ini\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   dunia (milik Kompilasi)\n  lib/                runtime a-land sendiri (milik Kompilasi)\n  vendor/             milik Anda: Kompilasi tidak pernah menyentuhnya\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, dan file .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         tekstur busa dan caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+    },
+    {
+      "t": "p",
+      "text": "Kompilasi menulis file-filenya sendiri ke `dist/` dan membiarkan yang lain, jadi `world.html` dan `vendor/` tetap aman saat dikompilasi ulang. Salin file tiap pustaka sekali saja. Jika Anda membagikan dunia, bagikan seluruh folder `dist/`, termasuk `vendor/`."
+    },
+    {
+      "t": "h",
+      "text": "Bagian kepala halaman"
+    },
+    {
+      "t": "p",
+      "text": "Urutan sedikit penting: langit sebelum laut, dan A-Frame sebelum semuanya. Tambahkan tag skrip pustaka ke `<head>` salinan Anda, di sebelah yang sudah ditulis Kompilasi."
+    },
+    {
+      "t": "code",
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- Langit. File wasm datang setelahnya. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- Air. Setelah langit, supaya bisa menemukannya. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land sendiri: setiap tag <script src=\"./lib/...\"> dari index.html,\n     disalin persis seperti aslinya. -->\n\n<!-- Suara. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+    },
+    {
+      "t": "h",
+      "text": "Adegan"
+    },
+    {
+      "t": "p",
+      "text": "Di salinan Anda, lakukan empat perubahan pada `<a-scene>`: **hapus `background` dan `fog`** (langit sudah menggambar atmosfernya sendiri dan kabutnya, dan melakukan keduanya membuat kabut ganda), tambahkan **langit**, tambahkan **laut**, dan tambahkan **`echo-soundscape`** untuk suara. Semua yang lain tetap seperti yang ditulis Kompilasi."
+    },
+    {
+      "t": "code",
+      "text": "<a-scene light=\"defaultLightsEnabled: false\"\n         shadow=\"type: pcfsoft\"\n         renderer=\"antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1\"\n         echo-soundscape=\"src: ./soundscape.json; defaultBiome: meadow\">\n\n  <!-- Langit. Tag ini harus ditulis di sini, di dalam halaman itu sendiri. -->\n  <a-starry-sky web-worker-src=\"./vendor/starry-sky/wasm/starry-sky-web-worker.js\">\n    <sky-location>\n      <sky-latitude>47.6</sky-latitude>\n      <sky-longitude>-122.3</sky-longitude>\n    </sky-location>\n    <sky-time>\n      <sky-date>2026-06-21 18:30:00</sky-date>\n      <sky-utc-offset>-7</sky-utc-offset>\n      <sky-speed>1</sky-speed>\n    </sky-time>\n    <sky-assets-dir dir=\"./vendor/starry-sky/assets\">\n      <sky-assets-dir dir=\"moon\"          moon-path></sky-assets-dir>\n      <sky-assets-dir dir=\"star_data\"     star-path></sky-assets-dir>\n      <sky-assets-dir dir=\"blue_noise\"    blue-noise-path></sky-assets-dir>\n      <sky-assets-dir dir=\"solar_eclipse\" solar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"lunar_eclipse\" lunar-eclipse-path></sky-assets-dir>\n      <sky-assets-dir dir=\"aurora_maps\"   aurora-map-path></sky-assets-dir>\n      <sky-assets-dir dir=\"milky_way\"     milky-way-path></sky-assets-dir>\n    </sky-assets-dir>\n  </a-starry-sky>\n\n  <!-- Laut, danau, sungai, dan air terjun yang Anda buat. -->\n  <a-restless-ocean>\n    <ocean-assets-dir dir=\"./vendor/ocean/assets\"></ocean-assets-dir>\n  </a-restless-ocean>\n\n  <!-- Dunianya: pertahankan baris medan yang ditulis Kompilasi, dengan lod-bands-nya.\n       Posisi kamera di bawah hanya contoh. Mulailah dari mana saja. -->\n  <a-land-terrain src=\"./map.json\" lod-bands=\"...\"></a-land-terrain>\n  <a-camera position=\"2048 400 2048\" camera=\"near: 0.3\" wasd-controls=\"acceleration: 200\"\n            aland-fly-controls=\"speed: 120\" look-controls=\"reverseMouseDrag: true\"></a-camera>\n</a-scene>"
+    },
+    {
+      "t": "h",
+      "text": "Langit"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Tulis tag langit di dalam halaman itu sendiri.** Tag dibaca saat halaman dimuat, jadi tag yang ditambahkan belakangan lewat JavaScript tidak pernah dibaca, dan langit diam-diam tidak pernah muncul. Ini cara paling umum untuk membuang waktu berjam-jam.",
+        "**Atur tempat dan waktu.** Tanpa `<sky-location>`, langit berada di atas San Francisco. Lintang mengubah lengkung matahari dan bintang yang terlihat; bujur dan selisih UTC menyelaraskan jam. `<sky-date>` adalah waktu lokal di tempat itu. `<sky-speed>` adalah berapa detik yang berlalu untuk setiap detik nyata, jadi 1 berarti waktu nyata, dan 100 berjalan sehari penuh dalam sekitar lima belas menit.",
+        "**Tunjuk setiap folder aset.** Langit menunggu semua gambarnya sebelum menggambar apa pun. Jika `milky-way-path` hilang, atau ada salah ketik di salah satu folder, langit tidak pernah tergambar sama sekali. Konsol browser akan menampilkan 404.",
+        "**Biarkan exposure apa adanya.** a-faraway-land mengukur cahaya langit dan mengatur exposure kamera sendiri, setiap frame. Dan matahari-nya minggir begitu langit menambahkan matahari miliknya sendiri.",
+        "**Butuh kartu grafis yang kuat.** Langit cukup berat. Jangan berharap ia jalan di ponsel."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Laut, danau, dan sungai"
+    },
+    {
+      "t": "p",
+      "text": "Satu tag saja: `<a-restless-ocean>`. Pencarian dunianya otomatis, karena pengaturan terrain-nya default ke `auto`. Ia membaca bake air Anda dan menggambar **laut**, **danau** pada level yang sudah Anda tentukan, **sungai** dengan arus dan busa, **air terjun** dengan kabut, serta ombak dan pasir basah di sepanjang pantai. Tanpa tag ini, dunia terkompilasi tidak menggambar permukaan air sama sekali, dan **objek yang mengapung tidak punya apa-apa untuk diapungi**. Tekstur defaultnya ada di `./image-dir/a-water-assets/`, jadi baris `<ocean-assets-dir>` mengarahkannya ke folder `vendor/` Anda."
+    },
+    {
+      "t": "h",
+      "text": "Suara"
+    },
+    {
+      "t": "p",
+      "text": "Tambahkan skripnya dan pasang `echo-soundscape` pada scene. `src`-nya adalah `soundscape.json` yang ditulis Kompilasi di sebelah `map.json`. Ia menemukan medan sendiri dan mengikuti kamera sebagai pendengar, jadi tidak ada yang perlu disambungkan lagi. Semua yang Anda tempatkan ikut serta: emitter, lapisan ambience, angin, dan suara air yang mengalir."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Browser membiarkan halaman hening sampai seseorang mengklik.** Tombol **Enter** pada layar pemuatan adalah klik itu, jadi dunia mulai bersuara begitu pengunjung masuk.",
+        "`defaultBiome` adalah tanah yang diasumsikan oleh suara alam yang tersebar selama satu-dua detik pertama, sebelum tanah di bawah Anda selesai dimuat. Gunakan nama tanah utama Anda, misalnya `meadow`.",
+        "**Berjalan di host statis mana pun.** Untuk jalur suara tercepat, server bisa mengirim dua header, `Cross-Origin-Opener-Policy: same-origin` dan `Cross-Origin-Embedder-Policy: require-corp`. Tanpa keduanya echo-engine beralih sendiri, dan di kebanyakan dunia Anda tidak akan mendengar bedanya."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Mencobanya"
+    },
+    {
+      "t": "p",
+      "text": "Halaman yang memuat file harus disajikan lewat server, tidak bisa hanya di-klik dua kali. Di folder `dist/`, server satu baris sudah cukup: `python3 -m http.server 8000`, lalu buka `http://localhost:8000/world.html`."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Jika Anda melihat",
+        "Periksa"
+      ],
+      "rows": [
+        [
+          "Langit hitam, atau tidak ada langit sama sekali",
+          "Tag langit ditulis di dalam halaman, bukan ditambahkan lewat skrip, dan setiap folder aset ada. Konsol akan menyebut file yang hilang."
+        ],
+        [
+          "Tidak ada air",
+          "`a-restless-ocean` dimuat setelah A-Frame, dan air sudah diselesaikan. Kompilasi melakukannya untuk Anda."
+        ],
+        [
+          "Senyap",
+          "Anda sudah mengklik Enter. Lalu periksa apakah `soundscape.json` ada di sebelah `map.json`."
+        ],
+        [
+          "`ALand is not defined`",
+          "Salinan Anda kehilangan tag skrip `lib/` dari `index.html`."
+        ]
+      ]
+    },
+    {
+      "t": "banter",
+      "text": "Tiga pustaka masuk ke sebuah halaman web. Langit datang lebih dulu, laut muncul dalam keadaan basah, dan suara diam menunggu sampai ada yang bertepuk tangan."
+    }
+  ]
+}

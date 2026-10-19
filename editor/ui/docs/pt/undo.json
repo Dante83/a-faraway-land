@@ -1,0 +1,21 @@
+{
+  "id": "undo",
+  "group": "basics",
+  "order": 40,
+  "title": "Desfazer, refazer e histórico",
+  "blurb": "A rede de segurança que torna todo o resto corajoso.",
+  "blocks": [
+    { "t": "keys", "rows": [
+      ["[[Ctrl]] [[Z]]", "Desfazer."],
+      ["[[Ctrl]] [[Shift]] [[Z]] ou [[Ctrl]] [[Y]]", "Refazer."]
+    ] },
+    { "t": "p", "text": "No Mac, use [[⌘]] em vez de [[Ctrl]]. Os botões {{Undo}}Desfazer e {{Redo}}Refazer na barra de menus fazem a mesma coisa." },
+    { "t": "h", "text": "Desfazer sabe onde você está" },
+    { "t": "p", "text": "Desfazer vai primeiro até a coisa mais específica em que você está trabalhando: o espaço de trabalho Mundo, depois uma máscara que você está editando, depois a camada selecionada, e só então o histórico do projeto inteiro. Então, se você está pintando uma máscara, Desfazer desfaz o traço da máscara, não algo de dez minutos atrás." },
+    { "t": "h", "text": "Painel de histórico" },
+    { "t": "p", "text": "Abra o {{History}}**Histórico** na barra de menus para ver a lista de operações. A barra de status mostra `UNDO n/limit`: clique nele para mudar o limite (200 por padrão)." },
+    { "t": "tip", "text": "Depois de um desfazer que mexe em muito terreno, uma sobreposição de progresso pode aparecer enquanto o terreno é reconstruído. Dê um momento." },
+    { "t": "banter", "text": "Desfazer não é um defeito de caráter. Use à vontade." },
+    { "t": "banter", "text": "O Mayor registrou uma reclamação formal sobre seus últimos catorze Ctrl+Z. Foi desfeita." }
+  ]
+}

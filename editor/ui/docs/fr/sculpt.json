@@ -1,0 +1,121 @@
+{
+  "id": "sculpt",
+  "group": "terrain",
+  "order": 20,
+  "title": "Sculpture",
+  "blurb": "Le mode Géométrie : soulevez le sol, écrasez-le et reposez-le ailleurs.",
+  "blocks": [
+    { "t": "h", "text": "Les pinceaux" },
+    { "t": "p", "text": "Chaque pinceau de sculpture peint dans le **calque de terrain actif**, donc choisissez d'abord le calque. Rien de ce que vous faites ici n'est définitif : ce sont des modifications sur un calque, et les calques peuvent être masqués, cachés par un masque, estompés ou supprimés." },
+    { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [
+      ["{{Raise}}**Relever**", "Élève le sol. Collines et monticules."],
+      ["{{Lower}}**Abaisser**", "Creuse le sol. Fossés, lits de rivière, cratères."],
+      ["{{Smooth}}**Lisser**", "Adoucit les bosses. **Itérations** règle la force."],
+      ["{{Flatten}}**Aplanir**", "Ramène le sol vers une hauteur cible. Voir plus bas."],
+      ["{{Ridge}}**Crête**", "Pince une arête. **Netteté** règle son tranchant."],
+      ["{{Erode}}**Éroder**", "Fait glisser le sol escarpé vers le bas. Ce n'est pas le précalcul de l'érosion, voir plus bas."],
+      ["{{Noise}}**Bruit**", "Rend rugueux avec du bruit. Voir plus bas."],
+      ["{{Stamp}}**Cloner**", "Copie du terrain d'un endroit vers un autre."]
+    ] },
+    { "t": "h", "text": "Options du pinceau" },
+    { "t": "p", "text": "La plupart des pinceaux partagent les mêmes commandes." },
+    { "t": "list", "items": [
+      "**Taille** : le rayon du pinceau, en mètres.",
+      "**Intensité** : pour Relever, Abaisser, Crête et Bruit, c'est un nombre de mètres par tamponnement, donc un vrai changement de hauteur.",
+      "**Écoulement** : à quelle vitesse un trait s'accumule pendant que vous glissez. Un faible écoulement donne une montée douce. Un fort écoulement y arrive vite.",
+      "**Pointe de pinceau** : la forme du pinceau. Voir plus bas."
+    ] },
+    { "t": "h", "text": "Pointes de pinceau" },
+    { "t": "p", "text": "La pointe détermine la forme que laisse chaque tamponnement. C'est l'image en bas des options d'outil, et la bande en dessous contient les pointes que vous pouvez choisir." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Les pinceaux plus doux se fondent dans le sol. Les plus durs laissent un bord.",
+      "labels": { "alt": "Atténuation du pinceau pour des pinceaux doux, moyens et durs", "soft": "Doux", "medium": "Moyen", "hard": "Dur" } },
+    { "t": "table", "head": ["Pointe", "Ce qu'elle donne"], "rows": [
+      ["**Rond**", "Le pinceau simple. **Dureté** règle la douceur du bord (l'image ci-dessus). **Carrure** pousse le cercle vers un carré, pour les berges, les plateformes et tout ce qui est fait de main d'homme."],
+      ["**Éclaboussure**, **Falaise**, **Fissure**", "Pointes faites d'images au lieu de cercles, donc chaque tamponnement laisse une forme déchiquetée, cassée, d'aspect naturel. Essayez Fissure pour les crevasses et Falaise pour les parois rocheuses."]
+    ] },
+    { "t": "p", "text": "Les pointes faites d'une image peuvent être **Pivotées** d'un angle fixe, et la **Gigue de rotation** tourne chaque tamponnement d'une quantité aléatoire, pour qu'un trait n'ait pas l'air tamponné." },
+    { "t": "h", "text": "Créer votre propre pointe" },
+    { "t": "p", "text": "Appuyez sur le bouton d'importation ({{Import}}) à côté de la pointe de pinceau pour ajouter vos propres images. Utilisez une image **noir et blanc** (en niveaux de gris) : **le blanc appuie le plus fort, le noir n'appuie pas du tout**, et les gris se situent entre les deux. Une image noir et blanc de roches, d'égratignures, d'écailles ou d'un tout petit dragon laissera exactement cette forme dans le sol." },
+    { "t": "p", "text": "Une pointe est lue selon sa **luminosité** : le blanc appuie le plus fort, le noir pas du tout, et les couleurs comptent comme le gris qu'elles paraissent. Les parties transparentes d'un PNG comptent comme du noir. Les pointes importées sont enregistrées avec le projet, et {{Trash}} supprime celle qui est sélectionnée." },
+    { "t": "p", "text": "Les pointes intégrées Éclaboussure, Falaise et Fissure ressemblent à du bruit coloré si vous ouvrez les fichiers. C'est voulu. Elles cachent une rampe de gris bien plus lisse dans les trois canaux de couleur, donc leurs bords s'estompent sans paliers visibles. Vos propres images en niveaux de gris ont 256 niveaux à la place, ce qui suffit pour la plupart des formes." },
+    { "t": "tip", "text": "La peinture a son propre jeu de pointes, distinct, car une bonne pointe de terrain et une bonne pointe de texture sont rarement la même image." },
+    { "t": "h", "text": "Maj inverse" },
+    { "t": "p", "text": "[[Shift]] est l'action alternative. Avec un pinceau, il inverse le trait : Relever devient Abaisser, et inversement. La plupart des tâches de prélèvement l'utilisent aussi." },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + glisser", "Inverse le trait."],
+      ["[[Shift]] + clic (Aplanir)", "Prend la hauteur du sol sous le curseur comme cible."],
+      ["[[Shift]] + clic (Cloner)", "Définit la source, marquée par un réticule bleu."]
+    ] },
+    { "t": "h", "text": "{{Flatten}}Aplanir" },
+    { "t": "p", "text": "Aplanir ramène le sol vers une cible. Deux choix décident de ce qu'il fait." },
+    { "t": "table", "head": ["Réglage", "Choix"], "rows": [
+      ["**Cible** : vers quelle hauteur aplanir", "**Moyenne** est la hauteur moyenne sous le pinceau, donc il nivelle l'endroit autour de où il se trouve déjà. **Hauteur** est une hauteur fixe en mètres que vous tapez, ou que vous prélevez sur le sol avec la pipette ({{Dropper}}) ou [[Shift]] + clic."],
+      ["**Direction** : ce qu'il peut faire", "**Les deux** ramène le sol vers la cible par le haut et par le bas. **Abaisser uniquement** ne fait que couper, donc il rabote les sommets et ne comble jamais. **Relever uniquement** ne fait que combler, donc il remplit les creux et ne coupe jamais."]
+    ] },
+    { "t": "p", "text": "Les combinaisons sont là où ça devient utile :" },
+    { "t": "table", "head": ["Je veux...", "Utiliser"], "rows": [
+      ["Niveler une plateforme de construction sur une pente", "**Hauteur** (prélevée à l'endroit voulu) avec **Les deux**. Déblai et remblai, d'un seul trait."],
+      ["Tailler une corniche ou une terrasse dans un flanc de colline", "**Hauteur** avec **Abaisser uniquement**. Il rabote la colline jusqu'à la corniche et laisse tout ce qui est plus bas tranquille."],
+      ["Combler un creux ou un nid-de-poule", "**Moyenne** avec **Relever uniquement**."],
+      ["Enlever le sommet d'une zone bosselée sans faire de trous", "**Moyenne** avec **Abaisser uniquement**."],
+      ["Faire des marches", "Quelques traits de **Hauteur** avec **Les deux**, en choisissant une nouvelle hauteur pour chaque marche."]
+    ] },
+    { "t": "h", "text": "{{Stamp}}Cloner" },
+    { "t": "steps", "items": [
+      "[[Shift]] + clic sur le sol que vous voulez copier. Un réticule bleu le marque.",
+      "Glissez là où vous voulez que la copie apparaisse.",
+      "Changer d'outil efface la source."
+    ] },
+    { "t": "h", "text": "{{Noise}}Bruit" },
+    { "t": "p", "text": "Le bruit ajoute de l'irrégularité : des bosses sur un flanc de colline, une surface rugueuse sur une montagne, l'aspect inégal que le sol plat n'a jamais. C'est le même bruit à chaque fois, défini par la **Graine**, donc peindre deux fois le même endroit s'additionne selon le même motif au lieu de se réorganiser. Changez la graine pour un autre motif. [[Shift]] soustrait les mêmes bosses qu'il ajouterait, ce qui fait un anti-bruit tout à fait correct." },
+    { "t": "p", "text": "**Intensité** est la hauteur des bosses, en mètres. Un demi-mètre donne une légère irrégularité. Vingt mètres donnent des terres désolées. Le terrain est échantillonné environ une fois par mètre, donc les bosses plus petites que quelques mètres de large ne peuvent pas apparaître. Graviers, cailloux et fissures relèvent des textures et du relief propres au matériau, pas de la hauteur." },
+    { "t": "p", "text": "**Fréquence** définit la taille des bosses, et **Octaves** définit combien de tailles de bosses sont superposées. Ces deux réglages valent la peine d'être compris." },
+    { "t": "table", "head": ["Fréquence", "Taille des bosses", "Ressemble à"], "rows": [
+      ["1 à 4", "environ 60 à 250 m", "De larges renflements et de longues collines paresseuses."],
+      ["5 à 12", "environ 20 à 50 m", "Campagne vallonnée. La valeur par défaut est 12."],
+      ["13 à 32", "environ 8 à 20 m", "Sol bosselé, mamelonné. Petits monticules et creux."],
+      ["33 à 64", "environ 4 à 8 m", "Le plus fin que ce pinceau sache faire : un sol heurté, éraflé, bosselé de près."]
+    ] },
+    { "t": "table", "head": ["Octaves", "Ce que vous obtenez"], "rows": [
+      ["1", "Bosses lisses et rondes d'une seule taille. On dirait des formes de nuages en argile."],
+      ["2 à 3", "Ondulation douce, d'aspect naturel. Bon pour un sol qui ne doit pas attirer l'attention."],
+      ["4 (la valeur par défaut)", "Des bosses portant de plus petites bosses. C'est l'aspect de la plupart des sols réels."],
+      ["5 à 8", "Accidenté et érodé. Chaque octave fait la moitié de la précédente, donc au-delà de 5 environ vous ajoutez surtout des détails trop petits pour être vus à distance normale."]
+    ] },
+    { "t": "tip", "text": "La taille de la plus grosse bosse est réglée par **Fréquence**, et celle de la plus petite par **Fréquence et Octaves ensemble**. Choisissez d'abord la fréquence pour la forme principale, puis ajoutez des octaves jusqu'à ce que cela cesse de ressembler à une masse informe. Pour des paysages entiers, pas seulement une zone rugueuse, utilisez plutôt un **calque de bruit**. Voir le chapitre Générateur de bruit du Terrain." },
+    { "t": "h", "text": "Deux sortes d'érosion" },
+    { "t": "p", "text": "Il y a deux choses dans l'éditeur qui ont l'érosion dans leur nom, et elles se ressemblent à peu près comme un jardinier et un glacier. Choisissez la mauvaise et vous attendrez un précalcul qui ne vous plaira pas, ou vous regarderez votre pinceau ne presque rien faire. Donc :" },
+    { "t": "story", "title": "Le jardinier et le glacier", "paras": [
+      "Le **pinceau Éroder** est le jardinier. Il vit dans votre main. Vous vous approchez d'une pente raide et trop sûre d'elle, vous l'agitez, et de la roche meuble glisse le long de la colline et s'entasse en bas, parce que la gravité l'a décidé. Il n'y a pas d'eau dedans et pas de pluie. Il ne connaît qu'un seul tour : c'est trop raide, donc ça s'effondre. Il agit là où vous peignez, il agit tout de suite, et ce n'est qu'un trait de pinceau de plus sur votre calque.",
+      "Le **précalcul de l'érosion** est le glacier. (Ou la rivière, ou la pluie. Pas loin.) Il se moque de l'endroit où vous vous tenez. Il lit le **monde entier**, fait tomber une multitude de minuscules gouttes de pluie, laisse chacune dévaler la pente en ramassant de la terre et en la reposant, puis laisse la roche meuble s'effondrer par-dessus. Des ravines apparaissent. Les vallées s'approfondissent. Ça prend un moment, et une fois fini, il vous remet un **tout nouveau calque** contenant le résultat, puis redevient un rocher.",
+      "Le jardinier range. Le glacier décide de ce que le paysage **raconte**. Vous voulez généralement les deux, dans cet ordre : précalculez d'abord, rangez ensuite."
+    ] },
+    { "t": "table", "head": ["", "{{Erode}}Pinceau Éroder", "{{More}}Précalcul de l'érosion"], "rows": [
+      ["**Où il vit**", "Outils de sculpture, rail de gauche.", "Le menu ⋯ au-dessus de la liste des calques. Calques de terrain uniquement."],
+      ["**Ce qu'il simule**", "L'effondrement seulement : les pentes raides laissent tomber la roche vers le bas. Pas d'eau.", "La pluie qui dévale la pente, emportant de la terre et la déposant, plus l'effondrement. Il peut creuser une vallée entière."],
+      ["**Portée**", "Sous le pinceau.", "Le monde entier d'un coup."],
+      ["**Vitesse**", "Instantanée.", "Des secondes en basse résolution, des minutes en Native."],
+      ["**Où va le résultat**", "Dans le calque actif, comme des traits ordinaires.", "Dans un **nouveau calque** à lui."],
+      ["**Commandes**", "**Taille**, **Intensité**, **Sédiment**.", "Une boîte de dialogue : **Résolution**, **Pluie**, **Intensité**, **Profondeur du lit**, **Creusement de vallée**, **Angle du talus**, **Passes thermiques**, **Graine**."],
+      ["**Pour l'annuler**", "[[Ctrl]] [[Z]], ou effacer les traits.", "Masquer, supprimer ou estomper le calque, ou le masquer à la seule zone qui vous plaît."],
+      ["**Idéal pour**", "Adoucir une pente nette, d'aspect neuf. Donner à une falaise l'air d'être là depuis un moment.", "Donner au terrain un passé. Des montagnes qui ont reçu un peu de pluie."]
+    ] },
+    { "t": "h", "text": "Le pinceau Éroder" },
+    { "t": "list", "items": [
+      "**Sédiment** : la part de la partie trop raide qui s'effondre à chaque tamponnement. Bas, c'est une petite grignotée ; haut, c'est un glissement de terrain.",
+      "**Intensité** et **Écoulement** décident de ce que fait chaque tamponnement et de la vitesse à laquelle un trait s'accumule.",
+      "[[Shift]] ne fait que déposer, donc la matière s'entasse sans rien couper. C'est un bon moyen de construire un doux tablier de gravats au pied d'une falaise."
+    ] },
+    { "t": "p", "text": "Il ne déplace que ce qui est plus raide que l'angle de repos, donc il laisse le sol doux tranquille. Un terrain doux bouge à peine. C'est le but." },
+    { "t": "h", "text": "Le précalcul de l'érosion" },
+    { "t": "p", "text": "Ouvrez le menu {{More}} au-dessus de la liste des calques et choisissez **Précalcul de l'érosion…**. La liste complète des réglages se trouve dans le chapitre Décalage, lissage et précalculs du terrain. Quatre choses valent la peine d'être sues avant d'appuyer sur le bouton :" },
+    { "t": "list", "items": [
+      "**Il amplifie ce qui est là.** Les gouttes de pluie rendent les collines et les pentes existantes plus spectaculaires, mais elles ne peuvent pas inventer un canyon sur un sol plat. Pour cela, montez le **Creusement de vallée**, ou partez d'un peu de relief (un calque de bruit fonctionne bien).",
+      "**Plus de passes thermiques lissent les ravines.** L'effondrement comble les crevasses, donc utilisez une ou deux passes pour des ravines nettes, et davantage pour un aspect usé et arrondi.",
+      "**Une résolution plus basse taille plus fort.** Native est la plus fine et la plus lente. Une résolution plus basse donne des chenaux plus profonds et plus spectaculaires en une fraction du temps, donc commencez bas et regardez.",
+      "**C'est un calque, donc il obéit aux règles des calques.** Estompez-le avec l'Opacité, masquez-le à une partie du monde, ou cachez-le pour comparer."
+    ] },
+    { "t": "tip", "text": "Coincé avec une arête dure ? Lissez-la. Coincé avec une masse molle ? Passez à un pinceau plus dur ou à Crête. Coincé avec un terrain qui a l'air d'avoir été fait hier ? Précalculez un peu d'érosion, puis rangez le pire avec le pinceau Éroder." },
+    { "t": "banter", "text": "La rumeur dit que la première montagne jamais faite avec cet éditeur était un accident. Ne laissez pas cela vous arrêter." }
+  ]
+}

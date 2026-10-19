@@ -1,0 +1,166 @@
+{
+  "id": "keys",
+  "group": "reference",
+  "order": 10,
+  "title": "Pintasan dan tombol pengubah",
+  "blurb": "Satu aturan mencakup sebagian besar editor: Shift melakukan kebalikannya. Pelajari itu dan Anda sudah tahu separuh pintasannya.",
+  "blocks": [
+    {
+      "t": "h",
+      "text": "Aturan Shift"
+    },
+    {
+      "t": "p",
+      "text": "[[Shift]] adalah **aksi alternatif** untuk apa pun yang sedang Anda lakukan. [[Ctrl]] menyusul kedua, dan hanya di tempat Shift sudah dipakai. [[Alt]] berfungsi di beberapa tempat sebagai alias diam-diam untuk Shift, tetapi beberapa manajer jendela Linux menelan seret-Alt, jadi jangan mengandalkannya."
+    },
+    {
+      "t": "fig",
+      "id": "modifier-card",
+      "caption": "Shift: gerakan yang sama, makna yang berbeda.",
+      "labels": {
+        "alt": "Apa yang dilakukan Shift",
+        "head": "= hal yang lain",
+        "stroke": "seret",
+        "strokeA": "Seret kuas",
+        "strokeB": "Membaliknya: Naikkan menggali, lukis menghapus, merah masker menjadi gelap",
+        "click": "klik",
+        "clickA": "Klik dengan Ratakan, Kloning, Putar, Skala",
+        "clickB": "Memilih ketinggian, menetapkan sumber, menempatkan poros",
+        "select": "pilih",
+        "selectA": "Marquee, lasso, pilih",
+        "selectB": "Shift menambah, Ctrl mengurangi",
+        "world": "dunia",
+        "worldA": "Klik rute atau penanda air",
+        "worldB": "Menghapusnya"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Tombol tetap"
+    },
+    {
+      "t": "p",
+      "text": "Tombol ini bekerja di tengah apa pun yang sedang Anda lakukan, jadi tidak bisa diubah pintasannya."
+    },
+    {
+      "t": "keys",
+      "rows": [
+        [
+          "[[W]] [[A]] [[S]] [[D]]",
+          "Menerbangkan kamera."
+        ],
+        [
+          "[[Q]] [[E]]",
+          "Turun dan naik."
+        ],
+        [
+          "[[Esc]]",
+          "Menghapus pilihan, membatalkan jalur, rute, atau garis yang sedang dibuat, menyelesaikan penyuntingan masker, menutup popover."
+        ],
+        [
+          "[[Enter]] atau klik dua kali",
+          "Menyelesaikan jalur, rute, atau garis suara."
+        ],
+        [
+          "[[Delete]] atau [[Backspace]]",
+          "Menghapus objek, suara, lampu, atau rute yang dipilih."
+        ],
+        [
+          "[[Space]]",
+          "Menggeser, di ruang kerja Dunia."
+        ],
+        [
+          "[[F]]",
+          "Layar penuh. Ini milik mesin di bawahnya, jadi tidak bisa diubah pintasannya."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Pintasan yang bisa diubah"
+    },
+    {
+      "t": "p",
+      "text": "Daftar di bawah dibaca langsung dari editor, jadi menampilkan pengaturan Anda sendiri jika Anda pernah mengubahnya. Tombol alat berupa huruf tunggal dan hanya bekerja saat mode alat itu aktif, sehingga huruf yang sama bisa berarti Kuas di satu mode dan Tempatkan di mode lain. Tombol-tombol ini tidak pernah aktif saat Anda mengetik di kolom atau saat dialog terbuka."
+    },
+    {
+      "t": "hotkeys"
+    },
+    {
+      "t": "p",
+      "text": "Di Mac, [[⌘]] menggantikan [[Ctrl]] dan [[⌥]] menggantikan [[Alt]]. Menu menampilkan simbol Mac."
+    },
+    {
+      "t": "h",
+      "text": "Mouse dan Shift, per alat"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Tempat",
+        "Shift melakukan"
+      ],
+      "rows": [
+        [
+          "Kuas pahat dan lukis",
+          "Membalik goresan."
+        ],
+        [
+          "Ratakan",
+          "Klik tanah untuk memilih ketinggiannya sebagai target."
+        ],
+        [
+          "Kloning",
+          "Klik untuk menetapkan sumber, lalu seret untuk menyalin darinya."
+        ],
+        [
+          "Putar dan Skala",
+          "Klik tanah untuk menempatkan poros. Di ruang kerja Dunia, seret dengan Shift untuk menempelkan rotasi ke kelipatan 15°."
+        ],
+        [
+          "Marquee, Lasso, Pilih",
+          "Menambah ke pilihan. [[Ctrl]] mengurangi."
+        ],
+        [
+          "Ember Cat dan Isi Ambience",
+          "Mengosongkan alih-alih mengisi."
+        ],
+        [
+          "Jalur dan air",
+          "Klik rute untuk menghapusnya. Seret untuk menghapus cat danau atau zona kering."
+        ],
+        [
+          "Masker: + Buat",
+          "Mengurangkan generatornya."
+        ],
+        [
+          "Alat ketinggian (Dunia)",
+          "Klik peta untuk memilih ketinggian."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Ctrl, tombol kedua"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Menahan [[Ctrl]] saat menyeret objek mematikan penempelan untuk seretan itu.",
+        "[[Ctrl]] mengurangi di alat pilihan, karena Shift sudah menambah."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Setiap pintasan yang ditampilkan di menu berfungsi, dan menu serta tooltip alat menampilkan tombol yang sudah Anda atur. Tidak ada yang aktif saat Anda mengetik di kolom."
+    },
+    {
+      "t": "p",
+      "text": "Untuk mengubahnya, buka Berkas ▸ Preferensi… ▸ Pintasan, klik pintasannya dan tekan tombol baru. Jika aksi lain sudah memakai tombol itu, aksi tersebut kehilangannya dan sebuah pemberitahuan menyebut yang mana. Backspace menghapus pintasan, Esc membatalkan, dan Atur ulang semua mengembalikan default. Browser menyimpan beberapa kombinasi untuk dirinya sendiri (Ctrl W, Ctrl T, Ctrl N, F5, dan sejenisnya), jadi kombinasi itu ditolak."
+    },
+    {
+      "t": "banter",
+      "text": "Shift adalah bintang pertunjukan. Ctrl menunggu di balik layar, untuk berjaga-jaga jika Shift sedang sibuk."
+    }
+  ]
+}

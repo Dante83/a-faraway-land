@@ -1,0 +1,29 @@
+{
+  "id": "obj-placing",
+  "group": "surface",
+  "order": 43,
+  "title": "Placer et déplacer des objets",
+  "blurb": "Posez-les un par un, dispersez-les par milliers, puis ajustez-les à la bonne place.",
+  "blocks": [
+    {"t": "p", "text": "Les copies placées appartiennent au calque actif du groupe **Objets**, donc sélectionnez d'abord un calque Objets. Tout ce qui suit utilise l'objet que vous avez choisi dans la bibliothèque (voir le chapitre Objets)."},
+    { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [
+      ["{{Place}}**Unique**", "Cliquez pour en placer un. Options : **Échelle**, **Var. échelle**, **Inclinaison aléatoire**, et **Aligner** sur le monde ou sur la normale de la surface (par défaut)."],
+      ["{{Scatter}}**Disperser**", "Glissez pour disperser à l'intérieur du pinceau. **Peindre** est **Remplir** (continue d'ajouter tant que vous restez immobile) ou **Saupoudrer** (un coup par mouvement). **Densité** règle à quel point c'est serré, et **Espacement** le remplace, en centimètres (0 signifie automatique). **Éviter : existants** comble les trous au lieu de s'empiler, et **Trait seul** permet à deux espèces de s'entrelacer. **Var. échelle**, **Var. rotation** et **Échelle du groupe** ajoutent de la variété."],
+      ["{{Line}}**Ligne**", "Glissez une traînée droite. Les objets sont posés le long de celle-ci à l'**Espacement** (en mètres), avec une légère **variation aléatoire**, et **Aligner** sur le tracé ou sur le monde."],
+      ["{{Path}}**Tracé**", "Cliquez des points ; double-cliquez ou [[Entrée]] termine, [[Échap]] annule. Mêmes options que Ligne."],
+      ["{{Ruler}}**Repère d'échelle**", "Laisse une référence de taille (Boîte, Humain ou Arbre, avec une hauteur réglable) pour juger des proportions. L'étiquette peut être Désactivée, En ligne ou Flottante. Les repères ne sont pas des objets placés. **Effacer les repères** les supprime."],
+      ["{{Eraser}}**Effacer**", "Glissez pour supprimer chaque objet sous le pinceau."]
+    ] },
+    {"t": "p", "text": "Disperser, Ligne et Tracé utilisent une **palette**, qui appartient au calque Objets actif. Cliquez sur des vignettes pour ajouter des objets ou des groupes, et chaque entrée a un curseur de poids pour dire à quelle fréquence elle apparaît. Une palette vide utilise l'objet que vous avez choisi. **Échelle** multiplie toute la palette."},
+    {"t": "h", "text": "Déplacer les choses"},
+    { "t": "list", "items": [
+      "{{Select}}**Choisir un objet** et {{Marquee}}**Rectangle de sélection** sélectionnent des objets. [[Maj]] ajoute, [[Ctrl]] retire.",
+      "{{Move}}**Déplacer**, {{Rotate}}**Pivoter** et {{Scale}}**Échelle** vous donnent un manipulateur avec des poignées. L'échelle peut se faire le long d'un seul axe à la fois. Un panneau de transformation vous permet de taper des valeurs exactes.",
+      "**Déplacer** peut être verrouillé sur un axe, et fonctionne en espace **Monde** ou **Local**.",
+      "Pour Pivoter et Échelle, [[Maj]]-cliquez sur le sol pour poser le curseur de pivot (ambre) à l'endroit où vous voulez tourner ou grandir.",
+      "**Accrocher** est désactivé par défaut. Choisissez **Grille** dans les options de Déplacer pour régler une **Taille de grille** et un **Décalage de grille**, et maintenez [[Ctrl]] pour ignorer la grille pendant un glissement. Pivoter a **Accrocher à l'angle** et un **Pas d'angle**.",
+      "{{Link}}**Lier / Délier** réunit plusieurs objets sélectionnés (les lumières et les sons aussi) en un seul objet composé. Sélectionnez un objet lié et appuyez à nouveau pour le délier."
+    ] },
+    {"t": "banter", "text": "Attention : semer 40 000 pâquerettes, rien de plus simple. Les faire paraître voulues, voilà tout l'art de la chose."}
+  ]
+}

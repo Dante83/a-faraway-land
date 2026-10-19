@@ -1,0 +1,49 @@
+{
+  "id": "buoyancy",
+  "group": "world",
+  "order": 15,
+  "title": "Wyporność",
+  "blurb": "Spraw, by obiekt pływał: pudełko, na które woda naciska, gęstość i kadłub, który nie wpuszcza morza.",
+  "blocks": [
+    {"t": "p", "text": "Obiekt wyporny kołysze się na wodzie działającego świata, jedzie na falach i przechyla się w podmuchu. Żeby go zrobić, otwórz okno **Konfiguruj import** obiektu, przejdź do **Opcje importu** i zaznacz **Jest wyporny**. Pojawi się zakładka **Wyporność**. Za pierwszym razem pudełko dopasowuje się do modelu; odznaczenie zachowuje pudełko, więc ponowne zaznaczenie nie niszczy twojej pracy."},
+    {"t": "warn", "text": "Widok edytora nie ma żywej wody, na której obiekty mogłyby pływać, więc podczas edycji nic się nie kołysze. Oceniaj w podglądzie zakładki Wyporność i w skompilowanym świecie."},
+    {"t": "h", "text": "Zakładka, krótka wycieczka"},
+    {"t": "fig", "id": "buoyancy-tab-map", "caption": "Zakładka Wyporność. Duży podgląd pokazuje twój obiekt w pudełku, z narysowaną linią wody.", "labels": {"alt": "Zakładka Wyporność: łódka w przerywanym pudełku na linii wody, a po prawej sekcje Kolider pudełkowy, Gęstość, Maska wody i Podgląd", "preview": "twój obiekt, w pudełku", "waterline": "linia wody · 0,30 m zanurzenia", "box": "Kolider pudełkowy", "density": "Gęstość", "floats": "Pływa ~49 % pod wodą", "mask": "Maska wody", "wind": "Podgląd"}},
+    {"t": "h", "text": "Pudełko"},
+    {"t": "p", "text": "Woda nie naciska na subtelny kształt twojego modelu. Naciska na **pudełko**, a to pudełko pływa. Dlatego pudełko jest najważniejszą rzeczą w zakładce. Suwaki **Szerokość**, **Wysokość** i **Głębokość** ustawiają je w metrach, i tak samo działa przeciąganie w podglądzie: przeciągnij narożnik ▢ albo ścianę ●, by je rozciągnąć, a przeciągnij puste miejsce, by obrócić widok."},
+    {"t": "fig", "id": "buoyancy-box", "caption": "Pudełko siedzi w wodzie, dopóki jego ciężar nie zostanie utrzymany. O tym, jak głęboko się zanurza, decyduje wysokość razy gęstość, podzielona przez gęstość morza.", "labels": {"alt": "Łódka w przerywanym pudełku pływająca na linii wody, z linią gęstości pokazującą materiały od korka do stali na tle gęstości wody morskiej", "sea": "morze", "box": "kolider pudełkowy", "height": "wysokość 1,0 m", "draft": "zanurzenie 0,29 m", "rule": "zanurzenie = wysokość × gęstość ÷ 1,025", "seaD": "morze 1,025", "cork": "Korek", "hull": "Kadłub", "pine": "Sosna", "oak": "Dąb", "ice": "Lód", "sinks": "cięższe tonie →", "floats": "lżejsze wypływa wyżej"}},
+    {"t": "tip", "text": "Dopasuj pudełko do części obiektu, która naprawdę pływa: do kadłuba, nie do masztu ani flagi. Wysokie pudełko o tej samej gęstości zanurza się głębiej, bo to większa rzecz do utrzymania."},
+    {"t": "h", "text": "Gęstość"},
+    {"t": "p", "text": "Gęstość to, jak ciężkie jest pudełko jak na swój rozmiar, w kilogramach na litr. Woda morska ma **1,025**. Wszystko lżejsze pływa, a **ile siedzi pod wodą** to po prostu jego gęstość podzielona przez gęstość morza: pudełko z sosny (0,50) zanurza się mniej więcej w połowie. Wszystko cięższe tonie, a zakładka mówi to na czerwono: **Tonie — cięższe od wody**."},
+    { "t": "table", "head": ["Ustawienie", "Gęstość", "Podobne do"], "rows": [
+      ["**Korek**", "0,24", "boja; wypływa wysoko i mocno się buja"],
+      ["**Kadłub**", "0,30", "łódka: kadłub to głównie powietrze"],
+      ["**Sosna**", "0,50", "tratwa, skrzynia, pontonik; to ustawienie domyślne"],
+      ["**Dąb**", "0,75", "ciężkie drewno; siedzi nisko"],
+      ["**Lód**", "0,92", "góra lodowa, z większością ukrytą"],
+      ["**Stal**", "7,8", "bryła, która tonie; jest po to, byś zobaczył, jak wygląda tonięcie"]
+    ] },
+    {"t": "p", "text": "Kliknij ustawienie wstępne albo użyj suwaka **Gęstość** (0,05 do 1,5) dla wartości pomiędzy. Linia na dole podglądu pokazuje **linia wody · N m zanurzenia**, czyli jak daleko pudełko schodzi pod wodę."},
+    {"t": "h", "text": "Maska wody: bez morza w środku łodzi"},
+    {"t": "p", "text": "Kadłub jest otwarty u góry, więc bez pomocy morze wlewa się do środka i każda łódka zalewa się do linii wody. **Maska wody** ukrywa morze wewnątrz kadłuba. Maska płynie razem z łodzią, kołysząc się i przechylając razem z nią."},
+    {"t": "fig", "id": "water-mask", "caption": "Bez maski morze widać w kadłubie. Z maską woda wewnątrz obrysu jest ukryta, od dołu do góry.", "labels": {"alt": "Kadłub: po lewej morze wypełnia jego wnętrze, po prawej ten sam kadłub z morzem ukrytym w środku przez różową maskę", "without": "Bez maski", "with": "Z maską", "mask": "różowy pasek to maska", "flooded": "zalana łódka"}},
+    { "t": "list", "items": [
+      "**Brak** to ustawienie domyślne. Zamknięta skrzynia nie ma nic w środku do oglądania, a maska trochę kosztuje.",
+      "**Auto** tnie kadłub tam, gdzie spotyka się z wodą, i ukrywa morze w tym obrysie. **Margines** (0 do 1 m) trzyma maskę trochę wewnątrz kadłuba, żeby nigdy nie ukryła otwartej wody obok łodzi.",
+      "**Siatka** używa części twojego modelu, którą zrobiłeś właśnie do tego: na przykład pudełko wypełniające kabinę albo pokład. Nazwij ją w swoim narzędziu do modelowania, zaimportuj ponownie i wybierz z listy. Ta część nigdy nie jest rysowana. Woda wewnątrz jej obrysu jest ukryta, od jej najniższego punktu w górę."
+    ] },
+    {"t": "p", "text": "Różowy kształt w podglądzie to maska (ukryta ponownie w Widoku morza). Leży na samym dnie łodzi celowo: morze jest ukryte powyżej niej, więc dołki fal też pozostają ukryte."},
+    {"t": "tip", "text": "Maska jest lekko rozmyta na krawędziach, około pół metra. Jeśli wzdłuż wnętrza kadłuba widać cienki pasek morza, obniż **Margines**. Jeśli otwarta woda tuż przy łodzi znika, podnieś go."},
+    {"t": "h", "text": "Widok morza: sprawdzanie maski"},
+    {"t": "p", "text": "Podgląd zwykle pokazuje wszystko jako przezroczyste duchy, co jest świetne do ustawiania pudełka, a bezużyteczne do oceny maski. Naciśnij **Widok morza** (w sekcji Podgląd), a obraz zmieni się na to, co pokaże świat: kadłub staje się pełny, morze staje się pełną siatkowaną powierzchnią, a pudełko, jego uchwyty i różowy pasek schodzą z drogi. Przeciągaj, by orbitować, i zajrzyj do łodzi z góry."},
+    { "t": "list", "items": [
+      "**Maska włączona:** morze dookoła na zewnątrz i suche dno kadłuba w środku.",
+      "**Maska wyłączona (Brak):** morze wypełnia kadłub aż po linię wody.",
+      "Cienki pierścień morza między maską a ścianą kadłuba to działanie **Marginesu**. Jeśli wygląda na zbyt szeroki, obniż Margines; jeśli morze wylewa się przez skórę kadłuba, podnieś go."
+    ] },
+    {"t": "p", "text": "Naciśnij **Wróć do pudełka**, by znów edytować. Uchwyty są wyłączone w Widoku morza, żebyś przypadkiem nie chwycił jednego. **Podgląd z wiatrem** działa też w Widoku morza, więc możesz patrzeć, jak maska płynie po falach."},
+    {"t": "h", "text": "Podgląd z wiatrem"},
+    {"t": "p", "text": "Naciśnij **Podgląd z wiatrem**, a pudełko popłynie po małym zastępczym morzu w panelu podglądu, a suwak **Wiatr** (0 do 20 m/s) ustawia, jak wzburzone jest. To tylko podgląd do oceny kołysania i nie zmienia wiatru w twoim świecie. Morze w gotowym świecie to to, po czym naprawdę pływa umieszczony obiekt."},
+    {"t": "banter", "text": "Łódka, która tonie, to nie łódka, która zawiodła. To bardzo wolny okręt podwodny."}
+  ]
+}

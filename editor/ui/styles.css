@@ -1645,3 +1645,14 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .doc-article .doc-story { margin: 18px 0 22px; padding: 12px 16px 4px; border: 1px dashed var(--border); border-radius: var(--r); background: var(--bg-panel-2); }
 .doc-story .ds-title { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-text); margin-bottom: 8px; }
 .doc-article .doc-story p { font-style: italic; color: var(--text-dim); white-space: pre-line; }
+
+/* ---------- keyboard focus ---------- */
+/* Several controls drop the browser outline (or hide the real input at opacity 0, like the
+   sliders), so a Tab stop could be invisible. Keyboard focus only: mouse clicks stay clean. Text
+   fields already light their border on :focus. */
+:is(button, select, summary, a[href], [role="button"], [tabindex]):focus-visible,
+input:is([type="checkbox"], [type="radio"], [type="color"], [type="file"]):focus-visible {
+  outline: 1px solid var(--accent); outline-offset: 1px;
+}
+.field .slider:has(input:focus-visible) { outline: 1px solid var(--accent); outline-offset: 1px; }
+input[type="range"]:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }

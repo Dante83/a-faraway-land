@@ -1715,6 +1715,28 @@ function RightPanel({ state, setState, onAction }) {
   // (the fold scales them) and ambience beds (it multiplies the bed's painted coverage). Objects,
   // sound, water, paths, lighting and navmesh never read it, so the slider stays but is disabled
   // there (hiding it made the toolbar, and the list under it, jump as you changed selection).
+  // ↑/↓ step the selection through the rows you can see (collapsed folders' children are skipped).
+  // The list takes focus when a row is clicked; stopPropagation keeps A-Frame's arrow-key fly
+  // controls from also moving the camera.
+  const onListKey = (e) => {
+    if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const t = e.target.tagName;
+    if (t === "INPUT" || t === "TEXTAREA" || t === "SELECT") return;
+    e.preventDefault(); e.stopPropagation();
+    if (maskMode) return;
+    const rows = layers.filter(l => !hiddenByCollapse(l));
+    if (!rows.length) return;
+    const i = rows.findIndex(l => l.id === activeId);
+    const dir = e.key === "ArrowUp" ? -1 : 1;
+    const next = i < 0 ? rows[dir < 0 ? rows.length - 1 : 0] : rows[i + dir];
+    if (!next) return;
+    const list = e.currentTarget;
+    selectLayer(next.id);
+    requestAnimationFrame(() => {
+      const el = list.querySelector(".stack-node.active");
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
+    });
+  };
   const showOpacity = !maskMode && !!active && !active.root;
   const opacityLive = activeChunk === "terrain" || activeChunk === "texture" || (activeChunk === "bed" && isContent);
 
@@ -1848,7 +1870,8 @@ function RightPanel({ state, setState, onAction }) {
         )}
       </div>
 
-      <div className="layer-list" style={(props.length > 0 && propsMode === "max") ? { display: "none" } : undefined}>
+      <div className="layer-list" tabIndex={0} onKeyDown={onListKey}
+           style={(props.length > 0 && propsMode === "max") ? { display: "none" } : undefined}>
         {layers.map(l => {
           if (hiddenByCollapse(l)) return null;
           const isGroup = l.kind === "group";

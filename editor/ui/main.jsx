@@ -3,5 +3,6 @@
    React app over them. */
 import { createRoot } from "react-dom/client";
 import { App } from "./app.jsx";
+import "./focus-scope.js";
 
 createRoot(document.getElementById("root")).render(<App />);

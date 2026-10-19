@@ -729,9 +729,9 @@ function MaterialPicker({ active = 0, onChange }) {
           <div className="k">{cur.kind}</div>
         </div>
       </div>
-      <div className="mat-strip">
+      <div className="mat-strip" data-pickgrid tabIndex={0}>
         {visible.map((m, i) => (
-          <div key={m.id}
+          <div key={m.id} data-pick={i === active ? "on" : "off"}
                className={`m ${i === active ? "active" : ""}`}
                title={m.name}
                style={{ background: m.grad }}
@@ -767,12 +767,12 @@ function PathMaterialField({ value, onChange }) {
     <div className="field">
       <div className="lbl"><span>Surface Material</span>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{cur || "none"}</span></div>
-      <div className="mat-strip">
-        <div className={`m ${!cur ? "active" : ""}`} title="No ribbon texture"
+      <div className="mat-strip" data-pickgrid tabIndex={0}>
+        <div className={`m ${!cur ? "active" : ""}`} data-pick={!cur ? "on" : "off"} title="No ribbon texture"
              style={{ background: "#20242c", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}
              onClick={() => onChange && onChange(null)}>—</div>
         {real.slice(0, 10).map((m) => (
-          <div key={m.name} className={`m ${cur === m.name ? "active" : ""}`} title={m.name}
+          <div key={m.name} className={`m ${cur === m.name ? "active" : ""}`} data-pick={cur === m.name ? "on" : "off"} title={m.name}
                style={sw(m)}
                onClick={() => onChange && onChange(m.name)} />
         ))}
@@ -1012,9 +1012,9 @@ function ObjectPicker({ v, set }) {
       </div>
       <AssetStrip assets={assets}>
         {(visible) => (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+          <div data-pickgrid tabIndex={0} style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
             {visible.map(a => (
-              <div key={a.id} style={tile(a.id === activeId)} title={a.name} onClick={() => set("asset", a.id)}>
+              <div key={a.id} data-pick={a.id === activeId ? "on" : "off"} style={tile(a.id === activeId)} title={a.name} onClick={() => set("asset", a.id)}>
                 {a.thumbnail
                   ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
                   : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>{a._failed ? "✕" : "…"}</div>}
@@ -1068,9 +1068,9 @@ function SoundClipPicker({ v, set }) {
         <span>Sound Clip</span>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div data-pickgrid tabIndex={0} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         {assets.map(a => (
-          <div key={a.id} title={a.name} onClick={() => set("clip", a.id)}
+          <div key={a.id} data-pick={a.id === activeId ? "on" : "off"} title={a.name} onClick={() => set("clip", a.id)}
                style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, padding: 5,
                         borderRadius: 5, cursor: "pointer", background: "#0e1014", overflow: "hidden",
                         border: `1px solid ${a.id === activeId ? "var(--accent, #6b8aff)" : "var(--border)"}` }}>
@@ -1126,14 +1126,14 @@ function CookiePicker({ v, set }) {
         <span>Cookie</span>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-        <div title="No cookie" onClick={() => set("cookie", null)}
+      <div data-pickgrid tabIndex={0} style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+        <div title="No cookie" data-pick={!v.cookie ? "on" : "off"} onClick={() => set("cookie", null)}
              style={{ position: "relative", aspectRatio: "1", borderRadius: 5, cursor: "pointer",
                       background: "#0e1014", display: "flex", alignItems: "center", justifyContent: "center",
                       fontSize: 10, color: "var(--text-faint)",
                       border: `1px solid ${!v.cookie ? "var(--accent, #6b8aff)" : "var(--border)"}` }}>None</div>
         {assets.map(a => (
-          <div key={a.id} title={a.name} onClick={() => set("cookie", a.id)}
+          <div key={a.id} data-pick={a.id === v.cookie ? "on" : "off"} title={a.name} onClick={() => set("cookie", a.id)}
                style={{ position: "relative", aspectRatio: "1", borderRadius: 5, cursor: "pointer",
                         background: "#0e1014", overflow: "hidden",
                         border: `1px solid ${a.id === v.cookie ? "var(--accent, #6b8aff)" : "var(--border)"}` }}>

@@ -432,9 +432,9 @@ function ImportModal({ onClose, layerId }) {
           </div>
           <button className="btn sm" onClick={openNew}><I.Plus /> New</button>
         </div>
-        <div className="ggrid">
+        <div className="ggrid" data-pickgrid tabIndex={0}>
           {visible.map(m => (
-            <div key={m.name}
+            <div key={m.name} data-pick={active === m.name ? "on" : "off"}
                  className={`gcard ${active === m.name ? "active" : ""}`}
                  onClick={() => setActive(m.name)}
                  onDoubleClick={() => (layerId ? assign() : openEdit(m))}>
@@ -1461,12 +1461,12 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             click objects to {editingGroupId ? "add/remove, then Save." : "select, then Create Group."}
           </div>
         )}
-        <div className="ggrid">
+        <div className="ggrid" {...(selectMode ? {} : { "data-pickgrid": true, tabIndex: 0 })}>
           {visible.map(a => {
             const t = cfg.thumb(a);
             const picked = selectMode && selectedIds.has(a.id);
             return (
-              <div key={a.id} className={`gcard ${(selectMode ? picked : activeId === a.id) ? "active" : ""}`}
+              <div key={a.id} {...(selectMode ? {} : { "data-pick": activeId === a.id ? "on" : "off" })} className={`gcard ${(selectMode ? picked : activeId === a.id) ? "active" : ""}`}
                    onClick={() => (selectMode ? toggleSelect(a.id) : setActiveId(a.id))}
                    onDoubleClick={() => { if (selectMode) return; canInspect ? openInspect(a) : use(); }}>
                 <div className="thumb" style={{ background: "#0e1014", display: "flex", alignItems: "center", justifyContent: "center" }}>

@@ -1,50 +1,52 @@
 /* Menu bar + dropdowns */
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { I } from "./icons.jsx";
+import { tn } from "./i18n.js";
 import { readRecents } from "./startpage.jsx";
 import { useHotkeys, withKey } from "./hotkey-ui.jsx";
 
 // An item's key label is read from the hotkey registry (src/hotkeys.js) by its `hk` action id, so
 // it always shows what is really bound — including after a rebind in Preferences.
 const MENU_TREE = [
-  { id: "file", label: "File", items: [
-    { type: "item", id: "new",    label: "New Project…",           hk: "file.new", action: "openNewProject" },
-    { type: "item", id: "open",   label: "Open…",                  hk: "file.open", action: "openStartPage" },
-    { type: "item", id: "recent", label: "Open Recent",            recents: true },
+  { id: "file", label: tn("File"), items: [
+    { type: "item", id: "new",    label: tn("New Project…"),           hk: "file.new", action: "openNewProject" },
+    { type: "item", id: "open",   label: tn("Open…"),                  hk: "file.open", action: "openStartPage" },
+    { type: "item", id: "recent", label: tn("Open Recent"),            recents: true },
     { type: "sep" },
-    { type: "item", id: "save",   label: "Save",                   hk: "file.save" },
-    { type: "item", id: "props",  label: "Project Properties…",              action: "openProjectProperties" },
+    { type: "item", id: "save",   label: tn("Save"),                   hk: "file.save" },
+    { type: "item", id: "props",  label: tn("Project Properties…"),              action: "openProjectProperties" },
     { type: "sep" },
-    { type: "item", id: "import", label: "Import", children: [
-      { type: "item", id: "imp",    label: "Textures…",   hk: "file.import", action: "openImport" },
-      { type: "item", id: "imph",   label: "Heightmap…",  action: "openHeightmap" },
-      { type: "item", id: "impo",   label: "Object…",     action: "openObjects" },
+    { type: "item", id: "import", label: tn("Import"), children: [
+      { type: "item", id: "imp",    label: tn("Textures…"),   hk: "file.import", action: "openImport" },
+      { type: "item", id: "imph",   label: tn("Heightmap…"),  action: "openHeightmap" },
+      { type: "item", id: "impo",   label: tn("Object…"),     action: "openObjects" },
     ]},
-    { type: "item", id: "exp",    label: "Export Heightmap…",      action: "openExportHeightmap" },
+    { type: "item", id: "exp",    label: tn("Export Heightmap…"),      action: "openExportHeightmap" },
     { type: "sep" },
     // The ONE path from authoring to a build: Compile bakes first (compile.js _bakePrelude).
     // "Bake & Export" used to sit beside it as a flatten-only step; two items that looked like
     // alternatives let you ship a stale build, so it is gone.
-    { type: "item", id: "compile",label: "Compile Land…",          hk: "file.compile", action: "openCompile" },
+    { type: "item", id: "compile",label: tn("Compile Land…"),          hk: "file.compile", action: "openCompile" },
     { type: "sep" },
-    { type: "item", id: "prefs",  label: "Preferences…",           hk: "file.prefs", action: "openPreferences" },
+    { type: "item", id: "prefs",  label: tn("Preferences…"),           hk: "file.prefs", action: "openPreferences" },
   ]},
-  { id: "edit", label: "Edit", items: [
-    { type: "item", id: "undo", label: "Undo", hk: "edit.undo" },
-    { type: "item", id: "redo", label: "Redo", hk: "edit.redo" },
+  { id: "edit", label: tn("Edit"), items: [
+    { type: "item", id: "undo", label: tn("Undo"), hk: "edit.undo" },
+    { type: "item", id: "redo", label: tn("Redo"), hk: "edit.redo" },
     { type: "sep" },
-    { type: "item", id: "cut",  label: "Cut",  hk: "edit.cut" },
-    { type: "item", id: "copy", label: "Copy", hk: "edit.copy" },
-    { type: "item", id: "paste",label: "Paste",hk: "edit.paste" },
+    { type: "item", id: "cut",  label: tn("Cut"),  hk: "edit.cut" },
+    { type: "item", id: "copy", label: tn("Copy"), hk: "edit.copy" },
+    { type: "item", id: "paste",label: tn("Paste"),hk: "edit.paste" },
   ]},
   // (The Terrain top-menu was removed — its actions duplicate the layer panel's ⋯ menu and the
   // insolation mask's Settings/Bake row, which have a clear target. Action ids still live in
   // app.jsx so those panel surfaces keep working.)
-  { id: "help", label: "Help", items: [
-    { type: "item", id: "docs",     label: "Documentation", hk: "help.docs", action: "openDocs" },
+  { id: "help", label: tn("Help"), items: [
+    { type: "item", id: "docs",     label: tn("Documentation"), hk: "help.docs", action: "openDocs" },
     { type: "sep" },
-    { type: "item", id: "about",    label: "About", action: "openAbout" },
+    { type: "item", id: "about",    label: tn("About"), action: "openAbout" },
   ]},
 ];
 
@@ -58,10 +60,11 @@ function recentItems() {
     .sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0))
     .slice(0, 8)
     .map((r) => ({ type: "item", id: "recent:" + r.id, label: r.name || r.id, action: "openRecent", payload: r }));
-  return list.length ? list : [{ type: "item", id: "recent:none", label: "No other recent projects", disabled: true }];
+  return list.length ? list : [{ type: "item", id: "recent:none", label: tn("No other recent projects"), disabled: true }];
 }
 
 function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
+  const { t } = useTranslation();
   const hk = useHotkeys();
   const kbdOf = (it) => (it.hk && hk ? hk.label(it.hk) : it.kbd);
   return (
@@ -69,7 +72,7 @@ function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
       {menu.items.map((it0, idx) => {
         const it = it0.recents ? { ...it0, children: recentItems() } : it0;
         if (it.type === "sep") return <div key={idx} className="sep" />;
-        if (it.type === "heading") return <div key={idx} className="heading">{it.label}</div>;
+        if (it.type === "heading") return <div key={idx} className="heading">{t(it.label)}</div>;
         if (it.type === "toggle") {
           const checked = !!state[it.bind];
           return (
@@ -77,7 +80,7 @@ function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
                  className={`row ${checked ? "checked" : ""}`}
                  onClick={() => { onToggle(it.bind); }}>
               <span className="check"><I.Check /></span>
-              <span className="label">{it.label}</span>
+              <span className="label">{t(it.label)}</span>
               {kbdOf(it) && <span className="kbd">{kbdOf(it)}</span>}
             </div>
           );
@@ -87,7 +90,7 @@ function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
           return (
             <div key={idx} className="row sub has-flyout">
               <span className="check" />
-              <span className="label">{it.label}</span>
+              <span className="label">{t(it.label)}</span>
               <Dropdown menu={{ items: it.children }} state={state} onToggle={onToggle}
                         onAction={onAction} onClose={onClose} flyout />
             </div>
@@ -98,7 +101,7 @@ function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
                className={`row ${it.sub ? "sub" : ""} ${it.disabled ? "disabled" : ""}`}
                onClick={it.disabled ? undefined : (e) => { e.stopPropagation(); onAction(it.action || it.id, it.payload); if (!it.sub) onClose(); }}>
             <span className="check" />
-            <span className="label">{it.label}{it.soon && <span style={{ opacity: 0.55, marginLeft: 6 }}>soon</span>}</span>
+            <span className="label">{it.id.startsWith("recent:") && it.id !== "recent:none" ? it.label : t(it.label)}{it.soon && <span style={{ opacity: 0.55, marginLeft: 6 }}>{t("soon")}</span>}</span>
             {kbdOf(it) && <span className="kbd">{kbdOf(it)}</span>}
           </div>
         );
@@ -108,6 +111,7 @@ function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
 }
 
 function MenuBar({ state, setState, onAction }) {
+  const { t } = useTranslation();
   const hk = useHotkeys();
   const [open, setOpen] = useState(null);
   const ref = useRef(null);
@@ -130,25 +134,25 @@ function MenuBar({ state, setState, onAction }) {
              className={`menu ${open === m.id ? "open" : ""}`}
              onMouseDown={(e) => { e.stopPropagation(); setOpen(open === m.id ? null : m.id); }}
              onMouseEnter={() => { if (open) setOpen(m.id); }}>
-          {m.label}
+          {t(m.label)}
           {open === m.id && <Dropdown menu={m} state={state} onToggle={onToggle} onAction={onAction} onClose={() => setOpen(null)} />}
         </div>
       ))}
       <div className="right">
         <WorkspaceSwitcher state={state} setState={setState} />
         <div className="divider-v" />
-        <button className="iconbtn" title={withKey("Undo", "edit.undo", hk)} onClick={() => onAction("undo")}><I.Undo /></button>
-        <button className="iconbtn" title={withKey("Redo", "edit.redo", hk)} onClick={() => onAction("redo")}><I.Redo /></button>
-        <button className="iconbtn" title="History" onClick={() => onAction("openHistory")}><I.History /></button>
+        <button className="iconbtn" title={withKey(t("Undo"), "edit.undo", hk)} onClick={() => onAction("undo")}><I.Undo /></button>
+        <button className="iconbtn" title={withKey(t("Redo"), "edit.redo", hk)} onClick={() => onAction("redo")}><I.Redo /></button>
+        <button className="iconbtn" title={t("History")} onClick={() => onAction("openHistory")}><I.History /></button>
         <div className="divider-v" />
-        <div className="theme-seg" role="tablist" aria-label="Theme">
+        <div className="theme-seg" role="tablist" aria-label={t("Theme")}>
           <button className={`tsb ${state.theme === "light" ? "active" : ""}`}
-                  title="Light theme"
+                  title={t("Light theme")}
                   onClick={() => setState(s => ({ ...s, theme: "light" }))}>
             <I.Sun />
           </button>
           <button className={`tsb ${state.theme === "dark" ? "active" : ""}`}
-                  title="Dark theme"
+                  title={t("Dark theme")}
                   onClick={() => setState(s => ({ ...s, theme: "dark" }))}>
             <I.Moon />
           </button>
@@ -159,13 +163,14 @@ function MenuBar({ state, setState, onAction }) {
 }
 
 const WORKSPACES = [
-  { id: "terrain", label: "Terrain",      sub: "Sculpt · paint · objects", icon: "Mountain" },
+  { id: "terrain", label: tn("Terrain"),      sub: tn("Sculpt · paint · objects"), icon: "Mountain" },
   // Paint the WHOLE map flat, in black & white (height, texture masks, ambience beds).
   // Painting stays in a 2D grid; leaving the workspace pushes it into the layers.
-  { id: "world",   label: "World",        sub: "Paint the whole map",      icon: "Globe" },
+  { id: "world",   label: tn("World"),        sub: tn("Paint the whole map"),      icon: "Globe" },
 ];
 
 function WorkspaceSwitcher({ state, setState }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -180,12 +185,12 @@ function WorkspaceSwitcher({ state, setState }) {
     <div className="ws-switch" ref={ref}>
       <button className={`ws-btn ${open ? "open" : ""}`} onMouseDown={(e) => { e.stopPropagation(); setOpen(!open); }}>
         <CurIco />
-        <span className="l">{current.label}</span>
+        <span className="l">{t(current.label)}</span>
         <I.Chev />
       </button>
       {open && (
         <div className="dropdown" style={{ right: 0, left: "auto", minWidth: 240 }} onMouseDown={(e) => e.stopPropagation()}>
-          <div className="heading">Workspace</div>
+          <div className="heading">{t("Workspace")}</div>
           {WORKSPACES.map(w => {
             const Ico = I[w.icon];
             const checked = (state.workspace || "terrain") === w.id;
@@ -196,8 +201,8 @@ function WorkspaceSwitcher({ state, setState }) {
                 <span className="check"><I.Check /></span>
                 <span className="icon"><Ico /></span>
                 <span className="label" style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
-                  <span>{w.label}</span>
-                  <span style={{ fontSize: 9.5, color: "var(--text-faint)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: ".06em" }}>{w.sub}</span>
+                  <span>{t(w.label)}</span>
+                  <span style={{ fontSize: 9.5, color: "var(--text-faint)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: ".06em" }}>{t(w.sub)}</span>
                 </span>
               </div>
             );

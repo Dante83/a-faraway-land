@@ -4,5 +4,9 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./app.jsx";
 import "./focus-scope.js";
+import { initI18n } from "./i18n.js";
 
-createRoot(document.getElementById("root")).render(<App />);
+// The language is loaded before the first paint, so the editor never flashes English first.
+initI18n().then(() => {
+  createRoot(document.getElementById("root")).render(<App />);
+});

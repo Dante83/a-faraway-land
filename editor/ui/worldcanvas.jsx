@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { useStore } from "./app.jsx";
 import { Slider, snapToGrey, useHeldMods, worldHeightOf, worldRangeOf, worldUsesHeight } from "./leftrail.jsx";
 import { masksRootSelected } from "./masks.jsx";
+import { useTranslation } from "react-i18next";
+import { t as T } from "./i18n.js";
 
 const WORLD_BRUSH_TOOLS = { raise: 1, lower: 1, smooth: 1, flatten: 1, ridge: 1, erode: 1, noise: 1, stamp: 1,
                             heightBrush: 1, brush: 1, eraser: 1, smudge: 1, bedPaint: 1, bedErase: 1 };
@@ -16,6 +18,7 @@ const WORLD_XFORM_TOOLS = { move: 1, rotate: 1, scale: 1 };
 const WORLD_PICK_TOOLS = { flatten: 1, heightBrush: 1, heightFill: 1 };
 
 function WorldCanvas({ state, setState }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const WP = B && B.worldPainter;
   const snap = useStore();
@@ -217,7 +220,7 @@ function WorldCanvas({ state, setState }) {
       if (state.tool === "worldPick" || (state.tool === "flatten" && tv.flatPick)) return;
       dragRef.current = { kind: "pick" };
     } else if (WORLD_XFORM_TOOLS[state.tool]) {
-      if (!WP.beginTransform(activeId)) { flash("Select an area first (Marquee or Lasso)."); return; }
+      if (!WP.beginTransform(activeId)) { flash(T("Select an area first (Marquee or Lasso).")); return; }
       dragRef.current = { kind: "xform", tool: state.tool, a: [wx, wz], pivot: WP.transformPivot() };
     } else if (state.tool === "marquee" || state.tool === "lasso") {
       dragRef.current = { kind: state.tool, a: [wx, wz], pts: [wx, wz], mode: selMode(e) };
@@ -231,7 +234,7 @@ function WorldCanvas({ state, setState }) {
     } else if (WORLD_BRUSH_TOOLS[state.tool]) {
       if (WP.beginStroke(activeId, { tool: state.tool, values: tv, invert: e.shiftKey, heightM }, wx, wz))
         dragRef.current = { kind: "stroke" };
-      else if (state.tool === "stamp") flash("Shift-click the map to set Clone's source first.");
+      else if (state.tool === "stamp") flash(T("Shift-click the map to set Clone's source first."));
     }
     const move = (ev) => onDrag(ev);
     const up = (ev) => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); onUp(ev); };
@@ -378,13 +381,13 @@ function WorldCanvas({ state, setState }) {
       {/* What the greys mean (terrain), or how much relief shows under a mask. */}
       {paintable && kind === "terrain" && worldUsesHeight(state) && (
         <div className="world-range">
-          <span className="lbl">Black</span>
-          <input className="mono" defaultValue={range[0]} key={"b" + range[0]} aria-label="Height that black means, in metres"
+          <span className="lbl">{t("Black")}</span>
+          <input className="mono" defaultValue={range[0]} key={"b" + range[0]} aria-label={t("Height that black means, in metres")}
                  onBlur={(e) => setRange(0, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }} />
           <span className="unit">m</span>
           <div className="grad"><div className="tick" style={{ left: `calc(${hPct}% - 1px)` }} /></div>
-          <span className="lbl">White</span>
-          <input className="mono" defaultValue={range[1]} key={"w" + range[1]} aria-label="Height that white means, in metres"
+          <span className="lbl">{t("White")}</span>
+          <input className="mono" defaultValue={range[1]} key={"w" + range[1]} aria-label={t("Height that white means, in metres")}
                  onBlur={(e) => setRange(1, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }} />
           <span className="unit">m</span>
         </div>
@@ -399,24 +402,24 @@ function WorldCanvas({ state, setState }) {
       )}
 
       <div className="world-zoom">
-        <button className="iconbtn" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.25, box.w / 2, box.h / 2)}>−</button>
+        <button className="iconbtn" aria-label={t("Zoom out")} onClick={() => zoomAt(1 / 1.25, box.w / 2, box.h / 2)}>−</button>
         <span className="mono pct">{zoomPct}%</span>
-        <button className="iconbtn" aria-label="Zoom in" onClick={() => zoomAt(1.25, box.w / 2, box.h / 2)}>+</button>
-        <button className="iconbtn fit" aria-label="Fit to screen" onClick={fit}>Fit</button>
+        <button className="iconbtn" aria-label={t("Zoom in")} onClick={() => zoomAt(1.25, box.w / 2, box.h / 2)}>+</button>
+        <button className="iconbtn fit" aria-label={t("Fit to screen")} onClick={fit}>{t("Fit")}</button>
       </div>
 
       {!load.ready && (
         <div className="world-loading">
           <div className="fold-card">
-            <div className="fold-title">{load.err ? "Couldn't load the map" : "Reading the whole map…"}</div>
+            <div className="fold-title">{load.err ? t("Couldn't load the map") : t("Reading the whole map…")}</div>
             {!load.err && <div className="fold-bar"><div className="fold-fill" style={{ width: Math.round(load.frac * 100) + "%" }} /></div>}
-            <div className="fold-sub">{load.err || "Waiting for the terrain to load."}</div>
+            <div className="fold-sub">{load.err || t("Waiting for the terrain to load.")}</div>
           </div>
         </div>
       )}
       {hint && <div className="world-hint">{hint}</div>}
       {load.ready && !paintable && (
-        <div className="world-empty">Pick a layer to paint into. Only paintable terrain, texture and ambience layers are listed.</div>
+        <div className="world-empty">{t("Pick a layer to paint into. Only paintable terrain, texture and ambience layers are listed.")}</div>
       )}
     </div>
   );

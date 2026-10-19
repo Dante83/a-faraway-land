@@ -2,6 +2,7 @@
    binding (menu label, tooltip suffix, keycaps). The registry itself is src/hotkeys.js. */
 
 import { useEffect, useState } from "react";
+import { tn } from "./i18n.js";
 
 const reg = () => (window.ALandEditor && window.ALandEditor.hotkeys) || null;
 
@@ -30,4 +31,20 @@ function KeyCaps({ id, empty = "—" }) {
   return <span className="hk-caps">{caps.map((c, i) => <kbd key={i}>{c}</kbd>)}</span>;
 }
 
-export { useHotkeys, withKey, KeyCaps };
+// The registry (src/hotkeys.js) is a classic script with English labels. Its strings are shown through
+// t() here; the ones that no UI table already carries are listed so the key extractor sees them.
+const HOTKEY_GROUPS_AND_LABELS = [
+  tn("View"), tn("Tools"),
+  tn("Import Textures…"),
+  tn("Show / hide the tool rail"), tn("Show / hide the right panel"), tn("Show / hide the status bar"),
+  tn("Show / hide the grid"), tn("Show / hide the axis gizmo"), tn("Show / hide the minimap"),
+  tn("Show / hide the brush cursor"), tn("Switch Terrain ⇄ World workspace")
+];
+
+// "Tools · Geometry" is built from two words, so it is translated word by word.
+function groupLabel(group, t) {
+  const m = /^Tools · (.+)$/.exec(group || "");
+  return m ? t("Tools") + " · " + t(m[1]) : t(group);
+}
+
+export { useHotkeys, withKey, KeyCaps, groupLabel, HOTKEY_GROUPS_AND_LABELS };

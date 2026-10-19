@@ -25,6 +25,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
 import { COND_TIME_OPTS, COND_WATER_OPTS, COND_WEATHER_OPTS, CheckSet, RangeCond, Slider } from "./leftrail.jsx";
+import { useTranslation } from "react-i18next";
+import { rich, t as T, tn, tp } from "./i18n.js";
 
 const AMB_PALETTE = (window.ALand && ALand.runtime && ALand.runtime.AmbienceLibrary)
   ? ALand.runtime.AmbienceLibrary.PALETTE
@@ -35,9 +37,9 @@ const AMB_PALETTE = (window.ALand && ALand.runtime && ALand.runtime.AmbienceLibr
 // fire and crowds and does nothing sensible with music. Saying so here is cheaper than
 // letting someone discover it by pointing it at a lute ballad.
 const SYNTH_OPTS = [
-  ["none",  "None",  "Plays as recorded, looping verbatim. A short loop will audibly repeat."],
-  ["stat",  "Stat",  "Statistical texture synthesis — endless, never repeating. Built for textures (rain, wind, fire, crowd, surf); it will not do anything sensible with music."],
-  ["grain", "Grain", "Grain-graph random walk — re-stitches the recording's own grains along a similarity graph, so it never repeats exactly but always sounds like the source."],
+  ["none", tn("None"), tn("Plays as recorded, looping verbatim. A short loop will audibly repeat.")],
+  ["stat", tn("Stat"), tn("Statistical texture synthesis — endless, never repeating. Built for textures (rain, wind, fire, crowd, surf); it will not do anything sensible with music.")],
+  ["grain", tn("Grain"), tn("Grain-graph random walk — re-stitches the recording's own grains along a similarity graph, so it never repeats exactly but always sounds like the source.")],
 ];
 
 // A stream entry vs a playlist entry. `url` is the discriminator rather than a `kind` field
@@ -56,6 +58,7 @@ function ambSigned(n) { return (n > 0 ? "+" : "") + n; }
 // Shell
 // ---------------------------------------------------------------------------------------
 function ModalShell({ title, subtitle, icon, onBack, onClose, width, body, foot }) {
+  const { t } = useTranslation();
   // Esc closes. No other modal in the app does this, which is a small papercut every time —
   // a five-view panel you can get several levels deep into is where it starts to matter.
   useEffect(() => {
@@ -77,7 +80,7 @@ function ModalShell({ title, subtitle, icon, onBack, onClose, width, body, foot 
            style={width ? { width } : undefined}>
         <div className="mtitle">
           {onBack
-            ? <button className="x" title="Back" onClick={onBack}><I.Chev dir="left" /></button>
+            ? <button className="x" title={t("Back")} onClick={onBack}><I.Chev dir="left" /></button>
             : <Ico />}
           <span className="t">{title}</span>
           {subtitle && (
@@ -98,6 +101,7 @@ function ModalShell({ title, subtitle, icon, onBack, onClose, width, body, foot 
 // A labelled on/off switch. There is no Toggle component in the codebase — three different
 // idioms exist and none of them is a switch — and the playlist panel needs four of them.
 function AmbToggle({ on, onChange, label, title }) {
+  const { t } = useTranslation();
   return (
     <div title={title} onClick={() => onChange(!on)}
          style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", userSelect: "none" }}>
@@ -108,7 +112,7 @@ function AmbToggle({ on, onChange, label, title }) {
         <div style={{ width: 13, height: 13, borderRadius: "50%", background: on ? "#fff" : "var(--text-dim)",
                       position: "absolute", top: 1, left: on ? 14 : 1, transition: "left .15s" }} />
       </div>
-      <span style={{ fontSize: 11, color: on ? "var(--text)" : "var(--text-dim)" }}>{label}</span>
+      <span style={{ fontSize: 11, color: on ? "var(--text)" : "var(--text-dim)" }}>{t(label)}</span>
     </div>
   );
 }
@@ -150,6 +154,7 @@ function AmbBar({ pct, onScrub, height = 6, color = "var(--accent)" }) {
 
 // ---------------------------------------------------------------------------------------
 function AmbienceLibraryModal({ onClose, layerId }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const lib = B && B.ambience;
   const A = B && B.audition;
@@ -237,7 +242,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
     p.tracks.forEach(tr => { const c = clipById[tr.assetId]; if (c && c.duration) { t += c.duration; known = true; } });
     return known ? ambFmtDur(t) : "—";
   };
-  const trackNoun = (n) => n + (n === 1 ? " track" : " tracks");
+  const trackNoun = (n) => tp("{count} track", "{count} tracks", n);
 
   const openEdit = (kind, id) => {
     setEditId(id); setRenaming(false);
@@ -250,21 +255,21 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   // — requiring a separate trip back to browse to press "Use for…" is how you end up with a
   // fully authored playlist and a silent region, which is exactly what happened.
   const newPlaylist = () => {
-    const p = lib.createPlaylist({ name: "New Playlist", folder: folder === "all" ? null : folder });
+    const p = lib.createPlaylist({ name: t("New Playlist"), folder: folder === "all" ? null : folder });
     if (!p) return;
     setSelKind("playlist"); setSelId(p.id);
     if (layerId && !layerHas) assignEntry("playlist", p.id, false);
     openEdit("playlist", p.id);
   };
   const newStream = () => {
-    const s = lib.createStream({ name: "New Stream", folder: folder === "all" ? null : folder });
+    const s = lib.createStream({ name: t("New Stream"), folder: folder === "all" ? null : folder });
     if (!s) return;
     setSelKind("stream"); setSelId(s.id);
     if (layerId && !layerHas) assignEntry("stream", s.id, false);
     openEdit("stream", s.id);
   };
   const removeCard = (kind, rec) => {
-    if (!window.confirm(`Delete "${rec.name}"?\n\nAny Ambience layer using it will be left unassigned.`)) return;
+    if (!window.confirm(t("Delete \"{name}\"?\n\nAny Ambience layer using it will be left unassigned.", { name: rec.name }))) return;
     if (kind === "stream") lib.removeStream(rec.id); else lib.removePlaylist(rec.id);
     if (selId === rec.id) { setSelKind(null); setSelId(null); }
     if (editId === rec.id) setView("browse");
@@ -287,21 +292,21 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   const browseBody = () => (
     <div className="mbody">
       <div className="nav">
-        <div className="group">Library</div>
+        <div className="group">{t("Library")}</div>
         <div className={`nitem ${folder === "all" ? "active" : ""}`} onClick={() => setFolder("all")}>
-          <I.Folder /><span>All</span><span className="count">{playlists.length + streams.length}</span>
+          <I.Folder /><span>{t("All")}</span><span className="count">{playlists.length + streams.length}</span>
         </div>
         {folders.map(f => {
           const n = playlists.filter(p => p.folder === f.id).length + streams.filter(s => s.folder === f.id).length;
           return (
             <div key={f.id} className={`nitem ${folder === f.id ? "active" : ""}`}
                  onClick={() => setFolder(f.id)}
-                 onDoubleClick={() => { const v = window.prompt("Rename folder", f.name); if (v) lib.renameFolder(f.id, v.trim()); }}>
+                 onDoubleClick={() => { const v = window.prompt(t("Rename folder"), f.name); if (v) lib.renameFolder(f.id, v.trim()); }}>
               <I.Folder />
               <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{f.name}</span>
               <span className="count">{n}</span>
-              <button className="x" title="Delete folder (its contents stay, unfiled)" style={{ marginLeft: 2 }}
-                      onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete folder "${f.name}"? Its playlists stay, unfiled.`)) { lib.deleteFolder(f.id); if (folder === f.id) setFolder("all"); } }}>
+              <button className="x" title={t("Delete folder (its contents stay, unfiled)")} style={{ marginLeft: 2 }}
+                      onClick={(e) => { e.stopPropagation(); if (window.confirm(t("Delete folder \"{name}\"? Its playlists stay, unfiled.", { name: f.name }))) { lib.deleteFolder(f.id); if (folder === f.id) setFolder("all"); } }}>
                 <I.Close />
               </button>
             </div>
@@ -309,9 +314,8 @@ function AmbienceLibraryModal({ onClose, layerId }) {
         })}
         <div style={{ flex: 1 }} />
         <button className="btn sm" style={{ margin: 8 }}
-                onClick={() => { const v = window.prompt("Folder name", "New Folder"); if (v) lib.createFolder(v.trim()); }}>
-          <I.Plus /> Folder
-        </button>
+                onClick={() => { const v = window.prompt(t("Folder name"), t("New Folder")); if (v) lib.createFolder(v.trim()); }}>
+          <I.Plus /> {t("Folder")}</button>
       </div>
 
       <div className="gallery">
@@ -319,11 +323,11 @@ function AmbienceLibraryModal({ onClose, layerId }) {
           <div className="search">
             <I.Search />
             <input value={query} onChange={(e) => setQuery(e.target.value)}
-                   placeholder="Search all playlists and streams…"
+                   placeholder={t("Search all playlists and streams…")}
                    style={{ background: "transparent", border: "none", outline: "none", color: "var(--text)", fontSize: 12, width: "100%" }} />
           </div>
-          <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={newPlaylist}><I.Plus /> Playlist</button>
-          <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={newStream}><I.Plus /> Stream</button>
+          <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={newPlaylist}><I.Plus /> {t("Playlist")}</button>
+          <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={newStream}><I.Plus /> {t("Stream")}</button>
         </div>
 
         <div style={{ padding: 10, overflowY: "auto", minHeight: 0, display: "flex", flexDirection: "column", gap: 4 }}>
@@ -342,13 +346,13 @@ function AmbienceLibraryModal({ onClose, layerId }) {
                 <div style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: "var(--text)",
                               whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rec.name}</div>
                 <div style={{ fontSize: 9.5, color: "var(--text-faint)", fontFamily: "var(--font-mono)", whiteSpace: "nowrap" }}>
-                  {stream ? "live stream" : `${trackNoun(rec.tracks.length)} · ${totalDuration(rec)}`}
+                  {stream ? t("live stream") : `${trackNoun(rec.tracks.length)} · ${totalDuration(rec)}`}
                 </div>
-                <AmbRound on={playing} title="Preview"
+                <AmbRound on={playing} title={t("Preview")}
                           onClick={(e) => { e.stopPropagation(); stream ? (A && A.previewStream && A.previewStream(rec)) : toggleAudition(rec); }}>
                   {playing ? <I.Pause /> : <I.Play />}
                 </AmbRound>
-                <button className="x" title="Delete" onClick={(e) => { e.stopPropagation(); removeCard(kind, rec); }}>
+                <button className="x" title={t("Delete")} onClick={(e) => { e.stopPropagation(); removeCard(kind, rec); }}>
                   <I.Trash />
                 </button>
               </div>
@@ -357,15 +361,15 @@ function AmbienceLibraryModal({ onClose, layerId }) {
           {!cards.length && (
             <div style={{ padding: "40px 20px", textAlign: "center" }}>
               <div style={{ fontSize: 12.5, color: "var(--text)", marginBottom: 6 }}>
-                {playlists.length + streams.length ? "Nothing matches." : "No playlists yet."}
+                {playlists.length + streams.length ? t("Nothing matches.") : t("No playlists yet.")}
               </div>
               <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5, maxWidth: 340, margin: "0 auto" }}>
                 {playlists.length + streams.length
-                  ? "Try a different folder or search."
-                  : "A playlist is a named set of sounds an Ambience layer plays — a forest bed, a village's music, a cave's drips. Build one once and paint it anywhere."}
+                  ? t("Try a different folder or search.")
+                  : t("A playlist is a named set of sounds an Ambience layer plays — a forest bed, a village's music, a cave's drips. Build one once and paint it anywhere.")}
               </div>
               {!(playlists.length + streams.length) && (
-                <button className="btn primary" style={{ marginTop: 14 }} onClick={newPlaylist}><I.Plus /> New Playlist</button>
+                <button className="btn primary" style={{ marginTop: 14 }} onClick={newPlaylist}><I.Plus /> {t("New Playlist")}</button>
               )}
             </div>
           )}
@@ -378,15 +382,15 @@ function AmbienceLibraryModal({ onClose, layerId }) {
             <div style={{ height: 110, flex: "0 0 auto", background: selRec.color }} />
             <div style={{ padding: "10px 12px", flex: "0 0 auto" }}>
               <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>
-                {selKind === "stream" ? "Stream" : "Playlist"}
+                {selKind === "stream" ? t("Stream") : t("Playlist")}
               </div>
               <div style={{ fontSize: 14, color: "var(--text)", margin: "3px 0 8px" }}>{selRec.name}</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 10.5, color: "var(--text-dim)" }}>
                 {ambIsStream(selRec) ? (
-                  <><div>Live stream</div><div>Volume {Math.round(selRec.volume * 100)}%</div></>
+                  <><div>{t("Live stream")}</div><div>{t("Volume {pct}%", { pct: Math.round(selRec.volume * 100) })}</div></>
                 ) : (
                   <>
-                    <div>{selRec.mode === "together" ? "Loop together" : "Play through"}</div>
+                    <div>{selRec.mode === "together" ? t("Loop together") : t("Play through")}</div>
                     <div>{trackNoun(selRec.tracks.length)} · {totalDuration(selRec)}</div>
                   </>
                 )}
@@ -395,36 +399,34 @@ function AmbienceLibraryModal({ onClose, layerId }) {
             <div style={{ padding: "0 12px", flex: 1, minHeight: 0, overflowY: "auto" }}>
               {selKind === "stream" ? (
                 <>
-                  <div style={{ fontSize: 9, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 4 }}>URL</div>
+                  <div style={{ fontSize: 9, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 4 }}>{t("URL")}</div>
                   <div style={{ fontSize: 10, color: "var(--text-dim)", fontFamily: "var(--font-mono)", wordBreak: "break-all" }}>
-                    {selRec.url || "(no URL set)"}
+                    {selRec.url || t("(no URL set)")}
                   </div>
                 </>
               ) : (
                 <>
-                  <div style={{ fontSize: 9, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 4 }}>Sounds</div>
+                  <div style={{ fontSize: 9, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 4 }}>{t("Sounds")}</div>
                   {selRec.tracks.map((t, i) => (
                     <div key={i} style={{ fontSize: 10.5, color: "var(--text-dim)", padding: "3px 0",
                                           whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {(clipById[t.assetId] || {}).name || t.assetId}
                     </div>
                   ))}
-                  {!selRec.tracks.length && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>No sounds yet.</div>}
+                  {!selRec.tracks.length && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{t("No sounds yet.")}</div>}
                 </>
               )}
             </div>
             <div style={{ padding: "10px 12px", borderTop: "1px solid var(--border-soft)",
                           display: "flex", flexDirection: "column", gap: 6, flex: "0 0 auto" }}>
               <button className="btn" style={{ justifyContent: "center" }} onClick={() => openEdit(selKind, selRec.id)}>
-                <I.Edit /> Edit {selKind === "stream" ? "stream" : "playlist"}…
+                <I.Edit /> {selKind === "stream" ? t("Edit stream…") : t("Edit playlist…")}
               </button>
             </div>
           </>
         ) : (
           <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-                        color: "var(--text-faint)", fontSize: 11, padding: 20, textAlign: "center" }}>
-            Select a playlist or stream to preview and assign it.
-          </div>
+                        color: "var(--text-faint)", fontSize: 11, padding: 20, textAlign: "center" }}>{t("Select a playlist or stream to preview and assign it.")}</div>
         )}
       </div>
     </div>
@@ -452,10 +454,10 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   const synthState = (t) => (!t.synth || t.synth === "none" || !B.textures)
     ? "none" : B.textures.status(t.assetId, t.synth);
 
-  const trackRow = (t, i) => {
-    const clip = clipById[t.assetId];
+  const trackRow = (trk, i) => {
+    const clip = clipById[trk.assetId];
     const isStream = !!(clip && clip.config && clip.config.stream);
-    const previewing = previewingClip === t.assetId;
+    const previewing = previewingClip === trk.assetId;
     const setTrack = (patch) => {
       const next = editPl.tracks.slice();
       next[i] = Object.assign({}, next[i], patch);
@@ -467,7 +469,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
       next.splice(to, 0, next.splice(from, 1)[0]);
       setPl({ tracks: next });
     };
-    const synth = SYNTH_OPTS.find(([k]) => k === t.synth) || SYNTH_OPTS[0];
+    const synth = SYNTH_OPTS.find(([k]) => k === trk.synth) || SYNTH_OPTS[0];
 
     return (
       <div key={i} draggable
@@ -494,74 +496,74 @@ function AmbienceLibraryModal({ onClose, layerId }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 11.5, color: clip ? "var(--text)" : "var(--danger)",
                         whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-            {clip ? clip.name : "missing clip · " + t.assetId}
+            {clip ? clip.name : t("missing clip · {id}", { id: trk.assetId })}
           </div>
           <div style={{ fontSize: 9.5, color: "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
-            {isStream ? "live" : ambFmtDur(clip && clip.duration)}
-            {t.synth !== "none" && (
+            {isStream ? t("live") : ambFmtDur(clip && clip.duration)}
+            {trk.synth !== "none" && (
               // The synthesis state, said plainly. "analysing" is the one that matters: until
               // it finishes the track plays as an ordinary loop, and silently looking like a
               // texture while sounding like a loop is exactly the confusion to avoid.
-              <span title={synth[2]} style={{ color: synthState(t) === "failed" ? "var(--danger)"
-                                                   : synthState(t) === "ready" ? "var(--accent-text)"
+              <span title={t(synth[2])} style={{ color: synthState(trk) === "failed" ? "var(--danger)"
+                                                   : synthState(trk) === "ready" ? "var(--accent-text)"
                                                    : "var(--warn)" }}>
-                {" · " + synth[1].toLowerCase()}
-                {synthState(t) === "analysing" ? " (analysing…)"
-                  : synthState(t) === "failed" ? " (failed — playing as a loop)"
-                  : synthState(t) === "absent" ? " (not analysed)" : ""}
+                {" · " + t(synth[1]).toLowerCase()}
+                {synthState(trk) === "analysing" ? " " + t("(analysing…)")
+                  : synthState(trk) === "failed" ? " " + t("(failed — playing as a loop)")
+                  : synthState(trk) === "absent" ? " " + t("(not analysed)") : ""}
               </span>
             )}
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 4, flex: "0 0 auto" }} title="Volume">
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flex: "0 0 auto" }} title={t("Volume")}>
           <span style={{ fontSize: 9, color: "var(--text-dim)", width: 30, textAlign: "right", fontFamily: "var(--font-mono)" }}>
-            {Math.round(t.volume * 100)}%
+            {Math.round(trk.volume * 100)}%
           </span>
           <div style={{ width: 64 }}>
-            <AmbBar height={12} pct={(t.volume / 2) * 100} color="var(--accent-soft)"
+            <AmbBar height={12} pct={(trk.volume / 2) * 100} color="var(--accent-soft)"
                     onScrub={(f) => setTrack({ volume: Math.round(f * 200) / 100 })} />
           </div>
         </div>
 
         {/* Semitones, not a rate. The manifest stores a playbackRate; nobody can author "×1.06". */}
-        <div style={{ display: "flex", alignItems: "center", gap: 2, flex: "0 0 auto" }} title="Pitch, in semitones">
+        <div style={{ display: "flex", alignItems: "center", gap: 2, flex: "0 0 auto" }} title={t("Pitch, in semitones")}>
           <button className="btn sm" style={{ padding: "0 5px" }}
-                  onClick={() => setTrack({ semitones: Math.max(-12, t.semitones - 1) })}>−</button>
+                  onClick={() => setTrack({ semitones: Math.max(-12, trk.semitones - 1) })}>−</button>
           <span style={{ fontSize: 9.5, color: "var(--text-dim)", width: 34, textAlign: "center", fontFamily: "var(--font-mono)" }}>
-            {ambSigned(t.semitones)} st
+            {ambSigned(trk.semitones)} st
           </span>
           <button className="btn sm" style={{ padding: "0 5px" }}
-                  onClick={() => setTrack({ semitones: Math.min(12, t.semitones + 1) })}>+</button>
+                  onClick={() => setTrack({ semitones: Math.min(12, trk.semitones + 1) })}>+</button>
         </div>
 
         {/* Change how this track is synthesised without removing and re-adding it — the old
             inspector's only way to change anything about a track was to delete it. */}
-        <div className="seg" style={{ flex: "0 0 auto", width: 108 }} title={synth[2]}>
+        <div className="seg" style={{ flex: "0 0 auto", width: 108 }} title={t(synth[2])}>
           {SYNTH_OPTS.map(([k, label, title]) => (
-            <div key={k} className={`opt ${t.synth === k ? "active" : ""}`} title={title}
+            <div key={k} className={`opt ${trk.synth === k ? "active" : ""}`} title={t(title)}
                  onClick={() => {
                    setTrack({ synth: k });
-                   if (k !== "none" && B.textures) B.textures.analyse(t.assetId, k);
-                 }}>{label}</div>
+                   if (k !== "none" && B.textures) B.textures.analyse(trk.assetId, k);
+                 }}>{t(label)}</div>
           ))}
         </div>
 
-        <AmbRound on={previewing} title="Preview this track" onClick={() => toggleClip(t.assetId)}>
+        <AmbRound on={previewing} title={t("Preview this track")} onClick={() => toggleClip(trk.assetId)}>
           {previewing ? <I.Pause /> : <I.Play />}
         </AmbRound>
-        <button className="x" title="Remove" onClick={() => setPl({ tracks: editPl.tracks.filter((_, j) => j !== i) })}>
+        <button className="x" title={t("Remove")} onClick={() => setPl({ tracks: editPl.tracks.filter((_, j) => j !== i) })}>
           <I.Close />
         </button>
 
         {/* A stream in Play through has no end of its own, so the playlist would pin on it. */}
         {editPl.mode === "through" && isStream && (
           <div style={{ flexBasis: "100%", display: "flex", gap: 6, alignItems: "center", paddingLeft: 26, marginTop: 4 }}>
-            <span style={{ fontSize: 10, color: "var(--text-dim)" }}>Play for</span>
+            <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{t("Play for")}</span>
             <input className="inp sm" type="number" min={0} style={{ width: 64 }}
-                   value={t.advanceAfterSec != null ? t.advanceAfterSec : ""} placeholder="∞"
+                   value={trk.advanceAfterSec != null ? trk.advanceAfterSec : ""} placeholder="∞"
                    onChange={(e) => setTrack({ advanceAfterSec: e.target.value === "" ? undefined : +e.target.value })} />
-            <span style={{ fontSize: 10, color: "var(--text-faint)" }}>sec — a stream never ends on its own</span>
+            <span style={{ fontSize: 10, color: "var(--text-faint)" }}>{t("sec — a stream never ends on its own")}</span>
           </div>
         )}
       </div>
@@ -571,15 +573,15 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   // --- edit: situations -------------------------------------------------------------------
   const situationsSummary = (c) => {
     const parts = [];
-    if (c.timeOfDay.length) parts.push(c.timeOfDay.join("/"));
-    if (c.weather.length) parts.push(c.weather.join("/"));
-    if (c.waterZone.length) parts.push(c.waterZone.join("/"));
-    if (c.windEnabled) parts.push(`wind ${c.windMin}–${c.windMax} km/h`);
-    return parts.length ? parts.join(" · ") : "Always";
+    if (c.timeOfDay.length) parts.push(c.timeOfDay.map((x) => t(x)).join("/"));
+    if (c.weather.length) parts.push(c.weather.map((x) => t(x)).join("/"));
+    if (c.waterZone.length) parts.push(c.waterZone.map((x) => t(x)).join("/"));
+    if (c.windEnabled) parts.push(t("wind {min}–{max} km/h", { min: c.windMin, max: c.windMax }));
+    return parts.length ? parts.join(" · ") : t("Always");
   };
 
   const editBody = () => {
-    if (!editPl) return <div className="mbody" style={{ gridTemplateColumns: "1fr", padding: 20 }}>This playlist no longer exists.</div>;
+    if (!editPl) return <div className="mbody" style={{ gridTemplateColumns: "1fr", padding: 20 }}>{t("This playlist no longer exists.")}</div>;
     const c = editPl.condition;
     const patchCond = (p) => setPl({ condition: Object.assign({}, c, p) });
     const through = editPl.mode === "through";
@@ -589,7 +591,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
       <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: "auto 1fr auto", minHeight: 0 }}>
         <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-soft)", overflowY: "auto" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
-            <button title="Colour" onClick={() => { setColorReturn("edit"); setView("color"); }}
+            <button title={t("Colour")} onClick={() => { setColorReturn("edit"); setView("color"); }}
                     style={{ width: 26, height: 26, borderRadius: 5, flex: "0 0 auto", cursor: "pointer",
                              background: editPl.color, border: "1px solid var(--border)" }} />
             {renaming ? (
@@ -598,28 +600,27 @@ function AmbienceLibraryModal({ onClose, layerId }) {
                      onBlur={() => { const v = nameDraft.trim(); if (v) setPl({ name: v }); setRenaming(false); }}
                      onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setRenaming(false); }} />
             ) : (
-              <div onClick={() => { setNameDraft(editPl.name); setRenaming(true); }} title="Click to rename"
+              <div onClick={() => { setNameDraft(editPl.name); setRenaming(true); }} title={t("Click to rename")}
                    style={{ fontSize: 15, color: "var(--text)", cursor: "text", flex: 1, minWidth: 0,
                             whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{editPl.name}</div>
             )}
-            <button className="btn sm" title="Duplicate this playlist"
+            <button className="btn sm" title={t("Duplicate this playlist")}
                     onClick={() => { const d = lib.duplicatePlaylist(editPl.id); if (d) setEditId(d.id); }}>
-              <I.Duplicate /> Duplicate
-            </button>
+              <I.Duplicate /> {t("Duplicate")}</button>
           </div>
 
           {/* The most consequential control in the panel: it decides whether this is a place's
               background or a jukebox. Two cards with a sentence each, not a dropdown. */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            {modeCard("together", <I.Together />, "Loop together",
-                      "Every track plays at once, looping. A place's background.")}
-            {modeCard("through", <I.Play />, "Play through",
-                      "One track at a time, fading between.")}
+            {modeCard("together", <I.Together />, t("Loop together"),
+                      t("Every track plays at once, looping. A place's background."))}
+            {modeCard("through", <I.Play />, t("Play through"),
+                      t("One track at a time, fading between."))}
           </div>
 
           <div style={{ display: "flex", gap: 20, marginTop: 12, alignItems: "center", flexWrap: "wrap" }}>
             <AmbToggle on={editPl.acoustics} onChange={(v) => setPl({ acoustics: v })} label="Reacts to acoustics"
-                       title="Off, this surrounds you unchanged wherever you are — what music wants. On, it picks up the room: a forest bed heard from inside a cave gets the cave, and comes from the direction of the opening." />
+                       title={t("Off, this surrounds you unchanged wherever you are — what music wants. On, it picks up the room: a forest bed heard from inside a cave gets the cave, and comes from the direction of the opening.")} />
             {through && <AmbToggle on={editPl.order === "shuffle"} label="Shuffle order"
                                    onChange={(v) => setPl({ order: v ? "shuffle" : "ordered" })} />}
           </div>
@@ -639,7 +640,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
             <div onClick={() => setSitOpen(!sitOpen)}
                  style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 10.5, color: "var(--text-dim)" }}>
               <span style={{ display: "flex", color: "var(--text-faint)" }}><I.Chev dir={sitOpen ? "down" : "right"} /></span>
-              <span>Situations</span>
+              <span>{t("Situations")}</span>
               <span style={{ color: "var(--text-faint)" }}>· {situationsSummary(c)}</span>
             </div>
             {sitOpen && (
@@ -651,8 +652,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
                            min={c.windMin} max={c.windMax} lo={0} hi={120} unit=" km/h"
                            onMinChange={(x) => patchCond({ windMin: x })} onMaxChange={(x) => patchCond({ windMax: x })} />
                 <div className="opt-note" style={{ fontSize: 10, color: "var(--text-faint)", lineHeight: 1.4, marginTop: 4 }}>
-                  Nothing ticked means "always". The game reports the situation at runtime; in the
-                  editor, set it in the Listen panel's <b>Preview as</b>.
+                  {rich("Nothing ticked means \"always\". The game reports the situation at runtime; in the editor, set it in the Listen panel's <b>Preview as</b>.")}
                 </div>
               </div>
             )}
@@ -662,28 +662,25 @@ function AmbienceLibraryModal({ onClose, layerId }) {
         <div style={{ overflowY: "auto", padding: "10px 16px", minHeight: 0 }}>
           <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase",
                         letterSpacing: ".06em", marginBottom: 8 }}>
-            Tracks · {trackNoun(editPl.tracks.length)}
+            {t("Tracks")} · {trackNoun(editPl.tracks.length)}
           </div>
           {editPl.tracks.map(trackRow)}
           {!editPl.tracks.length && (
-            <div style={{ fontSize: 11, color: "var(--text-faint)", padding: "8px 0" }}>
-              Nothing here yet. Add a sound to start the bed.
-            </div>
+            <div style={{ fontSize: 11, color: "var(--text-faint)", padding: "8px 0" }}>{t("Nothing here yet. Add a sound to start the bed.")}</div>
           )}
           <button className="btn" style={{ marginTop: 8 }} onClick={() => { setPicks({}); setView("addSound"); }}>
-            <I.Plus /> Add sound
-          </button>
+            <I.Plus /> {t("Add sound")}</button>
         </div>
 
         {/* Audition. Randomness and fades you cannot hear cannot be tuned. */}
         <div style={{ borderTop: "1px solid var(--border-soft)", padding: "8px 16px", background: "var(--bg-panel-2)",
                       display: "flex", alignItems: "center", gap: 8, flex: "0 0 auto" }}>
-          <AmbRound title="Previous" disabled={!through} onClick={() => A && A.auditionPrev && A.auditionPrev()}><I.Prev /></AmbRound>
-          <AmbRound big on={!!(aud && aud.playing)} title="Play / pause" onClick={() => toggleAudition(editPl)}>
+          <AmbRound title={t("Previous")} disabled={!through} onClick={() => A && A.auditionPrev && A.auditionPrev()}><I.Prev /></AmbRound>
+          <AmbRound big on={!!(aud && aud.playing)} title={t("Play / pause")} onClick={() => toggleAudition(editPl)}>
             {aud && aud.playing ? <I.Pause /> : <I.Play />}
           </AmbRound>
-          <AmbRound title="Stop" onClick={() => A && A.auditionStop && A.auditionStop()}><I.Stop /></AmbRound>
-          <AmbRound title="Next" disabled={!through} onClick={() => A && A.auditionNext && A.auditionNext()}><I.Next /></AmbRound>
+          <AmbRound title={t("Stop")} onClick={() => A && A.auditionStop && A.auditionStop()}><I.Stop /></AmbRound>
+          <AmbRound title={t("Next")} disabled={!through} onClick={() => A && A.auditionNext && A.auditionNext()}><I.Next /></AmbRound>
           <div style={{ width: 1, alignSelf: "stretch", background: "var(--border)" }} />
           <div style={{ minWidth: 110, fontSize: 10.5, color: "var(--text)", whiteSpace: "nowrap",
                         overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -701,26 +698,26 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   // --- editStream -------------------------------------------------------------------------
   const runCheck = () => {
     if (!editStr || !editStr.url.trim() || !A || !A.checkStream) return;
-    setCheck({ state: "busy", label: "Checking…" });
+    setCheck({ state: "busy", label: t("Checking…") });
     A.checkStream(editStr.url.trim()).then((r) => {
       // Three honest states. The editor relays through the dev server, so authoring works
       // either way — the question this answers is whether a COMPILED BUILD will be silent.
-      if (!r.ok) setCheck({ state: "red", label: `Unreachable (${r.status || "no response"})` });
-      else if (r.corsOk) setCheck({ state: "green", label: "Sends CORS — will play in a shipped build" });
-      else if (editStr.relay.trim()) setCheck({ state: "amber", label: "No CORS, but you have set a relay — that relay must be live in the build" });
-      else setCheck({ state: "red", label: "No CORS and no relay — SILENT in a shipped build" });
-    }, () => setCheck({ state: "red", label: "Check failed" }));
+      if (!r.ok) setCheck({ state: "red", label: t("Unreachable ({status})", { status: r.status || t("no response") }) });
+      else if (r.corsOk) setCheck({ state: "green", label: t("Sends CORS — will play in a shipped build") });
+      else if (editStr.relay.trim()) setCheck({ state: "amber", label: t("No CORS, but you have set a relay — that relay must be live in the build") });
+      else setCheck({ state: "red", label: t("No CORS and no relay — SILENT in a shipped build") });
+    }, () => setCheck({ state: "red", label: t("Check failed") }));
   };
   const CHECK_COLOR = { green: "var(--good)", amber: "var(--warn)", red: "var(--danger)", busy: "var(--text-faint)" };
 
   const streamBody = () => {
-    if (!editStr) return <div className="mbody" style={{ gridTemplateColumns: "1fr", padding: 20 }}>This stream no longer exists.</div>;
+    if (!editStr) return <div className="mbody" style={{ gridTemplateColumns: "1fr", padding: 20 }}>{t("This stream no longer exists.")}</div>;
     const playing = !!(A && A.previewingStream && A.previewingStream() === editStr.id);
     return (
       <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: "auto 1fr auto", minHeight: 0 }}>
         <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-soft)",
                       display: "flex", alignItems: "center", gap: 12 }}>
-          <button title="Colour" onClick={() => { setColorReturn("editStream"); setView("color"); }}
+          <button title={t("Colour")} onClick={() => { setColorReturn("editStream"); setView("color"); }}
                   style={{ width: 26, height: 26, borderRadius: 5, flex: "0 0 auto", cursor: "pointer",
                            background: editStr.color, border: "1px solid var(--border)" }} />
           {renaming ? (
@@ -729,7 +726,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
                    onBlur={() => { const v = nameDraft.trim(); if (v) setStr({ name: v }); setRenaming(false); }}
                    onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setRenaming(false); }} />
           ) : (
-            <div onClick={() => { setNameDraft(editStr.name); setRenaming(true); }} title="Click to rename"
+            <div onClick={() => { setNameDraft(editStr.name); setRenaming(true); }} title={t("Click to rename")}
                  style={{ fontSize: 15, color: "var(--text)", cursor: "text", flex: 1, minWidth: 0,
                           whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{editStr.name}</div>
           )}
@@ -737,17 +734,17 @@ function AmbienceLibraryModal({ onClose, layerId }) {
 
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14, maxWidth: 520, overflowY: "auto" }}>
           <div>
-            <div style={{ fontSize: 10.5, color: "var(--text-dim)", marginBottom: 5 }}>Stream URL</div>
-            <input className="inp" style={{ width: "100%" }} placeholder="https://…" value={editStr.url}
+            <div style={{ fontSize: 10.5, color: "var(--text-dim)", marginBottom: 5 }}>{t("Stream URL")}</div>
+            <input className="inp" style={{ width: "100%" }} placeholder={t("https://…")} value={editStr.url}
                    onChange={(e) => { setStr({ url: e.target.value }); setCheck(null); }} />
           </div>
           <div>
-            <div style={{ fontSize: 10.5, color: "var(--text-dim)", marginBottom: 5 }}>Relay through (optional)</div>
-            <input className="inp" style={{ width: "100%" }} placeholder="https://my-relay.example/?url={url}" value={editStr.relay}
+            <div style={{ fontSize: 10.5, color: "var(--text-dim)", marginBottom: 5 }}>{t("Relay through (optional)")}</div>
+            <input className="inp" style={{ width: "100%" }} placeholder={t("https://my-relay.example/?url={url}")} value={editStr.relay}
                    onChange={(e) => { setStr({ relay: e.target.value }); setCheck(null); }} />
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <button className="btn" disabled={!editStr.url.trim()} onClick={runCheck}>Check stream</button>
+            <button className="btn" disabled={!editStr.url.trim()} onClick={runCheck}>{t("Check stream")}</button>
             {check && (
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, color: CHECK_COLOR[check.state] }}>
                 <span style={{ width: 8, height: 8, borderRadius: "50%", flex: "0 0 auto", background: CHECK_COLOR[check.state] }} />
@@ -756,10 +753,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
             )}
           </div>
           <div style={{ fontSize: 10, color: "var(--text-faint)", lineHeight: 1.5 }}>
-            Most radio endpoints send no CORS header, which makes them silent in a shipped build
-            unless relayed. The editor relays through its own dev server, so a stream can sound
-            fine here and be silent once compiled — that is what <b>Check stream</b> is for.
-            Streams have no duration and can't be reordered or scrubbed; just volume and on/off.
+            {rich("Most radio endpoints send no CORS header, which makes them silent in a shipped build unless relayed. The editor relays through its own dev server, so a stream can sound fine here and be silent once compiled — that is what <b>Check stream</b> is for. Streams have no duration and can't be reordered or scrubbed; just volume and on/off.")}
           </div>
           <Slider label="Volume" value={Math.round(editStr.volume * 100)} min={0} max={200} unit="%"
                   onChange={(x) => setStr({ volume: x / 100 })} />
@@ -767,12 +761,12 @@ function AmbienceLibraryModal({ onClose, layerId }) {
 
         <div style={{ borderTop: "1px solid var(--border-soft)", padding: "8px 16px", background: "var(--bg-panel-2)",
                       display: "flex", alignItems: "center", gap: 10, flex: "0 0 auto" }}>
-          <AmbRound big on={playing} title="Play / pause" disabled={!editStr.url.trim()}
+          <AmbRound big on={playing} title={t("Play / pause")} disabled={!editStr.url.trim()}
                     onClick={() => A && A.previewStream && A.previewStream(editStr)}>
             {playing ? <I.Pause /> : <I.Play />}
           </AmbRound>
           {playing && <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--danger)", flex: "0 0 auto" }} />}
-          <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{playing ? "Playing (preview)" : "Stopped"}</div>
+          <div style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{playing ? t("Playing (preview)") : t("Stopped")}</div>
         </div>
       </div>
     );
@@ -808,9 +802,9 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   const addSoundBody = () => (
     <div className="mbody" style={{ gridTemplateColumns: "170px 1fr 240px" }}>
       <div className="nav">
-        <div className="group">Sounds</div>
+        <div className="group">{t("Sounds")}</div>
         <div className={`nitem ${soundFolder === "all" ? "active" : ""}`} onClick={() => setSoundFolder("all")}>
-          <I.Folder /><span>All Sounds</span><span className="count">{clips.length}</span>
+          <I.Folder /><span>{t("All Sounds")}</span><span className="count">{clips.length}</span>
         </div>
         {soundFolders.map(f => (
           <div key={f.id} className={`nitem ${soundFolder === f.id ? "active" : ""}`} onClick={() => setSoundFolder(f.id)}>
@@ -828,21 +822,18 @@ function AmbienceLibraryModal({ onClose, layerId }) {
                multiple style={{ display: "none" }} onChange={onImportSounds} />
         <button className="btn sm" style={{ margin: 8 }}
                 onClick={() => soundFileRef.current && soundFileRef.current.click()}>
-          <I.Import /> Import…
-        </button>
+          <I.Import /> {t("Import…")}</button>
       </div>
 
       <div className="gallery">
         <div className="ghead">
           <div className="search">
             <I.Search />
-            <input value={soundQuery} onChange={(e) => setSoundQuery(e.target.value)} placeholder="Search sounds…"
+            <input value={soundQuery} onChange={(e) => setSoundQuery(e.target.value)} placeholder={t("Search sounds…")}
                    style={{ background: "transparent", border: "none", outline: "none", color: "var(--text)", fontSize: 12, width: "100%" }} />
           </div>
         </div>
-        <div style={{ padding: "6px 10px 0", fontSize: 9.5, color: "var(--text-faint)" }}>
-          Click to select one · Shift-click to select several
-        </div>
+        <div style={{ padding: "6px 10px 0", fontSize: 9.5, color: "var(--text-faint)" }}>{t("Click to select one · Shift-click to select several")}</div>
         <div style={{ padding: 10, display: "flex", flexDirection: "column", gap: 3, flex: 1, minHeight: 0, overflowY: "auto" }}>
           {visibleClips.map(a => {
             const picked = !!picks[a.id];
@@ -865,7 +856,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
                             borderRadius: 3, cursor: "pointer", userSelect: "none",
                             background: picked ? "var(--accent-soft)" : "transparent",
                             border: "1px solid " + (picked ? "var(--accent)" : "transparent") }}>
-                <AmbRound on={playing} title="Preview" onClick={(e) => { e.stopPropagation(); toggleClip(a.id); }}>
+                <AmbRound on={playing} title={t("Preview")} onClick={(e) => { e.stopPropagation(); toggleClip(a.id); }}>
                   {playing ? <I.Pause /> : <I.Play />}
                 </AmbRound>
                 <div style={{ flex: 1, minWidth: 0, fontSize: 11, color: "var(--text)",
@@ -878,7 +869,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
           })}
           {!visibleClips.length && (
             <div style={{ padding: "30px 10px", textAlign: "center", color: "var(--text-faint)", fontSize: 11 }}>
-              {clips.length ? "Nothing matches." : "No sounds imported yet — use Import…"}
+              {clips.length ? t("Nothing matches.") : t("No sounds imported yet — use Import…")}
             </div>
           )}
         </div>
@@ -887,7 +878,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
       <div className="preview" style={{ padding: 10 }}>
         <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase",
                       letterSpacing: ".06em", marginBottom: 8 }}>
-          To add · {pickIds.length}
+          {t("To add · {count}", { count: pickIds.length })}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1, minHeight: 0, overflowY: "auto" }}>
           {pickIds.map(id => {
@@ -904,19 +895,18 @@ function AmbienceLibraryModal({ onClose, layerId }) {
                 </div>
                 <div className="seg">
                   {SYNTH_OPTS.map(([k, label, title]) => (
-                    <div key={k} className={`opt ${cur === k ? "active" : ""}`} title={title}
-                         onClick={() => setPicks(p => Object.assign({}, p, { [id]: { synth: k } }))}>{label}</div>
+                    <div key={k} className={`opt ${cur === k ? "active" : ""}`} title={t(title)}
+                         onClick={() => setPicks(p => Object.assign({}, p, { [id]: { synth: k } }))}>{t(label)}</div>
                   ))}
                 </div>
               </div>
             );
           })}
-          {!pickIds.length && <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "8px 2px" }}>Nothing selected yet.</div>}
+          {!pickIds.length && <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "8px 2px" }}>{t("Nothing selected yet.")}</div>}
         </div>
         <div style={{ fontSize: 9.5, color: "var(--text-faint)", lineHeight: 1.45, marginTop: 8, paddingTop: 8,
                       borderTop: "1px solid var(--border-soft)" }}>
-          <b>Stat</b> and <b>Grain</b> make a short recording endless. Both analyse the clip once
-          when you add it — that takes a moment, and only makes sense for textures.
+          {rich("<b>Stat</b> and <b>Grain</b> make a short recording endless. Both analyse the clip once when you add it — that takes a moment, and only makes sense for textures.")}
         </div>
       </div>
     </div>
@@ -942,11 +932,8 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   };
   const colorBody = () => (
     <div className="mbody" style={{ gridTemplateColumns: "1fr", padding: 20, display: "block", overflowY: "auto" }}>
-      <div style={{ fontSize: 10.5, color: "var(--text-dim)", marginBottom: 4 }}>Ambience palette</div>
-      <div style={{ fontSize: 10, color: "var(--text-faint)", marginBottom: 12, maxWidth: 460, lineHeight: 1.5 }}>
-        A dozen swatches rather than the whole spectrum, so a world's soundscape map reads
-        semantically and stays legible where regions overlap.
-      </div>
+      <div style={{ fontSize: 10.5, color: "var(--text-dim)", marginBottom: 4 }}>{t("Ambience palette")}</div>
+      <div style={{ fontSize: 10, color: "var(--text-faint)", marginBottom: 12, maxWidth: 460, lineHeight: 1.5 }}>{t("A dozen swatches rather than the whole spectrum, so a world's soundscape map reads semantically and stays legible where regions overlap.")}</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(6,1fr)", gap: 10, maxWidth: 460 }}>
         {AMB_PALETTE.map(([name, hex]) => (
           <div key={hex} onClick={() => applyColor(hex)}
@@ -958,12 +945,12 @@ function AmbienceLibraryModal({ onClose, layerId }) {
         ))}
       </div>
       <div style={{ marginTop: 20, maxWidth: 320 }}>
-        <div style={{ fontSize: 10.5, color: "var(--text-dim)", marginBottom: 5 }}>Custom hex</div>
+        <div style={{ fontSize: 10.5, color: "var(--text-dim)", marginBottom: 5 }}>{t("Custom hex")}</div>
         <div style={{ display: "flex", gap: 8 }}>
           <input className="inp" style={{ flex: 1, fontFamily: "var(--font-mono)" }} placeholder="#5a7a8a"
                  value={customHex} onChange={(e) => setCustomHex(e.target.value)} />
           <button className="btn" disabled={!/^#[0-9a-fA-F]{6}$/.test(customHex.trim())}
-                  onClick={() => applyColor(customHex.trim().toLowerCase())}>Use</button>
+                  onClick={() => applyColor(customHex.trim().toLowerCase())}>{t("Use")}</button>
         </div>
       </div>
     </div>
@@ -975,19 +962,19 @@ function AmbienceLibraryModal({ onClose, layerId }) {
              : view === "color" ? () => setView(colorReturn)
              : () => setView("browse");
 
-  let title = "Playlists & Streams", subtitle = null, body = null, foot = null;
+  let title = t("Playlists & Streams"), subtitle = null, body = null, foot = null;
 
   if (view === "browse") {
     body = browseBody();
     foot = (
       <>
         <span className="hint">
-          {selRec ? selRec.name : (layerName ? `Choose what ${layerName} plays` : "Double-click to edit")}
+          {selRec ? selRec.name : (layerName ? t("Choose what {layer} plays", { layer: layerName }) : t("Double-click to edit"))}
         </span>
         <div className="grow" />
-        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn" onClick={onClose}>{t("Cancel")}</button>
         <button className="btn primary" disabled={!selRec || !layerId} onClick={assign}>
-          <I.Check /> {layerName ? `Use for ${layerName}` : "Use this"}
+          <I.Check /> {layerName ? t("Use for {layer}", { layer: layerName }) : t("Use this")}
         </button>
       </>
     );
@@ -995,8 +982,8 @@ function AmbienceLibraryModal({ onClose, layerId }) {
     const kind = view === "edit" ? "playlist" : "stream";
     const rec  = view === "edit" ? editPl : editStr;
     const mine = !!(rec && layerHas === rec.id);
-    title = rec ? rec.name : (kind === "stream" ? "Stream" : "Playlist");
-    subtitle = layerName ? (mine ? `playing on ${layerName}` : `not assigned to ${layerName}`) : null;
+    title = rec ? rec.name : (kind === "stream" ? t("Stream") : t("Playlist"));
+    subtitle = layerName ? (mine ? t("playing on {layer}", { layer: layerName }) : t("not assigned to {layer}", { layer: layerName })) : null;
     body = view === "edit" ? editBody() : streamBody();
     // Every edit here writes through the moment it is made — the library is the document, and
     // a playlist is shared by every bed using it, so there is nothing to "apply". The footer
@@ -1006,30 +993,30 @@ function AmbienceLibraryModal({ onClose, layerId }) {
     foot = (
       <>
         <span className="hint">
-          {!layerName ? "Changes save as you make them"
-            : mine ? `Changes save as you make them · ${layerName} plays this`
-            : `${layerName} does not play this yet`}
+          {!layerName ? t("Changes save as you make them")
+            : mine ? t("Changes save as you make them · {layer} plays this", { layer: layerName })
+            : t("{layer} does not play this yet", { layer: layerName })}
         </span>
         <div className="grow" />
-        <button className="btn" onClick={() => setView("browse")}>Back to library</button>
+        <button className="btn" onClick={() => setView("browse")}>{t("Back to library")}</button>
         {(layerId && rec && !mine)
           ? <button className="btn primary" onClick={() => assignEntry(kind, rec.id)}>
-              <I.Check /> Use for {layerName}
+              <I.Check /> {t("Use for {layer}", { layer: layerName })}
             </button>
-          : <button className="btn primary" onClick={onClose}><I.Check /> Done</button>}
+          : <button className="btn primary" onClick={onClose}><I.Check /> {t("Done")}</button>}
       </>
     );
   } else if (view === "addSound") {
-    title = "Add sound";
-    subtitle = editPl ? `to ${editPl.name}` : null;
+    title = t("Add sound");
+    subtitle = editPl ? t("to {name}", { name: editPl.name }) : null;
     body = addSoundBody();
     foot = (
       <>
-        <span className="hint">{pickIds.length ? `${pickIds.length} selected` : "Pick one or more sounds"}</span>
+        <span className="hint">{pickIds.length ? t("{count} selected", { count: pickIds.length }) : t("Pick one or more sounds")}</span>
         <div className="grow" />
-        <button className="btn" onClick={() => { setPicks({}); setView("edit"); }}>Cancel</button>
+        <button className="btn" onClick={() => { setPicks({}); setView("edit"); }}>{t("Cancel")}</button>
         <button className="btn primary" disabled={!pickIds.length} onClick={confirmAdd}>
-          <I.Check /> {pickIds.length > 1 ? `Add ${pickIds.length} sounds` : "Add sound"}
+          <I.Check /> {pickIds.length > 1 ? t("Add {count} sounds", { count: pickIds.length }) : t("Add sound")}
         </button>
       </>
     );
@@ -1037,7 +1024,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
     title = "Colour";
     subtitle = entry ? entry.name : null;
     body = colorBody();
-    foot = (<><div className="grow" /><button className="btn primary" onClick={() => setView(colorReturn)}><I.Check /> Done</button></>);
+    foot = (<><div className="grow" /><button className="btn primary" onClick={() => setView(colorReturn)}><I.Check /> {t("Done")}</button></>);
   }
 
   return <ModalShell title={title} subtitle={subtitle} icon={I.AreaEmit}

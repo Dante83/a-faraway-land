@@ -258,8 +258,8 @@ window.ALandEditor = window.ALandEditor || {};
   //Why a combo can't be bound, or null.
   function refusal(c){
     var f = fixedName(c);
-    if(f) return { kind: 'fixed', text: format(c) + ' is a fixed key (Esc, Enter, Delete, Backspace, Space, F and WASD/QE do their own jobs).' };
-    if(isReserved(c)) return { kind: 'browser', text: format(c) + ' belongs to the browser, so the editor can\'t use it.' };
+    if(f) return { kind: 'fixed', key: format(c), text: format(c) + ' is a fixed key (Esc, Enter, Delete, Backspace, Space, F and WASD/QE do their own jobs).' };
+    if(isReserved(c)) return { kind: 'browser', key: format(c), text: format(c) + ' belongs to the browser, so the editor can\'t use it.' };
     return null;
   }
 
@@ -271,7 +271,7 @@ window.ALandEditor = window.ALandEditor || {};
     var displaced = [];
     if(c){
       var bad = refusal(c);
-      if(bad) return { ok: false, reason: bad.text, displaced: [] };
+      if(bad) return { ok: false, reason: bad.text, code: bad.kind, key: bad.key, displaced: [] };
       actions.forEach(function(o){
         if(o === a || !overlaps(o, a)) return;
         var cur = bindings(o.id);

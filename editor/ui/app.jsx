@@ -1,6 +1,7 @@
 /* a-land — main shell */
 
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AmbienceLibraryModal } from "./ambience.jsx";
 import { AboutModal, DocumentationModal } from "./helpdocs.jsx";
 import { HistoryPanel } from "./historypanel.jsx";
@@ -56,18 +57,20 @@ const HAS_MEM = typeof performance !== "undefined" && !!performance.memory;
 
 // World workspace footer: what the map is and where the paint will land.
 function WorldStatus() {
+  const { t } = useTranslation();
   const snap = useStore();
   const B = window.ALandEditor;
   const size = (B && B.getWorldSize && B.getWorldSize()) || null;
   const active = snap && (snap.layers || []).find(l => l.id === snap.activeId);
   return <>
-    <div className="sb-item">WORLD <span className="v">{size ? `${Math.round(size[0])} × ${Math.round(size[1])} m` : "—"}</span></div>
+    <div className="sb-item">{t("WORLD")} <span className="v">{size ? `${Math.round(size[0])} × ${Math.round(size[1])} m` : "—"}</span></div>
     <div className="grow" />
-    <div className="sb-item">PAINTING INTO <span className="v">{active ? active.name : "—"}</span></div>
+    <div className="sb-item">{t("PAINTING INTO")} <span className="v">{active ? active.name : "—"}</span></div>
   </>;
 }
 
 function StatusBar({ state, onOpenUndoLimit }) {
+  const { t } = useTranslation();
   const [undoCount, setUndoCount] = useState(0);
   const [undoMax, setUndoMax] = useState(200);
   const [mem, setMem] = useState(null);
@@ -99,23 +102,24 @@ function StatusBar({ state, onOpenUndoLimit }) {
 
   return (
     <div className="statusbar">
-      <div className="sb-item">TOOL <span className="v">{TOOL_OPTS[state.tool]?.title ?? state.tool}</span></div>
-      <div className="sb-item">MODE <span className="v">{MODES.find(m => m.id === state.mode)?.label}</span></div>
-      <div className="sb-item">NAV <span className="v">{state.navMode.toUpperCase()}</span></div>
+      <div className="sb-item">{t("TOOL")} <span className="v">{TOOL_OPTS[state.tool]?.title ? t(TOOL_OPTS[state.tool].title) : state.tool}</span></div>
+      <div className="sb-item">{t("MODE")} <span className="v">{t(MODES.find(m => m.id === state.mode)?.label ?? "")}</span></div>
+      <div className="sb-item">{t("NAV")} <span className="v">{state.navMode.toUpperCase()}</span></div>
       <div className="grow" />
       {HAS_MEM && mem && (
-        <div className="sb-item">MEM <span className="v">{(mem.used / 1e9).toFixed(1)} / {(mem.total / 1e9).toFixed(1)} GB</span></div>
+        <div className="sb-item">{t("MEM")} <span className="v">{(mem.used / 1e9).toFixed(1)} / {(mem.total / 1e9).toFixed(1)} GB</span></div>
       )}
-      <div className="sb-item sb-btn" title="Change undo limit" onClick={onOpenUndoLimit}
+      <div className="sb-item sb-btn" title={t("Change undo limit")} onClick={onOpenUndoLimit}
            style={{ cursor: "pointer" }}>
-        UNDO <span className="v">{undoCount} / {undoMax}</span>
+        {t("UNDO")} <span className="v">{undoCount} / {undoMax}</span>
       </div>
-      <div className="sb-item">⌘B <span className="v">to compile</span></div>
+      <div className="sb-item">⌘B <span className="v">{t("to compile")}</span></div>
     </div>
   );
 }
 
 function App() {
+  const { t } = useTranslation();
   const [state, setState] = useState({ ...DEFAULT_STATE, toolValues: {} });
   const [modal, setModal] = useState(null); // "import" | "compile" | "history" | "undoLimit" | null
   const [materialTarget, setMaterialTarget] = useState(null); // texture layerId the import modal assigns to
@@ -458,7 +462,7 @@ function App() {
       <div className="titlebar">
         <div className="brand">
           <span className="dot" />
-          <span>a-faraway-land editor</span>
+          <span>{t("a-faraway-land editor")}</span>
         </div>
         <div className="meta">
           <span className="file">{projectTitle}</span>
@@ -565,6 +569,7 @@ function App() {
 // one replay rather than the bake. save.js suppresses foldJob's overlay by feeding its
 // progress to that sink instead; this component stays exactly what it always was.
 function FoldProgressOverlay() {
+  const { t } = useTranslation();
   const [job, setJob] = useState(null);
   useEffect(() => {
     const id = setInterval(() => {
@@ -585,9 +590,9 @@ function FoldProgressOverlay() {
   return (
     <div className="fold-overlay">
       <div className="fold-card">
-        <div className="fold-title">Rebuilding terrain history…</div>
+        <div className="fold-title">{t("Rebuilding terrain history…")}</div>
         <div className="fold-bar"><div className="fold-fill" style={{ width: pct + "%" }} /></div>
-        <div className="fold-sub">{pct}% — undo/redo will land when this finishes</div>
+        <div className="fold-sub">{t("{pct}% — undo/redo will land when this finishes", { pct })}</div>
       </div>
     </div>
   );
@@ -598,6 +603,7 @@ function FoldProgressOverlay() {
 // `detail` a smaller line under it (a file name / path), kind "err" tints it as a failure, "warn" as a heads-up (a rebound hotkey).
 // Newest replaces the current one — a stack of stale confirmations helps nobody.
 function Snackbar() {
+  const { t } = useTranslation();
   const [item, setItem] = useState(null);
   const timer = useRef(null);
   useEffect(() => {
@@ -617,7 +623,7 @@ function Snackbar() {
         <div className="sn-title">{item.title}</div>
         {item.detail && <div className="sn-detail" title={item.detail}>{item.detail}</div>}
       </div>
-      <button className="sn-x" onClick={() => setItem(null)} title="Dismiss"><I.Close /></button>
+      <button className="sn-x" onClick={() => setItem(null)} title={t("Dismiss")}><I.Close /></button>
     </div>
   );
 }

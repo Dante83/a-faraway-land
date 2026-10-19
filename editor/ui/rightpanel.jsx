@@ -5,15 +5,17 @@
    not deletable. Subgroups nest under a chunk. Blend modes apply to terrain only. */
 
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useStore } from "./app.jsx";
 import { I } from "./icons.jsx";
+import { t as T, tn, tp } from "./i18n.js";
 import { InfoTip, Seg, Slider } from "./leftrail.jsx";
 import { MaskSlot, MaskStackRows, maskPropSections, masksRootSelected, selectedMaskId, useMaskLib } from "./masks.jsx";
 import { RoadFixButton } from "./modals.jsx";
 import { MM_PLACE, MiniMap, bedRegionImage, mmDots, mmTextureCoverage, reliefImage } from "./viewport.jsx";
 
 const BLEND_LABEL = {
-  add: "Add", replace: "Replace", raise: "Raise only", lower: "Lower only",
+  add: tn("Add"), replace: tn("Replace"), raise: tn("Raise only"), lower: tn("Lower only"),
 };
 const CHUNK_ICON = { terrain: "Geometry", texture: "Paint", objects: "Objects", sound: "Sound", bed: "AreaEmit", water: "Water", paths: "Paths", lighting: "Lighting", navmesh: "Navmesh" };
 
@@ -103,16 +105,16 @@ function maskTag(layer) {
 function layerSubtitle(layer) {
   const op = Math.round((layer.opacity != null ? layer.opacity : 1) * 100);
   if (layer.kind === "terrain") {
-    return `Terrain · ${BLEND_LABEL[layer.blend] || "Add"} · ${op}%${maskTag(layer)}`;
+    return `${T("Terrain")} · ${T(BLEND_LABEL[layer.blend] || "Add")} · ${op}%${maskTag(layer)}`;
   }
   if (layer.kind === "texture") {
-    const mat = (layer.texture && layer.texture.materialId) || "no material";
-    const src = layer.isBase ? " · base" : (layer.texture && layer.texture.fill ? " · auto" : "");
+    const mat = (layer.texture && layer.texture.materialId) || T("no material");
+    const src = layer.isBase ? " · " + T("base") : (layer.texture && layer.texture.fill ? " · " + T("auto") : "");
     return `${mat} · ${op}%${src}${maskTag(layer)}`;
   }
   if (layer.kind === "objects") {
     const n = (layer.objects && layer.objects.instances && layer.objects.instances.length) || 0;
-    return (n ? `Scatter · ${n}` : "Scatter") + maskTag(layer);
+    return (n ? `${T("Scatter")} · ${n}` : T("Scatter")) + maskTag(layer);
   }
   // A bed layer plays a PLAYLIST, so the subtitle names it and answers "what will I hear
   // here?" — how many tracks and whether they play together or in turn. An unassigned bed
@@ -120,17 +122,17 @@ function layerSubtitle(layer) {
   if (layer.kind === "bed") {
     const B = window.ALandEditor;
     const entry = (B && B.ambience && B.ambience.forLayer) ? B.ambience.forLayer(layer) : null;
-    if (!entry) return `no playlist · ${op}%`;
-    if (entry.url !== undefined) return `${entry.name} · stream · ${op}%`;   // a stream has a url, a playlist has tracks
+    if (!entry) return `${T("no playlist")} · ${op}%`;
+    if (entry.url !== undefined) return `${entry.name} · ${T("stream")} · ${op}%`;   // a stream has a url, a playlist has tracks
     const n = entry.tracks.length;
-    const mode = entry.mode === "through" ? (entry.order === "shuffle" ? "shuffle" : "in order") : "together";
-    return `${entry.name} · ${n} track${n === 1 ? "" : "s"} · ${mode} · ${op}%`;
+    const mode = entry.mode === "through" ? (entry.order === "shuffle" ? T("shuffle") : T("in order")) : T("together");
+    return `${entry.name} · ${tp("{count} track", "{count} tracks", n)} · ${mode} · ${op}%`;
   }
   // Next-wave chunks share a placement payload (instances/paths); show the count or the kind.
   if (layer.sound || layer.water || layer.paths || layer.lighting || layer.navmesh) {
     const pl = layer[layer.kind] || {};
     const n = (pl.instances && pl.instances.length) || 0;
-    const NOUN = { sound: "Emitters", water: "Bodies", paths: "Routes", lighting: "Lights", navmesh: "Walkability" }[layer.kind] || layer.kind;
+    const NOUN = T({ sound: tn("Emitters"), water: tn("Bodies"), paths: tn("Routes"), lighting: tn("Lights"), navmesh: tn("Walkability") }[layer.kind] || layer.kind);
     return n ? `${NOUN} · ${n}` : NOUN;
   }
   return layer.kind;
@@ -139,6 +141,7 @@ function layerSubtitle(layer) {
 // Inline-editable name: single click while the row is ACTIVE (or Enter on the field)
 // edits; Enter/blur commits, Esc cancels. Locked names (root chunks) render as plain text.
 function EditableName({ value, suffix, active, locked, onCommit }) {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   if (locked) return <span className="name-text locked">{value}{suffix || ""}</span>;
@@ -156,7 +159,7 @@ function EditableName({ value, suffix, active, locked, onCommit }) {
   }
   return (
     <span className="name-text"
-          title="Click to rename"
+          title={t("Click to rename")}
           onClick={(e) => { if (active) { e.stopPropagation(); setDraft(value); setEditing(true); } }}
           onDoubleClick={(e) => { e.stopPropagation(); setDraft(value); setEditing(true); }}>
       {value}{suffix || ""}
@@ -170,23 +173,23 @@ function EditableName({ value, suffix, active, locked, onCommit }) {
 //   toUI/fromUI map stored units ↔ slider integers; feather shares the value unit.
 const MASK_UI = {
   height:    { unit: "%",  lo: 0,    hi: 100, step: 1, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
-               flo: 0, fhi: 30, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Min height", "Max height"] },
+               flo: 0, fhi: 30, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: [tn("Min height"), tn("Max height")] },
   slope:     { unit: "°",  lo: 0,    hi: 90,  step: 1, toUI: v => Math.round(v),       fromUI: v => +v,
-               flo: 0, fhi: 30, ftoUI: v => Math.round(v),       ffromUI: v => +v,       lab: ["Min slope", "Max slope"] },
+               flo: 0, fhi: 30, ftoUI: v => Math.round(v),       ffromUI: v => +v,       lab: [tn("Min slope"), tn("Max slope")] },
   curvature: { unit: "",   lo: -100, hi: 100, step: 5, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
-               flo: 0, fhi: 50, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Concave ◡", "Convex ◠"] },
+               flo: 0, fhi: 50, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: [tn("Concave ◡"), tn("Convex ◠")] },
   // insolation/wind band over a 0..1 exposure scalar (like height, shown as %).
   insolation:{ unit: "%",  lo: 0,    hi: 100, step: 1, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
-               flo: 0, fhi: 40, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Min sun", "Max sun"] },
+               flo: 0, fhi: 40, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: [tn("Min sun"), tn("Max sun")] },
   wind:      { unit: "%",  lo: 0,    hi: 100, step: 1, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
-               flo: 0, fhi: 40, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Min exposure", "Max exposure"] },
+               flo: 0, fhi: 40, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: [tn("Min exposure"), tn("Max exposure")] },
   // shoreline: min = inland reach, max = offshore reach (meters around the waterline);
   // water: depth band below the waterline (meters). Both need the project's sea level
   // (Project Properties) — without one they mask everything OUT.
   shoreline: { unit: "m",  lo: 0,    hi: 400, step: 1, toUI: v => Math.round(v),       fromUI: v => +v,
-               flo: 0, fhi: 100, ftoUI: v => Math.round(v),      ffromUI: v => +v,      lab: ["Inland reach", "Offshore reach"] },
+               flo: 0, fhi: 100, ftoUI: v => Math.round(v),      ffromUI: v => +v,      lab: [tn("Inland reach"), tn("Offshore reach")] },
   water:     { unit: "m",  lo: 0,    hi: 500, step: 1, toUI: v => Math.round(v),       fromUI: v => +v,
-               flo: 0, fhi: 50,  ftoUI: v => Math.round(v),      ffromUI: v => +v,      lab: ["Min depth", "Max depth"] },
+               flo: 0, fhi: 50,  ftoUI: v => Math.round(v),      ffromUI: v => +v,      lab: [tn("Min depth"), tn("Max depth")] },
 };
 
 // 8-point compass label for an azimuth (0 = N, clockwise).
@@ -202,6 +205,7 @@ function compass(az) {
 // Settings… (open the bake modal to change lat/long/date/spread). It's also a function of the
 // terrain, so it goes stale on sculpt/erode — Rebake (and any full Bake & Export) refreshes it.
 function InsolationBakeRow() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState(0);
@@ -220,19 +224,19 @@ function InsolationBakeRow() {
   if (baked) {
     const date = (fld.centerISO || "").slice(0, 10);
     const spr = fld.spreadDays != null ? ` ±${fld.spreadDays}d` : "";
-    const mins = fld.refMinutes ? `  ·  up to ${Math.round(fld.refMinutes)} min/day daylight` : "";
-    info = `☀ Real sun · ${hemi(fld.lat)}, ${fld.lon}° · ${date}${spr}${mins}`;
+    const mins = fld.refMinutes ? t("  ·  up to {min} min/day daylight", { min: Math.round(fld.refMinutes) }) : "";
+    info = t("☀ Real sun · {place} · {date}", { place: `${hemi(fld.lat)}, ${fld.lon}°`, date: `${date}${spr}${mins}` });
   } else {
-    info = "Not baked — the sun is set by place & date (Settings…), not a fixed angle. Bake to compute exposure.";
+    info = t("Not baked — the sun is set by place & date (Settings…), not a fixed angle. Bake to compute exposure.");
   }
   return (
     <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
       <div style={{ display: "flex", gap: 6 }}>
         <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={rebake} disabled={busy}>
-          {busy ? `Baking… ${Math.round(prog * 100)}%` : (baked ? "Rebake" : "Bake")}
+          {busy ? t("Baking… {pct}%", { pct: Math.round(prog * 100) }) : (baked ? t("Rebake") : t("Bake"))}
         </button>
-        <button className="btn" style={{ fontSize: 12 }} onClick={openSettings} disabled={busy}>Settings…</button>
+        <button className="btn" style={{ fontSize: 12 }} onClick={openSettings} disabled={busy}>{t("Settings…")}</button>
       </div>
     </div>
   );
@@ -245,6 +249,7 @@ function InsolationBakeRow() {
 // (Project Properties; none = no ocean); results park on the bridge (B.getWaterSolve) for the viewport
 // preview and the Bake & Export tile stack.
 function WaterSolveRow() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState(0);
@@ -277,39 +282,39 @@ function WaterSolveRow() {
   let info;
   if (S && S.stats) {
     const falls = S.waterfalls ? S.waterfalls.length : 0;
-    info = `💧 ${S.bodies.length} bodies · ${S.stats.riverCells} river cells · ${falls} waterfall${falls === 1 ? "" : "s"}`;
+    info = [t("💧 {count} bodies", { count: S.bodies.length }), t("{count} river cells", { count: S.stats.riverCells }), tp("{count} waterfall", "{count} waterfalls", falls)].join(" · ");
   } else {
     info = intents
-      ? `${intents} intent${intents === 1 ? "" : "s"} placed — Solve to derive extent, flow and falls.`
-      : "Place lake / source / sink intents (sea level is in Project Properties), then Solve. Gravity does the rest.";
+      ? tp("{count} intent placed — Solve to derive extent, flow and falls.", "{count} intents placed — Solve to derive extent, flow and falls.", intents)
+      : t("Place lake / source / sink intents (sea level is in Project Properties), then Solve. Gravity does the rest.");
   }
   // Round 3: runoff quietly rains rivers everywhere — when it's on, SAY so up front
   // ("why are there rivers without a lake" was this, working as designed).
-  if (P.rainRunoffPerKm2 > 0) info += ` · ⚠ ambient runoff ON (${P.rainRunoffPerKm2} m³/s·km² — set 0 in ⚙ for authored-only water)`;
+  if (P.rainRunoffPerKm2 > 0) info += " · " + t("⚠ ambient runoff ON ({value} m³/s·km² — set 0 in ⚙ for authored-only water)", { value: P.rainRunoffPerKm2 });
   return (
     <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={solve} disabled={busy}>
-          {busy ? `Solving… ${Math.round(prog * 100)}%` : (S ? "Re-solve Water" : "Solve Water")}
+          {busy ? t("Solving… {pct}%", { pct: Math.round(prog * 100) }) : (S ? t("Re-solve Water") : t("Solve Water"))}
         </button>
         <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
-               title="Show the solved water surface in the viewport">
+               title={t("Show the solved water surface in the viewport")}>
           <input type="checkbox" checked={!!(B && B.ui && B.ui.waterPreview)} onChange={togglePreview} />
-          Preview
+          {t("Preview")}
         </label>
         <button className="btn" style={{ fontSize: 12 }} onClick={() => setShowSettings(s => !s)}
-                title="Solve settings">⚙</button>
+                title={t("Solve settings")}>⚙</button>
       </div>
       {showSettings && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "6px 2px 2px" }}>
           <label style={{ fontSize: 11, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-            Solve resolution
+            {t("Solve resolution")}
             <select className="dd sm" value={cfg.resolution || 2048}
                     onChange={(e) => saveCfg({ resolution: +e.target.value })}>
-              <option value={1024}>Fast · 1024</option>
-              <option value={2048}>Balanced · 2048</option>
-              <option value={4096}>Native · 4096</option>
+              <option value={1024}>{t("Fast · 1024")}</option>
+              <option value={2048}>{t("Balanced · 2048")}</option>
+              <option value={4096}>{t("Native · 4096")}</option>
             </select>
           </label>
           <Slider label="River width" unit="×√Q m"
@@ -325,16 +330,13 @@ function WaterSolveRow() {
                   value={Math.round((P.riverAbsorbPerKm != null ? P.riverAbsorbPerKm : 0.02) * 100)} min={0} max={20}
                   onChange={(v) => saveCfg({}, { riverAbsorbPerKm: v / 100 })} />
           <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
-                 title="Rivers pooling in unclaimed depressions fill them to their spill">
+                 title={t("Rivers pooling in unclaimed depressions fill them to their spill")}>
             <input type="checkbox" checked={P.autoLakes !== false}
                    onChange={(e) => saveCfg({}, { autoLakes: e.target.checked })} />
-            Auto-lakes in depressions
+            {t("Auto-lakes in depressions")}
           </label>
           <div style={{ fontSize: 10, color: "var(--text-faint)" }}>
-            River width = width factor · √(m³/s). Meander lets channels wander off pure
-            steepest-descent so parallel streams can merge. Ambient runoff rains rivers out
-            of EVERY km² of terrain even with no sources placed (0 = only authored water).
-            Compile Land re-solves at the resolution of your last solve.
+            {t("River width = width factor · √(m³/s). Meander lets channels wander off pure steepest-descent so parallel streams can merge. Ambient runoff rains rivers out of EVERY km² of terrain even with no sources placed (0 = only authored water). Compile Land re-solves at the resolution of your last solve.")}
           </div>
         </div>
       )}
@@ -352,13 +354,14 @@ function WaterSolveRow() {
 // blurb. Times below are measured on a 4096 m world with one bright area light; they scale
 // with how much of the map your lights actually reach.
 const LIGHT_QUALITY = [
-  ["draft",  "Draft",  "Seconds. Coarse terrain (8 m), few rays — for placing and aiming lights."],
-  ["medium", "Medium", "~40s. 4 m terrain, balanced rays. The default."],
-  ["high",   "High",   "~2–3 min. 2 m terrain, 2× rays — cleaner bounce, softer penumbrae."],
-  ["ultra",  "Ultra",  "~5 min. Full ray budget: 3 bounces, 96 hemisphere rays, 128 shadow samples."],
+  ["draft", tn("Draft"), tn("Seconds. Coarse terrain (8 m), few rays — for placing and aiming lights.")],
+  ["medium", tn("Medium"), tn("~40s. 4 m terrain, balanced rays. The default.")],
+  ["high", tn("High"), tn("~2–3 min. 2 m terrain, 2× rays — cleaner bounce, softer penumbrae.")],
+  ["ultra", tn("Ultra"), tn("~5 min. Full ray budget: 3 bounces, 96 hemisphere rays, 128 shadow samples.")],
 ];
 
 function LightingBakeRow() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState(0);
@@ -388,35 +391,36 @@ function LightingBakeRow() {
   let info;
   if (baked && baked.stats) {
     const s = baked.stats;
-    const took = s.ms ? ` in ${(s.ms / 1000).toFixed(1)}s` : "";
-    info = `💡 ${s.probes} probes · ${s.statics} static lights · ${s.gi} GI sources baked` +
-           `${s.quality ? ` · ${s.quality}${took}` : took}`;
+    const took = s.ms ? t(" in {sec}s", { sec: (s.ms / 1000).toFixed(1) }) : "";
+    const qLabel = s.quality ? t((LIGHT_QUALITY.find((q) => q[0] === s.quality) || [])[1] || s.quality) : "";
+    info = t("💡 {probes} probes · {statics} static lights · {gi} GI sources baked", { probes: s.probes, statics: s.statics, gi: s.gi }) +
+           (s.quality ? ` · ${qLabel}${took}` : took);
   } else if (counts) {
-    info = `${counts.statics} static light${counts.statics === 1 ? "" : "s"} + ${counts.gi} GI source${counts.gi === 1 ? "" : "s"} ready to bake into ${counts.probes} probes.`;
+    info = t("{statics} + {gi} ready to bake into {probes} probes.", { statics: tp("{count} static light", "{count} static lights", counts.statics), gi: tp("{count} GI source", "{count} GI sources", counts.gi), probes: counts.probes });
   } else {
-    info = "Bakes static lights + GI sources into a probe grid and terrain AO/sky-vis tiles. Dynamic lights stay real-time.";
+    info = t("Bakes static lights + GI sources into a probe grid and terrain AO/sky-vis tiles. Dynamic lights stay real-time.");
   }
   return (
     <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-        <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Quality</span>
-        <InfoTip>{LIGHT_QUALITY.map(([id, label, hint]) => <div key={id}><b>{label}</b> — {hint}</div>)}</InfoTip>
+        <span style={{ fontSize: 11, color: "var(--text-faint)" }}>{t("Quality")}</span>
+        <InfoTip>{LIGHT_QUALITY.map(([id, label, hint]) => <div key={id}><b>{t(label)}</b> — {t(hint)}</div>)}</InfoTip>
       </div>
       <div className="seg" style={{ opacity: (busy || !ready) ? 0.5 : 1, pointerEvents: (busy || !ready) ? "none" : "auto" }}>
         {LIGHT_QUALITY.map(([id, label, hint]) => (
-          <div key={id} title={hint} className={`opt ${quality === id ? "active" : ""}`} onClick={() => setQuality(id)}>{label}</div>
+          <div key={id} title={t(hint)} className={`opt ${quality === id ? "active" : ""}`} onClick={() => setQuality(id)}>{t(label)}</div>
         ))}
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={bake} disabled={busy || !ready}
-                title={ready ? "Fill every probe in the scene and bake AO/sky-visibility tiles" : "Round-2 feature — the probe/AO bake isn't built yet"}>
-          {busy ? `Baking… ${Math.round(prog * 100)}%` : (baked ? "Re-bake Lighting" : "Bake Lighting")}
+                title={ready ? t("Fill every probe in the scene and bake AO/sky-visibility tiles") : t("Round-2 feature — the probe/AO bake isn't built yet")}>
+          {busy ? t("Baking… {pct}%", { pct: Math.round(prog * 100) }) : (baked ? t("Re-bake Lighting") : t("Bake Lighting"))}
         </button>
         <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: ready ? "pointer" : "not-allowed", opacity: ready ? 1 : 0.5 }}
-               title="Show the baked indirect lighting in the viewport">
+               title={t("Show the baked indirect lighting in the viewport")}>
           <input type="checkbox" disabled={!ready} checked={!!(B && B.ui && B.ui.lightingBakePreview)} onChange={togglePreview} />
-          Preview
+          {t("Preview")}
         </label>
       </div>
     </div>
@@ -430,6 +434,7 @@ function LightingBakeRow() {
 // (B.roadFitAudit, lod-0 ground vs solve.y + offset) whenever the Paths chunk is opened, and
 // offers the same Re-carve → verify → Save & compile button as the Compile dialog.
 function RoadFitRow({ onAction }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [rows, setRows] = useState(null);
   const [checking, setChecking] = useState(false);
@@ -445,16 +450,16 @@ function RoadFitRow({ onAction }) {
   const cm = (m) => (Math.abs(m) < 1 ? Math.round(m * 100) + " cm" : m.toFixed(2) + " m");
   const stale = rows ? rows.filter((r) => r.stale) : [];
   let info;
-  if (checking && !rows) info = "Checking the roads against their ground…";
-  else if (!rows || !rows.length) info = "No roads to check.";
+  if (checking && !rows) info = t("Checking the roads against their ground…");
+  else if (!rows || !rows.length) info = t("No roads to check.");
   else if (rows.some((r) => r.provisional))
-    info = "The terrain is still loading, so the roads can't be checked yet — press Check in a moment.";
+    info = t("The terrain is still loading, so the roads can't be checked yet — press Check in a moment.");
   else if (!stale.length) {
     const worst = rows.reduce((w, r) => Math.max(w, Math.abs(r.worstM)), 0);
-    info = `✓ ${rows.length} road(s) sit on their ground (worst ${cm(worst)}).`;
+    info = tp("✓ {count} road sits on its ground (worst {worst}).", "✓ {count} roads sit on their ground (worst {worst}).", rows.length, { worst: cm(worst) });
   } else {
-    info = `⚠ ${stale.length} of ${rows.length} road(s) miss their ground — they will sink or crumple in a compiled build: ` +
-           stale.map((r) => r.route + " by up to " + cm(r.worstM)).join("; ") + ".";
+    const list = stale.map((r) => t("{route} by up to {amount}", { route: r.route, amount: cm(r.worstM) })).join("; ");
+    info = tp("⚠ {stale} of {total} road misses its ground — it will sink or crumple in a compiled build: {list}.", "⚠ {stale} of {total} roads miss their ground — they will sink or crumple in a compiled build: {list}.", stale.length, { stale: stale.length, total: rows.length, list });
   }
   return (
     <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
@@ -462,12 +467,12 @@ function RoadFitRow({ onAction }) {
         <div style={{ flex: 1, fontSize: 11, lineHeight: 1.4,
                       color: stale.length ? "var(--warn, #d9a441)" : "var(--text-faint)" }}>{info}</div>
         <button className="btn" style={{ fontSize: 11 }} onClick={check} disabled={checking}
-                title="Re-check every road against the ground a compiled build will ship">
-          {checking ? "…" : "Check"}
+                title={t("Re-check every road against the ground a compiled build will ship")}>
+          {checking ? "…" : t("Check")}
         </button>
       </div>
       {RoadFixButton && (
-        <RoadFixButton compact compileLabel="Save & compile"
+        <RoadFixButton compact compileLabel={t("Save & compile")}
                              onDone={(r) => setRows(r.rows)}
                              onCompile={() => onAction && onAction("openCompile")} />
       )}
@@ -483,6 +488,7 @@ function RoadFitRow({ onAction }) {
 // no safe-spot/respawn buttons; those stay queries in the API for avatars to choose.
 // The body is editable: presets, or type a mass/height and the rest of the shape derives.
 function NavmeshBakeRow() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState(0);
@@ -502,39 +508,40 @@ function NavmeshBakeRow() {
   let info;
   if (baked && baked.result && baked.result.stats) {
     const s = baked.result.stats;
-    info = `🥾 ${Math.round(s.walkableFrac * 100)}% walkable` +
-           (s.noGripFrac > 0.005 ? ` (${Math.round(s.noGripFrac * 100)}% no-grip)` : "") +
-           ` · ${Math.round(s.swimFrac * 100)}% swim · ` +
-           `${Math.round(s.blockedFrac * 100)}% blocked · ${baked.result.spawns.length} spawn${baked.result.spawns.length === 1 ? "" : "s"}` +
-           (stale ? " · ⚠ stale (world changed)" : "");
+    info = [
+      t("🥾 {pct}% walkable", { pct: Math.round(s.walkableFrac * 100) }) + (s.noGripFrac > 0.005 ? " " + t("({pct}% no-grip)", { pct: Math.round(s.noGripFrac * 100) }) : ""),
+      t("{pct}% swim", { pct: Math.round(s.swimFrac * 100) }),
+      t("{pct}% blocked", { pct: Math.round(s.blockedFrac * 100) }),
+      tp("{count} spawn", "{count} spawns", baked.result.spawns.length),
+    ].join(" · ") + (stale ? " · " + t("⚠ stale (world changed)") : "");
   } else {
-    info = "Bakes where a body can walk, wade, swim, slide and sink — the terrain side of the avatar contract. Steep isn't blocked; it slides.";
+    info = t("Bakes where a body can walk, wade, swim, slide and sink — the terrain side of the avatar contract. Steep isn't blocked; it slides.");
   }
   return (
     <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ fontSize: 11, color: stale ? "var(--warn, #d9a441)" : "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={bake} disabled={busy}
-                title="Derive the traction field from the live terrain, materials, water, paint and routes">
-          {busy ? `Baking… ${Math.round(prog * 100)}%` : (baked ? "Re-bake Navmesh" : "Bake Navmesh")}
+                title={t("Derive the traction field from the live terrain, materials, water, paint and routes")}>
+          {busy ? t("Baking… {pct}%", { pct: Math.round(prog * 100) }) : (baked ? t("Re-bake Navmesh") : t("Bake Navmesh"))}
         </button>
       </div>
-      <div style={{ display: "flex", gap: 4 }}>
-        <button type="button" className={`btn sm ${!!(B && B.ui && B.ui.navHeatmap) ? "on" : ""}`} style={{ flex: 1, justifyContent: "center" }}
-                title="Drape the traction field over the terrain (green walk → red slide, blue water, black blocked, violet bog)" disabled={!baked} onClick={() => toggle("heatmap", B.ui.navHeatmap)}>Heatmap</button>
-        <button type="button" className={`btn sm ${!!(B && B.ui && B.ui.navArrows) ? "on" : ""}`} style={{ flex: 1, justifyContent: "center" }}
-                title="Arrows where a body slides, pointing downhill, longer = faster" disabled={!baked} onClick={() => toggle("arrows", B.ui.navArrows)}>Slide arrows</button>
-        <button type="button" className={`btn sm ${!!(B && B.ui && B.ui.navSurfaces) ? "on" : ""}`} style={{ flex: 1, justifyContent: "center" }}
-                title="Walkable object surfaces (roofs, decks) + their edges: green lip = climbable drop, red = a real fall" disabled={!baked} onClick={() => toggle("surfaces", B.ui.navSurfaces)}>Surfaces</button>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        <button type="button" className={`btn sm ${!!(B && B.ui && B.ui.navHeatmap) ? "on" : ""}`} style={{ flex: "1 1 auto", justifyContent: "center" }}
+                title={t("Drape the traction field over the terrain (green walk → red slide, blue water, black blocked, violet bog)")} disabled={!baked} onClick={() => toggle("heatmap", B.ui.navHeatmap)}>{t("Heatmap")}</button>
+        <button type="button" className={`btn sm ${!!(B && B.ui && B.ui.navArrows) ? "on" : ""}`} style={{ flex: "1 1 auto", justifyContent: "center" }}
+                title={t("Arrows where a body slides, pointing downhill, longer = faster")} disabled={!baked} onClick={() => toggle("arrows", B.ui.navArrows)}>{t("Slide arrows")}</button>
+        <button type="button" className={`btn sm ${!!(B && B.ui && B.ui.navSurfaces) ? "on" : ""}`} style={{ flex: "1 1 auto", justifyContent: "center" }}
+                title={t("Walkable object surfaces (roofs, decks) + their edges: green lip = climbable drop, red = a real fall")} disabled={!baked} onClick={() => toggle("surfaces", B.ui.navSurfaces)}>{t("Surfaces")}</button>
       </div>
       <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, display: "flex", flexDirection: "column", gap: 4 }}>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Body</span>
+          <span style={{ fontSize: 11, color: "var(--text-faint)" }}>{t("Body")}</span>
           <select className="dd sm" style={{ flex: 1 }}
                   value={nd ? nd.profileName : "reference"}
                   onChange={(e) => { if (nd) nd.setProfile(e.target.value); rerender(); }}>
             {nd && Object.keys(nd.profiles).map((k) => (
-              <option key={k} value={k}>{nd.profiles[k].label}</option>
+              <option key={k} value={k}>{t(nd.profiles[k].label)}</option>
             ))}
           </select>
         </div>
@@ -546,15 +553,15 @@ function NavmeshBakeRow() {
                 onChange={(v) => { if (nd) { nd.setBody(nd.profiles[nd.profileName].massKg, v); rerender(); } }} />
         <button className="btn" style={{ fontSize: 12 }}
                 onClick={() => { if (nd) { nd.running ? nd.stop() : nd.start(); rerender(); } }}
-                title="Drop a test body at the spawn and drive it: WASD move (camera-relative), Shift run, T sit (sit on a hill to sled)">
-          {nd && nd.running ? "Stop capsule" : "Start capsule"}
+                title={t("Drop a test body at the spawn and drive it: WASD move (camera-relative), Shift run, T sit (sit on a hill to sled)")}>
+          {nd && nd.running ? t("Stop capsule") : t("Start capsule")}
         </button>
         {nd && nd.running && nd.state && (
           <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 10, color: "var(--text-faint)" }}>
-            <span>{nd.state.mode} · WASD · Shift run · T sit</span>
+            <span>{t(nd.state.mode)} · {t("WASD · Shift run · T sit")}</span>
             <button type="button" className={`btn sm ${nd.followCam ? "on" : ""}`} style={{ marginLeft: "auto" }}
-                    title="Trail the body over-the-shoulder; picking any tool drops back to free camera"
-                    onClick={() => { nd.followCam = !nd.followCam; rerender(); }}>Follow cam</button>
+                    title={t("Trail the body over-the-shoulder; picking any tool drops back to free camera")}
+                    onClick={() => { nd.followCam = !nd.followCam; rerender(); }}>{t("Follow cam")}</button>
           </div>
         )}
       </div>
@@ -592,6 +599,7 @@ function SunSlider({ label, min, max, step, value, fmt, title, onChange }) {
 }
 
 function SunRow() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, bump] = useState(0);
   const sun = (B && B.getSun) ? B.getSun() : null;
@@ -606,32 +614,33 @@ function SunRow() {
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <div style={{ width: 18, height: 18, borderRadius: "50%", flex: "0 0 auto",
                       background: st ? st.hex : "#fff", border: "1px solid var(--border)" }}
-             title="The sun's colour at this altitude — reddened by the air it's shining through" />
+             title={t("The sun's colour at this altitude — reddened by the air it's shining through")} />
         <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>
-          {st ? `${st.clock} · ${(st.altitude * 57.2958).toFixed(0)}° up · ${(((st.azimuth * 57.2958) % 360 + 360) % 360).toFixed(0)}° · ${st.airmass.toFixed(1)} airmasses`
-              : "The scene's sun."}
+          {st ? t("{clock} · {alt}° up · {az}° · {air} airmasses", { clock: st.clock, alt: (st.altitude * 57.2958).toFixed(0), az: (((st.azimuth * 57.2958) % 360 + 360) % 360).toFixed(0), air: st.airmass.toFixed(1) })
+              : t("The scene's sun.")}
         </div>
       </div>
       <SunSlider label="Time" min={0} max={1} step={0.002} value={sun.time} onChange={(v) => set("time", v)}
                  fmt={(v) => (SC ? SC.clock(v) : v.toFixed(2))}
-                 title="Sunrise → culmination → sunset. Shadows follow live; one horizon bake covers every hour of it." />
+                 title={t("Sunrise → culmination → sunset. Shadows follow live; one horizon bake covers every hour of it.")} />
       <SunSlider label="Arc" min={2} max={90} step={1} value={sun.arc} onChange={(v) => set("arc", v)}
                  fmt={(v) => `${v}°`}
-                 title="How high the sun climbs at midday — the season, in one number." />
+                 title={t("How high the sun climbs at midday — the season, in one number.")} />
       <SunSlider label="Compass" min={0} max={359} step={1} value={sun.heading} onChange={(v) => set("heading", v)}
                  fmt={(v) => `${v}°`}
-                 title="The compass bearing it culminates at. 180° = due south (northern hemisphere)." />
+                 title={t("The compass bearing it culminates at. 180° = due south (northern hemisphere).")} />
       <SunSlider label="Bright" min={0} max={8} step={0.1} value={sun.intensity} onChange={(v) => set("intensity", v)}
                  fmt={(v) => v.toFixed(1)}
-                 title="Intensity of a ZENITH sun. The curve dims from there as the sun drops — this doesn't move midday." />
+                 title={t("Intensity of a ZENITH sun. The curve dims from there as the sun drops — this doesn't move midday.")} />
       <SunSlider label="Haze" min={1} max={8} step={0.1} value={sun.turbidity} onChange={(v) => set("turbidity", v)}
                  fmt={(v) => v.toFixed(1)}
-                 title="Turbidity: 1 = mountain air, 2 = ordinary, 6+ = dust. Steepens the sunset; doesn't touch noon." />
+                 title={t("Turbidity: 1 = mountain air, 2 = ordinary, 6+ = dust. Steepens the sunset; doesn't touch noon.")} />
     </div>
   );
 }
 
 function SunShadowRow() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState(0);
@@ -701,25 +710,26 @@ function SunShadowRow() {
 
   const shown = source === "shipped" ? shipped : baked;
   const info = shown
-    ? `☀️ ${shown.w}×${shown.h} × ${shown.K} azimuths · ${
-        source === "shipped"
-          ? `rebuilt from height lod ${shown.sourceLod} in ${(shown.ms / 1000).toFixed(1)}s`
-          : `baked in ${(shown.ms / 1000).toFixed(1)}s`
-      } — every time of day, no re-bake`
-    : "Bakes the terrain's skyline so hills shadow each other in the sun. One bake covers every time of day; only re-bake when the land changes.";
+    ? t("☀️ {w}×{h} × {k} azimuths · {what} — every time of day, no re-bake", {
+        w: shown.w, h: shown.h, k: shown.K,
+        what: source === "shipped"
+          ? t("rebuilt from height lod {lod} in {sec}s", { lod: shown.sourceLod, sec: (shown.ms / 1000).toFixed(1) })
+          : t("baked in {sec}s", { sec: (shown.ms / 1000).toFixed(1) })
+      })
+    : t("Bakes the terrain's skyline so hills shadow each other in the sun. One bake covers every time of day; only re-bake when the land changes.");
 
   return (
     <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={bake} disabled={busy || !ready}
-                title="Ray-march the terrain's horizon in every compass direction">
-          {busy ? `Working… ${Math.round(prog * 100)}%` : (baked ? "Re-bake Sun Shadows" : "Bake Sun Shadows")}
+                title={t("Ray-march the terrain's horizon in every compass direction")}>
+          {busy ? t("Working… {pct}%", { pct: Math.round(prog * 100) }) : (baked ? t("Re-bake Sun Shadows") : t("Bake Sun Shadows"))}
         </button>
         <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: shown ? "pointer" : "not-allowed", opacity: shown ? 1 : 0.5 }}
-               title="Show the terrain's sun shadows in the viewport">
+               title={t("Show the terrain's sun shadows in the viewport")}>
           <input type="checkbox" disabled={!shown} checked={!!(B && B.ui && B.ui.horizonPreview)} onChange={togglePreview} />
-          Preview
+          {t("Preview")}
         </label>
       </div>
 
@@ -731,21 +741,21 @@ function SunShadowRow() {
           edits the two SHOULD disagree; the note below says when that is happening. */}
       {(baked || shipped) && (
         <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-          <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Showing</span>
+          <span style={{ fontSize: 11, color: "var(--text-faint)" }}>{t("Showing")}</span>
           <button className="btn" disabled={!baked}
                   style={{ fontSize: 11, flex: 1, opacity: source === "bake" ? 1 : 0.55 }}
                   onClick={() => pickSource("bake")}
-                  title="This session's bake, swept from full-resolution LOD-0 tiles including unsaved edits.">
-            Editor bake
+                  title={t("This session's bake, swept from full-resolution LOD-0 tiles including unsaved edits.")}>
+            {t("Editor bake")}
           </button>
           <button className="btn" disabled={!shipped}
                   style={{ fontSize: 11, flex: 1, opacity: source === "shipped" ? 1 : 0.55 }}
                   onClick={() => pickSource("shipped")}
-                  title="What a compiled build computes for itself at load, from the height tiles on disk.">
-            As shipped
+                  title={t("What a compiled build computes for itself at load, from the height tiles on disk.")}>
+            {t("As shipped")}
           </button>
           <button className="btn" style={{ fontSize: 11 }} onClick={rebuild} disabled={busy}
-                  title="Re-run the client-side rebuild (after a save, or after changing resolution).">
+                  title={t("Re-run the client-side rebuild (after a save, or after changing resolution).")}>
             ↻
           </button>
         </div>
@@ -756,18 +766,18 @@ function SunShadowRow() {
           0.00% on both sides no matter what is wrong with either. */}
       {diff && (
         <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>
-          {diff.meanAngleDeg != null && <span>Δ skyline {diff.meanAngleDeg}° mean</span>}
+          {diff.meanAngleDeg != null && <span>{t("Δ skyline {deg}° mean", { deg: diff.meanAngleDeg })}</span>}
           {diff.sunAltitudeDeg != null && (
-            <span> · at {diff.sunAltitudeDeg}° sun: bake {diff.bakePct}% shadowed, shipped {diff.shippedPct}%</span>
+            <span> · {t("at {alt}° sun: bake {bake}% shadowed, shipped {shipped}%", { alt: diff.sunAltitudeDeg, bake: diff.bakePct, shipped: diff.shippedPct })}</span>
           )}
           {diff.staleTiles && (
-            <span style={{ color: "var(--warn, #d90)" }}> · the land has moved since this bake — save, then ↻ to compare like for like</span>
+            <span style={{ color: "var(--warn, #d90)" }}> · {t("the land has moved since this bake — save, then ↻ to compare like for like")}</span>
           )}
         </div>
       )}
 
       {shown && (
-        <div title="Penumbra width. Live — softness is a shader constant, not baked data, so this needs no re-bake.">
+        <div title={t("Penumbra width. Live — softness is a shader constant, not baked data, so this needs no re-bake.")}>
           <Slider label="Softness" unit="°" min={0} max={6.9} step={0.25}
                   value={+(soft * 57.2958).toFixed(2)} onChange={(v) => setSoft(v / 57.2958)} />
         </div>
@@ -777,11 +787,11 @@ function SunShadowRow() {
           to bake — they re-render only when the sun, the camera or the objects move — so this
           is only here to A/B them against the terrain's horizon shadow. */}
       <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
-             title="Objects (trees, buildings) cast sun shadows onto the terrain and each other. Live, cascaded, no bake.">
+             title={t("Objects (trees, buildings) cast sun shadows onto the terrain and each other. Live, cascaded, no bake.")}>
         <input type="checkbox"
                checked={!!(B && B.sunObjectShadowsOn && B.sunObjectShadowsOn())}
                onChange={(e) => { if (B && B.setSunObjectShadows) B.setSunObjectShadows(e.target.checked); bump((x) => x + 1); }} />
-        Object shadows (cascaded)
+        {t("Object shadows (cascaded)")}
       </label>
     </div>
   );
@@ -791,6 +801,7 @@ function SunShadowRow() {
 // the direction a slope faces (aspect), concave/convex shape (curvature), sun, wind, shore.
 // `spec` is a LayerMask spec; onChange gets a patch (a type change → that type's defaults).
 function MaskEditor({ spec, onChange }) {
+  const { t } = useTranslation();
   const m = (spec && spec.type) ? spec : { type: "none", min: 0, max: 1, feather: 0, invert: false };
   const active = m.type && m.type !== "none";
   const isAspect = m.type === "aspect";
@@ -826,7 +837,7 @@ function MaskEditor({ spec, onChange }) {
       flo: 0, fhi: Math.max(step, Math.round(span * 0.3)),
       ftoUI: s => round(s * encSpan),          // feather is a WIDTH → span only, no offset
       ffromUI: v => +v / encSpan,
-      lab: ["Min height", "Max height"],
+      lab: [tn("Min height"), tn("Max height")],
     };
   })() : null;
   const bandCfg = (m.type === "insolation" && refMin > 0)
@@ -834,7 +845,7 @@ function MaskEditor({ spec, onChange }) {
         toUI: v => Math.round(v * refMin), fromUI: v => +v / refMin,
         flo: 0, fhi: Math.max(1, Math.round(refMin * 0.4)),
         ftoUI: v => Math.round(v * refMin), ffromUI: v => +v / refMin,
-        lab: ["Min sun/day", "Max sun/day"] }
+        lab: [tn("Min sun/day"), tn("Max sun/day")] }
     : (heightCfg || cfg);
   // High-edge fade width (defaults to the low feather → symmetric). The insolation mask
   // exposes this as an independent edge via the four-point (min start/end, max start/end) band.
@@ -843,21 +854,21 @@ function MaskEditor({ spec, onChange }) {
   return (
     <div className={`mask-editor ${active ? "on" : ""}`}>
       <div className="mask-head">
-        <span className="mask-label" title="What this step reads from the ground below">Reads</span>
+        <span className="mask-label" title={t("What this step reads from the ground below")}>{t("Reads")}</span>
         <select className="mask-type" value={m.type || "none"} onChange={(e) => onChange({ type: e.target.value })}>
-          <option value="height">Height</option>
-          <option value="slope">Slope</option>
-          <option value="aspect">Aspect</option>
-          <option value="curvature">Curvature</option>
-          <option value="insolation">Insolation (sun)</option>
-          <option value="wind">Wind exposure</option>
-          <option value="shoreline">Shoreline</option>
-          <option value="water">Below water</option>
+          <option value="height">{t("Height")}</option>
+          <option value="slope">{t("Slope")}</option>
+          <option value="aspect">{t("Aspect")}</option>
+          <option value="curvature">{t("Curvature")}</option>
+          <option value="insolation">{t("Insolation (sun)")}</option>
+          <option value="wind">{t("Wind exposure")}</option>
+          <option value="shoreline">{t("Shoreline")}</option>
+          <option value="water">{t("Below water")}</option>
         </select>
         {active && (
-          <label className="mask-inv" title="Invert — apply OUTSIDE the range instead">
+          <label className="mask-inv" title={t("Invert — apply OUTSIDE the range instead")}>
             <input type="checkbox" checked={!!m.invert} onChange={(e) => onChange({ invert: e.target.checked })} />
-            <span>Invert</span>
+            <span>{t("Invert")}</span>
           </label>
         )}
       </div>
@@ -926,6 +937,7 @@ function MaskEditor({ spec, onChange }) {
 // pickerOnly (World workspace): a row you can pick but not delete, drag or re-material.
 function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis, onToggleCollapse,
                      onRename, onDelete, onDragStart, onDrop, onOpenMaterial, pickerOnly }) {
+  const { t } = useTranslation();
   const pad = 6 + depth * 14;
   const rootIcon = (isGroup && node.root) ? I[CHUNK_ICON[chunk]] || I.Folder : null;
 
@@ -948,7 +960,7 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
         <span className="chev" onClick={(e) => { e.stopPropagation(); onToggleCollapse(node.id); }}
               style={{ transform: node.collapsed ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
         {!node.root && (
-          <button className={`vis ${node.visible ? "" : "off"}`} title={node.visible ? "Hide folder" : "Show folder"}
+          <button className={`vis ${node.visible ? "" : "off"}`} title={node.visible ? t("Hide folder") : t("Show folder")}
                   onClick={(e) => { e.stopPropagation(); onToggleVis(node.id); }}>
             {node.visible ? <I.Eye /> : <I.EyeOff />}
           </button>
@@ -960,7 +972,7 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
         </button>
       )}
 
-      <span className="handle" draggable={!pickerOnly} title={pickerOnly ? undefined : (node.kind === "texture" ? "Drag to reorder · double-click to pick material" : "Drag to reorder")}
+      <span className="handle" draggable={!pickerOnly} title={pickerOnly ? undefined : (node.kind === "texture" ? t("Drag to reorder · double-click to pick material") : t("Drag to reorder"))}
             onDragStart={(e) => { e.stopPropagation(); onDragStart(node.id); }}
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={node.kind === "texture" ? (e) => { e.stopPropagation(); onOpenMaterial && onOpenMaterial(node.id); } : undefined}>
@@ -977,7 +989,7 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
       </div>
 
       {!node.root && !pickerOnly && (
-        <button className="row-del" title={isGroup ? "Delete group" : "Delete layer"}
+        <button className="row-del" title={isGroup ? t("Delete group") : t("Delete layer")}
                 onClick={(e) => { e.stopPropagation(); onDelete(node.id); }}><I.Trash /></button>
       )}
     </div>
@@ -988,6 +1000,7 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
 // rightpanel's Assets tab. Selecting/importing here feeds the same ObjectLibrary the
 // object tools read. Placement/scatter rendering is a later pass.
 function AssetBrowser() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   useEffect(() => {
@@ -1004,17 +1017,16 @@ function AssetBrowser() {
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 10 }}>
       <div style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
-        <span style={{ fontSize: 10.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>Objects</span>
+        <span style={{ fontSize: 10.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>{t("Objects")}</span>
         <span style={{ marginLeft: 6, fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
         <div style={{ flex: 1 }} />
-        <button className="btn sm" onClick={() => fileRef.current && fileRef.current.click()}><I.Import /> Import</button>
+        <button className="btn sm" onClick={() => fileRef.current && fileRef.current.click()}><I.Import /> {t("Import")}</button>
         <input ref={fileRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" multiple
                style={{ display: "none" }} onChange={onFiles} />
       </div>
       {assets.length === 0 ? (
         <div style={{ padding: 16, color: "var(--text-faint)", fontSize: 12, lineHeight: 1.5 }}>
-          No objects imported yet. Import a <b>.glb</b> or <b>.gltf</b> to browse it here and
-          use it with the Object tools.
+          {t("No objects imported yet. Import a .glb or .gltf to browse it here and use it with the Object tools.")}
         </div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
@@ -1025,7 +1037,7 @@ function AssetBrowser() {
               <div style={{ aspectRatio: "1 / 1", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 {a.thumbnail
                   ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
-                  : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{a._failed ? "failed" : "loading…"}</span>}
+                  : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{a._failed ? t("failed") : t("loading…")}</span>}
               </div>
               <div style={{ padding: "4px 6px", fontSize: 10.5, color: "var(--text)", whiteSpace: "nowrap",
                             overflow: "hidden", textOverflow: "ellipsis", borderTop: "1px solid var(--border)" }}>
@@ -1052,92 +1064,93 @@ function AssetBrowser() {
 // Slider rows per archetype: value = param × mul, quantized to `step` (default 1). `log`
 // for size-like rows (fine control at the small end).
 const NOISE_TYPE_LABELS = [
-  ["dunes", "Sand dunes"], ["hills", "Rolling hills"], ["mountains", "Mountains"],
-  ["mesas", "Mesas"], ["canyons", "Canyons"], ["karst", "Karst"],
-  ["badlands", "Badlands"], ["glacial", "Glacial valleys"], ["volcanic", "Volcanic field"],
-  ["terraces", "Terraces"], ["strato", "Stratovolcano"]
+  ["dunes", tn("Sand dunes")], ["hills", tn("Rolling hills")], ["mountains", tn("Mountains")],
+  ["mesas", tn("Mesas")], ["canyons", tn("Canyons")], ["karst", tn("Karst")],
+  ["badlands", tn("Badlands")], ["glacial", tn("Glacial valleys")], ["volcanic", tn("Volcanic field")],
+  ["terraces", tn("Terraces")], ["strato", tn("Stratovolcano")]
 ];
 const NOISE_UI = {
   dunes: [
-    { key: "scale", label: "Wavelength", min: 10, max: 600, unit: "m", log: true },
-    { key: "amplitude", label: "Dune height", min: 0, max: 60, unit: "m" },
-    { key: "orientation", label: "Direction", min: 0, max: 360, unit: "°" },
-    { key: "asymmetry", label: "Asymmetry", min: 0, max: 100, unit: "%", mul: 100 },
-    { key: "warp", label: "Waviness", min: 0, max: 200, unit: "%", mul: 100 },
+    { key: "scale", label: tn("Wavelength"), min: 10, max: 600, unit: "m", log: true },
+    { key: "amplitude", label: tn("Dune height"), min: 0, max: 60, unit: "m" },
+    { key: "orientation", label: tn("Direction"), min: 0, max: 360, unit: "°" },
+    { key: "asymmetry", label: tn("Asymmetry"), min: 0, max: 100, unit: "%", mul: 100 },
+    { key: "warp", label: tn("Waviness"), min: 0, max: 200, unit: "%", mul: 100 },
   ],
   hills: [
-    { key: "scale", label: "Feature size", min: 20, max: 2000, unit: "m", log: true },
-    { key: "amplitude", label: "Relief", min: 0, max: 150, unit: "m" },
-    { key: "octaves", label: "Detail octaves", min: 1, max: 8 },
-    { key: "persistence", label: "Roughness", min: 10, max: 90, unit: "%", mul: 100 },
+    { key: "scale", label: tn("Feature size"), min: 20, max: 2000, unit: "m", log: true },
+    { key: "amplitude", label: tn("Relief"), min: 0, max: 150, unit: "m" },
+    { key: "octaves", label: tn("Detail octaves"), min: 1, max: 8 },
+    { key: "persistence", label: tn("Roughness"), min: 10, max: 90, unit: "%", mul: 100 },
   ],
   mountains: [
-    { key: "scale", label: "Range size", min: 100, max: 4000, unit: "m", log: true },
-    { key: "amplitude", label: "Relief", min: 0, max: 500, unit: "m" },
-    { key: "sharpness", label: "Ridge sharpness", min: 5, max: 60, mul: 10 },
-    { key: "warp", label: "Contortion", min: 0, max: 200, unit: "%", mul: 100 },
+    { key: "scale", label: tn("Range size"), min: 100, max: 4000, unit: "m", log: true },
+    { key: "amplitude", label: tn("Relief"), min: 0, max: 500, unit: "m" },
+    { key: "sharpness", label: tn("Ridge sharpness"), min: 5, max: 60, mul: 10 },
+    { key: "warp", label: tn("Contortion"), min: 0, max: 200, unit: "%", mul: 100 },
   ],
   mesas: [
-    { key: "scale", label: "Mesa size", min: 50, max: 2000, unit: "m", log: true },
-    { key: "amplitude", label: "Cliff height", min: 0, max: 300, unit: "m" },
-    { key: "plateau", label: "Plateau area", min: 2, max: 95, unit: "%", mul: 100 },
-    { key: "edge", label: "Cliff width", min: 1, max: 100, unit: "%", mul: 100 },
-    { key: "roughness", label: "Top roughness", min: 0, max: 100, unit: "%", mul: 100 },
+    { key: "scale", label: tn("Mesa size"), min: 50, max: 2000, unit: "m", log: true },
+    { key: "amplitude", label: tn("Cliff height"), min: 0, max: 300, unit: "m" },
+    { key: "plateau", label: tn("Plateau area"), min: 2, max: 95, unit: "%", mul: 100 },
+    { key: "edge", label: tn("Cliff width"), min: 1, max: 100, unit: "%", mul: 100 },
+    { key: "roughness", label: tn("Top roughness"), min: 0, max: 100, unit: "%", mul: 100 },
   ],
   canyons: [
-    { key: "scale", label: "Network size", min: 100, max: 3000, unit: "m", log: true },
-    { key: "amplitude", label: "Depth", min: 0, max: 300, unit: "m" },
-    { key: "width", label: "Channel width", min: 2, max: 60, unit: "%", mul: 100 },   // share of the map
-    { key: "steps", label: "Wall strata", min: 1, max: 16 },
+    { key: "scale", label: tn("Network size"), min: 100, max: 3000, unit: "m", log: true },
+    { key: "amplitude", label: tn("Depth"), min: 0, max: 300, unit: "m" },
+    { key: "width", label: tn("Channel width"), min: 2, max: 60, unit: "%", mul: 100 },   // share of the map
+    { key: "steps", label: tn("Wall strata"), min: 1, max: 16 },
   ],
   karst: [
-    { key: "scale", label: "Tower spacing", min: 40, max: 800, unit: "m", log: true },
-    { key: "amplitude", label: "Tower height", min: 0, max: 300, unit: "m" },
-    { key: "density", label: "Tower density", min: 2, max: 100, unit: "%", mul: 100 },
-    { key: "sinkDepth", label: "Sinkhole depth", min: 0, max: 200, unit: "%", mul: 100 },
+    { key: "scale", label: tn("Tower spacing"), min: 40, max: 800, unit: "m", log: true },
+    { key: "amplitude", label: tn("Tower height"), min: 0, max: 300, unit: "m" },
+    { key: "density", label: tn("Tower density"), min: 2, max: 100, unit: "%", mul: 100 },
+    { key: "sinkDepth", label: tn("Sinkhole depth"), min: 0, max: 200, unit: "%", mul: 100 },
   ],
   badlands: [
-    { key: "scale", label: "Feature size", min: 30, max: 1000, unit: "m", log: true },
-    { key: "amplitude", label: "Relief", min: 0, max: 200, unit: "m" },
-    { key: "step", label: "Strata height", min: 1, max: 50, unit: "m" },
-    { key: "fluting", label: "Fluting", min: 0, max: 200, unit: "%", mul: 100 },
+    { key: "scale", label: tn("Feature size"), min: 30, max: 1000, unit: "m", log: true },
+    { key: "amplitude", label: tn("Relief"), min: 0, max: 200, unit: "m" },
+    { key: "step", label: tn("Strata height"), min: 1, max: 50, unit: "m" },
+    { key: "fluting", label: tn("Fluting"), min: 0, max: 200, unit: "%", mul: 100 },
   ],
   glacial: [
-    { key: "scale", label: "Valley size", min: 200, max: 6000, unit: "m", log: true },
-    { key: "amplitude", label: "Valley depth", min: 0, max: 400, unit: "m" },
-    { key: "width", label: "Valley width", min: 2, max: 95, unit: "%", mul: 100 },
-    { key: "floor", label: "Floor flatness", min: 2, max: 95, unit: "%", mul: 100 },
-    { key: "relief", label: "Macro relief", min: 0, max: 200, unit: "%", mul: 100 },
-    { key: "basins", label: "Floor basins", min: 0, max: 100, unit: "%", mul: 100 },
+    { key: "scale", label: tn("Valley size"), min: 200, max: 6000, unit: "m", log: true },
+    { key: "amplitude", label: tn("Valley depth"), min: 0, max: 400, unit: "m" },
+    { key: "width", label: tn("Valley width"), min: 2, max: 95, unit: "%", mul: 100 },
+    { key: "floor", label: tn("Floor flatness"), min: 2, max: 95, unit: "%", mul: 100 },
+    { key: "relief", label: tn("Macro relief"), min: 0, max: 200, unit: "%", mul: 100 },
+    { key: "basins", label: tn("Floor basins"), min: 0, max: 100, unit: "%", mul: 100 },
   ],
   volcanic: [
-    { key: "scale", label: "Cone spacing", min: 100, max: 3000, unit: "m", log: true },
-    { key: "amplitude", label: "Cone height", min: 0, max: 600, unit: "m" },
-    { key: "density", label: "Cone density", min: 2, max: 100, unit: "%", mul: 100 },
-    { key: "coneRadius", label: "Cone radius", min: 5, max: 105, unit: "%", mul: 100 },
-    { key: "calderaRadius", label: "Caldera radius", min: 1, max: 90, unit: "%", mul: 100 },   // % of the cone
-    { key: "calderaDepth", label: "Caldera depth", min: 0, max: 200, unit: "%", mul: 100 },
+    { key: "scale", label: tn("Cone spacing"), min: 100, max: 3000, unit: "m", log: true },
+    { key: "amplitude", label: tn("Cone height"), min: 0, max: 600, unit: "m" },
+    { key: "density", label: tn("Cone density"), min: 2, max: 100, unit: "%", mul: 100 },
+    { key: "coneRadius", label: tn("Cone radius"), min: 5, max: 105, unit: "%", mul: 100 },
+    { key: "calderaRadius", label: tn("Caldera radius"), min: 1, max: 90, unit: "%", mul: 100 },   // % of the cone
+    { key: "calderaDepth", label: tn("Caldera depth"), min: 0, max: 200, unit: "%", mul: 100 },
   ],
   terraces: [
-    { key: "scale", label: "Feature size", min: 50, max: 2000, unit: "m", log: true },
-    { key: "amplitude", label: "Relief", min: 0, max: 300, unit: "m" },
-    { key: "step", label: "Step height", min: 1, max: 50, unit: "m" },
-    { key: "edge", label: "Riser softness", min: 1, max: 100, unit: "%", mul: 100 },
+    { key: "scale", label: tn("Feature size"), min: 50, max: 2000, unit: "m", log: true },
+    { key: "amplitude", label: tn("Relief"), min: 0, max: 300, unit: "m" },
+    { key: "step", label: tn("Step height"), min: 1, max: 50, unit: "m" },
+    { key: "edge", label: tn("Riser softness"), min: 1, max: 100, unit: "%", mul: 100 },
   ],
   // One layer = ONE mountain, placed by the centre sliders (fractions of the world).
   strato: [
-    { key: "scale", label: "Base radius", min: 200, max: 4000, unit: "m", log: true },
-    { key: "amplitude", label: "Peak height", min: 0, max: 800, unit: "m" },
-    { key: "centerX", label: "Center X", min: 0, max: 100, unit: "%", mul: 100, step: 0.1 },
-    { key: "centerZ", label: "Center Z", min: 0, max: 100, unit: "%", mul: 100, step: 0.1 },
-    { key: "crater", label: "Crater radius", min: 1, max: 60, unit: "%", mul: 100 },
-    { key: "craterDepth", label: "Crater depth", min: 0, max: 100, unit: "%", mul: 100 },
-    { key: "gullies", label: "Ravines", min: 0, max: 200, unit: "%", mul: 100 },
-    { key: "satellites", label: "Cinder cones", min: 0, max: 100, unit: "%", mul: 100 },
+    { key: "scale", label: tn("Base radius"), min: 200, max: 4000, unit: "m", log: true },
+    { key: "amplitude", label: tn("Peak height"), min: 0, max: 800, unit: "m" },
+    { key: "centerX", label: tn("Center X"), min: 0, max: 100, unit: "%", mul: 100, step: 0.1 },
+    { key: "centerZ", label: tn("Center Z"), min: 0, max: 100, unit: "%", mul: 100, step: 0.1 },
+    { key: "crater", label: tn("Crater radius"), min: 1, max: 60, unit: "%", mul: 100 },
+    { key: "craterDepth", label: tn("Crater depth"), min: 0, max: 100, unit: "%", mul: 100 },
+    { key: "gullies", label: tn("Ravines"), min: 0, max: 200, unit: "%", mul: 100 },
+    { key: "satellites", label: tn("Cinder cones"), min: 0, max: 100, unit: "%", mul: 100 },
   ],
 };
 
 function NoiseEditor({ layerId }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const spec = (B && B.getNoiseSpec) ? B.getNoiseSpec(layerId) : null;
   const drag = useRef(false);
@@ -1152,16 +1165,16 @@ function NoiseEditor({ layerId }) {
   return (
     <div className="mask-editor on">
       <div className="mask-head">
-        <span className="mask-label" title="Live procedural terrain — every change regenerates the whole field">Noise</span>
+        <span className="mask-label" title={t("Live procedural terrain — every change regenerates the whole field")}>{t("Noise")}</span>
         <select className="mask-type" value={spec.type}
                 onChange={(e) => set({ type: e.target.value }, "commit")}>
-          {NOISE_TYPE_LABELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {NOISE_TYPE_LABELS.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
         </select>
-        <button className="btn" style={{ fontSize: 10.5 }} title="Reroll for a different layout"
-                onClick={() => set({ seed: (Math.random() * 0x7fffffff) | 0 }, "commit")}>Reroll</button>
+        <button className="btn" style={{ fontSize: 10.5 }} title={t("Reroll for a different layout")}
+                onClick={() => set({ seed: (Math.random() * 0x7fffffff) | 0 }, "commit")}>{t("Reroll")}</button>
       </div>
       <div className="mask-head">
-        <span className="mask-label" title="Same seed + same settings = the same land, on any world">Seed</span>
+        <span className="mask-label" title={t("Same seed + same settings = the same land, on any world")}>{t("Seed")}</span>
         <input key={spec.seed} className="mask-seed" defaultValue={spec.seed} spellCheck={false}
                onBlur={commitSeed}
                onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = spec.seed; e.target.blur(); } }} />
@@ -1184,9 +1197,9 @@ function NoiseEditor({ layerId }) {
       })}
       <div className="mask-head" style={{ marginTop: 6, paddingBottom: 6 }}>
         <button className="btn" style={{ flex: 1, fontSize: 11 }}
-                title="Freeze the current field into a stored grid (like an erosion bake). The sliders go away; undo brings them back."
+                title={t("Freeze the current field into a stored grid (like an erosion bake). The sliders go away; undo brings them back.")}
                 onClick={() => B.flattenNoiseLayer && B.flattenNoiseLayer(layerId)}>
-          Flatten to bake
+          {t("Flatten to bake")}
         </button>
       </div>
     </div>
@@ -1205,6 +1218,7 @@ function NoiseEditor({ layerId }) {
 // What is left is a property of the LAYER, not the brush: which playlist this painted region
 // plays, and a way to get at it. So it lives in the right panel's layer properties.
 function BedInspector() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const snap = useStore();
   const A = B && B.layers;
@@ -1223,7 +1237,7 @@ function BedInspector() {
   return (
     <div style={{ padding: "4px 8px 8px" }}>
       {entry ? (
-        <div onDoubleClick={open} title="Double-click to edit"
+        <div onDoubleClick={open} title={t("Double-click to edit")}
              style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, padding: "6px 8px",
                       borderRadius: 3, background: "var(--bg-panel-2)", border: "1px solid var(--border)",
                       cursor: "pointer" }}>
@@ -1233,20 +1247,20 @@ function BedInspector() {
                           overflow: "hidden", textOverflow: "ellipsis" }}>{entry.name}</div>
             <div style={{ fontSize: 9.5, color: "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
               {isStream
-                ? "live stream"
-                : `${entry.tracks.length} track${entry.tracks.length === 1 ? "" : "s"} · ${entry.mode === "through" ? "through" : "together"}${entry.acoustics ? " · acoustic" : ""}`}
+                ? t("live stream")
+                : `${tp("{count} track", "{count} tracks", entry.tracks.length)} · ${entry.mode === "through" ? t("through") : t("together")}${entry.acoustics ? " · " + t("acoustic") : ""}`}
             </div>
           </div>
         </div>
       ) : (
         <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "6px 0", lineHeight: 1.4 }}>
-          Nothing yet — this region is painted but silent.
+          {t("Nothing yet — this region is painted but silent.")}
         </div>
       )}
 
       <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
               onClick={open}>
-        {entry ? "Edit playlist…" : "Choose a playlist…"}
+        {entry ? t("Edit playlist…") : t("Choose a playlist…")}
       </button>
 
       {/* No "Edge softness" here any more. It was a LAYER setting that re-feathered every
@@ -1256,8 +1270,7 @@ function BedInspector() {
           Colour, playback mode, acoustics and the situations gate have all moved onto the
           PLAYLIST, so that two layers painting the same bed cannot describe it differently. */}
       <div className="opt-note" style={{ fontSize: 10, opacity: .6, lineHeight: 1.4, marginTop: 8 }}>
-        Paint where this can be heard. Strength paints partial coverage — quieter there.
-        Opacity, in the Layers panel, sets the whole bed's level.
+        {t("Paint where this can be heard. Strength paints partial coverage — quieter there. Opacity, in the Layers panel, sets the whole bed's level.")}
       </div>
     </div>
   );
@@ -1274,12 +1287,13 @@ function BedInspector() {
 // "Any" leaves a category unconstrained, which is exactly how echo reads a missing value —
 // so the default preview hears everything, and narrowing is an explicit act.
 const PREVIEW_CATS = [
-  { key: "timeOfDay", label: "Time",    opts: [["dawn", "Dawn"], ["day", "Day"], ["dusk", "Dusk"], ["night", "Night"]] },
-  { key: "weather",   label: "Weather", opts: [["clear", "Clear"], ["cloudy", "Cloudy"], ["rain", "Rain"], ["snow", "Snow"]] },
-  { key: "waterZone", label: "Water",   opts: [["above", "Above"], ["below", "Below"]] },
+  { key: "timeOfDay", label: tn("Time"),    opts: [["dawn", tn("Dawn")], ["day", tn("Day")], ["dusk", tn("Dusk")], ["night", tn("Night")]] },
+  { key: "weather",   label: tn("Weather"), opts: [["clear", tn("Clear")], ["cloudy", tn("Cloudy")], ["rain", tn("Rain")], ["snow", tn("Snow")]] },
+  { key: "waterZone", label: tn("Water"),   opts: [["above", tn("Above")], ["below", tn("Below")]] },
 ];
 
 function PreviewContext({ A, onChange }) {
+  const { t } = useTranslation();
   const ctx = A.previewCtx || {};
   // One pill at a time per category; clicking the lit one again goes back to "any".
   const set = (k, v) => { A.setPreviewContext({ [k]: (ctx[k] === v ? null : v) || null }); if (onChange) onChange(); };
@@ -1287,9 +1301,8 @@ function PreviewContext({ A, onChange }) {
     <div style={{ marginTop: 10 }}>
       <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10,
                                           display: "flex", alignItems: "center", gap: 6 }}>
-        Preview as
-        <InfoTip>Hear emitters as if it were this time, weather or water zone. Click a lit pill again to
-          go back to Any, which leaves that category unconstrained.</InfoTip>
+        {t("Preview as")}
+        <InfoTip>{t("Hear emitters as if it were this time, weather or water zone. Click a lit pill again to go back to Any, which leaves that category unconstrained.")}</InfoTip>
       </div>
       {PREVIEW_CATS.map((c) => (
         <Seg key={c.key} label={c.label} value={ctx[c.key] || ""}
@@ -1305,10 +1318,10 @@ function PreviewContext({ A, onChange }) {
 // artifact is byte-identical however many you cast, while probe density is paid in SHIPPED
 // MEGABYTES, cubically, in a file the player downloads.
 const QUALITY_ORDER = [
-  ["draft",  "Draft",  "Fast, coarse — for checking a bake lands at all"],
-  ["normal", "Normal", "The default balance"],
-  ["high",   "High",   "4× the rays; finer probes"],
-  ["ultra",  "Ultra",  "16× the rays and 6 bounces — slow, but the artifact stays sane"],
+  ["draft", tn("Draft"), tn("Fast, coarse — for checking a bake lands at all")],
+  ["normal", tn("Normal"), tn("The default balance")],
+  ["high", tn("High"), tn("4× the rays; finer probes")],
+  ["ultra", tn("Ultra"), tn("16× the rays and 6 bounces — slow, but the artifact stays sane")],
 ];
 
 function fmtBytes(b) {
@@ -1323,6 +1336,7 @@ function fmtDur(ms) {
 }
 
 function BakeQuality({ onChange }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const q = B.acousticQuality || "normal";
   const plan = B.planAcousticBake ? B.planAcousticBake(q) : null;
@@ -1332,20 +1346,20 @@ function BakeQuality({ onChange }) {
     <div style={{ marginTop: 10 }}>
       <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10,
                                           display: "flex", alignItems: "center", gap: 6 }}>
-        Bake quality
+        {t("Bake quality")}
         <InfoTip>
-          Rays cost bake seconds only; probe density costs shipped megabytes.
+          {t("Rays cost bake seconds only; probe density costs shipped megabytes.")}
           {plan && <>
-            <br />{plan.rayCount} rays · {plan.maxBounces} bounces
-            <br />{plan.nx}×{plan.ny}×{plan.nz} probes · {fmtBytes(plan.bytes)} shipped
-            <br />{plan.spacingX.toFixed(1)} m apart, {plan.spacingY.toFixed(1)} m vertically
-            {plan.estimateMs != null && <><br />≈ {fmtDur(plan.estimateMs)} on this machine</>}
+            <br />{t("{rays} rays · {bounces} bounces", { rays: plan.rayCount, bounces: plan.maxBounces })}
+            <br />{t("{nx}×{ny}×{nz} probes · {size} shipped", { nx: plan.nx, ny: plan.ny, nz: plan.nz, size: fmtBytes(plan.bytes) })}
+            <br />{t("{x} m apart, {y} m vertically", { x: plan.spacingX.toFixed(1), y: plan.spacingY.toFixed(1) })}
+            {plan.estimateMs != null && <><br />{t("≈ {time} on this machine", { time: fmtDur(plan.estimateMs) })}</>}
           </>}
         </InfoTip>
       </div>
       <div className="seg" style={{ marginTop: 4 }}>
         {QUALITY_ORDER.map(([k, label, tip]) => (
-          <div key={k} title={tip} className={`opt ${q === k ? "active" : ""}`} onClick={() => set(k)}>{label}</div>
+          <div key={k} title={t(tip)} className={`opt ${q === k ? "active" : ""}`} onClick={() => set(k)}>{t(label)}</div>
         ))}
       </div>
     </div>
@@ -1357,31 +1371,39 @@ function BakeQuality({ onChange }) {
 // its clips have gone missing or you are simply standing outside it. Guessing between those
 // is the whole of the "ambience doesn't work" experience, so name the cause instead.
 function BedAudibility({ A }) {
+  const { t } = useTranslation();
   const beds = (A && A.describeBeds) ? A.describeBeds() : [];
   if (!beds.length) return null;
   return (
     <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}>
       <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase",
                     letterSpacing: ".06em", marginBottom: 4 }}>
-        Ambience · {beds.length} bed{beds.length === 1 ? "" : "s"}
+        {t("Ambience")} · {tp("{count} bed", "{count} beds", beds.length)}
       </div>
-      {beds.map(b => (
-        <div key={b.id} style={{ display: "flex", alignItems: "baseline", gap: 6, fontSize: 10, lineHeight: 1.6 }}>
-          <span style={{ width: 6, height: 6, borderRadius: 3, flex: "0 0 auto",
-                         background: b.live ? "var(--good, #7fae8c)" : (b.why === "loading…" ? "var(--warn, #c9a86a)" : "var(--text-faint)") }} />
-          <span style={{ flex: "0 1 auto", minWidth: 0, color: "var(--text-dim)",
-                         whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.name}</span>
-          <span style={{ flex: 1, textAlign: "right", color: b.live ? "var(--text-dim)" : "var(--text-faint)",
-                         fontFamily: "var(--font-mono)", whiteSpace: "nowrap" }}>
-            {b.why ? b.why : (b.coverage != null ? `audible · ${Math.round(b.coverage * 100)}%` : "audible")}
-          </span>
-        </div>
-      ))}
+      {beds.map(b => {
+        const why = b.why ? t(b.why) : (b.coverage != null ? t("audible · {pct}%", { pct: Math.round(b.coverage * 100) }) : t("audible"));
+        // A reason ("no playlist assigned") can be long, so it sits under the name; a short
+        // "audible · 40%" stays on the name's line.
+        return (
+          <div key={b.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 6, fontSize: 10, lineHeight: 1.6 }}>
+            <span style={{ width: 6, height: 6, borderRadius: 3, flex: "0 0 auto",
+                           background: b.live ? "var(--good, #7fae8c)" : (b.why === "loading…" ? "var(--warn, #c9a86a)" : "var(--text-faint)") }} />
+            <span title={b.name} style={{ flex: "1 1 0", minWidth: 0, color: "var(--text-dim)",
+                           whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.name}</span>
+            {b.why
+              ? <span title={why} style={{ flex: "1 1 100%", paddingLeft: 12, color: "var(--text-faint)",
+                             fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>{why}</span>
+              : <span title={why} style={{ flex: "0 0 auto", textAlign: "right", color: "var(--text-dim)",
+                             fontFamily: "var(--font-mono)", whiteSpace: "nowrap" }}>{why}</span>}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 function ListenBody() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   const [bakeProg, setBakeProg] = useState(0);   // 0 = idle, else 0..1
@@ -1401,18 +1423,18 @@ function ListenBody() {
   };
   // A failed bake used to look identical to a bake never attempted. Show the reason.
   const bakeErr = B.getAcousticBakeError();
-  const status = A.state === "error" ? (A.error || "audio unavailable")
-    : A.active ? `${d.voices} playing · ${d.baked ? "baked acoustics" : "distance only"}`
-    : hasBake ? "ready · bake loaded"
-    : bakeErr ? `bake failed — ${bakeErr}`
-    : "no acoustic bake — distance preview only";
+  const status = A.state === "error" ? (A.error || t("audio unavailable"))
+    : A.active ? t("{count} playing · {mode}", { count: d.voices, mode: d.baked ? t("baked acoustics") : t("distance only") })
+    : hasBake ? t("ready · bake loaded")
+    : bakeErr ? t("bake failed — {reason}", { reason: bakeErr })
+    : t("no acoustic bake — distance preview only");
   return (
     <div style={{ padding: "4px 8px 8px" }}>
       <button type="button" className={`btn sm ${A.active ? "on" : ""}`}
-              title="Hear the world from the editor camera — echo-engine's real spatializer (HRTF + baked reverb/occlusion)"
+              title={t("Hear the world from the editor camera — echo-engine's real spatializer (HRTF + baked reverb/occlusion)")}
               style={{ width: "100%", justifyContent: "center" }}
               onClick={toggle}>
-        {A.active ? "■ Stop listening" : "▶ Listen"}
+        {A.active ? t("■ Stop listening") : t("▶ Listen")}
       </button>
       <div style={{ marginTop: 6, fontSize: 10, color: (A.state === "error" || bakeErr) ? "#e07a6a" : "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
         {status}
@@ -1425,10 +1447,10 @@ function ListenBody() {
       <PreviewContext A={A} onChange={force} />
       <BakeQuality onChange={force} />
       <button type="button" className="btn sm" disabled={!!bakeProg}
-              title="Voxelize the world + cast the acoustic probe rays (runs in a worker; feeds reverb/occlusion here and in soundscape.json)"
+              title={t("Voxelize the world + cast the acoustic probe rays (runs in a worker; feeds reverb/occlusion here and in soundscape.json)")}
               style={{ marginTop: 8, width: "100%", justifyContent: "center", opacity: bakeProg ? 0.7 : 1 }}
               onClick={bake}>
-        {bakeProg ? `Baking… ${Math.round(bakeProg * 100)}%` : (hasBake ? (stale ? "Re-bake acoustics (stale)" : "Re-bake acoustics") : "Bake acoustics")}
+        {bakeProg ? t("Baking… {pct}%", { pct: Math.round(bakeProg * 100) }) : (hasBake ? (stale ? t("Re-bake acoustics (stale)") : t("Re-bake acoustics")) : t("Bake acoustics"))}
       </button>
     </div>
   );
@@ -1436,11 +1458,12 @@ function ListenBody() {
 
 // The section-head chip for ListenBody: the world has drifted from what the last probe bake saw.
 function ListenStaleChip() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { const id = setInterval(force, 500); return () => clearInterval(id); }, []);
   if (!(B && B.acousticBakeStale && B.acousticBakeStale())) return null;
-  return <span className="prop-chip warn" title="Terrain/objects/materials changed since the last acoustic bake">bake stale</span>;
+  return <span className="prop-chip warn" title={t("Terrain/objects/materials changed since the last acoustic bake")}>{t("bake stale")}</span>;
 }
 
 // Raise / Lower popover (from the ⋯ menu): shifts the active terrain layer by N metres, but only
@@ -1448,11 +1471,12 @@ function ListenStaleChip() {
 // (the bridge's toleranceM) says how little movement counts as nothing; Feather ramps the shift in from the drawing's edge. Live while dragging; one
 // op per session. Click away keeps it, Escape / Cancel takes it back.
 function LayerOffsetPopover({ anchor, onClose }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const TOL0 = 0.01, FEATHER0 = 0;
   const [info] = useState(() => {
     const a = B && B.layers && B.layers.getActiveLayer ? B.layers.getActiveLayer() : null;
-    if (!a || !B.beginLayerOffset) return { error: "select a terrain layer" };
+    if (!a || !B.beginLayerOffset) return { error: tn("select a terrain layer") };
     return B.beginLayerOffset(a.id, { toleranceM: TOL0, featherM: FEATHER0 });
   });
   const [m, setM] = useState(0);
@@ -1508,14 +1532,10 @@ function LayerOffsetPopover({ anchor, onClose }) {
     <div className="dropdown" ref={ref} style={{ right: 0, left: "auto", minWidth: 230, padding: 8 }}
          onMouseDown={(e) => e.stopPropagation()}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-        <span style={{ fontSize: 11, fontWeight: 600 }}>Raise / Lower</span>
+        <span style={{ fontSize: 11, fontWeight: 600 }}>{t("Raise / Lower")}</span>
         <span style={{ flex: 1 }} />
         <InfoTip>
-          Moves this layer up or down, only where it has something drawn — e.g. sink an imported
-          heightmap that came in too high. Cutoff: places this layer moved the ground by less
-          than this don't count (raise it to trim soft brush edges). Feather: blends the shift in from
-          the edge over this distance. Imports always count whole. Click away to keep, Esc to
-          cancel. One undo step; layer opacity still scales it.
+          {t("Moves this layer up or down, only where it has something drawn — e.g. sink an imported heightmap that came in too high. Cutoff: places this layer moved the ground by less than this don't count (raise it to trim soft brush edges). Feather: blends the shift in from the edge over this distance. Imports always count whole. Click away to keep, Esc to cancel. One undo step; layer opacity still scales it.")}
         </InfoTip>
       </div>
       {info.ok ? <>
@@ -1527,17 +1547,17 @@ function LayerOffsetPopover({ anchor, onClose }) {
                 onChange={ctl.feather.drag} onCommit={ctl.feather.commit} />
         {!areaM2 && (
           <div style={{ fontSize: 10, color: "var(--warn, #c98a3a)", margin: "2px 1px 0" }}>
-            Nothing on this layer moved more than the cutoff.
+            {t("Nothing on this layer moved more than the cutoff.")}
           </div>
         )}
         <div style={{ height: 8 }} />
         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-          <button className="btn" onClick={() => finish(false)}>Cancel</button>
-          <button className="btn primary" onClick={() => finish(true)}>Done</button>
+          <button className="btn" onClick={() => finish(false)}>{t("Cancel")}</button>
+          <button className="btn primary" onClick={() => finish(true)}>{t("Done")}</button>
         </div>
       </> : (
         <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
-          {info.empty ? "Nothing is drawn on this layer yet." : "Can't raise/lower: " + info.error + "."}
+          {info.empty ? t("Nothing is drawn on this layer yet.") : t("Can't raise/lower: {reason}.", { reason: t(info.error) })}
         </div>
       )}
     </div>
@@ -1550,6 +1570,7 @@ function LayerOffsetPopover({ anchor, onClose }) {
 // Reuses the menubar's .dropdown/.row/.sep styling. Click-outside closes it. Raise / Lower
 // opens its popover in the menu's place, anchored to the same ⋯ button.
 function LayerOpsMenu({ isContent, onAction }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(false);
   const ref = useRef(null);
@@ -1568,24 +1589,24 @@ function LayerOpsMenu({ isContent, onAction }) {
     <div className={`row ${enabled ? "" : "disabled"}`}
          onClick={enabled ? () => pick(id) : undefined}>
       <span className="check" />
-      <span className="label">{label}{soon && <span style={{ opacity: 0.55, marginLeft: 6 }}>soon</span>}</span>
+      <span className="label">{t(label)}{soon && <span style={{ opacity: 0.55, marginLeft: 6 }}>{t("soon")}</span>}</span>
     </div>
   );
   return (
     <div className="layer-ops" ref={ref} style={{ position: "relative" }}>
-      <button className={`iconbtn ${open || offset ? "active" : ""}`} title="Layer operations…"
+      <button className={`iconbtn ${open || offset ? "active" : ""}`} title={t("Layer operations…")}
               onClick={() => { if (offset) setOffset(false); else setOpen(o => !o); }}><I.More /></button>
       {offset && <LayerOffsetPopover anchor={ref} onClose={() => setOffset(false)} />}
       {open && (
         <div className="dropdown" style={{ right: 0, left: "auto", minWidth: 180 }}
              onMouseDown={(e) => e.stopPropagation()}>
-          <Row id="openSmooth" label="Smooth…" enabled={isContent} />
-          <Row id="openOffset" label="Raise / Lower…" enabled={isContent} />
-          <Row id="clearLayer" label="Clear" enabled={isContent} />
+          <Row id="openSmooth" label={tn("Smooth…")} enabled={isContent} />
+          <Row id="openOffset" label={tn("Raise / Lower…")} enabled={isContent} />
+          <Row id="clearLayer" label={tn("Clear")} enabled={isContent} />
           <div className="sep" />
-          <Row id="openErosion" label="Erosion bake…" />
-          <Row id="addNoise" label="Noise layer" />
-          <Row id="openShore" label="Shore bake…" />
+          <Row id="openErosion" label={tn("Erosion bake…")} />
+          <Row id="addNoise" label={tn("Noise layer")} />
+          <Row id="openShore" label={tn("Shore bake…")} />
         </div>
       )}
     </div>
@@ -1607,10 +1628,11 @@ function rpSavePrefs(patch) {
 }
 
 function PropSection({ id, label, aside, folded, onToggle, children }) {
+  const { t } = useTranslation();
   return (
     <div className={`prop-section ${folded ? "folded" : ""}`}>
       <div className="head" onClick={() => onToggle(id)}>
-        <span>{label}</span>
+        <span>{t(label)}</span>
         <span className="grow" />
         {aside}
         <span className="chev" style={{ transform: folded ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
@@ -1621,6 +1643,7 @@ function PropSection({ id, label, aside, folded, onToggle, children }) {
 }
 
 function RightPanel({ state, setState, onAction }) {
+  const { t } = useTranslation();
   const snap = useStore();
   const M = useMaskLib();               // re-render on mask edits + mask selection
   const dragId = useRef(null);
@@ -1678,7 +1701,7 @@ function RightPanel({ state, setState, onAction }) {
 
   if (!state.showRight) {
     return <div className="collapse-strip" onClick={() => setState(s => ({ ...s, showRight: true }))}
-                title="Show panel"><I.Chev dir="left" /></div>;
+                title={t("Show panel")}><I.Chev dir="left" /></div>;
   }
 
   const B = window.ALandEditor;
@@ -1756,7 +1779,7 @@ function RightPanel({ state, setState, onAction }) {
     });
     return (
       <div className="rightpanel">
-        <div className="world-paint-into-hd">Paint into</div>
+        <div className="world-paint-into-hd">{t("Paint into")}</div>
         <div className="layer-list">
           {layers.map(l => {
             if (hiddenByCollapse(l)) return null;
@@ -1773,7 +1796,7 @@ function RightPanel({ state, setState, onAction }) {
           })}
           <MaskStackRows pickerOnly />
         </div>
-        <div className="world-paint-into-note">Pick the layer or mask to paint. Only paintable layers are listed.</div>
+        <div className="world-paint-into-note">{t("Pick the layer or mask to paint. Only paintable layers are listed.")}</div>
       </div>
     );
   }
@@ -1781,49 +1804,47 @@ function RightPanel({ state, setState, onAction }) {
   // The layer-properties pane, in order: [id, label, body, head chip]. Ids key the folds, so
   // they are per-section and shared across layers (fold Mask once, it stays folded).
   const props = maskSel ? maskPropSections(maskSel) : [];
-  if (activeChunk === "water") props.push(["water", "Water solve", <WaterSolveRow />]);
+  if (activeChunk === "water") props.push(["water", tn("Water solve"), <WaterSolveRow />]);
   if (activeChunk === "lighting") {
-    props.push(["lightBake", "Lighting bake", <LightingBakeRow />]);
-    props.push(["sun", "Sun", <SunRow />]);
-    props.push(["sunShadow", "Sun shadows", <SunShadowRow />]);
+    props.push(["lightBake", tn("Lighting bake"), <LightingBakeRow />]);
+    props.push(["sun", tn("Sun"), <SunRow />]);
+    props.push(["sunShadow", tn("Sun shadows"), <SunShadowRow />]);
   }
-  if (activeChunk === "navmesh") props.push(["navmesh", "Navmesh", <NavmeshBakeRow />]);
-  if (activeChunk === "paths") props.push(["roadFit", "Road fit", <RoadFitRow onAction={onAction} />]);
+  if (activeChunk === "navmesh") props.push(["navmesh", tn("Navmesh"), <NavmeshBakeRow />]);
+  if (activeChunk === "paths") props.push(["roadFit", tn("Road fit"), <RoadFitRow onAction={onAction} />]);
   // The live noise generator sits right above the mask that gates where it lands. Only while
   // the layer holds a live (unflattened) spec — flattened, it is plain baked height.
   if (activeChunk === "terrain" && isContent && B && B.getNoiseSpec && B.getNoiseSpec(activeId))
-    props.push(["noise", "Noise", <NoiseEditor layerId={activeId} />]);
+    props.push(["noise", tn("Noise"), <NoiseEditor layerId={activeId} />]);
   // Masks gate where a layer applies by the surface below: terrain, texture (rock-on-slopes,
   // snow-up-high) and objects (scatter only on slopes / in valleys / above the waterline).
   if (isMaskFolder && activeChunk !== "objects") {
     const iso = window.ALand.runtime.layers.groupIsolates(active);
-    props.push(["folder", "Folder", (
+    props.push(["folder", tn("Folder"), (
       <div className="mask-editor">
         <div className="mask-head">
           <select className="mask-type" value={active.compose || "pass"}
                   onChange={(e) => A.setCompose && A.setCompose(activeId, e.target.value)}>
-            <option value="pass">Pass through</option>
-            <option value="isolate">Isolate</option>
+            <option value="pass">{t("Pass through")}</option>
+            <option value="isolate">{t("Isolate")}</option>
           </select>
-          <InfoTip>Pass through: the folder's layers blend straight onto what is below, one by one (the folder only
-            scales their opacity). Isolate: they combine with each other first, and the result blends in through the
-            folder's opacity and masks. A folder with a mask always isolates.</InfoTip>
+          <InfoTip>{t("Pass through: the folder's layers blend straight onto what is below, one by one (the folder only scales their opacity). Isolate: they combine with each other first, and the result blends in through the folder's opacity and masks. A folder with a mask always isolates.")}</InfoTip>
         </div>
         {iso && (active.compose || "pass") === "pass" && (
-          <div style={{ fontSize: 9.5, color: "var(--text-faint)", padding: "0 8px" }}>Isolating — it has a mask.</div>
+          <div style={{ fontSize: 9.5, color: "var(--text-faint)", padding: "0 8px" }}>{t("Isolating — it has a mask.")}</div>
         )}
       </div>
     )]);
   }
   // ONE mask concept: a layer or folder links a mask from the Masks section. (The old per-layer
   // height/slope rule is now a live step inside a mask — mask-store migrateLayerRules.)
-  if (showMask || isMaskFolder) props.push(["maskRef", "Mask", <MaskSlot layer={active} />]);
+  if (showMask || isMaskFolder) props.push(["maskRef", tn("Mask"), <MaskSlot layer={active} />]);
   // A bed's playlist is a property of the LAYER (the region), not of the brush painting it.
-  if (active && active.kind === "bed") props.push(["bed", "Plays", <BedInspector />]);
+  if (active && active.kind === "bed") props.push(["bed", tn("Plays"), <BedInspector />]);
   // Listen + the acoustic bake belong to BOTH sound chunks: ambience beds ride the same engine
   // and probe field, and are exactly what you want to walk around inside while painting.
   if (activeChunk === "sound" || activeChunk === "bed")
-    props.push(["listen", "Listen & acoustics", <ListenBody />, <ListenStaleChip />]);
+    props.push(["listen", tn("Listen & acoustics"), <ListenBody />, <ListenStaleChip />]);
 
   return (
     <div className="rightpanel" ref={panelRef}>
@@ -1836,32 +1857,32 @@ function RightPanel({ state, setState, onAction }) {
         <div className="toolbar-top">
           {showBlend ? (
             <select className="blend" value={active.blend || "add"}
-                    onChange={(e) => A.setBlend && A.setBlend(activeId, e.target.value)} title="Blend mode">
-              {Object.keys(BLEND_LABEL).map(k => <option key={k} value={k}>{BLEND_LABEL[k]}</option>)}
+                    onChange={(e) => A.setBlend && A.setBlend(activeId, e.target.value)} title={t("Blend mode")}>
+              {Object.keys(BLEND_LABEL).map(k => <option key={k} value={k}>{t(BLEND_LABEL[k])}</option>)}
             </select>
           ) : <div className="blend-spacer" />}
           <div className="grow" />
           {maskMode ? <>
             {/* The Masks chunk: the same buttons, acting on the mask library. */}
-            <button className="iconbtn" title="New mask folder" onClick={() => M && M.createFolder("Folder")}><I.Folder /></button>
-            {maskSel && <button className="iconbtn" title="Duplicate mask"
+            <button className="iconbtn" title={t("New mask folder")} onClick={() => M && M.createFolder("Folder")}><I.Folder /></button>
+            {maskSel && <button className="iconbtn" title={t("Duplicate mask")}
                     onClick={() => { const d = M && M.duplicate(maskSel); if (d) B.maskEdit.enter(d.id); }}><I.Duplicate /></button>}
-            <button className="iconbtn" title="New mask"
+            <button className="iconbtn" title={t("New mask")}
                     onClick={() => { const cur = M && M.get(maskSel); const m = M && M.create({ folder: cur ? cur.folder : null }); if (m) B.maskEdit.enter(m.id); }}><I.Plus /></button>
           </> : <>
-          <button className="iconbtn" title="Move up" onClick={() => A.move && A.move(activeId, -1)}><I.ArrowUp /></button>
-          <button className="iconbtn" title="Move down" onClick={() => A.move && A.move(activeId, 1)}><I.ArrowDown /></button>
-          <button className="iconbtn" title="New subgroup (under this chunk)" onClick={() => A.addGroup && A.addGroup()}><I.Folder /></button>
-          <button className="iconbtn" title="Duplicate" onClick={() => A.duplicate && A.duplicate(activeId)}><I.Duplicate /></button>
+          <button className="iconbtn" title={t("Move up")} onClick={() => A.move && A.move(activeId, -1)}><I.ArrowUp /></button>
+          <button className="iconbtn" title={t("Move down")} onClick={() => A.move && A.move(activeId, 1)}><I.ArrowDown /></button>
+          <button className="iconbtn" title={t("New subgroup (under this chunk)")} onClick={() => A.addGroup && A.addGroup()}><I.Folder /></button>
+          <button className="iconbtn" title={t("Duplicate")} onClick={() => A.duplicate && A.duplicate(activeId)}><I.Duplicate /></button>
           {activeChunk === "terrain" && (
             <LayerOpsMenu isContent={isContent} onAction={onAction} />
           )}
-          <button className="iconbtn" title="New layer" onClick={() => A.addLayer && A.addLayer()}><I.Plus /></button>
+          <button className="iconbtn" title={t("New layer")} onClick={() => A.addLayer && A.addLayer()}><I.Plus /></button>
           </>}
         </div>
         {showOpacity && (
           <div style={opacityLive ? undefined : { opacity: 0.4, pointerEvents: "none" }}
-               title={opacityLive ? undefined : "Opacity does not change anything for this kind of layer"}>
+               title={opacityLive ? undefined : t("Opacity does not change anything for this kind of layer")}>
             <Slider label="Opacity"
                     value={Math.round((active.opacity != null ? active.opacity : 1) * 100)}
                     min={0} max={100} unit="%"
@@ -1891,15 +1912,15 @@ function RightPanel({ state, setState, onAction }) {
 
       {props.length > 0 && <>
         <div className="rp-split" onMouseDown={onSplitDown} onDoubleClick={resetSplit}
-             title="Drag to resize · double-click to reset">
+             title={t("Drag to resize · double-click to reset")}>
           <span className="grip"><I.Grip /></span>
-          <span className="lbl">Properties</span>
+          <span className="lbl">{t("Properties")}</span>
           <span className="grow" />
-          <button className="iconbtn" title={propsMode === "max" ? "Back to split (show the layer list)" : "Fill the panel with properties"}
+          <button className="iconbtn" title={propsMode === "max" ? t("Back to split (show the layer list)") : t("Fill the panel with properties")}
                   onClick={() => setPropsMode(propsMode === "max" ? "split" : "max")}>
             {propsMode === "max" ? <I.PaneSplit /> : <I.PaneMax />}
           </button>
-          <button className="iconbtn" title={propsMode === "hidden" ? "Show properties" : "Hide properties"}
+          <button className="iconbtn" title={propsMode === "hidden" ? t("Show properties") : t("Hide properties")}
                   onClick={() => setPropsMode(propsMode === "hidden" ? "split" : "hidden")}>
             {propsMode === "hidden" ? <I.PaneShow /> : <I.PaneHide />}
           </button>

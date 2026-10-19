@@ -1,69 +1,72 @@
 /* Left rail — mode tabs + tool grid + tool options */
-import React, { useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import { I } from "./icons.jsx";
+import { tn } from "./i18n.js";
 import { VPopover } from "./viewport.jsx";
 import { useHotkeys, withKey } from "./hotkey-ui.jsx";
 
 const MODES = [
-  { id: "geom",    label: "Geometry", icon: "Geometry",
+  { id: "geom",    label: tn("Geometry"), icon: "Geometry",
     sections: [
-      { id: "sculpt", label: "Sculpt", tools: [
-        { id: "raise",   icon: "Raise",   label: "Raise" },
-        { id: "lower",   icon: "Lower",   label: "Lower" },
-        { id: "smooth",  icon: "Smooth",  label: "Smooth" },
-        { id: "flatten", icon: "Flatten", label: "Flatten" },
-        { id: "ridge",   icon: "Ridge",   label: "Ridge" },
-        { id: "erode",   icon: "Erode",   label: "Erode" },
-        { id: "noise",   icon: "Noise",   label: "Noise" },
-        { id: "stamp",   icon: "Stamp",   label: "Stamp" },
+      { id: "sculpt", label: tn("Sculpt"), tools: [
+        { id: "raise",   icon: "Raise",   label: tn("Raise") },
+        { id: "lower",   icon: "Lower",   label: tn("Lower") },
+        { id: "smooth",  icon: "Smooth",  label: tn("Smooth") },
+        { id: "flatten", icon: "Flatten", label: tn("Flatten") },
+        { id: "ridge",   icon: "Ridge",   label: tn("Ridge") },
+        { id: "erode",   icon: "Erode",   label: tn("Erode") },
+        { id: "noise",   icon: "Noise",   label: tn("Noise") },
+        { id: "stamp",   icon: "Stamp",   label: tn("Stamp") },
       ]},
-      { id: "xf", label: "Selection", tools: [
-        { id: "marquee", icon: "Marquee",   label: "Marquee Select" },
-        { id: "lasso",   icon: "Lasso",     label: "Lasso Select" },
-        { id: "move",    icon: "Move",      label: "Move Selection" },
-        { id: "rotate",  icon: "Rotate",    label: "Rotate Selection" },
-        { id: "scale",   icon: "Scale",     label: "Scale Selection" },
+      { id: "xf", label: tn("Selection"), tools: [
+        { id: "marquee", icon: "Marquee",   label: tn("Marquee Select") },
+        { id: "lasso",   icon: "Lasso",     label: tn("Lasso Select") },
+        { id: "move",    icon: "Move",      label: tn("Move Selection") },
+        { id: "rotate",  icon: "Rotate",    label: tn("Rotate Selection") },
+        { id: "scale",   icon: "Scale",     label: tn("Scale Selection") },
       ]},
     ],
   },
-  { id: "paint",   label: "Paint", icon: "Paint",
+  { id: "paint",   label: tn("Paint"), icon: "Paint",
     sections: [
-      { id: "draw", label: "Brushes", tools: [
-        { id: "brush",   icon: "Brush",   label: "Brush" },
-        { id: "bucket",  icon: "Bucket",  label: "Bucket" },
-        { id: "eraser",  icon: "Eraser",  label: "Eraser" },
-        { id: "smudge",  icon: "Blur",    label: "Blur" },
+      { id: "draw", label: tn("Brushes"), tools: [
+        { id: "brush",   icon: "Brush",   label: tn("Brush") },
+        { id: "bucket",  icon: "Bucket",  label: tn("Bucket") },
+        { id: "eraser",  icon: "Eraser",  label: tn("Eraser") },
+        { id: "smudge",  icon: "Blur",    label: tn("Blur") },
       ]},
-      { id: "xf", label: "Selection", tools: [
-        { id: "marquee", icon: "Marquee", label: "Marquee Select" },
-        { id: "lasso",   icon: "Lasso",   label: "Lasso Select" },
-        { id: "move",    icon: "Move",    label: "Move Selection" },
-        { id: "rotate",  icon: "Rotate",    label: "Rotate Selection" },
-        { id: "scale",   icon: "Scale",     label: "Scale Selection" },
+      { id: "xf", label: tn("Selection"), tools: [
+        { id: "marquee", icon: "Marquee", label: tn("Marquee Select") },
+        { id: "lasso",   icon: "Lasso",   label: tn("Lasso Select") },
+        { id: "move",    icon: "Move",    label: tn("Move Selection") },
+        { id: "rotate",  icon: "Rotate",    label: tn("Rotate Selection") },
+        { id: "scale",   icon: "Scale",     label: tn("Scale Selection") },
       ]},
     ],
   },
-  { id: "objects", label: "Objects", icon: "Objects",
+  { id: "objects", label: tn("Objects"), icon: "Objects",
     sections: [
-      { id: "place", label: "Placement", tools: [
-        { id: "place",    icon: "Place",    label: "Single" },
-        { id: "scatter",  icon: "Scatter",  label: "Scatter" },
-        { id: "line",     icon: "Line",     label: "Line" },
-        { id: "path",     icon: "Path",     label: "Path" },
-        { id: "scaleref", icon: "Ruler",    label: "Scale Marker" },
-        { id: "erase",    icon: "Eraser",   label: "Erase" },
+      { id: "place", label: tn("Placement"), tools: [
+        { id: "place",    icon: "Place",    label: tn("Single") },
+        { id: "scatter",  icon: "Scatter",  label: tn("Scatter") },
+        { id: "line",     icon: "Line",     label: tn("Line") },
+        { id: "path",     icon: "Path",     label: tn("Path") },
+        { id: "scaleref", icon: "Ruler",    label: tn("Scale Marker") },
+        { id: "erase",    icon: "Eraser",   label: tn("Erase") },
       ]},
       // Link lives in Selection: with several objects (incl. lights/sounds) selected it bundles
       // them into one compound object (SL-style linked mesh); with a single linked object
       // selected the same button becomes Unlink and breaks it back into its base objects.
       // No options — it's a trigger.
-      { id: "xf", label: "Selection", tools: [
-        { id: "select",  icon: "Select",  label: "Pick Object" },
-        { id: "marquee", icon: "Marquee", label: "Marquee" },
-        { id: "move",    icon: "Move",    label: "Move" },
-        { id: "rotate",  icon: "Rotate",  label: "Rotate" },
-        { id: "scale",   icon: "Scale",   label: "Scale" },
-        { id: "link",    icon: "Link",    label: "Link / Unlink" },
+      { id: "xf", label: tn("Selection"), tools: [
+        { id: "select",  icon: "Select",  label: tn("Pick Object") },
+        { id: "marquee", icon: "Marquee", label: tn("Marquee") },
+        { id: "move",    icon: "Move",    label: tn("Move") },
+        { id: "rotate",  icon: "Rotate",  label: tn("Rotate") },
+        { id: "scale",   icon: "Scale",   label: tn("Scale") },
+        { id: "link",    icon: "Link",    label: tn("Link / Unlink") },
       ]},
     ],
   },
@@ -71,11 +74,11 @@ const MODES = [
   // position). Acoustics live on Materials (Material editor ▸ Acoustics), loudness/range on
   // the CLIP (Sound Library ▸ Configure); the emitter carries clip + volume trim + conditions.
   // Area/Volume + ecotope brushes are deferred (see next-wave design notes).
-  { id: "sound", label: "Sound", icon: "Sound",
+  { id: "sound", label: tn("Sound"), icon: "Sound",
     sections: [
-      { id: "emit", label: "Emitters", tools: [
-        { id: "point",    icon: "PointEmit", label: "Point Emitter" },
-        { id: "lineEmit", icon: "Line",      label: "Line / Spline" },
+      { id: "emit", label: tn("Emitters"), tools: [
+        { id: "point",    icon: "PointEmit", label: tn("Point Emitter") },
+        { id: "lineEmit", icon: "Line",      label: tn("Line / Spline") },
         // Global / Listener is RETIRED. It was "an ambient bed that follows the listener
         // everywhere" — which is now an Ambience layer with Fill, and that version has real
         // regions, a playlist, layer opacity and visibility. Keeping both would have been a
@@ -86,98 +89,98 @@ const MODES = [
       // below. Sound places sources; Ambience paints regions. Different verbs, different tools.)
       // Same gesture engine as Objects ▸ Selection (shared SEL providers in the bridge);
       // no Scale — a point emitter has no size, lines reshape by node drags.
-      { id: "xf", label: "Selection", tools: [
-        { id: "select",    icon: "Select",    label: "Pick Emitter" },
-        { id: "marquee",   icon: "Marquee",   label: "Marquee" },
-        { id: "move",      icon: "Move",      label: "Move" },
-        { id: "rotate",    icon: "Rotate",    label: "Rotate" },
-        { id: "duplicate", icon: "Duplicate", label: "Duplicate" },
+      { id: "xf", label: tn("Selection"), tools: [
+        { id: "select",    icon: "Select",    label: tn("Pick Emitter") },
+        { id: "marquee",   icon: "Marquee",   label: tn("Marquee") },
+        { id: "move",      icon: "Move",      label: tn("Move") },
+        { id: "rotate",    icon: "Rotate",    label: tn("Rotate") },
+        { id: "duplicate", icon: "Duplicate", label: tn("Duplicate") },
       ]},
     ],
   },
   // ── Ambience ── the Texture chunk's shape, for sound. A layer is one ambient bed or music
   // playlist; the tools PAINT WHERE IT IS AUDIBLE exactly the way texture tools paint where a
   // material shows. There is deliberately no "place a bed" tool: the bed is the layer.
-  { id: "ambience", label: "Ambience", icon: "AreaEmit",
+  { id: "ambience", label: tn("Ambience"), icon: "AreaEmit",
     sections: [
-      { id: "paintbeds", label: "Brushes", tools: [
-        { id: "bedPaint",  icon: "Brush",  label: "Paint" },
-        { id: "bedFill",   icon: "Bucket", label: "Fill" },
-        { id: "bedErase",  icon: "Eraser", label: "Erase" },
+      { id: "paintbeds", label: tn("Brushes"), tools: [
+        { id: "bedPaint",  icon: "Brush",  label: tn("Paint") },
+        { id: "bedFill",   icon: "Bucket", label: tn("Fill") },
+        { id: "bedErase",  icon: "Eraser", label: tn("Erase") },
       ]},
     ],
   },
   // ── Masks ── the saved, reusable masks (their own chunk in the Layers panel). The Paint
   // brushes aimed at the SELECTED mask: white lets a layer through, black hides it. No Move /
   // Rotate / Scale — selection transforms are layer-scoped and a mask is not a layer.
-  { id: "mask", label: "Masks", icon: "Mask",
+  { id: "mask", label: tn("Masks"), icon: "Mask",
     sections: [
-      { id: "draw", label: "Brushes", tools: [
-        { id: "brush",   icon: "Brush",   label: "Brush" },
-        { id: "bucket",  icon: "Bucket",  label: "Fill" },
-        { id: "eraser",  icon: "Eraser",  label: "Eraser" },
+      { id: "draw", label: tn("Brushes"), tools: [
+        { id: "brush",   icon: "Brush",   label: tn("Brush") },
+        { id: "bucket",  icon: "Bucket",  label: tn("Fill") },
+        { id: "eraser",  icon: "Eraser",  label: tn("Eraser") },
       ]},
-      { id: "xf", label: "Selection", tools: [
-        { id: "marquee", icon: "Marquee", label: "Marquee Select" },
-        { id: "lasso",   icon: "Lasso",   label: "Lasso Select" },
+      { id: "xf", label: tn("Selection"), tools: [
+        { id: "marquee", icon: "Marquee", label: tn("Marquee Select") },
+        { id: "lasso",   icon: "Lasso",   label: tn("Lasso Select") },
       ]},
     ],
   },
   // ── Water ── authors a-water's parameters + (future) depth bake. Underwater is a-ocean's;
   // we only query above/below. Audition section dropped.
-  { id: "water", label: "Water", icon: "Water",
+  { id: "water", label: tn("Water"), icon: "Water",
     sections: [
       //Slimmed on browser feedback: rivers/falls/absorption all FALL OUT of the solve
       //(lakes overflow, sources route, Fr classifies), so their manual tools went away —
       //water authoring is "a lake and a height", plus springs. River spline hints may
       //return later as solve overrides.
-      { id: "body", label: "Bodies", tools: [
-        { id: "lake",        icon: "Lake",      label: "Lake" },
-        { id: "lakePaint",   icon: "Brush",     label: "Lake Paint" },
-        { id: "waterSource", icon: "Spring",    label: "Water Source" },
-        { id: "dryZone",     icon: "Eraser",    label: "Dry Zone" },
+      { id: "body", label: tn("Bodies"), tools: [
+        { id: "lake",        icon: "Lake",      label: tn("Lake") },
+        { id: "lakePaint",   icon: "Brush",     label: tn("Lake Paint") },
+        { id: "waterSource", icon: "Spring",    label: tn("Water Source") },
+        { id: "dryZone",     icon: "Eraser",    label: tn("Dry Zone") },
       ]},
     ],
   },
   // ── Paths ── roads/trails/stairs/bridges with a blendable mesh. Walls deferred.
-  { id: "paths", label: "Paths", icon: "Paths",
+  { id: "paths", label: tn("Paths"), icon: "Paths",
     sections: [
-      { id: "route", label: "Routes", tools: [
-        { id: "road",       icon: "Road",   label: "Road / Trail" },
-        { id: "stairs",     icon: "Stairs", label: "Stairs" },
-        { id: "autoBridge", icon: "Bridge", label: "Bridge" },
+      { id: "route", label: tn("Routes"), tools: [
+        { id: "road",       icon: "Road",   label: tn("Road / Trail") },
+        { id: "stairs",     icon: "Stairs", label: tn("Stairs") },
+        { id: "autoBridge", icon: "Bridge", label: tn("Bridge") },
       ]},
       // Same gesture engine as Objects/Sound/Light ▸ Selection (SEL.paths provider in the
       // bridge). Pick a node sphere to grab it; pick the centerline to select the route;
       // the inspector retargets material/kit/width on whatever is selected.
-      { id: "xf", label: "Selection", tools: [
-        { id: "select",    icon: "Select",    label: "Pick Route" },
-        { id: "marquee",   icon: "Marquee",   label: "Marquee" },
-        { id: "move",      icon: "Move",      label: "Move" },
-        { id: "rotate",    icon: "Rotate",    label: "Rotate" },
-        { id: "duplicate", icon: "Duplicate", label: "Duplicate" },
+      { id: "xf", label: tn("Selection"), tools: [
+        { id: "select",    icon: "Select",    label: tn("Pick Route") },
+        { id: "marquee",   icon: "Marquee",   label: tn("Marquee") },
+        { id: "move",      icon: "Move",      label: tn("Move") },
+        { id: "rotate",    icon: "Rotate",    label: tn("Rotate") },
+        { id: "duplicate", icon: "Duplicate", label: tn("Duplicate") },
       ]},
     ],
   },
   // ── Light ── real-time three.js lights (placed now) + GI sources / emissive tags recorded
   // for the deferred path-traced GI bake. Sun is a-starry-sky's; attach → Objects Link.
-  { id: "lighting", label: "Light", icon: "Lighting",
+  { id: "lighting", label: tn("Light"), icon: "Lighting",
     sections: [
-      { id: "lights", label: "Lights", tools: [
-        { id: "rtLight",  icon: "Lighting", label: "Real-time Light" },
-        { id: "giSource", icon: "GiSource", label: "GI Source" },
+      { id: "lights", label: tn("Lights"), tools: [
+        { id: "rtLight",  icon: "Lighting", label: tn("Real-time Light") },
+        { id: "giSource", icon: "GiSource", label: tn("GI Source") },
       ]},
       // Same gesture engine as Objects/Sound ▸ Selection (shared SEL providers in the
       // bridge). Scale resizes each light's natural size (spot cone / area panel / GI shape);
       // Attach anchors the selected light(s) to the next object clicked (lantern-on-a-post).
-      { id: "xf", label: "Selection", tools: [
-        { id: "select",    icon: "Select",    label: "Pick Light" },
-        { id: "marquee",   icon: "Marquee",   label: "Marquee" },
-        { id: "move",      icon: "Move",      label: "Move" },
-        { id: "rotate",    icon: "Rotate",    label: "Rotate" },
-        { id: "scale",     icon: "Scale",     label: "Scale" },
-        { id: "duplicate", icon: "Duplicate", label: "Duplicate" },
-        { id: "attach",    icon: "Link",      label: "Attach to Object" },
+      { id: "xf", label: tn("Selection"), tools: [
+        { id: "select",    icon: "Select",    label: tn("Pick Light") },
+        { id: "marquee",   icon: "Marquee",   label: tn("Marquee") },
+        { id: "move",      icon: "Move",      label: tn("Move") },
+        { id: "rotate",    icon: "Rotate",    label: tn("Rotate") },
+        { id: "scale",     icon: "Scale",     label: tn("Scale") },
+        { id: "duplicate", icon: "Duplicate", label: tn("Duplicate") },
+        { id: "attach",    icon: "Link",      label: tn("Attach to Object") },
       ]},
     ],
   },
@@ -185,13 +188,13 @@ const MODES = [
   // mode — green walkable rescue / red blocked / violet sink). Objects bring their own
   // collision; this is the terrain surface + hand-painted overrides + spawn markers →
   // the walkable (physics) bake.
-  { id: "navmesh", label: "Navmesh", icon: "Navmesh",
+  { id: "navmesh", label: tn("Navmesh"), icon: "Navmesh",
     sections: [
-      { id: "paint", label: "Navmesh", tools: [
-        { id: "walkPaint",  icon: "Walk",    label: "Walkable Paint" },
-        { id: "blockPaint", icon: "Block",   label: "Block Paint" },
-        { id: "sinkPaint",  icon: "Footprint", label: "Sink Paint" },
-        { id: "spawn",      icon: "Pin",     label: "Spawn" },
+      { id: "paint", label: tn("Navmesh"), tools: [
+        { id: "walkPaint",  icon: "Walk",    label: tn("Walkable Paint") },
+        { id: "blockPaint", icon: "Block",   label: tn("Block Paint") },
+        { id: "sinkPaint",  icon: "Footprint", label: tn("Sink Paint") },
+        { id: "spawn",      icon: "Pin",     label: tn("Spawn") },
       ]},
     ],
   },
@@ -205,129 +208,129 @@ const _mt = (mode, id) => {
   for (const sec of (m ? m.sections : [])) { const t = sec.tools.find(x => x.id === id); if (t) return t; }
   return null;
 };
-const WORLD_SELECT = { id: "xf", label: "Selection", tools: [
-  { id: "marquee", icon: "Marquee", label: "Marquee Select" },
-  { id: "lasso",   icon: "Lasso",   label: "Lasso Select" },
-  { id: "move",    icon: "Move",    label: "Move Selection" },
-  { id: "rotate",  icon: "Rotate",  label: "Rotate Selection" },
-  { id: "scale",   icon: "Scale",   label: "Scale Selection" },
+const WORLD_SELECT = { id: "xf", label: tn("Selection"), tools: [
+  { id: "marquee", icon: "Marquee", label: tn("Marquee Select") },
+  { id: "lasso",   icon: "Lasso",   label: tn("Lasso Select") },
+  { id: "move",    icon: "Move",    label: tn("Move Selection") },
+  { id: "rotate",  icon: "Rotate",  label: tn("Rotate Selection") },
+  { id: "scale",   icon: "Scale",   label: tn("Scale Selection") },
 ]};
 const WORLD_TOOLS = {
   geom: [
-    { id: "sculpt", label: "Sculpt", tools: [
+    { id: "sculpt", label: tn("Sculpt"), tools: [
       _mt("geom", "raise"), _mt("geom", "lower"), _mt("geom", "smooth"), _mt("geom", "flatten"),
       _mt("geom", "ridge"), _mt("geom", "erode"), _mt("geom", "noise"), _mt("geom", "stamp"),
-      { id: "heightBrush", icon: "HeightBrush", label: "Height Brush" },
-      { id: "heightFill",  icon: "Bucket",      label: "Height Fill" },
-      { id: "worldPick",   icon: "Dropper",     label: "Eyedropper" },
+      { id: "heightBrush", icon: "HeightBrush", label: tn("Height Brush") },
+      { id: "heightFill",  icon: "Bucket",      label: tn("Height Fill") },
+      { id: "worldPick",   icon: "Dropper",     label: tn("Eyedropper") },
     ]},
     WORLD_SELECT,
   ],
   paint: [
-    { id: "draw", label: "Brushes", tools: [_mt("paint", "brush"), _mt("paint", "bucket"), _mt("paint", "eraser"), _mt("paint", "smudge")] },
+    { id: "draw", label: tn("Brushes"), tools: [_mt("paint", "brush"), _mt("paint", "bucket"), _mt("paint", "eraser"), _mt("paint", "smudge")] },
     WORLD_SELECT,
   ],
   ambience: [
-    { id: "paintbeds", label: "Brushes", tools: [_mt("ambience", "bedPaint"), _mt("ambience", "bedFill"), _mt("ambience", "bedErase")] },
+    { id: "paintbeds", label: tn("Brushes"), tools: [_mt("ambience", "bedPaint"), _mt("ambience", "bedFill"), _mt("ambience", "bedErase")] },
     WORLD_SELECT,
   ],
   mask: [
-    { id: "draw", label: "Brushes", tools: [_mt("mask", "brush"), _mt("mask", "bucket"), _mt("mask", "eraser")] },
+    { id: "draw", label: tn("Brushes"), tools: [_mt("mask", "brush"), _mt("mask", "bucket"), _mt("mask", "eraser")] },
     WORLD_SELECT,
   ],
 };
 // Masks-mode overrides: the mask brush has no region fill (contiguous / similar) — it fills the
 // selection or the whole mask — so the bucket drops those fields.
 const MASK_TOOL_OPTS = {
-  brush:  { title: "Mask Brush", sub: "MASK·01", fields: ["size","strength","flow","brush"],
-            info: "Paints white: the layers using this mask come through here. Shift paints black." },
-  bucket: { title: "Mask Fill",  sub: "MASK·02", fields: ["fillType","strength","gradient","pattern"],
-            info: "Click to fill the mask white (inside the selection, if any). Gradient: drag from start to end. Shift fills black." },
-  eraser: { title: "Mask Eraser", sub: "MASK·03", fields: ["size","strength","flow","brush"],
-            info: "Paints black: the layers using this mask are hidden here. Shift paints white." },
+  brush:  { title: tn("Mask Brush"), sub: "MASK·01", fields: ["size","strength","flow","brush"],
+            info: tn("Paints white: the layers using this mask come through here. Shift paints black.") },
+  bucket: { title: tn("Mask Fill"),  sub: "MASK·02", fields: ["fillType","strength","gradient","pattern"],
+            info: tn("Click to fill the mask white (inside the selection, if any). Gradient: drag from start to end. Shift fills black.") },
+  eraser: { title: tn("Mask Eraser"), sub: "MASK·03", fields: ["size","strength","flow","brush"],
+            info: tn("Paints black: the layers using this mask are hidden here. Shift paints white.") },
 };
 // World-only tools, and the shared ones whose behaviour differs on the flat map (a bucket fills
 // the selection or a similar-valued area instead of the whole layer; feather is in metres).
 // PICKING IS SHIFT-CLICK, the same gesture the 3D viewport uses for Flatten and Clone, on every
 // tool that has nothing to invert (Linux window managers eat Alt-drag, so Alt is only an alias).
 const WORLD_TOOL_OPTS = {
-  heightBrush: { title: "Height Brush", sub: "WORLD·01", fields: ["size","strength","flow","brush"],
-                 info: "White is high ground, black is low. Shift-click the map to pick its height." },
-  heightFill:  { title: "Height Fill",  sub: "WORLD·02", fields: ["tolMetres"],
-                 info: "Fills the selection with the Height value, or with nothing selected, the connected area within Tolerance of the click. Shift-click the map to pick its height." },
-  worldPick:   { title: "Eyedropper",   sub: "WORLD·03", fields: [],
-                 info: "Click the map to pick its height. Shift-click does the same with Flatten, Height Brush and Height Fill." },
-  flatten:     { title: "Flatten",      sub: "GEOM·04", fields: ["size","strength","flatTarget","flatDir","brush"],
-                 info: "Flattens toward the Height value. Shift-click the map (or arm the eyedropper) to pick it." },
-  move:        { title: "Move Selection",   sub: "SEL·01", fields: [],
-                 info: "Drag to move what the selection covers. The ground it leaves takes the height around its edge." },
-  rotate:      { title: "Rotate Selection", sub: "SEL·02", fields: [],
-                 info: "Hold Shift while dragging to snap to 15° steps." },
-  scale:       { title: "Scale Selection",  sub: "SEL·03", fields: [] },
-  bucket:      { title: "Fill",         sub: "PAINT·02", fields: ["strength","tolPct"],
-                 info: "Fills the selection, or with nothing selected, the connected area of similar coverage. Shift-click empties instead." },
-  bedFill:     { title: "Fill",         sub: "AMB·02",   fields: ["strength","tolPct"],
-                 info: "Fills the selection, or with nothing selected, the connected area of similar coverage. Shift-click empties instead." },
-  marquee:     { title: "Marquee",      sub: "SEL·04",   fields: ["mode","featherM"],
-                 info: "Shift adds, Ctrl subtracts, Esc clears. Painting stays inside the selection." },
-  lasso:       { title: "Lasso",        sub: "SEL·05",   fields: ["mode","featherM"],
-                 info: "Shift adds, Ctrl subtracts, Esc clears." },
+  heightBrush: { title: tn("Height Brush"), sub: "WORLD·01", fields: ["size","strength","flow","brush"],
+                 info: tn("White is high ground, black is low. Shift-click the map to pick its height.") },
+  heightFill:  { title: tn("Height Fill"),  sub: "WORLD·02", fields: ["tolMetres"],
+                 info: tn("Fills the selection with the Height value, or with nothing selected, the connected area within Tolerance of the click. Shift-click the map to pick its height.") },
+  worldPick:   { title: tn("Eyedropper"),   sub: "WORLD·03", fields: [],
+                 info: tn("Click the map to pick its height. Shift-click does the same with Flatten, Height Brush and Height Fill.") },
+  flatten:     { title: tn("Flatten"),      sub: "GEOM·04", fields: ["size","strength","flatTarget","flatDir","brush"],
+                 info: tn("Flattens toward the Height value. Shift-click the map (or arm the eyedropper) to pick it.") },
+  move:        { title: tn("Move Selection"),   sub: "SEL·01", fields: [],
+                 info: tn("Drag to move what the selection covers. The ground it leaves takes the height around its edge.") },
+  rotate:      { title: tn("Rotate Selection"), sub: "SEL·02", fields: [],
+                 info: tn("Hold Shift while dragging to snap to 15° steps.") },
+  scale:       { title: tn("Scale Selection"),  sub: "SEL·03", fields: [] },
+  bucket:      { title: tn("Fill"),         sub: "PAINT·02", fields: ["strength","tolPct"],
+                 info: tn("Fills the selection, or with nothing selected, the connected area of similar coverage. Shift-click empties instead.") },
+  bedFill:     { title: tn("Fill"),         sub: "AMB·02",   fields: ["strength","tolPct"],
+                 info: tn("Fills the selection, or with nothing selected, the connected area of similar coverage. Shift-click empties instead.") },
+  marquee:     { title: tn("Marquee"),      sub: "SEL·04",   fields: ["mode","featherM"],
+                 info: tn("Shift adds, Ctrl subtracts, Esc clears. Painting stays inside the selection.") },
+  lasso:       { title: tn("Lasso"),        sub: "SEL·05",   fields: ["mode","featherM"],
+                 info: tn("Shift adds, Ctrl subtracts, Esc clears.") },
 };
 
 const TOOL_OPTS = {
-  raise:   { title: "Raise",   sub: "GEOM·01", fields: ["size","strength","flow","brush"] },
-  lower:   { title: "Lower",   sub: "GEOM·02", fields: ["size","strength","flow","brush"] },
-  smooth:  { title: "Smooth",  sub: "GEOM·03", fields: ["size","strength","iter","brush"] },
-  flatten: { title: "Flatten", sub: "GEOM·04", fields: ["size","strength","flatTarget","levelM","flatDir","brush"],
-             info: "Shift-click the ground (or arm the eyedropper) to pick its height as the target." },
-  ridge:   { title: "Ridge",   sub: "GEOM·05", fields: ["size","strength","sharpness","brush"] },
-  erode:   { title: "Erode",   sub: "GEOM·06", fields: ["size","strength","iter","sediment"] },
-  noise:   { title: "Noise",   sub: "GEOM·07", fields: ["size","strength","frequency","octaves","seed"] },
-  stamp:   { title: "Clone",   sub: "GEOM·08", fields: ["size","strength"], info: "Shift-click to set the source (blue crosshair), then drag to copy from it. Switching tools clears the source." },
+  raise:   { title: tn("Raise"),   sub: "GEOM·01", fields: ["size","strength","flow","brush"] },
+  lower:   { title: tn("Lower"),   sub: "GEOM·02", fields: ["size","strength","flow","brush"] },
+  smooth:  { title: tn("Smooth"),  sub: "GEOM·03", fields: ["size","strength","iter","brush"] },
+  flatten: { title: tn("Flatten"), sub: "GEOM·04", fields: ["size","strength","flatTarget","levelM","flatDir","brush"],
+             info: tn("Shift-click the ground (or arm the eyedropper) to pick its height as the target.") },
+  ridge:   { title: tn("Ridge"),   sub: "GEOM·05", fields: ["size","strength","sharpness","brush"] },
+  erode:   { title: tn("Erode"),   sub: "GEOM·06", fields: ["size","strength","iter","sediment"] },
+  noise:   { title: tn("Noise"),   sub: "GEOM·07", fields: ["size","strength","frequency","octaves","seed"] },
+  stamp:   { title: tn("Clone"),   sub: "GEOM·08", fields: ["size","strength"], info: tn("Shift-click to set the source (blue crosshair), then drag to copy from it. Switching tools clears the source.") },
 
-  brush:   { title: "Brush",   sub: "PAINT·01", fields: ["size","strength","flow","brush"] },
-  bucket:  { title: "Paint Bucket", sub: "PAINT·02",
+  brush:   { title: tn("Brush"),   sub: "PAINT·01", fields: ["size","strength","flow","brush"] },
+  bucket:  { title: tn("Paint Bucket"), sub: "PAINT·02",
              fields: ["fillType","strength","gradient","pattern","fillRegion"],
-             info: "Click to fill the active layer (inside the selection, if any). Gradient: drag from start to end. Shift empties instead. For height or slope limits, use the layer's mask." },
-  eraser:  { title: "Eraser",  sub: "PAINT·03", fields: ["size","strength","flow","brush"] },
-  smudge:  { title: "Blur",    sub: "PAINT·04", fields: ["size","strength","brush"] },
+             info: tn("Click to fill the active layer (inside the selection, if any). Gradient: drag from start to end. Shift empties instead. For height or slope limits, use the layer's mask.") },
+  eraser:  { title: tn("Eraser"),  sub: "PAINT·03", fields: ["size","strength","flow","brush"] },
+  smudge:  { title: tn("Blur"),    sub: "PAINT·04", fields: ["size","strength","brush"] },
 
-  place:    { title: "Place Object", sub: "OBJ·01", fields: ["asset","objScale","scaleVar","tilt","alignNorm"] },
-  scatter:  { title: "Scatter",      sub: "OBJ·02", fields: ["palette","size","brush","fillMode","density","spacingCm","avoid","scaleVar","rotVar","groupScale"], info: "Drag to scatter inside the brush, or hold still and Fill packs the patch. Spacing overrides Density, in metres. Avoid: Existing fills gaps instead of stacking. An empty palette uses the picked asset." },
-  line:     { title: "Line",         sub: "OBJ·03", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], info: "Drag a straight run; objects are laid along it at Spacing. Add palette members to mix species. Scale multiplies the whole palette." },
-  path:     { title: "Path",         sub: "OBJ·04", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], info: "Click to drop points; double-click or Enter finishes, Esc cancels. Add palette members to mix species." },
-  scaleref: { title: "Scale Marker", sub: "OBJ·05", fields: ["refShape","height","width","depth","showLabel","clearRefs"], info: "Click to leave a size reference. Markers aren't placed objects; they stay across layers until you Clear markers." },
-  erase:    { title: "Erase Objects",sub: "OBJ·06", fields: ["size","brush"], info: "Drag to delete every object under the brush." },
+  place:    { title: tn("Place Object"), sub: "OBJ·01", fields: ["asset","objScale","scaleVar","tilt","alignNorm"] },
+  scatter:  { title: tn("Scatter"),      sub: "OBJ·02", fields: ["palette","size","brush","fillMode","density","spacingCm","avoid","scaleVar","rotVar","groupScale"], info: tn("Drag to scatter inside the brush, or hold still and Fill packs the patch. Spacing overrides Density, in metres. Avoid: Existing fills gaps instead of stacking. An empty palette uses the picked asset.") },
+  line:     { title: tn("Line"),         sub: "OBJ·03", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], info: tn("Drag a straight run; objects are laid along it at Spacing. Add palette members to mix species. Scale multiplies the whole palette.") },
+  path:     { title: tn("Path"),         sub: "OBJ·04", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], info: tn("Click to drop points; double-click or Enter finishes, Esc cancels. Add palette members to mix species.") },
+  scaleref: { title: tn("Scale Marker"), sub: "OBJ·05", fields: ["refShape","height","width","depth","showLabel","clearRefs"], info: tn("Click to leave a size reference. Markers aren't placed objects; they stay across layers until you Clear markers.") },
+  erase:    { title: tn("Erase Objects"),sub: "OBJ·06", fields: ["size","brush"], info: tn("Drag to delete every object under the brush.") },
 
-  move:    { title: "Move Selection",    sub: "SEL·01", fields: ["snap","axis"] },
-  rotate:  { title: "Rotate Selection",  sub: "SEL·02", fields: ["angleSnap","angle","angleStart","pivot"],
-             info: "Shift-click the ground to place the pivot cursor (amber) and turn about it. Pivot switches back to Center any time." },
-  scale:   { title: "Scale Selection",   sub: "SEL·03", fields: ["snap","scaleAxes","pivot"],
-             info: "Shift-click the ground to place the pivot cursor (amber) and grow from it. Pivot switches back to Center any time." },
-  select:  { title: "Pick",     sub: "SEL·00", fields: ["mode"] },
-  marquee: { title: "Marquee",  sub: "SEL·04", fields: ["mode","feather","snap"] },
-  lasso:   { title: "Lasso",    sub: "SEL·05", fields: ["mode","feather","smooth"] },
-  duplicate:{ title: "Duplicate", sub: "SEL·07", fields: ["snap","axis"], info: "Drag the selection to stamp copies; the originals stay put." },
+  move:    { title: tn("Move Selection"),    sub: "SEL·01", fields: ["snap","axis"] },
+  rotate:  { title: tn("Rotate Selection"),  sub: "SEL·02", fields: ["angleSnap","angle","angleStart","pivot"],
+             info: tn("Shift-click the ground to place the pivot cursor (amber) and turn about it. Pivot switches back to Center any time.") },
+  scale:   { title: tn("Scale Selection"),   sub: "SEL·03", fields: ["snap","scaleAxes","pivot"],
+             info: tn("Shift-click the ground to place the pivot cursor (amber) and grow from it. Pivot switches back to Center any time.") },
+  select:  { title: tn("Pick"),     sub: "SEL·00", fields: ["mode"] },
+  marquee: { title: tn("Marquee"),  sub: "SEL·04", fields: ["mode","feather","snap"] },
+  lasso:   { title: tn("Lasso"),    sub: "SEL·05", fields: ["mode","feather","smooth"] },
+  duplicate:{ title: tn("Duplicate"), sub: "SEL·07", fields: ["snap","axis"], info: tn("Drag the selection to stamp copies; the originals stay put.") },
 
   // ── Navmesh — a painted walkability field (normally-invisible overlay) ──
-  walkPaint:  { title: "Walkable Paint",sub: "NAV·01", fields: ["size","strength","brush"] },
-  blockPaint: { title: "Block Paint",   sub: "NAV·02", fields: ["size","strength","brush"] },
-  sinkPaint:  { title: "Sink Paint",    sub: "NAV·03", fields: ["size","sinkDepth","brush"] },
-  spawn:      { title: "Spawn",         sub: "NAV·04", fields: ["mlabel"] },
+  walkPaint:  { title: tn("Walkable Paint"),sub: "NAV·01", fields: ["size","strength","brush"] },
+  blockPaint: { title: tn("Block Paint"),   sub: "NAV·02", fields: ["size","strength","brush"] },
+  sinkPaint:  { title: tn("Sink Paint"),    sub: "NAV·03", fields: ["size","sinkDepth","brush"] },
+  spawn:      { title: tn("Spawn"),         sub: "NAV·04", fields: ["mlabel"] },
 
   // ── Link (Objects → Selection) — compound objects, no options ─────────
-  link:       { title: "Link / Unlink", sub: "SEL·06", fields: [], info: "With several objects selected (lights and sounds too), links them into one compound object. With one linked object selected, unlinks it." },
+  link:       { title: tn("Link / Unlink"), sub: "SEL·06", fields: [], info: tn("With several objects selected (lights and sounds too), links them into one compound object. With one linked object selected, unlinks it.") },
 
   // ── Attach (Light → Selection) — anchor lights to an object ───────────
-  attach:     { title: "Attach to Object", sub: "SEL·08", fields: [], info: "Select the light(s), then click an object: the light rides it, like a lantern on a post. Click empty ground to cancel. Detach from the Light inspector." },
+  attach:     { title: tn("Attach to Object"), sub: "SEL·08", fields: [], info: tn("Select the light(s), then click an object: the light rides it, like a lantern on a post. Click empty ground to cancel. Detach from the Light inspector.") },
 
   // ── Sound — emitters (echo-engine). Click places; click an existing marker to select +
   // drag it. Loudness/range are the CLIP's config (Sound Library ▸ Configure); Volume is a
   // per-emitter trim on top. The ground ring previews how far the sound carries.
-  point:     { title: "Point Emitter",   sub: "SND·01", fields: ["clip","volume","trigger","condition"],
-               info: "Click to place. Click a placed marker to select it; drag to move. The ring shows its audible range." },
-  lineEmit:  { title: "Line / Spline",    sub: "SND·02", fields: ["clip","lineKind","volume","trigger","condition"],
-               info: "Click to drop points along a sounding line (shore, river, wind edge); double-click or Enter finishes, Esc cancels. Drag a node to reshape." },
+  point:     { title: tn("Point Emitter"),   sub: "SND·01", fields: ["clip","volume","trigger","condition"],
+               info: tn("Click to place. Click a placed marker to select it; drag to move. The ring shows its audible range.") },
+  lineEmit:  { title: tn("Line / Spline"),    sub: "SND·02", fields: ["clip","lineKind","volume","trigger","condition"],
+               info: tn("Click to drop points along a sounding line (shore, river, wind edge); double-click or Enter finishes, Esc cancels. Drag a node to reshape.") },
   // (Global / Listener retired — see the Sound MODES entry. Kept out of TOOL_OPTS too so it
   // can't be reached by a stale saved tool id; the inspector still edits existing ones.)
   // ── Ambience — paint where a bed / playlist can be heard ──────────────
@@ -336,45 +339,45 @@ const TOOL_OPTS = {
   // setting, which re-feathered every stroke at once); Strength paints partial coverage, which
   // for a bed means it is quieter there. No Flow: coverage is MAX-blended, so repeated passes
   // reinforce rather than accumulate, and a flow slider would promise a build-up that can't happen.
-  bedPaint:  { title: "Paint",            sub: "AMB·01", fields: ["size","strength","brush"],
-               info: "Paint where this layer's sounds are audible; Shift-drag erases. The active layer is drawn brightest. Outside the paint it is silent; inside it plays at an even level, fading in across a soft brush edge." },
-  bedFill:   { title: "Fill",             sub: "AMB·02", fields: ["strength"],
-               info: "Click to make this layer audible everywhere, like a title theme. Shift-click clears it. You can still erase holes afterwards." },
-  bedErase:  { title: "Erase",            sub: "AMB·03", fields: ["size","strength","brush"],
-               info: "Cuts this layer's region back. Erase always wins over paint, so you can carve a clearing out of a forest bed." },
+  bedPaint:  { title: tn("Paint"),            sub: "AMB·01", fields: ["size","strength","brush"],
+               info: tn("Paint where this layer's sounds are audible; Shift-drag erases. The active layer is drawn brightest. Outside the paint it is silent; inside it plays at an even level, fading in across a soft brush edge.") },
+  bedFill:   { title: tn("Fill"),             sub: "AMB·02", fields: ["strength"],
+               info: tn("Click to make this layer audible everywhere, like a title theme. Shift-click clears it. You can still erase holes afterwards.") },
+  bedErase:  { title: tn("Erase"),            sub: "AMB·03", fields: ["size","strength","brush"],
+               info: tn("Cuts this layer's region back. Erase always wins over paint, so you can carve a clearing out of a forest bed.") },
 
   // ── Water — author parameters for a-water ─────────────────────────────
-  lake:      { title: "Lake",             sub: "WTR·02", fields: ["lakeLevel","lakeSettings"],
-               info: "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete." },
-  waterSource:{ title: "Water Source",    sub: "WTR·04", fields: ["flowVolume","direction","mWidth","mHeight","mDepth","ttl","spray"],
-               info: "Click to place a spring that flows forever at Flow Volume (20% ≈ brook, 50% ≈ creek, 100% = a 100 m³/s river). The solve routes it downhill, pools it, and marks falls and whitewater." },
-  waterSink: { title: "Drain / Absorb",   sub: "WTR·05", fields: ["absorbRate"],
-               info: "Click to place a drain: rivers passing through lose Absorb Rate of their flow." },
-  lakePaint: { title: "Lake Paint",       sub: "WTR·09", fields: ["size","lakeMode"],
-               info: "Paint a lake's shape by hand; its water can't leave it. One painted lake per water layer: paint it, then drop a Lake marker inside for the level. Where the edge dips below the level, rivers pour out. Shift-drag erases." },
-  dryZone:   { title: "Dry Zone",         sub: "WTR·08", fields: ["size","dryMode"],
-               info: "Paint where still water can't stand, for the ocean and lakes alike (a strip across a bay mouth drains the bay). Flowing water still crosses. Shift-drag restores. Solve Water applies it; the sea updates live." },
+  lake:      { title: tn("Lake"),             sub: "WTR·02", fields: ["lakeLevel","lakeSettings"],
+               info: tn("Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.") },
+  waterSource:{ title: tn("Water Source"),    sub: "WTR·04", fields: ["flowVolume","direction","mWidth","mHeight","mDepth","ttl","spray"],
+               info: tn("Click to place a spring that flows forever at Flow Volume (20% ≈ brook, 50% ≈ creek, 100% = a 100 m³/s river). The solve routes it downhill, pools it, and marks falls and whitewater.") },
+  waterSink: { title: tn("Drain / Absorb"),   sub: "WTR·05", fields: ["absorbRate"],
+               info: tn("Click to place a drain: rivers passing through lose Absorb Rate of their flow.") },
+  lakePaint: { title: tn("Lake Paint"),       sub: "WTR·09", fields: ["size","lakeMode"],
+               info: tn("Paint a lake's shape by hand; its water can't leave it. One painted lake per water layer: paint it, then drop a Lake marker inside for the level. Where the edge dips below the level, rivers pour out. Shift-drag erases.") },
+  dryZone:   { title: tn("Dry Zone"),         sub: "WTR·08", fields: ["size","dryMode"],
+               info: tn("Paint where still water can't stand, for the ocean and lakes alike (a strip across a bay mouth drains the bay). Flowing water still crosses. Shift-drag restores. Solve Water applies it; the sea updates live.") },
 
   // ── Paths — each route type shapes terrain itself; grade/blend are per-route settings ──
-  road:      { title: "Road / Trail",       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","pathGrade","cutBias","surfaceOffset","pathShoulder","endFade","pathSink","autoStairs","stepRise","autoBridge","maxDeck","pathBlend"],
-               info: "Click to drop route points; double-click or Enter finishes, Esc cancels. The route levels the ground under it, paints its material and lays its kit. With Stairs on, too-steep spans become steps. Bridges are off by default; turn them on for a kit with Bridge pieces. Drag a point to reshape; Shift-click one to delete the route." },
-  stairs:    { title: "Stairs",              sub: "PTH·02", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","stepRise","surfaceOffset","pathShoulder","pathBlend"],
-               info: "Click points from the bottom of the climb to the top (or the other way); double-click or Enter finishes. The whole route becomes one flight of steps, cut into the slope, starting and ending on the ground where you clicked. Stair bits in the kit lay one per step." },
-  autoBridge:{ title: "Bridge",              sub: "PTH·03", fields: ["pathWidth","kit","pierSpacing"],
-               info: "Click one bank, then the other (add points between to curve it); double-click or Enter finishes. The deck runs straight from bank to bank and leaves the ground under it alone. Bridge bits stretch to fit; a Pier bit stands under the deck every Pier Spacing." },
+  road:      { title: tn("Road / Trail"),       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","pathGrade","cutBias","surfaceOffset","pathShoulder","endFade","pathSink","autoStairs","stepRise","autoBridge","maxDeck","pathBlend"],
+               info: tn("Click to drop route points; double-click or Enter finishes, Esc cancels. The route levels the ground under it, paints its material and lays its kit. With Stairs on, too-steep spans become steps. Bridges are off by default; turn them on for a kit with Bridge pieces. Drag a point to reshape; Shift-click one to delete the route.") },
+  stairs:    { title: tn("Stairs"),              sub: "PTH·02", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","stepRise","surfaceOffset","pathShoulder","pathBlend"],
+               info: tn("Click points from the bottom of the climb to the top (or the other way); double-click or Enter finishes. The whole route becomes one flight of steps, cut into the slope, starting and ending on the ground where you clicked. Stair bits in the kit lay one per step.") },
+  autoBridge:{ title: tn("Bridge"),              sub: "PTH·03", fields: ["pathWidth","kit","pierSpacing"],
+               info: tn("Click one bank, then the other (add points between to curve it); double-click or Enter finishes. The deck runs straight from bank to bank and leaves the ground under it alone. Bridge bits stretch to fit; a Pier bit stands under the deck every Pier Spacing.") },
 
   // ── Lighting — real-time lights + (deferred) baked GI ─────────────────
   // Physical units throughout: candela (what THREE point/spot intensity IS at decay 2),
   // kelvin × tint for colour. Presets seed intensity+temperature; spot/area sub-fields
   // show only for their type. Click places; click a placed gizmo to grab it instead.
-  rtLight:   { title: "Real-time Light", sub: "LGT·01",
+  rtLight:   { title: tn("Real-time Light"), sub: "LGT·01",
                fields: ["lightType","lightPreset","intensityCd","temperature","tint","range",
                         "spotAngle","penumbra","cookie","areaShape","areaW","areaH",
                         "castShadow","shadowQ","staticLight","condition"],
-               info: "Click to place. Click a marker to select and drag it; drag a spotlight's tip to aim it. Static lights also feed the light bake." },
-  giSource:  { title: "GI Source",       sub: "LGT·02",
+               info: tn("Click to place. Click a marker to select and drag it; drag a spotlight's tip to aim it. Static lights also feed the light bake.") },
+  giSource:  { title: tn("GI Source"),       sub: "LGT·02",
                fields: ["shape","giAsset","lcolor","giIntensity","bounce","condition"],
-               info: "Lights the scene through the light bake only. Custom mesh makes every placed copy of the picked asset glow." },
+               info: tn("Lights the scene through the light bake only. Custom mesh makes every placed copy of the picked asset glow.") },
 };
 
 // `onChange` fires continuously (during a drag + each click). Pass the optional `onCommit`
@@ -392,6 +395,7 @@ const TOOL_OPTS = {
 //orders of magnitude, like a brush that goes from a 1 m pebble to the whole world. The VALUE is
 //still the real number (metres), so nothing downstream changes; only where the thumb sits does.
 function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "", step = 1, log = false, fmt }) {
+  const { t: tr } = useTranslation();
   const ref = useRef(null);
   const [editing, setEditing] = useState(false);
   const live = onChange || (() => {});
@@ -426,14 +430,14 @@ function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "
   return (
     <div className="field">
       <div className="lbl">
-        <span title={abbrTitle(label)}>{abbrText(label)}</span>
+        <span title={tt(tr, label)}>{tl(tr, label)}</span>
         {editing ? (
           <input className="v-input" autoFocus
                  defaultValue={shown}
                  onBlur={commit}
                  onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setEditing(false); }} />
         ) : (
-          <span className="v" title="Click to edit" onClick={() => setEditing(true)}>{fmt ? fmt(value) : <>{shown}{unit}</>}</span>
+          <span className="v" title={tr("Click to edit")} onClick={() => setEditing(true)}>{fmt ? fmt(value) : <>{shown}{unit}</>}</span>
         )}
       </div>
       <div className="slider" ref={ref} onMouseDown={onDown}>
@@ -445,9 +449,10 @@ function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "
 }
 
 function Select({ label, value }) {
+  const { t } = useTranslation();
   return (
     <div className="field">
-      <div className="lbl"><span>{label}</span></div>
+      <div className="lbl"><span>{tl(t, label)}</span></div>
       <div className="select"><span>{value}</span><span className="chev"><I.Chev /></span></div>
     </div>
   );
@@ -457,22 +462,32 @@ function Select({ label, value }) {
 // button's screen rect, so a scrolling ancestor (the rail's .opts-scroll) can't clip it; it
 // opens to the right and flips left if that would run off the window.
 function InfoTip({ children }) {
+  const { t } = useTranslation();
   const [at, setAt] = useState(null);
   const btn = useRef(null);
+  const pop = useRef(null);
   const W = 250;
+  // Keep the whole tip on screen: it opens beside the button, then slides up if it would run off the bottom.
+  useLayoutEffect(() => {
+    if (!at || !pop.current) return;
+    const h = pop.current.offsetHeight;
+    const top = Math.max(8, Math.min(at.top, window.innerHeight - 8 - h));
+    if (top !== at.top) setAt({ ...at, top });
+  }, [at]);
   const show = () => {
     const r = btn.current && btn.current.getBoundingClientRect(); if (!r) return;
     const left = (r.right + 6 + W > window.innerWidth - 8) ? Math.max(8, r.left - 6 - W) : r.right + 6;
     setAt({ left, top: Math.max(8, r.top - 6) });
   };
   return (
-    <span style={{ display: "inline-flex" }} onMouseEnter={show} onMouseLeave={() => setAt(null)}>
-      <button type="button" ref={btn} onClick={() => (at ? setAt(null) : show())} aria-label="More information"
+    <span style={{ display: "inline-flex", flex: "none" }} onMouseEnter={show} onMouseLeave={() => setAt(null)}>
+      <button type="button" ref={btn} onClick={() => (at ? setAt(null) : show())} aria-label={t("More information")}
               style={{ width: 14, height: 14, padding: 0, borderRadius: "50%", border: "1px solid var(--border)", background: "var(--bg-panel-2)", color: "var(--text-dim)", fontSize: 9, fontStyle: "italic", fontFamily: "serif", lineHeight: "12px", cursor: "help" }}>i</button>
-      {at && (
-        <div style={{ position: "fixed", left: at.left, top: at.top, width: W, zIndex: 1000, padding: "8px 10px", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: 3, boxShadow: "0 4px 14px rgba(0,0,0,.4)", fontSize: 10, lineHeight: 1.5, color: "var(--text-dim)", textTransform: "none", letterSpacing: 0, fontStyle: "normal", fontWeight: "normal", pointerEvents: "none" }}>
+      {at && createPortal(
+        <div ref={pop} style={{ position: "fixed", left: at.left, top: at.top, width: W, zIndex: 100000, padding: "8px 10px", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: 3, boxShadow: "0 4px 14px rgba(0,0,0,.4)", fontSize: 10, lineHeight: 1.5, color: "var(--text-dim)", textTransform: "none", letterSpacing: 0, fontStyle: "normal", fontWeight: "normal", pointerEvents: "none" }}>
           {children}
-        </div>
+        </div>,
+        document.body
       )}
     </span>
   );
@@ -499,14 +514,20 @@ const optValue = (o) => (typeof o === "string" ? o : o.value);
 const optLabel = (o) => abbrText(typeof o === "string" ? o : (o.label ?? o.value));
 const optTitle = (o) => (typeof o === "string" ? abbrTitle(o) : (o.title ?? abbrTitle(o.label ?? o.value)));
 const sameOpt = (a, b) => abbrText(a) === abbrText(b);
+// What the shared controls show. The stored VALUE of an option stays English (it is saved in the
+// project and read by the bridge); only its display goes through t(). Tooltips that are the
+// expansion of an abbreviation ("Var" -> "Variation") are translated as the expanded phrase.
+const tl = (t, s) => (typeof s === "string" && s ? t(abbrText(s)) : s);
+const tt = (t, s) => { const x = abbrTitle(s); return x ? t(x) : undefined; };
 
 function Seg({ label, options, value, onChange }) {
+  const { t } = useTranslation();
   return (
     <div className="field">
-      <div className="lbl"><span title={abbrTitle(label)}>{abbrText(label)}</span></div>
+      <div className="lbl"><span title={tt(t, label)}>{tl(t, label)}</span></div>
       <div className="seg">
         {options.map(o => (
-          <div key={optValue(o)} title={optTitle(o)} className={`opt ${sameOpt(value, optValue(o)) ? "active" : ""}`} onClick={() => onChange && onChange(optValue(o))}>{optLabel(o)}</div>
+          <div key={optValue(o)} title={optTitle(o) && t(optTitle(o))} className={`opt ${sameOpt(value, optValue(o)) ? "active" : ""}`} onClick={() => onChange && onChange(optValue(o))}>{t(optLabel(o))}</div>
         ))}
       </div>
     </div>
@@ -516,6 +537,7 @@ function Seg({ label, options, value, onChange }) {
 // Multi-active version of Seg — every clicked pill toggles independently. Empty `values`
 // means "unconstrained" (matches everything) everywhere it's used for conditions.
 function CheckSet({ label, options, values, onChange }) {
+  const { t } = useTranslation();
   const vals = values || [];
   // Checking every option means the same thing as checking none (both are "unconstrained" —
   // see ConditionEditor's semantics comment), so collapse back to [] rather than leaving the
@@ -526,10 +548,10 @@ function CheckSet({ label, options, values, onChange }) {
   };
   return (
     <div className="field">
-      <div className="lbl"><span>{label}</span></div>
+      <div className="lbl"><span>{tl(t, label)}</span></div>
       <div className="seg">
         {options.map(o => (
-          <div key={o} title={abbrTitle(o)} className={`opt ${vals.includes(o) ? "active" : ""}`} onClick={() => toggle(o)}>{abbrText(o)}</div>
+          <div key={o} title={tt(t, o)} className={`opt ${vals.includes(o) ? "active" : ""}`} onClick={() => toggle(o)}>{tl(t, o)}</div>
         ))}
       </div>
     </div>
@@ -551,14 +573,15 @@ function matGrad(name) {
 // parent, …). Click opens a VPopover (defined in viewport.jsx, which loads AFTER this script —
 // fine, it's only read at render time via the shared global scope) listing every option; click a row to select.
 function SelectOpts({ label, options, value, onChange }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const cur = options.indexOf(value) >= 0 ? value : options[0];
   return (
     <div className="field">
-      <div className="lbl"><span>{label}</span></div>
+      <div className="lbl"><span>{tl(t, label)}</span></div>
       <div className="vt-wrap">
-        <div className="select" style={{ cursor: "pointer" }} title="Click to choose" onClick={() => setOpen(o => !o)}>
-          <span>{cur}</span><span className="chev"><I.Chev /></span>
+        <div className="select" style={{ cursor: "pointer" }} title={t("Click to choose")} onClick={() => setOpen(o => !o)}>
+          <span title={tl(t, cur)}>{tl(t, cur)}</span><span className="chev"><I.Chev /></span>
         </div>
         {open && (
           <VPopover onClose={() => setOpen(false)}>
@@ -566,7 +589,7 @@ function SelectOpts({ label, options, value, onChange }) {
               <div key={o} className={`vt-row ${cur === o ? "sel" : ""}`}
                    onClick={() => { onChange(o); setOpen(false); }}>
                 <span className="ck">{cur === o ? <I.Check /> : null}</span>
-                <span className="l">{o}</span>
+                <span className="l">{tl(t, o)}</span>
               </div>
             ))}
           </VPopover>
@@ -579,9 +602,10 @@ function SelectOpts({ label, options, value, onChange }) {
 // Real colour picker — lights & water can be any colour, so a native <input type=color>
 // beats a fixed swatch palette. Stores a hex string.
 function ColorPicker({ label, value, onChange }) {
+  const { t } = useTranslation();
   return (
     <div className="field">
-      <div className="lbl"><span>{label}</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{value}</span></div>
+      <div className="lbl"><span>{tl(t, label)}</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{value}</span></div>
       <div className="select" style={{ padding: 0, overflow: "hidden", height: 28 }}>
         <input type="color" value={value} onChange={(e) => onChange(e.target.value)}
                style={{ width: "100%", height: 28, border: 0, background: "transparent", cursor: "pointer", padding: 0 }} />
@@ -594,11 +618,12 @@ function ColorPicker({ label, value, onChange }) {
 // mask-editor's min/max Slider pair (rightpanel.jsx wind-exposure fields) rather than a
 // dual-handle slider.
 function RangeCond({ label, enabled, onToggle, min, max, onMinChange, onMaxChange, lo = 0, hi = 100, unit = "" }) {
+  const { t } = useTranslation();
   return (
     <div className="field cond-range">
-      <label className="cond-gate" title={`Enable ${label} condition`}>
+      <label className="cond-gate" title={t("Enable {label} condition", { label: tl(t, label) })}>
         <input type="checkbox" checked={!!enabled} onChange={(e) => onToggle(e.target.checked)} />
-        <span>{label}</span>
+        <span>{tl(t, label)}</span>
       </label>
       {enabled && (
         <>
@@ -654,6 +679,7 @@ const DEFAULT_TRIGGER = {
 };
 
 function TriggerEditor({ value, onChange }) {
+  const { t: tr } = useTranslation();
   const t = { ...DEFAULT_TRIGGER, ...(value || {}) };
   const patch = (p) => onChange({ ...t, ...p });
   const interval = t.mode === "interval";
@@ -665,8 +691,7 @@ function TriggerEditor({ value, onChange }) {
       {interval && (
         <>
           <div className="opt-note" style={{ marginTop: 6, opacity: .7, fontSize: 10, lineHeight: 1.4 }}>
-            Fires once every {t.minInterval}–{t.maxInterval}s, somewhere within {t.jitterR[1]}m
-            of the marker.
+            {tr("Fires once every {min}–{max}s, somewhere within {radius}m of the marker.", { min: t.minInterval, max: t.maxInterval, radius: t.jitterR[1] })}
           </div>
           <Slider label="Gap — shortest" value={t.minInterval} min={0} max={120} unit="s"
                   onChange={(x) => patch({ minInterval: x, maxInterval: Math.max(x, t.maxInterval) })} />
@@ -688,14 +713,15 @@ function TriggerEditor({ value, onChange }) {
 }
 
 function ConditionEditor({ value, onChange }) {
+  const { t } = useTranslation();
   const c = { ...DEFAULT_CONDITION, ...(value || {}) };
   const patch = (p) => onChange({ ...c, ...p });
   return (
     <>
       <div style={{ marginTop: 8, paddingBottom: 3, marginBottom: 8, borderBottom: "1px solid var(--border-soft)", color: "var(--text-dim)",
                     textTransform: "uppercase", letterSpacing: ".08em", fontSize: 9.5, fontWeight: 600 }}
-           title="This applies only when the conditions below match">
-        Conditions
+           title={t("This applies only when the conditions below match")}>
+        {t("Conditions")}
       </div>
       <CheckSet label="Time of day" options={COND_TIME_OPTS}    values={c.timeOfDay} onChange={(v) => patch({ timeOfDay: v })} />
       <CheckSet label="Weather"     options={COND_WEATHER_OPTS} values={c.weather}   onChange={(v) => patch({ weather: v })} />
@@ -710,18 +736,19 @@ function ConditionEditor({ value, onChange }) {
 function openImporter() { window.dispatchEvent(new CustomEvent("aland:open-import")); }
 
 function MaterialPicker({ active = 0, onChange }) {
+  const { t } = useTranslation();
   // The project's materials (empty until the bridge has loaded them). The "Browse" tile
   // opens the material importer/browser.
   const B = window.ALandEditor;
   const real = (B && B.getMaterials) ? B.getMaterials() : [];
   const list = real.length
-    ? real.map(m => ({ id: m.name, name: m.name, kind: `PBR${m.hasHeight ? " · height" : ""}`, grad: matGrad(m.name) }))
+    ? real.map(m => ({ id: m.name, name: m.name, kind: m.hasHeight ? t("PBR · height") : "PBR", grad: matGrad(m.name) }))
     : [];
   const cur = list[active] || list[0] || { name: "—", kind: "", grad: matGrad(null) };
   const visible = list.slice(0, 11);
   return (
     <div className="field">
-      <div className="lbl"><span>Material</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{visible.length} / {list.length}</span></div>
+      <div className="lbl"><span>{t("Material")}</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{visible.length} / {list.length}</span></div>
       <div className="mat-pick">
         <div className="sw" style={{ background: cur.grad }} />
         <div className="meta">
@@ -737,7 +764,7 @@ function MaterialPicker({ active = 0, onChange }) {
                style={{ background: m.grad }}
                onClick={() => onChange && onChange(i)} />
         ))}
-        <div className="m more" title="Browse materials" onClick={openImporter}><I.More /></div>
+        <div className="m more" title={t("Browse materials")} onClick={openImporter}><I.More /></div>
       </div>
     </div>
   );
@@ -749,6 +776,7 @@ function MaterialPicker({ active = 0, onChange }) {
 // value/onChange so both the road tool (tool value) and the RouteInspector (retarget
 // selected routes) drive the same strip. The Library button opens the material modal.
 function PathMaterialField({ value, onChange }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [thumbs, setThumbs] = React.useState({});
   const real = (B && B.getMaterials) ? B.getMaterials() : [];
@@ -765,10 +793,10 @@ function PathMaterialField({ value, onChange }) {
     : { background: matGrad(m.name) };
   return (
     <div className="field">
-      <div className="lbl"><span>Surface Material</span>
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{cur || "none"}</span></div>
+      <div className="lbl"><span>{t("Surface Material")}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{cur || t("none")}</span></div>
       <div className="mat-strip" data-pickgrid tabIndex={0}>
-        <div className={`m ${!cur ? "active" : ""}`} data-pick={!cur ? "on" : "off"} title="No ribbon texture"
+        <div className={`m ${!cur ? "active" : ""}`} data-pick={!cur ? "on" : "off"} title={t("No ribbon texture")}
              style={{ background: "#20242c", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}
              onClick={() => onChange && onChange(null)}>—</div>
         {real.slice(0, 10).map((m) => (
@@ -776,7 +804,7 @@ function PathMaterialField({ value, onChange }) {
                style={sw(m)}
                onClick={() => onChange && onChange(m.name)} />
         ))}
-        <div className="m more" title="Open the material library" onClick={openImporter}><I.More /></div>
+        <div className="m more" title={t("Open the material library")} onClick={openImporter}><I.More /></div>
       </div>
     </div>
   );
@@ -798,6 +826,7 @@ function hasDeckBits(surfaceMode, kitId) {
 // as a repeating piece), click a piece's badge to cycle its role (repeat → start → end),
 // Shift-click a piece to remove it (Alt-click is an alias; Linux window managers eat it).
 function PathKitField({ v, set, initialState = "surface" }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   // Which STATE's bits are being edited. Road bits tile along the route; Stairs bits lay one
@@ -847,15 +876,15 @@ function PathKitField({ v, set, initialState = "surface" }) {
   });
   return (
     <div className="field">
-      <div className="lbl"><span>Mesh Kit</span>
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{kit ? kit.name : "none"}</span></div>
+      <div className="lbl"><span>{t("Mesh Kit")}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{kit ? kit.name : t("none")}</span></div>
       <div style={{ display: "flex", gap: 6, marginBottom: 6, alignItems: "flex-end" }}>
         <div style={{ flex: 1 }}>
           <SelectOpts label="Kit" options={["None (texture only)", ...kits.map((k) => k.name)]}
                       value={kit ? kit.name : "None (texture only)"}
                       onChange={(x) => { const k = kits.find((q) => q.name === x); set("kit", k ? k.id : null); }} />
         </div>
-        <button type="button" className="btn sm" onClick={newKit} title="Create an empty kit" style={{ marginBottom: 10 }}>＋</button>
+        <button type="button" className="btn sm" onClick={newKit} title={t("Create an empty kit")} style={{ marginBottom: 10 }}>＋</button>
       </div>
       {kit && (
         <>
@@ -866,23 +895,23 @@ function PathKitField({ v, set, initialState = "surface" }) {
               {statePieces.map(({ p, i }) => {
                 const a = assetOf(p.assetId);
                 return (
-                  <div key={i} style={tile(false)} title={`${a ? a.name : "missing"}: click to cycle role, Shift-click to remove`}
+                  <div key={i} style={tile(false)} title={t("{name}: click to cycle role, Shift-click to remove", { name: a ? a.name : t("missing") })}
                        onClick={(e) => { if (e.shiftKey || e.altKey) removePiece(i); else cycleRole(i); }}>
                     {a && a.thumbnail
                       ? <img src={a.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
                       : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>✕</div>}
                     <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "1px 3px", fontSize: 8,
                                   background: "rgba(0,0,0,.6)", color: (p.role || "repeat") === "repeat" ? "var(--text)" : "var(--accent, #6b8aff)",
-                                  textTransform: "uppercase", letterSpacing: ".05em" }}>{p.role || "repeat"}</div>
+                                  textTransform: "uppercase", letterSpacing: ".05em" }}>{t(p.role || "repeat")}</div>
                   </div>
                 );
               })}
             </div>
           )}
-          <div className="opt-note" style={{ margin: "0 0 4px" }}>Add pieces (length runs along the model's Z):</div>
+          <div className="opt-note" style={{ margin: "0 0 4px" }}>{t("Add pieces (length runs along the model's Z):")}</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 5, maxHeight: 130, overflowY: "auto" }}>
             {assets.map((a) => (
-              <div key={a.id} style={tile(false)} title={`Add ${a.name} to ${kit.name} (${STATE_LABELS[kitState]})`} onClick={() => addPiece(a.id)}>
+              <div key={a.id} style={tile(false)} title={t("Add {asset} to {kit} ({state})", { asset: a.name, kit: kit.name, state: t(STATE_LABELS[kitState]) })} onClick={() => addPiece(a.id)}>
                 {a.thumbnail
                   ? <img src={a.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
                   : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>…</div>}
@@ -890,13 +919,13 @@ function PathKitField({ v, set, initialState = "surface" }) {
             ))}
           </div>
           <button type="button" className="btn sm" onClick={openBrowser}
-                  title="Open the object library to browse, import, configure and split pieces"
+                  title={t("Open the object library to browse, import, configure and split pieces")}
                   style={{ marginTop: 6, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-            <I.Objects /> Object Library
+            <I.Objects /> {t("Object Library")}
           </button>
           {assets.length === 0 && (
             <div style={{ marginTop: 6, padding: "10px 8px", fontSize: 11, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>
-              No objects imported yet — kits pull pieces from the Object Library.</div>
+              {t("No objects imported yet — kits pull pieces from the Object Library.")}</div>
           )}
         </>
       )}
@@ -913,6 +942,7 @@ function PathKitField({ v, set, initialState = "surface" }) {
 // filter takes precedence, else the folder, but a SEARCH QUERY GOES GLOBAL across both. Callers
 // pass the full asset list and render their own tiles from the filtered one.
 function AssetStrip({ assets, children, maxHeight = 240 }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   const [pick, setPick] = useState("all");   // "all" | "f:<folderId>" | "g:<groupId>"
@@ -950,33 +980,33 @@ function AssetStrip({ assets, children, maxHeight = 240 }) {
     <React.Fragment>
       {(folders.length > 0 || groups.length > 0 || assets.length > 12) && (
         <div className="asset-strip-head">
-          <select className="dd sm" value={sel} onChange={(e) => setPick(e.target.value)} title="Filter by folder or group">
-            <option value="all">All ({assets.length})</option>
+          <select className="dd sm" value={sel} onChange={(e) => setPick(e.target.value)} title={t("Filter by folder or group")}>
+            <option value="all">{t("All ({count})", { count: assets.length })}</option>
             {folders.length > 0 && (
-              <optgroup label="Folders">
+              <optgroup label={t("Folders")}>
                 {folders.map((f) => (
                   <option key={f.id} value={"f:" + f.id}>{f.name} ({countIn((a) => (a.folder || null) === f.id)})</option>
                 ))}
-                <option value="f:">Unfiled ({countIn((a) => !a.folder)})</option>
+                <option value="f:">{t("Unfiled ({count})", { count: countIn((a) => !a.folder) })}</option>
               </optgroup>
             )}
             {groups.length > 0 && (
-              <optgroup label="Groups">
+              <optgroup label={t("Groups")}>
                 {groups.map((g) => (
                   <option key={g.id} value={"g:" + g.id}>{g.name} ({(g.assetIds || []).length})</option>
                 ))}
               </optgroup>
             )}
           </select>
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search…"
-                 title="Search every folder" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search…")}
+                 title={t("Search every folder")} />
         </div>
       )}
       <div className="asset-strip" style={{ maxHeight: maxHeight }}>
         {children(visible)}
         {visible.length === 0 && assets.length > 0 && (
           <div style={{ padding: "10px 6px", fontSize: 11, color: "var(--text-faint)", textAlign: "center" }}>
-            {q ? "No matches." : "Nothing here yet."}
+            {q ? t("No matches.") : t("Nothing here yet.")}
           </div>
         )}
       </div>
@@ -988,6 +1018,7 @@ function AssetStrip({ assets, children, maxHeight = 240 }) {
 // Reads the real ObjectLibrary via the bridge; selecting sets the tool's asset id.
 // (Placement/scatter rendering is a later pass — this is the browse + import surface.)
 function ObjectPicker({ v, set }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => {
@@ -1007,7 +1038,7 @@ function ObjectPicker({ v, set }) {
   return (
     <div className="field">
       <div className="lbl">
-        <span>Asset</span>
+        <span>{t("Asset")}</span>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
       </div>
       <AssetStrip assets={assets}>
@@ -1027,12 +1058,12 @@ function ObjectPicker({ v, set }) {
         )}
       </AssetStrip>
       <button type="button" className="btn sm" onClick={openBrowser}
-              title="Open the object library to browse, import, configure and split objects"
+              title={t("Open the object library to browse, import, configure and split objects")}
               style={{ marginTop: 8, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-        <I.Objects /> Object Library
+        <I.Objects /> {t("Object Library")}
       </button>
       {assets.length === 0 && (
-        <div style={{ marginTop: 8, padding: "12px 10px", fontSize: 11, lineHeight: 1.5, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>No objects yet — open the Object Library to import.</div>
+        <div style={{ marginTop: 8, padding: "12px 10px", fontSize: 11, lineHeight: 1.5, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>{t("No objects yet — open the Object Library to import.")}</div>
       )}
     </div>
   );
@@ -1044,6 +1075,7 @@ function ObjectPicker({ v, set }) {
 // is the implicit default (the bridge's _activeSoundId falls back to it), so placing works
 // the moment anything is imported.
 function SoundClipPicker({ v, set }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   const [playingId, setPlayingId] = useState(null);
@@ -1065,7 +1097,7 @@ function SoundClipPicker({ v, set }) {
   return (
     <div className="field">
       <div className="lbl">
-        <span>Sound Clip</span>
+        <span>{t("Sound Clip")}</span>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
       </div>
       <div data-pickgrid tabIndex={0} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -1074,7 +1106,7 @@ function SoundClipPicker({ v, set }) {
                style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, padding: 5,
                         borderRadius: 5, cursor: "pointer", background: "#0e1014", overflow: "hidden",
                         border: `1px solid ${a.id === activeId ? "var(--accent, #6b8aff)" : "var(--border)"}` }}>
-            <button type="button" title={playingId === a.id ? "Stop" : "Play"}
+            <button type="button" title={playingId === a.id ? t("Stop") : t("Play")}
                     onClick={(e) => audition(e, a)}
                     style={{ flex: "0 0 auto", width: 22, height: 22, borderRadius: 11, cursor: "pointer",
                              border: "1px solid var(--border)", background: "var(--bg-panel-2)", color: "var(--text)",
@@ -1086,7 +1118,7 @@ function SoundClipPicker({ v, set }) {
               <div style={{ height: 16, marginTop: 2 }}>
                 {a.thumbnail
                   ? <img src={a.thumbnail} alt="" style={{ height: "100%", width: "100%", objectFit: "fill", display: "block", opacity: .8 }} />
-                  : <div style={{ fontSize: 9, color: "var(--text-faint)" }}>{a._failed ? "decode failed" : "decoding…"}</div>}
+                  : <div style={{ fontSize: 9, color: "var(--text-faint)" }}>{a._failed ? t("decode failed") : t("decoding…")}</div>}
               </div>
             </div>
             <span style={{ flex: "0 0 auto", fontFamily: "var(--font-mono)", fontSize: 9, color: "var(--text-faint)" }}>
@@ -1096,12 +1128,12 @@ function SoundClipPicker({ v, set }) {
         ))}
       </div>
       <button type="button" className="btn sm" onClick={openBrowser}
-              title="Open the sound library to import, audition and configure clips (loudness, range, loop)"
+              title={t("Open the sound library to import, audition and configure clips (loudness, range, loop)")}
               style={{ marginTop: 8, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-        <I.Sound /> Sound Library
+        <I.Sound /> {t("Sound Library")}
       </button>
       {assets.length === 0 && (
-        <div style={{ marginTop: 8, padding: "12px 10px", fontSize: 11, lineHeight: 1.5, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>No clips yet — open the Sound Library to import audio.</div>
+        <div style={{ marginTop: 8, padding: "12px 10px", fontSize: 11, lineHeight: 1.5, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>{t("No clips yet — open the Sound Library to import audio.")}</div>
       )}
     </div>
   );
@@ -1111,6 +1143,7 @@ function SoundClipPicker({ v, set }) {
 // B.sounds). Renders nothing until the cookie store exists (it lands with the cookie library);
 // "None" clears the projection. Tiles show the image itself.
 function CookiePicker({ v, set }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => {
@@ -1123,15 +1156,15 @@ function CookiePicker({ v, set }) {
   return (
     <div className="field">
       <div className="lbl">
-        <span>Cookie</span>
+        <span>{t("Cookie")}</span>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
       </div>
       <div data-pickgrid tabIndex={0} style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-        <div title="No cookie" data-pick={!v.cookie ? "on" : "off"} onClick={() => set("cookie", null)}
+        <div title={t("No cookie")} data-pick={!v.cookie ? "on" : "off"} onClick={() => set("cookie", null)}
              style={{ position: "relative", aspectRatio: "1", borderRadius: 5, cursor: "pointer",
                       background: "#0e1014", display: "flex", alignItems: "center", justifyContent: "center",
                       fontSize: 10, color: "var(--text-faint)",
-                      border: `1px solid ${!v.cookie ? "var(--accent, #6b8aff)" : "var(--border)"}` }}>None</div>
+                      border: `1px solid ${!v.cookie ? "var(--accent, #6b8aff)" : "var(--border)"}` }}>{t("None")}</div>
         {assets.map(a => (
           <div key={a.id} data-pick={a.id === v.cookie ? "on" : "off"} title={a.name} onClick={() => set("cookie", a.id)}
                style={{ position: "relative", aspectRatio: "1", borderRadius: 5, cursor: "pointer",
@@ -1144,9 +1177,9 @@ function CookiePicker({ v, set }) {
         ))}
       </div>
       <button type="button" className="btn sm" onClick={openBrowser}
-              title="Open the cookie library to import projection textures (gobo/window/leaf masks)"
+              title={t("Open the cookie library to import projection textures (gobo/window/leaf masks)")}
               style={{ marginTop: 8, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-        <I.Lighting /> Cookie Library
+        <I.Lighting /> {t("Cookie Library")}
       </button>
     </div>
   );
@@ -1155,11 +1188,12 @@ function CookiePicker({ v, set }) {
 // Composite thumbnail for an object group: up to 3 member thumbnails side by side, so the tile
 // reads as "a set" at a glance. Empty group → a faint placeholder.
 function GroupThumb({ group, assets }) {
+  const { t } = useTranslation();
   const members = (group.assetIds || []).map((id) => assets.find((a) => a.id === id)).filter(Boolean).slice(0, 3);
   return (
     <div style={{ width: "100%", height: "100%", display: "flex", gap: 1, background: "#0e1014" }}>
       {members.length === 0
-        ? <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>empty</div>
+        ? <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>{t("empty")}</div>
         : members.map((a, i) => (
             <div key={i} style={{ flex: 1, minWidth: 0 }}>
               {a.thumbnail
@@ -1176,6 +1210,7 @@ function GroupThumb({ group, assets }) {
 // instance). Each member gets a weight slider. Empty palette → Scatter falls back to the single
 // picked asset. Groups are created in the Object Library (multi-select). Reads/writes layer store.
 function ScatterPalette() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => {
@@ -1210,18 +1245,18 @@ function ScatterPalette() {
   return (
     <div className="field">
       <div className="lbl">
-        <span>Scatter Palette</span>
+        <span>{t("Scatter Palette")}</span>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{palette.length} / {assets.length + groups.length}</span>
       </div>
       {!isObjLayer && (
-        <div style={{ fontSize: 11, color: "var(--text-faint)", marginBottom: 6 }}>Select an Objects layer to build its palette.</div>
+        <div style={{ fontSize: 11, color: "var(--text-faint)", marginBottom: 6 }}>{t("Select an Objects layer to build its palette.")}</div>
       )}
       {groups.length > 0 && (
         <>
-          <div style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", margin: "2px 0 4px" }}>Groups</div>
+          <div style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", margin: "2px 0 4px" }}>{t("Groups")}</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginBottom: 8 }}>
             {groups.map((g) => (
-              <div key={g.id} style={tile(inPalGroup(g.id))} title={`${g.name} (${(g.assetIds || []).length})${inPalGroup(g.id) ? " — in palette" : ""}`} onClick={() => toggleGroup(g.id)}>
+              <div key={g.id} style={tile(inPalGroup(g.id))} title={inPalGroup(g.id) ? t("{name} ({count}) — in palette", { name: g.name, count: (g.assetIds || []).length }) : `${g.name} (${(g.assetIds || []).length})`} onClick={() => toggleGroup(g.id)}>
                 <GroupThumb group={g} assets={assets} />
                 <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, fontSize: 9, padding: "1px 3px", background: "rgba(0,0,0,.55)", color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{g.name}</div>
                 {inPalGroup(g.id) && badge}
@@ -1231,13 +1266,13 @@ function ScatterPalette() {
         </>
       )}
       {assets.length > 0 && groups.length > 0 && (
-        <div style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", margin: "2px 0 4px" }}>Objects</div>
+        <div style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", margin: "2px 0 4px" }}>{t("Objects")}</div>
       )}
       <AssetStrip assets={assets}>
         {(visible) => (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
             {visible.map((a) => (
-              <div key={a.id} style={tile(inPal(a.id))} title={`${a.name}${inPal(a.id) ? " — in palette" : ""}`} onClick={() => toggle(a.id)}>
+              <div key={a.id} style={tile(inPal(a.id))} title={inPal(a.id) ? t("{name} — in palette", { name: a.name }) : a.name} onClick={() => toggle(a.id)}>
                 {a.thumbnail
                   ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
                   : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>{a._failed ? "✕" : "…"}</div>}
@@ -1260,7 +1295,7 @@ function ScatterPalette() {
                     : (thumbOf(e.assetId) && <img src={thumbOf(e.assetId)} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />)}
                 </div>
                 <span style={{ flex: 1, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {e.groupId ? (g ? `${g.name} ⚘` : "(missing group)") : nameOf(e.assetId)}
+                  {e.groupId ? (g ? `${g.name} ⚘` : t("(missing group)")) : nameOf(e.assetId)}
                 </span>
                 <Slider label="" value={Math.round((e.weight ?? 1) * 100)} min={0} max={300} unit="%" onChange={(x) => setW(key, x / 100)} />
               </div>
@@ -1270,10 +1305,10 @@ function ScatterPalette() {
       )}
       <button type="button" className="btn sm" onClick={openBrowser}
               style={{ marginTop: 8, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-        <I.Objects /> Object Library
+        <I.Objects /> {t("Object Library")}
       </button>
       {assets.length === 0 && (
-        <div style={{ marginTop: 8, padding: "12px 10px", fontSize: 11, lineHeight: 1.5, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>No objects yet — open the Object Library to import.</div>
+        <div style={{ marginTop: 8, padding: "12px 10px", fontSize: 11, lineHeight: 1.5, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>{t("No objects yet — open the Object Library to import.")}</div>
       )}
     </div>
   );
@@ -1302,6 +1337,7 @@ function TipThumb({ desc, hardness, squareness, size }) {
 }
 
 function BrushPicker({ v, set, kind = "terrain", tileMode = false }) {
+  const { t } = useTranslation();
   const active = v.brushIdx ?? 0;
   // Re-render when the bridge's tip registry changes (async decode / upload).
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -1340,20 +1376,20 @@ function BrushPicker({ v, set, kind = "terrain", tileMode = false }) {
 
   return (
     <div className="field">
-      <div className="lbl"><span>Brush Tip</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{cur.kind}</span></div>
+      <div className="lbl"><span>{t("Brush Tip")}</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{t(cur.kind)}</span></div>
       <div className="brush-pick">
         <div className="preview" style={{ background: "#0e1014" }}>
           <div className="blob"><TipThumb desc={cur} hardness={liveHardness / 100} squareness={liveSquare / 100} size={56} /></div>
         </div>
         <div className="meta">
-          <div className="n">{cur.name}</div>
-          <div className="k">Tap to swap</div>
+          <div className="n">{t(cur.name)}</div>
+          <div className="k">{t("Tap to swap")}</div>
         </div>
         <div className="acts">
           {cur.user && (
-            <button className="bb" title="Remove this tip from the project" onClick={remove}><I.Trash /></button>
+            <button className="bb" title={t("Remove this tip from the project")} onClick={remove}><I.Trash /></button>
           )}
-          <button className="bb" title="Import image(s) as brush tip" onClick={() => fileRef.current && fileRef.current.click()}><I.Import /></button>
+          <button className="bb" title={t("Import image(s) as brush tip")} onClick={() => fileRef.current && fileRef.current.click()}><I.Import /></button>
           <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={onFiles} />
         </div>
       </div>
@@ -1373,14 +1409,14 @@ function BrushPicker({ v, set, kind = "terrain", tileMode = false }) {
         {tips.map((b, i) => (
           <div key={b.id}
                className={`b ${i === active ? "active" : ""}`}
-               title={b.name}
+               title={t(b.name)}
                onClick={() => pick(i)}>
             <div className="tile">
               <TipThumb desc={b} hardness={(b.hardness || 0)} size={40} />
             </div>
             <div className="meta">
-              <div className="n">{b.name}</div>
-              <div className="k">{b.kind}</div>
+              <div className="n">{t(b.name)}</div>
+              <div className="k">{t(b.kind)}</div>
             </div>
             <div className="tag">{b.kind === "Imported" ? "IMG" : "PROC"}</div>
           </div>
@@ -1411,19 +1447,19 @@ function ObjectAxisField({ value, onChange }) {
 // pivot Seg / lasso are gone.
 const INST_SEL_MODES = { objects: 1, sound: 1, lighting: 1 };
 const INST_SEL_OPTS = {
-  select:    { title: "Pick",    fields: ["mode"] },
-  marquee:   { title: "Marquee", fields: ["mode"] },
-  move:      { title: "Move",    fields: ["axis", "space", "snap", "gridSize", "gridOffset"],
-               info: "Hold Ctrl while dragging to ignore the grid for that drag." },
-  rotate:    { title: "Rotate",  fields: ["rotAxis", "angleSnap", "angle", "angleStart", "pivot"],
-               info: "Shift-click empty ground (or drag the amber knob) to place the pivot cursor and turn about it. Pivot switches back to Center any time." },
-  scale:     { title: "Scale",   fields: ["scaleMode", "pivot"],
-               info: "In place grows each object about its own centre. Group spreads them about the pivot: Shift-click empty ground (or drag the amber knob) to place the pivot cursor." },
+  select:    { title: tn("Pick"),    fields: ["mode"] },
+  marquee:   { title: tn("Marquee"), fields: ["mode"] },
+  move:      { title: tn("Move"),    fields: ["axis", "space", "snap", "gridSize", "gridOffset"],
+               info: tn("Hold Ctrl while dragging to ignore the grid for that drag.") },
+  rotate:    { title: tn("Rotate"),  fields: ["rotAxis", "angleSnap", "angle", "angleStart", "pivot"],
+               info: tn("Shift-click empty ground (or drag the amber knob) to place the pivot cursor and turn about it. Pivot switches back to Center any time.") },
+  scale:     { title: tn("Scale"),   fields: ["scaleMode", "pivot"],
+               info: tn("In place grows each object about its own centre. Group spreads them about the pivot: Shift-click empty ground (or drag the amber knob) to place the pivot cursor.") },
 };
 // Lighting's Scale has no In-place/Group choice — it resizes each light's own natural size
 // (cone angle / panel / GI radius / point range), it doesn't spread positions about a pivot.
 const LGT_SEL_OPTS = Object.assign({}, INST_SEL_OPTS, {
-  scale: { title: "Scale", fields: [], info: "Drag out from the light to resize it: spot → cone angle, area & GI panel → width/height, GI sphere → radius, point → range." },
+  scale: { title: tn("Scale"), fields: [], info: tn("Drag out from the light to resize it: spot → cone angle, area & GI panel → width/height, GI sphere → radius, point → range.") },
 });
 
 // Selection combine mode (New/Add/Sub/Intersect). The button reflects a held modifier LIVE —
@@ -1434,17 +1470,18 @@ const LGT_SEL_OPTS = Object.assign({}, INST_SEL_OPTS, {
 // never-wired "Origin" as Center.
 // Paint Bucket Region / Sample, with what each one means on hover.
 const FILL_REGIONS = [
-  { value: "All",        title: "The whole selection, or the whole world with nothing selected" },
-  { value: "Contiguous", title: "The connected area around the click that's within Tolerance of it" },
-  { value: "Similar",    title: "Everywhere within Tolerance of the click, connected or not" },
+  { value: "All",        title: tn("The whole selection, or the whole world with nothing selected") },
+  { value: "Contiguous", title: tn("The connected area around the click that's within Tolerance of it") },
+  { value: "Similar",    title: tn("Everywhere within Tolerance of the click, connected or not") },
 ];
 const FILL_SAMPLES = [
-  { value: "Layer", title: "Compare this layer's own coverage" },
-  { value: "All",   title: "Compare what you see: the mix of every visible texture layer" },
+  { value: "Layer", title: tn("Compare this layer's own coverage") },
+  { value: "All",   title: tn("Compare what you see: the mix of every visible texture layer") },
 ];
 
 // A tool's passing message from the bridge (B.hint), shown for a few seconds.
 function ToolHint() {
+  const { t } = useTranslation();
   const [h, setH] = React.useState(null);
   React.useEffect(() => {
     const B = window.ALandEditor; if (!B) return;
@@ -1454,19 +1491,19 @@ function ToolHint() {
     return () => { clearTimeout(timer); if (B.onHint === show) B.onHint = null; };
   }, []);
   if (!h) return null;
-  return <div style={{ marginTop: 8, padding: "6px 8px", fontSize: 11, lineHeight: 1.4, color: "var(--text)", background: "var(--bg-panel-2, rgba(255,255,255,.04))", border: "1px solid var(--border)", borderRadius: 6 }}>{h.msg}</div>;
+  return <div style={{ marginTop: 8, padding: "6px 8px", fontSize: 11, lineHeight: 1.4, color: "var(--text)", background: "var(--bg-panel-2, rgba(255,255,255,.04))", border: "1px solid var(--border)", borderRadius: 6 }}>{t(h.msg)}</div>;
 }
 
 const PIVOT_OPTS = [
-  { value: "Center", title: "The selection's centre" },
-  { value: "Cursor", title: "The pivot cursor — Shift-click the ground to place it" },
+  { value: "Center", title: tn("The selection's centre") },
+  { value: "Cursor", title: tn("The pivot cursor — Shift-click the ground to place it") },
 ];
 const SCALE_AXES = [
-  { value: "XYZ", title: "Footprint and height together" },
-  { value: "XZ",  title: "Footprint only" },
-  { value: "X",   title: "Stretch along X" },
-  { value: "Z",   title: "Stretch along Z" },
-  { value: "Y",   title: "Height of the relief only" },
+  { value: "XYZ", title: tn("Footprint and height together") },
+  { value: "XZ",  title: tn("Footprint only") },
+  { value: "X",   title: tn("Stretch along X") },
+  { value: "Z",   title: tn("Stretch along Z") },
+  { value: "Y",   title: tn("Height of the relief only") },
 ];
 
 // The modifier keys held right now, live (cleared when the window loses focus). Shared by the
@@ -1488,10 +1525,10 @@ function ModeField({ value, onChange, noIntersect }) {
   // Intersect is meaningless for a single click-pick, so the Pick tool drops it.
   // Pills are short (four must fit the rail); the full name + modifier shows on hover.
   const all = [
-    { value: "New", title: "New selection" },
-    { value: "Add", title: "Add to selection (hold Shift)" },
-    { value: "Sub", title: "Subtract from selection (hold Ctrl)" },
-    { value: "Intersect", label: "Isect", title: "Intersect with selection" },
+    { value: "New", title: tn("New selection") },
+    { value: "Add", title: tn("Add to selection (hold Shift)") },
+    { value: "Sub", title: tn("Subtract from selection (hold Ctrl)") },
+    { value: "Intersect", label: tn("Isect"), title: tn("Intersect with selection") },
   ];
   const opts = noIntersect ? all.slice(0, 3) : all;
   return <Seg label="Mode" options={opts} value={effective} onChange={onChange} />;
@@ -1531,6 +1568,7 @@ function brushSizeMax() {
 }
 
 function ToolOptions({ toolId, state, setState }) {
+  const { t } = useTranslation();
   const hk = useHotkeys();
   const toolKey = hk ? hk.label("tool." + state.mode + "." + toolId) : "";
   const instMode = !!INST_SEL_MODES[state.mode];
@@ -1560,7 +1598,7 @@ function ToolOptions({ toolId, state, setState }) {
         ? <div key={f}>
             <Slider label="Strength" value={v.strength ?? 60} onChange={(x) => set("strength", x)} unit="%" />
             <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: -2, fontFamily: "var(--font-mono)" }}>
-              {fmtBrushMetres(v.strength ?? 60, v.flow, v.size)} per dab
+              {t("{amount} per dab", { amount: fmtBrushMetres(v.strength ?? 60, v.flow, v.size) })}
             </div>
           </div>
         : <Slider key={f} label="Strength"   value={v.strength  ?? (toolId === "bucket" ? 100 : 60)}  onChange={(x) => set("strength", x)} unit="%" />;
@@ -1575,12 +1613,12 @@ function ToolOptions({ toolId, state, setState }) {
       //target (Height). Shift-click does the same without arming. The bridge disarms it.
       case "flatTarget": return (
         <div key={f} className="field">
-          <div className="lbl"><span>Target</span></div>
+          <div className="lbl"><span>{t("Target")}</span></div>
           <div className="seg">
             {["Average", "Height"].map(o => (
-              <div key={o} className={`opt ${(v.flatTarget ?? "Average") === o ? "active" : ""}`} onClick={() => set("flatTarget", o)}>{o}</div>
+              <div key={o} className={`opt ${(v.flatTarget ?? "Average") === o ? "active" : ""}`} onClick={() => set("flatTarget", o)}>{t(o)}</div>
             ))}
-            <div className={`opt ${v.flatPick ? "active" : ""}`} title="Pick a height: click the ground (Shift-click works any time)"
+            <div className={`opt ${v.flatPick ? "active" : ""}`} title={t("Pick a height: click the ground (Shift-click works any time)")}
                  style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "center", padding: "0 8px" }}
                  onClick={() => set("flatPick", !v.flatPick)}><I.Dropper /></div>
           </div>
@@ -1614,9 +1652,9 @@ function ToolOptions({ toolId, state, setState }) {
       case "showLabel": return <Seg key={f} label="Label" options={["Off", "Inline", "Floating"]} value={v.showLabel ?? "Floating"} onChange={(x) => set("showLabel", x)} />;
       case "clearRefs": return (
         <button key={f} type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
-                title="Remove all reference markers from the scene"
+                title={t("Remove all reference markers from the scene")}
                 onClick={() => { const B = window.ALandEditor; if (B && B.clearScaleRef) B.clearScaleRef(); }}>
-          Clear markers
+          {t("Clear markers")}
         </button>
       );
       case "color":     return null;
@@ -1632,7 +1670,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "density":   return <Slider key={f} label="Density"    value={v.density   ?? 45}  onChange={(x) => set("density", x)} unit="%" />;
       // Scatter's own spacing override, in CENTIMETRES because the slider is integer-only and
       // grass wants sub-metre spacing. 0 = auto, i.e. derived from the asset footprint + Density.
-      case "spacingCm": return <Slider key={f} label={`Spacing${(v.spacingCm ?? 0) > 0 ? "" : " (auto)"}`}
+      case "spacingCm": return <Slider key={f} label={(v.spacingCm ?? 0) > 0 ? "Spacing" : "Spacing (auto)"}
                                        value={v.spacingCm ?? 0} min={0} max={600}
                                        onChange={(x) => set("spacingCm", x)} unit="cm" />;
       // Fill re-dabs on a timer while the pointer is held, so a clearing thickens as you hover;
@@ -1782,7 +1820,7 @@ function ToolOptions({ toolId, state, setState }) {
       // 100% = pure cut (the roadbed only ever digs into rises); 0% = pure fill (banks
       // over every dip). Worn paths live high on this slider — dirt gets dug and worn
       // away far more than it gets hauled in.
-      case "cutBias":   return <Slider key={f} label="Cut ▸ Fill" value={v.cutBias ?? 75} min={0} max={100} onChange={(x) => set("cutBias", x)} unit="% cut" />;
+      case "cutBias":   return <Slider key={f} label="Cut ▸ Fill" value={v.cutBias ?? 75} min={0} max={100} onChange={(x) => set("cutBias", x)} unit={"% " + t("cut")} />;
       // SIGNED. Below grade is a dirt path worn into a hollow; above grade is a road or
       // sidewalk crowned on its own bed (the strip grows a kerb face to match). This used to
       // be a 0..50 "Indent" that could only ever dig.
@@ -1807,7 +1845,7 @@ function ToolOptions({ toolId, state, setState }) {
           <Seg label="Bridges" options={["Off", "Auto"]} value={v.autoBridge ?? "Off"} onChange={(x) => set("autoBridge", x)} />
           {(v.autoBridge ?? "Off") === "Auto" && !hasDeckBits(v.surfaceMode, v.kit) && (
             <div className="opt-note" style={{ color: "var(--warn, #d8a657)" }}>
-              No deck geometry — bridges stay off. A deck needs Surface: Mesh or Both and a kit with Bridge bits, or the road would just fly on its texture strip.</div>
+              {t("No deck geometry — bridges stay off. A deck needs Surface: Mesh or Both and a kit with Bridge bits, or the road would just fly on its texture strip.")}</div>
           )}
         </React.Fragment>
       );
@@ -1827,7 +1865,7 @@ function ToolOptions({ toolId, state, setState }) {
           {toolId === "autoBridge" && !(window.ALandEditor && window.ALandEditor.kitHasState && v.kit &&
              (window.ALandEditor.kitHasState(v.kit, "bridge") || window.ALandEditor.kitHasState(v.kit, "surface"))) && (
             <div className="opt-note" style={{ color: "var(--warn, #d8a657)" }}>
-              Pick a kit with Bridge (or Road) bits. Without one there is no deck to lay.</div>
+              {t("Pick a kit with Bridge (or Road) bits. Without one there is no deck to lay.")}</div>
           )}
         </React.Fragment>
       );
@@ -1873,11 +1911,11 @@ function ToolOptions({ toolId, state, setState }) {
     <div className="tool-opts">
       <div className="title">
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          {def.title}
+          {t(def.title)}
           {(def.info || toolKey) && (
             <InfoTip>
-              {def.info}
-              {toolKey && <div style={{ marginTop: def.info ? 6 : 0 }}>Shortcut: <strong style={{ color: "var(--text)" }}>{toolKey}</strong></div>}
+              {def.info && t(def.info)}
+              {toolKey && <div style={{ marginTop: def.info ? 6 : 0 }}>{t("Shortcut:")} <strong style={{ color: "var(--text)" }}>{toolKey}</strong></div>}
             </InfoTip>
           )}
         </span>
@@ -1895,6 +1933,7 @@ function ToolOptions({ toolId, state, setState }) {
 // SPECIFIC to the active transform tool (Move→position/height, Rotate→rotation axes + pivot,
 // Scale→scale + pivot); Select/Marquee/Duplicate get the general place fields.
 function TransformInspector({ tool }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
@@ -1957,9 +1996,9 @@ function TransformInspector({ tool }) {
                 onChange={(x) => preview({ dy: x - my })} onCommit={(x) => file({ dy: x - my })} />
       ) : (
         <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
-                title="Re-seat the selection flush on the ground (clear any vertical offset)"
+                title={t("Re-seat the selection flush on the ground (clear any vertical offset)")}
                 onClick={() => { if (B.setObjectsYMode) B.setObjectsYMode(ids, "relative"); force(); }}>
-          Drop to ground
+          {t("Drop to ground")}
         </button>
       )}
     </React.Fragment>
@@ -2005,9 +2044,9 @@ function TransformInspector({ tool }) {
       <Slider label="Pivot Y" value={Math.round(pivY)} min={-200} max={400} unit="m" onChange={(y) => setPivot(piv.x, y, piv.z)} />
       <Slider label="Pivot Z" value={Math.round(piv.z)} min={0} max={Math.round(size[1])} unit="m" onChange={(z) => setPivot(piv.x, pivY, z)} />
       <button type="button" className={`btn sm ${armed ? "active" : ""}`} style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
-              title="Click here, then click in the viewport to drop the rotation/scale hotspot — selection is kept"
+              title={t("Click here, then click in the viewport to drop the rotation/scale hotspot — selection is kept")}
               onClick={() => { if (B.armObjPivotMove) B.armObjPivotMove(); force(); }}>
-        {armed ? "Click in viewport…" : "Move hotspot"}
+        {armed ? t("Click in viewport…") : t("Move hotspot")}
       </button>
     </React.Fragment>
   );
@@ -2023,8 +2062,8 @@ function TransformInspector({ tool }) {
   return (
     <div className="tool-opts" style={{ marginTop: 8 }}>
       <div className="title">
-        <span>Transform</span>
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{n} selected</span>
+        <span>{t("Transform")}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{t("{count} selected", { count: n })}</span>
       </div>
       {body}
     </div>
@@ -2045,6 +2084,7 @@ const SND_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 }
 // line curve mode, conditions — all per-instance edits via _patchSoundInstances = one undo
 // step each). Selection may span sound layers; commits scope ops per layer.
 function SoundInspector({ tool }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
@@ -2111,9 +2151,9 @@ function SoundInspector({ tool }) {
       <Slider label="Pivot X" value={Math.round(piv.x)} min={0} max={Math.round(size[0])} unit="m" onChange={(x) => setPivot(x, pivY, piv.z)} />
       <Slider label="Pivot Z" value={Math.round(piv.z)} min={0} max={Math.round(size[1])} unit="m" onChange={(z) => setPivot(piv.x, pivY, z)} />
       <button type="button" className={`btn sm ${armed ? "active" : ""}`} style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
-              title="Click here, then click in the viewport to drop the rotation hotspot — selection is kept"
+              title={t("Click here, then click in the viewport to drop the rotation hotspot — selection is kept")}
               onClick={() => { if (B.armObjPivotMove) B.armObjPivotMove(); force(); }}>
-        {armed ? "Click in viewport…" : "Move hotspot"}
+        {armed ? t("Click in viewport…") : t("Move hotspot")}
       </button>
     </React.Fragment>
   );
@@ -2145,9 +2185,9 @@ function SoundInspector({ tool }) {
       )}
       <ConditionEditor value={insts[0].condition} onChange={(cond) => patchAll((c) => { c.condition = cond; })} />
       <button type="button" className="btn sm" style={{ marginTop: 8, width: "100%", justifyContent: "center" }}
-              title="Delete the selected emitters (one undoable erase per layer) — same as Delete/Backspace"
+              title={t("Delete the selected emitters (one undoable erase per layer) — same as Delete/Backspace")}
               onClick={() => { if (B.deleteSoundItems) B.deleteSoundItems(items); if (B.clearSoundSelection) B.clearSoundSelection(); }}>
-        Delete {n > 1 ? `${n} emitters` : "emitter"}
+        {n > 1 ? t("Delete {count} emitters", { count: n }) : t("Delete emitter")}
       </button>
     </React.Fragment>
   );
@@ -2159,8 +2199,8 @@ function SoundInspector({ tool }) {
   return (
     <div className="tool-opts" style={{ marginTop: 8 }}>
       <div className="title">
-        <span>Emitter{multi ? "s" : ""}</span>
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{n} selected</span>
+        <span>{multi ? t("Emitters") : t("Emitter")}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{t("{count} selected", { count: n })}</span>
       </div>
       {body}
     </div>
@@ -2174,6 +2214,7 @@ function SoundInspector({ tool }) {
 // first route's, when mixed) and applies to all.
 const PTH_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 };
 function RouteInspector() {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
@@ -2201,13 +2242,13 @@ function RouteInspector() {
     const sp = routes[0].spans, per = {};
     for (const s of sp) per[s.state] = (per[s.state] || 0) + (s.s1 - s.s0);
     info = `${Math.round(sp[sp.length - 1].s1)} m — ` +
-      Object.keys(per).map((k) => `${k} ${Math.round(per[k])} m`).join(" · ");
+      Object.keys(per).map((k) => `${t(k)} ${Math.round(per[k])} m`).join(" · ");
   }
   return (
     <div className="tool-opts" style={{ marginTop: 8 }}>
       <div className="title">
-        <span>Route{multi ? "s" : ""}</span>
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{n} selected</span>
+        <span>{multi ? t("Routes") : t("Route")}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{t("{count} selected", { count: n })}</span>
       </div>
       {info && <div className="opt-note">{info}</div>}
       {!multi && sel.nodeIndex != null && routes[0].points && routes[0].points[sel.nodeIndex] && (() => {
@@ -2217,7 +2258,7 @@ function RouteInspector() {
         return (
           <>
             <div className="opt-note" style={{ marginTop: 4 }}>
-              Node {idx + 1} of {pts.length} — at {Math.round(pt.x)}, {Math.round(pt.z)}
+              {t("Node {index} of {count} — at {x}, {z}", { index: idx + 1, count: pts.length, x: Math.round(pt.x), z: Math.round(pt.z) })}
             </div>
             <Slider label="Node Height" value={Math.round((pt.y || 0) * 100)} min={-1000} max={1000} unit="cm"
                     onCommit={(x) => { if (B.patchRouteNode) B.patchRouteNode(routes[0].pathId, idx, { y: x / 100 }); force(); }} />
@@ -2250,7 +2291,7 @@ function RouteInspector() {
         <Slider label="Pier Spacing" value={common("pierSpacingM") ?? 12} min={2} max={40} unit="m" onCommit={(x) => patch({ pierSpacingM: x })} />
       )}
       {!forced && <Slider label="Max Grade" value={common("maxGradePct") ?? 8} min={0} max={40} unit="%" onCommit={(x) => patch({ maxGradePct: x })} />}
-      {!forced && <Slider label="Cut ▸ Fill" value={Math.round((common("cutBias") ?? 0.75) * 100)} min={0} max={100} unit="% cut" onCommit={(x) => patch({ cutBias: x / 100 })} />}
+      {!forced && <Slider label="Cut ▸ Fill" value={Math.round((common("cutBias") ?? 0.75) * 100)} min={0} max={100} unit={"% " + t("cut")} onCommit={(x) => patch({ cutBias: x / 100 })} />}
       <Slider label="Surface Height" value={Math.round((common("surfaceOffsetM") ?? -(common("carveDepthM") ?? 0.08)) * 100)} min={-50} max={50} unit="cm" onCommit={(x) => patch({ surfaceOffsetM: x / 100 })} />
       <Slider label="Shoulder" value={common("shoulderM") ?? common("featherM") ?? 2} min={0.5} max={12} unit="m" onCommit={(x) => patch({ shoulderM: x })} />
       <Slider label="End Fade" value={common("endFadeM") ?? 3} min={0} max={20} unit="m" onCommit={(x) => patch({ endFadeM: x })} />
@@ -2268,7 +2309,7 @@ function RouteInspector() {
                onChange={(x) => patch({ autoBridge: x === "Auto" })} />
           {common("autoBridge") === true && !hasDeckBits(surfMode, common("kitId")) && (
             <div className="opt-note" style={{ color: "var(--warn, #d8a657)" }}>
-              No deck geometry — bridges stay off. A deck needs Surface: Mesh or Both and a kit with Bridge bits, or the road would just fly on its texture strip.</div>
+              {t("No deck geometry — bridges stay off. A deck needs Surface: Mesh or Both and a kit with Bridge bits, or the road would just fly on its texture strip.")}</div>
           )}
           {common("autoBridge") === true && (
             <Slider label="Max Deck" value={common("maxDeckM") ?? 120} min={10} max={300} unit="m" onCommit={(x) => patch({ maxDeckM: x })} />
@@ -2293,7 +2334,7 @@ function RouteInspector() {
         const mat = common("materialId") && B.getMaterials ? B.getMaterials().find((m) => m.name === common("materialId")) : null;
         return (mat && mat.displacementScale > 0.05)
           ? <div className="opt-note" style={{ color: "var(--warn, #d8a657)" }}>
-              This material's Relief is {Math.round(mat.displacementScale * 100)} cm — the strip floats half that to clear the displaced ground. Set Relief near 0 (Assets ▸ material) for a tight-hugging road.</div>
+              {t("This material's Relief is {cm} cm — the strip floats half that to clear the displaced ground. Set Relief near 0 (Assets ▸ material) for a tight-hugging road.", { cm: Math.round(mat.displacementScale * 100) })}</div>
           : null;
       })()}
       {surfMode !== "Texture" && (
@@ -2312,6 +2353,7 @@ const LGT_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1, dupl
 // _patchLightInstances = one undo step each. Mixed selections show only the fields every
 // selected light has (spot fields need a spot, GI fields a GI source, …).
 function LightInspector({ tool }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
@@ -2386,9 +2428,9 @@ function LightInspector({ tool }) {
       <Slider label="Pivot X" value={Math.round(piv.x)} min={0} max={Math.round(size[0])} unit="m" onChange={(x) => setPivot(x, pivY, piv.z)} />
       <Slider label="Pivot Z" value={Math.round(piv.z)} min={0} max={Math.round(size[1])} unit="m" onChange={(z) => setPivot(piv.x, pivY, z)} />
       <button type="button" className={`btn sm ${armed ? "active" : ""}`} style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
-              title="Click here, then click in the viewport to drop the rotation hotspot — selection is kept"
+              title={t("Click here, then click in the viewport to drop the rotation hotspot — selection is kept")}
               onClick={() => { if (B.armObjPivotMove) B.armObjPivotMove(); force(); }}>
-        {armed ? "Click in viewport…" : "Move hotspot"}
+        {armed ? t("Click in viewport…") : t("Move hotspot")}
       </button>
     </React.Fragment>
   );
@@ -2483,18 +2525,18 @@ function LightInspector({ tool }) {
       <ConditionEditor value={first.condition} onChange={(cond) => patchAll((c) => { c.condition = cond; })} />
       {orientable && B.terrainNormal && B.aimFromDir && (
         <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
-                title="Point each selected light along the terrain surface normal under it (emit away from the ground)"
+                title={t("Point each selected light along the terrain surface normal under it (emit away from the ground)")}
                 onClick={() => patchAll((c) => { const aim = B.aimFromDir(B.terrainNormal(c.x, c.z)); c.rotationY = aim.rotationY; c.aimPitch = aim.aimPitch; })}>
-          Align aim to surface
+          {t("Align aim to surface")}
         </button>
       )}
       {/* Attach now lives in Selection ▸ Attach to Object. Detach stays here (it's the inverse,
           and has no tool) — shown only when the selection is actually attached. */}
       {attach && (
         <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
-                title="Detach — the light keeps its own position again"
+                title={t("Detach — the light keeps its own position again")}
                 onClick={() => patchAll((c) => { c.attach = null; })}>
-          Detach from object
+          {t("Detach from object")}
         </button>
       )}
     </React.Fragment>
@@ -2507,8 +2549,8 @@ function LightInspector({ tool }) {
   return (
     <div className="tool-opts" style={{ marginTop: 8 }}>
       <div className="title">
-        <span>Light{multi ? "s" : ""}</span>
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{n} selected</span>
+        <span>{multi ? t("Lights") : t("Light")}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{t("{count} selected", { count: n })}</span>
       </div>
       {body}
     </div>
@@ -2537,6 +2579,7 @@ function worldHeightOf(state) {
   return state.worldHeightM != null ? state.worldHeightM : snapToGrey((r[0] + r[1]) / 2, r);
 }
 function HeightSlider({ state, setState }) {
+  const { t } = useTranslation();
   const ref = useRef(null);
   const [editing, setEditing] = useState(false);
   const range = worldRangeOf(state);
@@ -2559,14 +2602,14 @@ function HeightSlider({ state, setState }) {
     <div className="world-height">
       <div className="field" style={{ margin: 0 }}>
         <div className="lbl">
-          <span>Height</span>
+          <span>{t("Height")}</span>
           {editing
             ? <input className="v-input" autoFocus defaultValue={m} onBlur={commit}
                      onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setEditing(false); }} />
-            : <span className="v" title="Click to type a height (snaps to the closest grey)" onClick={() => setEditing(true)}>{m} m</span>}
+            : <span className="v" title={t("Click to type a height (snaps to the closest grey)")} onClick={() => setEditing(true)}>{m} m</span>}
         </div>
         <div className="slider world-height-track" ref={ref} onMouseDown={onDown}
-             title="Paint height: black is the map's Black, white its White">
+             title={t("Paint height: black is the map's Black, white its White")}>
           <div className="thumb" style={{ left: `calc(${pct}% - 1px)` }} />
         </div>
       </div>
@@ -2575,6 +2618,7 @@ function HeightSlider({ state, setState }) {
 }
 
 function LeftRail({ state, setState }) {
+  const { t } = useTranslation();
   const hk = useHotkeys();
   const world = state.workspace === "world";
   const mode = MODES.find(m => m.id === state.mode);
@@ -2588,7 +2632,7 @@ function LeftRail({ state, setState }) {
     <div className="leftrail">
       <div className="mode-title">
         {mode.icon && I[mode.icon] && React.createElement(I[mode.icon])}
-        <span>{mode.label}</span>
+        <span>{t(mode.label)}</span>
       </div>
 
       {sections.map(sec => {
@@ -2597,20 +2641,20 @@ function LeftRail({ state, setState }) {
         return (
           <div key={sec.id} className="tool-section">
             <div className="head" onClick={() => toggleSection(key)} style={{ cursor: "pointer" }}>
-              <span>{sec.label}</span>
+              <span>{t(sec.label)}</span>
               <span className="chev" style={{ transform: isCollapsed ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
             </div>
             {!isCollapsed && (
               <div className="tool-grid grid">
-                {sec.tools.map(t => {
-                  const Ico = I[t.icon];
+                {sec.tools.map(tl => {
+                  const Ico = I[tl.icon];
                   return (
-                    <button key={t.id}
-                            className={`tool-btn ${state.tool === t.id ? "active" : ""}`}
-                            title={withKey(t.label, "tool." + state.mode + "." + t.id, hk)}
-                            onClick={() => setState(s => ({ ...s, tool: t.id }))}>
+                    <button key={tl.id}
+                            className={`tool-btn ${state.tool === tl.id ? "active" : ""}`}
+                            title={withKey(t(tl.label), "tool." + state.mode + "." + tl.id, hk)}
+                            onClick={() => setState(s => ({ ...s, tool: tl.id }))}>
                       <Ico />
-                      {t.hasMore && <span className="corner" />}
+                      {tl.hasMore && <span className="corner" />}
                     </button>
                   );
                 })}

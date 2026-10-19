@@ -19,9 +19,9 @@ const start = lr.findIndex(l => /^const MODES = \[/.test(l));
 const end = lr.findIndex(l => /^const _mt = /.test(l));
 const modes = [];
 for(let i = start; i < end; i++){
-  let m = /^  \{ id: "(\w+)",\s+label: "([^"]+)", icon:/.exec(lr[i]);
+  let m = /^  \{ id: "(\w+)",\s+label: (?:tn\()?"([^"]+)"\)?, icon:/.exec(lr[i]);
   if(m){ modes.push({ id: m[1], label: m[2], sections: [{ tools: [] }] }); continue; }
-  m = /\{ id: "(\w+)",\s+icon: "\w+",\s+label: "([^"]+)"/.exec(lr[i]);
+  m = /\{ id: "(\w+)",\s+icon: "\w+",\s+label: (?:tn\()?"([^"]+)"/.exec(lr[i]);
   if(m && modes.length) modes[modes.length - 1].sections[0].tools.push({ id: m[1], label: m[2] });
 }
 ok(modes.length >= 9, 'scanned ' + modes.length + ' modes from leftrail.jsx');

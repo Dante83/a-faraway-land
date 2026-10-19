@@ -7,6 +7,7 @@ import { I } from "./icons.jsx";
 import { docsUi, docsChapters, currentDocsLocale } from "./docs-content.js";
 import { FIGURES } from "./docs/figures.jsx";
 import { useHotkeys } from "./hotkey-ui.jsx";
+import { useTranslation } from "react-i18next";
 
 const ALAND_GITHUB_URL = "https://github.com/Dante83/a-faraway-land";
 
@@ -46,6 +47,7 @@ function plain(b) {
 // rebind), straight from the registry in src/hotkeys.js. Tool keys are grouped per mode, since a
 // tool's key only works while its mode is on.
 function HotkeysBlock() {
+  const { t } = useTranslation();
   const hk = useHotkeys();
   if (!hk) return null;
   const groups = [];
@@ -63,7 +65,7 @@ function HotkeysBlock() {
             const caps = hk.caps(a.id);
             return (
               <tr key={a.id}>
-                <td>{caps.length ? caps.map((c, j) => <kbd key={j}>{c}</kbd>) : <span className="todo">unbound</span>}</td>
+                <td>{caps.length ? caps.map((c, j) => <kbd key={j}>{c}</kbd>) : <span className="todo">{t("unbound")}</span>}</td>
                 <td>{a.label}</td>
               </tr>
             );
@@ -75,6 +77,7 @@ function HotkeysBlock() {
 }
 
 function Block({ b, i, ui }) {
+  const { t } = useTranslation();
   if (b.hidden) return null;   // authored but not shown yet ("hidden": true in the chapter JSON)
   const k = "b" + i;
   switch (b.t) {
@@ -117,7 +120,7 @@ function Block({ b, i, ui }) {
       const F = FIGURES[b.id];
       return (
         <figure className="doc-fig">
-          {F ? <F labels={b.labels || {}} /> : <div className="todo">[figure “{b.id}” missing]</div>}
+          {F ? <F labels={b.labels || {}} /> : <div className="todo">{t("[figure “{id}” missing]", { id: b.id })}</div>}
           {b.caption && <figcaption>{inline(b.caption, k)}</figcaption>}
         </figure>
       );
@@ -207,6 +210,7 @@ function DocumentationModal({ onClose }) {
 }
 
 function AboutModal({ onClose }) {
+  const { t } = useTranslation();
   // One source of truth: the editor's package.json, compiled in. (It used to be fetched from
   // /package.json at the repo root — where there is no package.json, so it never showed.)
   const version = EDITOR_VERSION;
@@ -215,19 +219,17 @@ function AboutModal({ onClose }) {
     <div className="scrim" onClick={onClose}>
       <div className="modal" style={{ width: 380, height: "auto" }} onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
-          <span className="t">About</span>
+          <span className="t">{t("About")}</span>
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
         <div className="about-body">
-          <div className="about-name">A Faraway Land</div>
-          {version && <div className="about-version">Version {version}</div>}
-          <a className="about-link" href={ALAND_GITHUB_URL} target="_blank" rel="noopener noreferrer">
-            github.com/Dante83/a-faraway-land
-          </a>
+          <div className="about-name">{t("A Faraway Land")}</div>
+          {version && <div className="about-version">{t("Version {version}", { version })}</div>}
+          <a className="about-link" href={ALAND_GITHUB_URL} target="_blank" rel="noopener noreferrer">{t("github.com/Dante83/a-faraway-land")}</a>
         </div>
         <div className="mfoot">
           <div className="grow" />
-          <button className="btn" onClick={onClose}>Close</button>
+          <button className="btn" onClick={onClose}>{t("Close")}</button>
         </div>
       </div>
     </div>

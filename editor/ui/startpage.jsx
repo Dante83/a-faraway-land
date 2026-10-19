@@ -23,8 +23,10 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
+import { useTranslation } from "react-i18next";
+import { LANGUAGES, readLocale, rich, setLanguage, t as T, tn, tp } from "./i18n.js";
 import { InfoTip, SelectOpts, Slider } from "./leftrail.jsx";
-import { useHotkeys } from "./hotkey-ui.jsx";
+import { groupLabel, useHotkeys } from "./hotkey-ui.jsx";
 
 const START_LS_KEY = "aland.recentProjects";
 
@@ -101,6 +103,7 @@ function ensureSeed(list) {
 /* ---------------------------------------------------------------------------- */
 
 function StartPageModal({ onOpen, onNewProject }) {
+  const { t } = useTranslation();
   const [recents, setRecents] = useState(() => ensureSeed(readRecents()));
   const [selectedId, setSelectedId] = useState(null);
   const [menu, setMenu] = useState(null); // { id, x, y } | null
@@ -209,18 +212,18 @@ function StartPageModal({ onOpen, onNewProject }) {
       <div ref={panelRef} className="modal" style={{ width: 820, height: 600, position: "relative" }}>
         <div className="mtitle">
           <div style={{ width: 9, height: 9, background: "var(--accent)", borderRadius: 2, transform: "rotate(45deg)" }} />
-          <span className="t">A Faraway Land — Start Page</span>
-          <button className="x" title={sorted[0] ? `Open ${sorted[0].name}` : "No recent projects"}
+          <span className="t">{t("A Faraway Land — Start Page")}</span>
+          <button className="x" title={sorted[0] ? `Open ${sorted[0].name}` : t("No recent projects")}
                   disabled={!sorted[0]} onClick={() => openEntry(sorted[0])}><I.Close /></button>
         </div>
         <div style={{ padding: "20px 22px", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-          <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 16 }}>Terrain editor for real-time worlds</div>
+          <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 16 }}>{t("Terrain editor for real-time worlds")}</div>
           <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "1fr 260px", border: "1px solid var(--border-soft)", borderRadius: 4, overflow: "hidden" }}>
             <div style={{ minHeight: 0, display: "flex", flexDirection: "column" }}>
-              <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)", padding: "10px 14px", borderBottom: "1px solid var(--border-soft)", background: "var(--bg-panel-2)" }}>Recent Projects</div>
+              <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)", padding: "10px 14px", borderBottom: "1px solid var(--border-soft)", background: "var(--bg-panel-2)" }}>{t("Recent Projects")}</div>
               <div style={{ flex: 1, overflow: "auto", padding: 4 }}>
                 {sorted.length === 0 && (
-                  <div style={{ padding: 24, fontSize: 11.5, color: "var(--text-faint)", textAlign: "center" }}>No recent projects yet.</div>
+                  <div style={{ padding: 24, fontSize: 11.5, color: "var(--text-faint)", textAlign: "center" }}>{t("No recent projects yet.")}</div>
                 )}
                 {sorted.map((item) => {
                   const active = item.id === selected?.id;
@@ -239,23 +242,23 @@ function StartPageModal({ onOpen, onNewProject }) {
                 })}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 14px", borderTop: "1px solid var(--border-soft)", background: "var(--bg-panel-2)" }}>
-                <span style={{ fontSize: 9.5, color: "var(--text-faint)" }}>Double-click a project to open it</span>
+                <span style={{ fontSize: 9.5, color: "var(--text-faint)" }}>{t("Double-click a project to open it")}</span>
                 <div style={{ flex: 1 }} />
-                <button className="btn" onClick={browse} title="Find a project anywhere on this computer">Browse…</button>
-                <button className="btn" disabled={!selected} onClick={() => openEntry(selected)}>Open</button>
-                <button className="btn primary" onClick={onNewProject}>New Project</button>
+                <button className="btn" onClick={browse} title={t("Find a project anywhere on this computer")}>{t("Browse…")}</button>
+                <button className="btn" disabled={!selected} onClick={() => openEntry(selected)}>{t("Open")}</button>
+                <button className="btn primary" onClick={onNewProject}>{t("New Project")}</button>
               </div>
             </div>
             <div style={{ borderLeft: "1px solid var(--border-soft)", background: "var(--bg-panel-2)", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Details</div>
+              <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>{t("Details")}</div>
               {importError && (
                 <div style={{ fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5, background: "var(--bg-panel)", border: "1px solid var(--err, #d05a5a)", borderRadius: 3, padding: "6px 8px" }}>{importError}</div>
               )}
               {listError && (
                 <div style={{ fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5, background: "var(--bg-panel)", border: "1px solid var(--err, #d05a5a)", borderRadius: 3, padding: "6px 8px" }}>
-                  Couldn't read the project list — showing remembered projects, which may be out of date.
+                  {t("Couldn't read the project list — showing remembered projects, which may be out of date.")}
                   <div style={{ fontFamily: "var(--font-mono)", marginTop: 4, wordBreak: "break-all" }}>{listError}</div>
-                  <div style={{ color: "var(--text-faint)", marginTop: 4 }}>Needs the Vite dev server, restarted since the editor API changed.</div>
+                  <div style={{ color: "var(--text-faint)", marginTop: 4 }}>{t("Needs the Vite dev server, restarted since the editor API changed.")}</div>
                 </div>
               )}
               {selected ? (
@@ -267,26 +270,26 @@ function StartPageModal({ onOpen, onNewProject }) {
                     </div>
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 11, color: "var(--text-dim)", borderTop: "1px solid var(--border-soft)", paddingTop: 12 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}><span>Last modified</span><span style={{ color: "var(--text)" }}>{timeAgo(selected.lastOpened)}</span></div>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}><span>World size</span><span style={{ fontFamily: "var(--font-mono)", color: "var(--text)" }}>{fmtWorld(selected.world)}</span></div>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}><span>Vertical range</span><span style={{ fontFamily: "var(--font-mono)", color: "var(--text)" }}>{fmtRange(selected.verticalRange)}</span></div>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}><span>Schema</span><span style={{ fontFamily: "var(--font-mono)", color: "var(--text)" }}>{selected.schema || "—"}</span></div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}><span>{t("Last modified")}</span><span style={{ color: "var(--text)" }}>{timeAgo(selected.lastOpened)}</span></div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}><span>{t("World size")}</span><span style={{ fontFamily: "var(--font-mono)", color: "var(--text)" }}>{fmtWorld(selected.world)}</span></div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}><span>{t("Vertical range")}</span><span style={{ fontFamily: "var(--font-mono)", color: "var(--text)" }}>{fmtRange(selected.verticalRange)}</span></div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}><span>{t("Schema")}</span><span style={{ fontFamily: "var(--font-mono)", color: "var(--text)" }}>{selected.schema || "—"}</span></div>
                   </div>
                 </>
-              ) : <div style={{ fontSize: 11, color: "var(--text-faint)" }}>Select a project</div>}
+              ) : <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{t("Select a project")}</div>}
             </div>
           </div>
         </div>
         {menu && (
           <div className="dropdown" style={{ position: "absolute", left: menu.x, top: menu.y, minWidth: 190 }} onClick={(e) => e.stopPropagation()}>
-            <div className="row" onClick={removeRecent}><span className="label">Remove from list</span></div>
-            <div className="row" onClick={() => setMenu(null)}><span className="label">Show in folder</span></div>
+            <div className="row" onClick={removeRecent}><span className="label">{t("Remove from list")}</span></div>
+            <div className="row" onClick={() => setMenu(null)}><span className="label">{t("Show in folder")}</span></div>
             <div className="sep" />
-            <div style={{ fontSize: 9, color: "var(--text-faint)", padding: "2px 10px 0", fontFamily: "var(--font-mono)" }}>Doesn't touch disk</div>
+            <div style={{ fontSize: 9, color: "var(--text-faint)", padding: "2px 10px 0", fontFamily: "var(--font-mono)" }}>{t("Doesn't touch disk")}</div>
           </div>
         )}
         {importFolder && (
-          <FolderPickerModal title="Find Project" importMode confirmLabel="Import" start={projectsRoot || ""}
+          <FolderPickerModal title={t("Find Project")} importMode confirmLabel={t("Import")} start={projectsRoot || ""}
                              onClose={() => setImportFolder(false)}
                              onPick={(dir, name) => { setImportFolder(false); importDir(dir, name); }} />
         )}
@@ -325,6 +328,7 @@ const FIELD_STYLE = { width: "100%", height: 26, padding: "0 8px", background: "
  * number without being snapped mid-keystroke; validation and rounding happen on blur
  * (or Enter), and an unusable draft reverts to the last good value. */
 function WorldSizeField({ label, value, onCommit }) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState(String(value));
   const commit = () => {
     const n = snapWorld(parseFloat(draft));
@@ -334,12 +338,12 @@ function WorldSizeField({ label, value, onCommit }) {
   };
   const n = parseFloat(draft);
   const hint = !Number.isFinite(n) ? null
-    : n < WORLD_STEP ? `Minimum ${WORLD_STEP} m`
-    : n > WORLD_MAX ? `Maximum ${WORLD_MAX} m`
-    : n % WORLD_STEP ? `Will become ${snapWorld(n)} m` : null;
+    : n < WORLD_STEP ? t("Minimum {m} m", { m: WORLD_STEP })
+    : n > WORLD_MAX ? t("Maximum {m} m", { m: WORLD_MAX })
+    : n % WORLD_STEP ? t("Will become {m} m", { m: snapWorld(n) }) : null;
   return (
     <div>
-      <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>{t(label)}</div>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <input type="text" inputMode="numeric" value={draft}
                onChange={(e) => setDraft(e.target.value.replace(/[^0-9.]/g, ""))}
@@ -357,7 +361,8 @@ function WorldSizeField({ label, value, onCommit }) {
  *
  * importMode: the folder chosen must itself be a world (hold a map.json), and a project
  * name field appears — the name it will carry in the list, defaulting to the folder's. */
-function FolderPickerModal({ title, start, confirmLabel = "Select Folder", importMode = false, onPick, onClose }) {
+function FolderPickerModal({ title, start, confirmLabel, importMode = false, onPick, onClose }) {
+  const { t } = useTranslation();
   const [cwd, setCwd] = useState(null);       // last listing from the server
   const [typed, setTyped] = useState("");
   const [error, setError] = useState(null);
@@ -386,37 +391,37 @@ function FolderPickerModal({ title, start, confirmLabel = "Select Folder", impor
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
         <div style={{ padding: "12px 16px 8px", display: "flex", gap: 6 }}>
-          <button className="btn" disabled={!cwd || !cwd.parent} title="Up one folder" onClick={() => go(cwd.parent)}>↑</button>
-          <button className="btn" disabled={!cwd} title="Home folder" onClick={() => go(cwd.home)}>Home</button>
+          <button className="btn" disabled={!cwd || !cwd.parent} title={t("Up one folder")} onClick={() => go(cwd.parent)}>↑</button>
+          <button className="btn" disabled={!cwd} title={t("Home folder")} onClick={() => go(cwd.home)}>{t("Home")}</button>
           <input value={typed} onChange={(e) => setTyped(e.target.value)}
                  onKeyDown={(e) => { if (e.key === "Enter") go(typed); }}
                  style={{ ...FIELD_STYLE, fontFamily: "var(--font-mono)", flex: 1 }} spellCheck={false} />
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "0 8px 8px" }}>
           {error && <div style={{ margin: 8, fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5 }}>{error}</div>}
-          {cwd && cwd.dirs.length === 0 && !error && <div style={{ padding: 24, ...crumb, textAlign: "center", color: "var(--text-faint)" }}>No sub-folders here.</div>}
+          {cwd && cwd.dirs.length === 0 && !error && <div style={{ padding: 24, ...crumb, textAlign: "center", color: "var(--text-faint)" }}>{t("No sub-folders here.")}</div>}
           {cwd && cwd.dirs.map((d) => (
             <div key={d.name} onClick={() => go(cwd.path.replace(/\/+$/, "") + "/" + d.name)}
                  style={{ padding: "6px 10px", cursor: "pointer", display: "flex", gap: 8, alignItems: "baseline", borderRadius: 2 }}
                  onMouseEnter={(e) => { e.currentTarget.style.background = "var(--accent-soft)"; }}
                  onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
               <span style={{ fontSize: 12, color: "var(--text)" }}>{d.name}</span>
-              {d.isProject && <span style={{ fontSize: 9.5, color: "var(--accent)" }}>world</span>}
+              {d.isProject && <span style={{ fontSize: 9.5, color: "var(--accent)" }}>{t("world")}</span>}
             </div>
           ))}
         </div>
         {importMode && (
           <div style={{ padding: "8px 16px", borderTop: "1px solid var(--border-soft)" }}>
-            <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>Project name</div>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>{t("Project name")}</div>
             <input value={name} onChange={(e) => { setNameEdited(true); setName(e.target.value); }} style={FIELD_STYLE} />
-            {cwd && !cwd.isProject && <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: 4 }}>Open the world's own folder (the one holding map.json) to import it.</div>}
+            {cwd && !cwd.isProject && <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: 4 }}>{t("Open the world's own folder (the one holding map.json) to import it.")}</div>}
           </div>
         )}
         <div className="mfoot">
-          <span className="hint" title={cwd ? cwd.path : ""} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cwd ? cwd.path : "Reading folders…"}</span>
+          <span className="hint" title={cwd ? cwd.path : ""} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cwd ? cwd.path : t("Reading folders…")}</span>
           <div className="grow" />
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={!canPick} onClick={() => onPick(cwd.path, name.trim())}>{confirmLabel}</button>
+          <button className="btn" onClick={onClose}>{t("Cancel")}</button>
+          <button className="btn primary" disabled={!canPick} onClick={() => onPick(cwd.path, name.trim())}>{confirmLabel || t("Select Folder")}</button>
         </div>
       </div>
     </div>
@@ -427,18 +432,15 @@ function FolderPickerModal({ title, start, confirmLabel = "Select Folder", impor
 // height that the ocean preview, Solve Water, shore bakes and the shoreline/water-depth
 // layer masks all read. It used to be a Water-mode tool slider. null = the world has no sea.
 function SeaLevelField({ value, onChange, min, max }) {
+  const { t } = useTranslation();
   const on = value != null;
   const clamp = (x) => Math.max(min, Math.min(max, x));
   return (
     <div>
       <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", marginBottom: on ? 4 : 0, cursor: "pointer" }}>
         <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked ? clamp(0) : null)} />
-        This world has a sea
-        <InfoTip>
-          The ocean's surface height in metres. Solve Water floods every coast open to the
-          world's edge up to it, and shoreline / water-depth layer masks measure from it.
-          Turn on Display water in the viewport's View menu to see it while you work.
-        </InfoTip>
+        {t("This world has a sea")}
+        <InfoTip>{t("The ocean's surface height in metres. Solve Water floods every coast open to the world's edge up to it, and shoreline / water-depth layer masks measure from it. Turn on Display water in the viewport's View menu to see it while you work.")}</InfoTip>
       </label>
       {on && <Slider label="Sea level" value={value} min={min} max={max} unit=" m" onChange={(x) => onChange(clamp(x))} />}
     </div>
@@ -446,6 +448,7 @@ function SeaLevelField({ value, onChange, min, max }) {
 }
 
 function NewProjectModal({ onCancel, onCreate }) {
+  const { t } = useTranslation();
   const [name, setName] = useState("untitled-world");
   const [width, setWidth] = useState(4096);
   const [depth, setDepth] = useState(4096);
@@ -535,33 +538,30 @@ function NewProjectModal({ onCancel, onCreate }) {
     <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
       <div className="modal" style={{ width: 460, height: "auto" }}>
         <div className="mtitle">
-          <span className="t">New Project</span>
+          <span className="t">{t("New Project")}</span>
           <button className="x" onClick={onCancel}><I.Close /></button>
         </div>
         <div className="mbody" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
           <div>
-            <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 4 }}>Location</div>
+            <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 4 }}>{t("Location")}</div>
             <div style={{ display: "flex", gap: 6 }}>
               <input value={path} readOnly title={path} style={{ ...FIELD_STYLE, flex: 1 }} />
-              <button type="button" className="btn" onClick={chooseFolder} title="Choose the folder to create the project in">Choose…</button>
+              <button type="button" className="btn" onClick={chooseFolder} title={t("Choose the folder to create the project in")}>{t("Choose…")}</button>
             </div>
             <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: 4 }}>
-              A folder named after the project is created inside the chosen folder.
-              {parent && <> <a href="#" onClick={(e) => { e.preventDefault(); setParent(null); }} style={{ color: "var(--accent)" }}>Reset to default</a></>}
+              {t("A folder named after the project is created inside the chosen folder.")}
+              {parent && <> <a href="#" onClick={(e) => { e.preventDefault(); setParent(null); }} style={{ color: "var(--accent)" }}>{t("Reset to default")}</a></>}
             </div>
           </div>
           <div>
-            <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 4 }}>Project Name <span style={{ color: "var(--danger)" }}>*</span></div>
+            <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 4 }}>{t("Project Name")} <span style={{ color: "var(--danger)" }}>*</span></div>
             <input value={name} onChange={(e) => setName(e.target.value)}
                    style={{ width: "100%", height: 26, padding: "0 8px", background: "var(--bg-panel-2)", border: `1px solid ${attempted && !nameOk ? "var(--danger)" : "var(--border)"}`, borderRadius: 3, color: "var(--text)", fontSize: 12, fontFamily: "inherit", boxSizing: "border-box" }} />
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, borderTop: "1px solid var(--border-soft)", paddingTop: 12, marginTop: 2 }}>
-            <span style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>World</span>
+            <span style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>{t("World")}</span>
             <InfoTip>
-              The world's footprint in metres, built from square tiles of {WORLD_STEP} m.
-              That is why each side must be at least {WORLD_STEP} m and a whole multiple of
-              it — a value in between is rounded to the nearest one when you leave the field.
-              The size is fixed once the project is created.
+              {t("The world's footprint in metres, built from square tiles of {step} m. That is why each side must be at least {step} m and a whole multiple of it — a value in between is rounded to the nearest one when you leave the field. The size is fixed once the project is created.", { step: WORLD_STEP })}
             </InfoTip>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
@@ -580,20 +580,20 @@ function NewProjectModal({ onCancel, onCreate }) {
         </div>
         <div className="mfoot">
           <span className="hint">{
-            busy ? "Creating world…"
-              : !nameOk && attempted ? "Name your project"
-              : !rangeOk ? "Floor must be below ceiling"
-              : !baseOk ? "Starting height must sit between floor and ceiling"
+            busy ? t("Creating world…")
+              : !nameOk && attempted ? t("Name your project")
+              : !rangeOk ? t("Floor must be below ceiling")
+              : !baseOk ? t("Starting height must sit between floor and ceiling")
               : ""
           }</span>
           <div className="grow" />
-          <button className="btn" disabled={busy} onClick={onCancel}>Cancel</button>
+          <button className="btn" disabled={busy} onClick={onCancel}>{t("Cancel")}</button>
           <button className="btn primary" disabled={busy || (!canCreate && attempted)} onClick={create}>
-            {busy ? "Creating…" : "Create"}
+            {busy ? t("Creating…") : t("Create")}
           </button>
         </div>
         {pickingFolder && (
-          <FolderPickerModal title="Choose Location" start={parent || root || ""} confirmLabel="Use This Folder"
+          <FolderPickerModal title={t("Choose Location")} start={parent || root || ""} confirmLabel={t("Use This Folder")}
                              onClose={() => setPickingFolder(false)}
                              onPick={(dir) => { setParent(dir); setPickingFolder(false); }} />
         )}
@@ -605,10 +605,11 @@ function NewProjectModal({ onCancel, onCreate }) {
 /* ---------------------------------------------------------------------------- */
 
 const LOADING_STEP_LABELS = {
-  scaffold: "Generating project folder",
+  scaffold: tn("Generating project folder"),
 };
 
 function LoadingScreen({ variant, project, onDone, onBack }) {
+  const { t } = useTranslation();
   const [boot, setBoot] = useState(() => (window.ALandEditor && window.ALandEditor.director) ? { steps: [], error: null } : { steps: [], error: null });
   const [scaffoldDone, setScaffoldDone] = useState(variant !== "new");
   const doneFired = useRef(false);
@@ -648,7 +649,7 @@ function LoadingScreen({ variant, project, onDone, onBack }) {
   // page, which reads as "it didn't load" rather than "the loading screen crashed".
   const projName = (project && project.name) || (window.ALandEditor && window.ALandEditor.projectId) || "project";
   // The name lives in the title; there is deliberately no subtitle (it only repeated it).
-  const title = failed ? "Project failed to load" : variant === "new" ? `Setting up ${projName}…` : `Loading ${projName}…`;
+  const title = failed ? t("Project failed to load") : variant === "new" ? t("Setting up {name}…", { name: projName }) : t("Loading {name}…", { name: projName });
 
   return (
     <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
@@ -670,7 +671,7 @@ function LoadingScreen({ variant, project, onDone, onBack }) {
                   <span className="mark">
                     {st === "active" ? <I.Spinner w={10} h={10} className="al-spinner" /> : mark}
                   </span>
-                  <span>{s.label}</span>
+                  <span>{t(s.label)}</span>
                 </div>
               );
             })}
@@ -680,11 +681,11 @@ function LoadingScreen({ variant, project, onDone, onBack }) {
           )}
         </div>
         <div className="bf">
-          {!failed && <button className="btn" onClick={onBack}>Cancel</button>}
+          {!failed && <button className="btn" onClick={onBack}>{t("Cancel")}</button>}
           {failed && (
             <>
-              <button className="btn" onClick={onBack}>Back to Start Page</button>
-              <button className="btn primary" onClick={() => window.location.reload()}>Retry</button>
+              <button className="btn" onClick={onBack}>{t("Back to Start Page")}</button>
+              <button className="btn primary" onClick={() => window.location.reload()}>{t("Retry")}</button>
             </>
           )}
         </div>
@@ -696,6 +697,7 @@ function LoadingScreen({ variant, project, onDone, onBack }) {
 /* ---------------------------------------------------------------------------- */
 
 function ProjectPropertiesModal({ onClose }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const bounds = liveBounds();
   const ready = !!bounds;
@@ -737,7 +739,7 @@ function ProjectPropertiesModal({ onClose }) {
     e.target.value = "";
     if (!f) return;
     const ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" })[f.type];
-    if (!ext) { setError("Loading image must be a JPEG, PNG or WebP"); return; }
+    if (!ext) { setError(t("Loading image must be a JPEG, PNG or WebP")); return; }
     const r = new FileReader();
     r.onload = () => { setError(null); setCoverPick({ dataUrl: r.result, ext }); };
     r.readAsDataURL(f);
@@ -764,10 +766,10 @@ function ProjectPropertiesModal({ onClose }) {
     if (!changed) {
       if (!coverChanged && !nameChanged) { onClose(); return; }
       setSaving(true);
-      writeName().then(writeCover).then(onClose, (err) => { setSaving(false); setError("Could not save: " + String((err && err.message) || err)); });
+      writeName().then(writeCover).then(onClose, (err) => { setSaving(false); setError(t("Could not save: {reason}", { reason: String((err && err.message) || err) })); });
       return;
     }
-    if (!B.setHeightEnvelope) { setError("This build has no setHeightEnvelope — use src/python/reencode-height.sh"); return; }
+    if (!B.setHeightEnvelope) { setError(t("This build has no setHeightEnvelope — use src/python/reencode-height.sh")); return; }
     setError(null);
     if (!allowClip) setClip(null);
     setSaving(true);
@@ -798,25 +800,25 @@ function ProjectPropertiesModal({ onClose }) {
             <div style={{ background: "var(--text-dim)", borderRadius: 1 }} /><div style={{ background: "var(--text-dim)", borderRadius: 1 }} />
             <div style={{ background: "var(--text-dim)", borderRadius: 1 }} /><div style={{ background: "var(--text-dim)", borderRadius: 1 }} />
           </div>
-          <span className="t">Project Properties</span>
+          <span className="t">{t("Project Properties")}</span>
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
         <div className="mbody" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
-          {!ready && <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>Terrain isn't loaded yet — this opens once the project finishes loading.</p>}
-          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Name</div>
+          {!ready && <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>{t("Terrain isn't loaded yet — this opens once the project finishes loading.")}</p>}
+          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>{t("Name")}</div>
           <div>
             <input value={projNameIn} disabled={saving} maxLength={120} placeholder={B && B.projectId}
                    onChange={(e) => setProjNameIn(e.target.value)}
                    style={{ width: "100%", height: 26, padding: "0 8px", background: "var(--bg-app)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text)", fontSize: 12, boxSizing: "border-box" }} />
             <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: 4 }}>
-              Shown on the loading screen and in the browser tab. The folder stays <span style={{ fontFamily: "var(--font-mono)" }}>{B && B.projectId}</span>.
+              {rich("Shown on the loading screen and in the browser tab. The folder stays <code>{id}</code>.", { id: B && B.projectId })}
             </div>
           </div>
-          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>World</div>
+          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>{t("World")}</div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             {["Width", "Depth"].map((label, i) => (
               <div key={label}>
-                <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>{label}</div>
+                <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>{t(label)}</div>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <input value={bounds ? bounds.size[i] : "—"} disabled
                          style={{ width: "100%", height: 26, padding: "0 8px", background: "var(--bg-app)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text-faint)", fontFamily: "var(--font-mono)", fontSize: 11.5, boxSizing: "border-box" }} />
@@ -825,30 +827,25 @@ function ProjectPropertiesModal({ onClose }) {
               </div>
             ))}
           </div>
-          <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: -8 }}>Fixed at creation — resizing an open world isn't supported yet.</div>
-          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Elevation range</div>
+          <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: -8 }}>{t("Fixed at creation — resizing an open world isn't supported yet.")}</div>
+          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>{t("Elevation range")}</div>
           {/* Moving either slider invalidates a pending clip warning — it was computed
               against the previous target and would otherwise show stale numbers. */}
           <Slider label="Max height (ceiling)" value={ceiling} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={(x) => { setClip(null); const v = Math.max(x, floor + VERT_GAP); setCeiling(v); if (seaLevel != null && seaLevel > v) setSeaLevel(v); }} />
           <div>
             <Slider label="Min height (floor)" value={floor} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={(x) => { setClip(null); const v = Math.min(x, ceiling - VERT_GAP); setFloor(v); if (seaLevel != null && seaLevel < v) setSeaLevel(v); }} />
             <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: -2, lineHeight: 1.5 }}>
-              The real limit terrain can reach — brushes, noise and bakes all stop here.
-              Below 0 authors terrain below sea level.
+              {t("The real limit terrain can reach — brushes, noise and bakes all stop here. Below 0 authors terrain below sea level.")}
               <br />
-              Storage precision <span style={{ fontFamily: "var(--font-mono)" }}>{stepMm.toFixed(3)} mm</span> per step
-              {stepMm > 5 ? " — unusually coarse; consider a narrower range." : ""}
+              {rich("Storage precision <code>{mm} mm</code> per step", { mm: stepMm.toFixed(3) })}
+              {stepMm > 5 ? " " + t("— unusually coarse; consider a narrower range.") : ""}
             </div>
           </div>
-          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Water</div>
+          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>{t("Water")}</div>
           <SeaLevelField value={seaLevel} onChange={setSeaLevel} min={Math.floor(floor)} max={Math.ceil(ceiling)} />
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>
-            Loading screen
-            <InfoTip>
-              Shown while a compiled build loads, until the terrain, objects, roads and lighting
-              have settled; then it offers Enter. With no image it is black with the project name.
-              The image fills the window, so keep the subject near the middle.
-            </InfoTip>
+            {t("Loading screen")}
+            <InfoTip>{t("Shown while a compiled build loads, until the terrain, objects, roads and lighting have settled; then it offers Enter. With no image it is black with the project name. The image fills the window, so keep the subject near the middle.")}</InfoTip>
           </div>
           <div style={{ display: "flex", gap: 12, alignItems: "flex-end" }}>
             {/* The runtime's own two layouts, in miniature: image filling the frame with the
@@ -861,16 +858,12 @@ function ProjectPropertiesModal({ onClose }) {
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <input ref={coverInput} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: "none" }} onChange={pickCover} />
-              <button className="btn" disabled={saving} onClick={() => coverInput.current && coverInput.current.click()}>{coverShown ? "Replace image…" : "Choose image…"}</button>
-              {coverShown && <button className="btn" disabled={saving} onClick={() => setCoverPick(cover0 ? "remove" : null)}>Remove</button>}
+              <button className="btn" disabled={saving} onClick={() => coverInput.current && coverInput.current.click()}>{coverShown ? t("Replace image…") : t("Choose image…")}</button>
+              {coverShown && <button className="btn" disabled={saving} onClick={() => setCoverPick(cover0 ? "remove" : null)}>{t("Remove")}</button>}
             </div>
           </div>
           {changed && !saving && (
-            <div style={{ fontSize: 10, color: "var(--warn, #c98a3a)", lineHeight: 1.5, background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, padding: "8px 10px" }}>
-              Applying rewrites every height tile so your terrain keeps its exact elevations,
-              then reloads the editor. Existing hills do not move. Any unbaked edits are baked
-              down first automatically, so nothing is lost.
-            </div>
+            <div style={{ fontSize: 10, color: "var(--warn, #c98a3a)", lineHeight: 1.5, background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, padding: "8px 10px" }}>{t("Applying rewrites every height tile so your terrain keeps its exact elevations, then reloads the editor. Existing hills do not move. Any unbaked edits are baked down first automatically, so nothing is lost.")}</div>
           )}
           {saving && progress && (
             <div>
@@ -889,43 +882,40 @@ function ProjectPropertiesModal({ onClose }) {
           )}
           {clip && !saving && (
             <div style={{ fontSize: 10, color: "var(--text)", lineHeight: 1.6, background: "var(--bg-panel-2)", border: "1px solid var(--warn, #c98a3a)", borderRadius: 3, padding: "8px 10px" }}>
-              <b style={{ color: "var(--warn, #c98a3a)" }}>This will cut into your terrain.</b>
+              <b style={{ color: "var(--warn, #c98a3a)" }}>{t("This will cut into your terrain.")}</b>
               <br />
-              Your ground spans <span style={{ fontFamily: "var(--font-mono)" }}>{clip.lo.toFixed(1)} – {clip.hi.toFixed(1)} m</span>,
-              outside the new {clip.newLo} – {clip.newHi} m range.
-              {clip.overPct > 0 && <> <span style={{ fontFamily: "var(--font-mono)" }}>{clip.overPct.toFixed(2)}%</span> of the map
-                would flatten to {clip.newHi} m (losing up to {(clip.hi - clip.newHi).toFixed(1)} m of height).</>}
-              {clip.underPct > 0 && <> <span style={{ fontFamily: "var(--font-mono)" }}>{clip.underPct.toFixed(2)}%</span> would
-                rise to {clip.newLo} m.</>}
+              {rich("Your ground spans <code>{lo} – {hi} m</code>, outside the new {newLo} – {newHi} m range.", { lo: clip.lo.toFixed(1), hi: clip.hi.toFixed(1), newLo: clip.newLo, newHi: clip.newHi })}
+              {clip.overPct > 0 && <> {rich("<code>{pct}%</code> of the map would flatten to {newHi} m (losing up to {lost} m of height).", { pct: clip.overPct.toFixed(2), newHi: clip.newHi, lost: (clip.hi - clip.newHi).toFixed(1) })}</>}
+              {clip.underPct > 0 && <> {rich("<code>{pct}%</code> would rise to {newLo} m.", { pct: clip.underPct.toFixed(2), newLo: clip.newLo })}</>}
               <br />
-              <span style={{ color: "var(--text-faint)" }}>This cannot be undone — the flattened height is gone from the tiles.</span>
+              <span style={{ color: "var(--text-faint)" }}>{t("This cannot be undone — the flattened height is gone from the tiles.")}</span>
               <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
-                <button className="btn" onClick={() => save(true)}>Flatten and apply</button>
-                <button className="btn" onClick={() => setClip(null)}>Cancel</button>
+                <button className="btn" onClick={() => save(true)}>{t("Flatten and apply")}</button>
+                <button className="btn" onClick={() => setClip(null)}>{t("Cancel")}</button>
               </div>
             </div>
           )}
         </div>
         <div style={{ padding: "6px 20px", borderTop: "1px solid var(--border-soft)", display: "flex", justifyContent: "space-between", fontFamily: "var(--font-mono)", fontSize: 9.5, color: "var(--text-faint)" }}>
-          <span>schema {liveSchema() || "—"}</span>
+          <span>{t("schema {value}", { value: liveSchema() || "—" })}</span>
           <span>{liveMapUrl() || "—"}</span>
         </div>
         <div className="mfoot">
           <span className="hint">{
             !ready ? ""
-              : !rangeOk ? "Floor must be below ceiling"
-              : saving ? "Rewriting terrain — don't close this"
+              : !rangeOk ? t("Floor must be below ceiling")
+              : saving ? t("Rewriting terrain — don't close this")
               : changed ? `${encoding[0]} – ${encoding[1]} m  →  ${floor} – ${ceiling} m`
-              : seaChanged ? (seaLevel == null ? "Sea removed" : `Sea level ${sea0 == null ? "none" : sea0 + " m"}  →  ${seaLevel} m`)
-              : coverChanged ? (coverPick === "remove" ? "Loading image removed" : "New loading image")
-              : "No changes"
+              : seaChanged ? (seaLevel == null ? t("Sea removed") : t("Sea level {from}  →  {to} m", { from: sea0 == null ? t("none") : sea0 + " m", to: seaLevel }))
+              : coverChanged ? (coverPick === "remove" ? t("Loading image removed") : t("New loading image"))
+              : t("No changes")
           }</span>
           <div className="grow" />
-          <button className="btn" disabled={saving} onClick={onClose}>Cancel</button>
+          <button className="btn" disabled={saving} onClick={onClose}>{t("Cancel")}</button>
           {/* Explicit () => save(false): passing `save` directly would hand React's click
               event in as allowClip, making every ordinary Apply a destructive one. */}
           <button className="btn primary" disabled={!ready || !rangeOk || saving} onClick={() => save(false)}>
-            {(changed || seaChanged || coverChanged || nameChanged) ? "Apply" : "Close"}
+            {(changed || seaChanged || coverChanged || nameChanged) ? t("Apply") : t("Close")}
           </button>
         </div>
       </div>
@@ -935,22 +925,13 @@ function ProjectPropertiesModal({ onClose }) {
 
 /* ---------------------------------------------------------------------------- */
 
-// Languages the editor can be set to. The code is what lands in localStorage 'aland.locale',
-// the same key the Documentation book reads (docs-content.js). Only English ships for now.
-const LANGUAGES = [{ code: "en", name: "English" }];
-function readLocale() {
-  try { return window.localStorage.getItem("aland.locale") || "en"; } catch (e) { return "en"; }
-}
-function writeLocale(code) {
-  try { window.localStorage.setItem("aland.locale", code); } catch (e) { /* private window: the choice lasts until reload */ }
-}
-
 const notify = (n) => { if (window.ALandNotify) window.ALandNotify(n); };
 
 // One row's key button. Click it, then press the new combination: Esc cancels, Backspace/Delete
 // clears the binding. The editor's own key handler is told to stand down (setCapturing) so
 // pressing ⌘S here binds ⌘S instead of saving.
 function HotkeyCell({ id, hk, capturing, onCapture, onDone }) {
+  const { t } = useTranslation();
   React.useEffect(() => {
     if (!capturing) return undefined;
     hk.setCapturing(true);
@@ -964,10 +945,10 @@ function HotkeyCell({ id, hk, capturing, onCapture, onDone }) {
       const c = hk.fromEvent(e);
       if (!c) return;   // a modifier on its own: keep waiting for the key it goes with
       const r = hk.setBinding(id, c);
-      if (!r.ok) { notify({ kind: "warn", title: r.reason, detail: "Press another key, or Esc to cancel." }); return; }
+      if (!r.ok) { notify({ kind: "warn", title: r.code === "fixed" ? T("{key} is a fixed key (Esc, Enter, Delete, Backspace, Space, F and WASD/QE do their own jobs).", { key: r.key }) : r.code === "browser" ? T("{key} belongs to the browser, so the editor can't use it.", { key: r.key }) : T(r.reason), detail: T("Press another key, or Esc to cancel.") }); return; }
       if (r.displaced.length) {
-        const names = r.displaced.map((a) => a.label + (a.scope ? " (" + a.group.replace("Tools · ", "") + ")" : "")).join(", ");
-        notify({ kind: "warn", title: hk.format(c) + " was used by " + names, detail: "That action is now unbound." });
+        const names = r.displaced.map((a) => T(a.label) + (a.scope ? " (" + T(a.group.replace("Tools · ", "")) + ")" : "")).join(", ");
+        notify({ kind: "warn", title: T("{key} was used by {names}", { key: hk.format(c), names }), detail: T("That action is now unbound.") });
       }
       onDone();
     };
@@ -985,38 +966,39 @@ function HotkeyCell({ id, hk, capturing, onCapture, onDone }) {
     <button className={`hk-key ${capturing ? "capturing" : ""}`}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={() => (capturing ? onDone() : onCapture())}
-            title={capturing ? "Press the new shortcut. Esc cancels, Backspace clears." : "Click to rebind"}>
+            title={capturing ? t("Press the new shortcut. Esc cancels, Backspace clears.") : t("Click to rebind")}>
       {capturing
-        ? <span className="hk-none">Press a key…</span>
+        ? <span className="hk-none">{t("Press a key…")}</span>
         : caps.length
           ? <span className="hk-caps">{caps.map((c, i) => <kbd key={i}>{c}</kbd>)}</span>
-          : <span className="hk-none">Unbound</span>}
+          : <span className="hk-none">{t("Unbound")}</span>}
     </button>
   );
 }
 
 function HotkeysSection() {
+  const { t } = useTranslation();
   const hk = useHotkeys();
   const [query, setQuery] = React.useState("");
   const [capturing, setCapturing] = React.useState(null);
   const [confirm, setConfirm] = React.useState(false);
-  if (!hk) return <div className="pref-empty">Hotkeys are not available here.</div>;
+  if (!hk) return <div className="pref-empty">{t("Hotkeys are not available here.")}</div>;
   const q = query.trim().toLowerCase();
-  const rows = hk.actions().filter((a) => !q || (a.label + " " + a.group + " " + hk.label(a.id)).toLowerCase().indexOf(q) >= 0);
+  const rows = hk.actions().filter((a) => !q || (t(a.label) + " " + groupLabel(a.group, t) + " " + hk.label(a.id)).toLowerCase().indexOf(q) >= 0);
   const list = [];
   let last = null;
   rows.forEach((a) => {
-    if (a.group !== last) { list.push(<div key={"g-" + a.group} className="hk-group">{a.group}</div>); last = a.group; }
+    if (a.group !== last) { list.push(<div key={"g-" + a.group} className="hk-group">{groupLabel(a.group, t)}</div>); last = a.group; }
     list.push(
       <div key={a.id} className="hk-row">
-        <span className="hk-label">{a.label}</span>
+        <span className="hk-label">{t(a.label)}</span>
         <HotkeyCell id={a.id} hk={hk} capturing={capturing === a.id}
                     onCapture={() => setCapturing(a.id)} onDone={() => setCapturing((c) => (c === a.id ? null : c))} />
         {hk.isDefault(a.id)
           ? <span />
-          : <button className="hk-reset" title="Back to the default" onClick={() => {
+          : <button className="hk-reset" title={t("Back to the default")} onClick={() => {
               const r = hk.resetAction(a.id);
-              if (r.displaced.length) notify({ kind: "warn", title: "Default restored", detail: r.displaced.map((d) => d.label).join(", ") + " lost that key." });
+              if (r.displaced.length) notify({ kind: "warn", title: t("Default restored"), detail: t("{names} lost that key.", { names: r.displaced.map((d) => t(d.label)).join(", ") }) });
             }}><I.Refresh /></button>}
       </div>
     );
@@ -1025,25 +1007,25 @@ function HotkeysSection() {
     <>
       <div className="pref-head" style={{ display: "flex", alignItems: "flex-end", gap: 12 }}>
         <div style={{ flex: 1 }}>
-          <div className="pref-title">Hotkeys</div>
-          <div className="pref-sub">Click a shortcut to rebind it. A key that is already taken moves to the action you pick.</div>
+          <div className="pref-title">{t("Hotkeys")}</div>
+          <div className="pref-sub">{t("Click a shortcut to rebind it. A key that is already taken moves to the action you pick.")}</div>
         </div>
         {confirm
           ? (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <span className="pref-sub" style={{ margin: 0 }}>Reset every shortcut?</span>
-              <button className="btn primary" onClick={() => { hk.resetAll(); setConfirm(false); setCapturing(null); }}>Reset</button>
-              <button className="btn" onClick={() => setConfirm(false)}>Cancel</button>
+              <span className="pref-sub" style={{ margin: 0 }}>{t("Reset every shortcut?")}</span>
+              <button className="btn primary" onClick={() => { hk.resetAll(); setConfirm(false); setCapturing(null); }}>{t("Reset")}</button>
+              <button className="btn" onClick={() => setConfirm(false)}>{t("Cancel")}</button>
             </span>
           )
-          : <button className="btn" onClick={() => setConfirm(true)}>Reset all</button>}
+          : <button className="btn" onClick={() => setConfirm(true)}>{t("Reset all")}</button>}
       </div>
       <div className="pref-content" style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1, paddingBottom: 8 }}>
-        <input className="doc-search" placeholder="Search actions or keys" value={query}
+        <input className="doc-search" placeholder={t("Search actions or keys")} value={query}
                onChange={(e) => setQuery(e.target.value)} style={{ margin: "0 0 10px" }} />
-        <div className="hk-head"><span>Action</span><span>Shortcut</span><span /></div>
+        <div className="hk-head"><span>{t("Action")}</span><span>{t("Shortcut")}</span><span /></div>
         <div className="hk-list">
-          {list.length ? list : <div className="pref-empty" style={{ padding: 24 }}>Nothing matches “{query}”</div>}
+          {list.length ? list : <div className="pref-empty" style={{ padding: 24 }}>{t("Nothing matches “{query}”", { query })}</div>}
         </div>
       </div>
     </>
@@ -1051,23 +1033,24 @@ function HotkeysSection() {
 }
 
 function PreferencesModal({ onClose }) {
+  const { t } = useTranslation();
   const [section, setSection] = React.useState("language");
   const [lang, setLang] = React.useState(readLocale);
-  const SECTIONS = [{ id: "language", label: "Language" }, { id: "hotkeys", label: "Hotkeys" }];
+  const SECTIONS = [{ id: "language", label: tn("Language") }, { id: "hotkeys", label: tn("Hotkeys") }];
   const current = LANGUAGES.find((l) => l.code === lang) || LANGUAGES[0];
   return (
     <div className="scrim" onClick={onClose}>
       <div className="modal" style={{ width: 780, height: 640, maxWidth: "96vw", maxHeight: "94vh" }} onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
           <I.Cog />
-          <span className="t">Preferences</span>
+          <span className="t">{t("Preferences")}</span>
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
         <div className="mbody" style={{ gridTemplateColumns: "180px 1fr" }}>
           <div className="nav">
             {SECTIONS.map((s) => (
               <button key={s.id} className={`nitem ${section === s.id ? "active" : ""}`} onClick={() => setSection(s.id)}>
-                <span>{s.label}</span>
+                <span>{t(s.label)}</span>
               </button>
             ))}
           </div>
@@ -1075,12 +1058,12 @@ function PreferencesModal({ onClose }) {
             {section === "language" && (
               <>
                 <div className="pref-head">
-                  <div className="pref-title">Language</div>
-                  <div className="pref-sub">Choose the language used by the editor interface. Remembered in this browser.</div>
+                  <div className="pref-title">{t("Language")}</div>
+                  <div className="pref-sub">{t("Choose the language used by the editor interface. Remembered in this browser.")}</div>
                 </div>
                 <div className="pref-content" style={{ maxWidth: 260 }}>
                   <SelectOpts label="Language" options={LANGUAGES.map((l) => l.name)} value={current.name}
-                              onChange={(name) => { const l = LANGUAGES.find((x) => x.name === name); if (l) { writeLocale(l.code); setLang(l.code); } }} />
+                              onChange={(name) => { const l = LANGUAGES.find((x) => x.name === name); if (l) { setLang(l.code); setLanguage(l.code); } }} />
                 </div>
               </>
             )}
@@ -1089,7 +1072,7 @@ function PreferencesModal({ onClose }) {
         </div>
         <div className="mfoot">
           <div className="grow" />
-          <button className="btn" onClick={onClose}>Close</button>
+          <button className="btn" onClick={onClose}>{t("Close")}</button>
         </div>
       </div>
     </div>

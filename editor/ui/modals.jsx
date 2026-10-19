@@ -22,20 +22,22 @@
 // not supply falls back to a flat slider.
 import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
+import { rich, t as T, tn, tp } from "./i18n.js";
 import { InfoTip, Seg, Slider, matGrad } from "./leftrail.jsx";
+import { useTranslation } from "react-i18next";
 
 const OBJ_MAT_SLOTS = [
-  { key: "albedo",   label: "Albedo",   hint: "base colour — alpha carries the cutout shape", cs: "sRGB"   },
-  { key: "normal",   label: "Normal",   hint: "tangent-space",                                cs: "Linear", flip: true },
-  { key: "orm",      label: "Surface",  hint: "AO · Roughness · Metalness",                   cs: "Linear", orm: true },
-  { key: "emissive", label: "Emissive", hint: "glow / self-illum",                            cs: "sRGB"   },
+  { key: "albedo",   label: tn("Albedo"),   hint: tn("base colour — alpha carries the cutout shape"), cs: "sRGB"   },
+  { key: "normal",   label: tn("Normal"),   hint: tn("tangent-space"),                                cs: "Linear", flip: true },
+  { key: "orm",      label: tn("Surface"),  hint: tn("AO · Roughness · Metalness"),                   cs: "Linear", orm: true },
+  { key: "emissive", label: tn("Emissive"), hint: tn("glow / self-illum"),                            cs: "sRGB"   },
 ];
 // Which ORM channel each routing chip drives, and the flat fallback it hides when it's on.
 // AO has no scalar in three (only aoMapIntensity), so it is map-or-nothing with no slider.
 const ORM_CHANNELS = [
-  { key: "ormAo",    label: "AO",        src: "R", value: null },
-  { key: "ormRough", label: "Roughness", src: "G", value: "roughnessValue", dflt: 1 },
-  { key: "ormMetal", label: "Metalness", src: "B", value: "metalnessValue", dflt: 0 },
+  { key: "ormAo",    label: tn("AO"),        src: "R", value: null },
+  { key: "ormRough", label: tn("Roughness"), src: "G", value: "roughnessValue", dflt: 1 },
+  { key: "ormMetal", label: tn("Metalness"), src: "B", value: "metalnessValue", dflt: 0 },
 ];
 // No .tga: the importer's file pool accepts it, but TextureLoader hands it to the browser's
 // image decoder, which has no TGA support — it would fail silently at assign time.
@@ -76,14 +78,15 @@ function objTexThumb(tex) {
 const SHOW_MOVEMENT_EDITOR = false;
 
 const MAT_SLOTS = [
-  { key: "albedo",       label: "Albedo",       hint: "base color",         cs: "sRGB"   },
-  { key: "normal",       label: "Normal",       hint: "tangent-space",      cs: "Linear", flip: true },
-  { key: "orm",          label: "ORM packed",   hint: "AO · Rough · Metal", cs: "Linear", routing: true },
-  { key: "displacement", label: "Displacement", hint: "height, for POM",    cs: "Linear" },
-  { key: "emissive",     label: "Emissive",     hint: "glow / self-illum",  cs: "sRGB" },
+  { key: "albedo",       label: tn("Albedo"),       hint: tn("base color"),         cs: "sRGB"   },
+  { key: "normal",       label: tn("Normal"),       hint: tn("tangent-space"),      cs: "Linear", flip: true },
+  { key: "orm",          label: tn("ORM packed"), short: tn("ORM"),   hint: tn("AO · Rough · Metal"), cs: "Linear", routing: true },
+  { key: "displacement", label: tn("Displacement"), hint: tn("height, for POM"),    cs: "Linear" },
+  { key: "emissive",     label: tn("Emissive"),     hint: tn("glow / self-illum"),  cs: "sRGB" },
 ];
 
 function ImportModal({ onClose, layerId }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [version, setVersion] = useState(0);            // bump to re-read the (non-reactive) library
   const bumpVersion = () => setVersion(v => v + 1);
@@ -228,10 +231,7 @@ function ImportModal({ onClose, layerId }) {
   const removeSelected = (m) => {
     if (!m || delBusy) return;
     if (!B || !B.removeMaterial) { console.warn("[a-faraway-land editor] removeMaterial unavailable"); return; }
-    const msg = `Delete "${m.name}"?\n\n` +
-      "This rewrites every splat tile in the world to renumber the remaining materials. " +
-      "Anywhere this material was painted falls back to whatever is underneath.\n\n" +
-      "It cannot be interrupted and cannot be undone.";
+    const msg = t("Delete \"{name}\"?\n\nThis rewrites every splat tile in the world to renumber the remaining materials. Anywhere this material was painted falls back to whatever is underneath.\n\nIt cannot be interrupted and cannot be undone.", { name: m.name });
     if (!window.confirm(msg)) return;
     setDelBusy("0%");
     B.removeMaterial(m.index, (done, total) => setDelBusy(Math.round(done / total * 100) + "%"))
@@ -380,11 +380,11 @@ function ImportModal({ onClose, layerId }) {
   };
 
   const newFolder = () => {
-    const name = window.prompt("Folder name", "New Folder");
-    if (name && B && B.materialFolders) { B.materialFolders.createFolder(name.trim() || "New Folder"); bumpVersion(); }
+    const name = window.prompt(t("Folder name"), t("New Folder"));
+    if (name && B && B.materialFolders) { B.materialFolders.createFolder(name.trim() || t("New Folder")); bumpVersion(); }
   };
   const renameFolder = (f) => {
-    const name = window.prompt("Rename folder", f.name);
+    const name = window.prompt(t("Rename folder"), f.name);
     if (name && B && B.materialFolders) { B.materialFolders.renameFolder(f.id, name.trim() || f.name); bumpVersion(); }
   };
   const deleteFolder = (f) => {
@@ -403,9 +403,9 @@ function ImportModal({ onClose, layerId }) {
   const browse = () => (
     <div className="mbody">
       <div className="nav">
-        <div className="group">Library</div>
+        <div className="group">{t("Library")}</div>
         <div className={`nitem ${activeFolder === "all" ? "active" : ""}`} onClick={() => setActiveFolder("all")}>
-          <I.Folder /><span>All Materials</span><span className="count">{materials.length}</span>
+          <I.Folder /><span>{t("All Materials")}</span><span className="count">{materials.length}</span>
         </div>
         {folders.map(f => {
           const c = materials.filter(m => m.folder === f.id).length;
@@ -414,23 +414,23 @@ function ImportModal({ onClose, layerId }) {
                  onClick={() => setActiveFolder(f.id)} onDoubleClick={() => renameFolder(f)}>
               <I.Folder /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{f.name}</span>
               <span className="count">{c}</span>
-              <button className="x" title="Delete folder" style={{ marginLeft: 2 }}
+              <button className="x" title={t("Delete folder")} style={{ marginLeft: 2 }}
                       onClick={(e) => { e.stopPropagation(); deleteFolder(f); }}><I.Close /></button>
             </div>
           );
         })}
         <div style={{ flex: 1 }} />
-        <button className="btn sm" style={{ margin: 8 }} onClick={newFolder}><I.Plus /> Folder</button>
+        <button className="btn sm" style={{ margin: 8 }} onClick={newFolder}><I.Plus /> {t("Folder")}</button>
       </div>
 
       <div className="gallery">
         <div className="ghead">
           <div className="search">
             <I.Search />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search all materials…"
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search all materials…")}
                    style={{ background: "transparent", border: "none", outline: "none", color: "var(--text)", fontSize: 12, width: "100%" }} />
           </div>
-          <button className="btn sm" onClick={openNew}><I.Plus /> New</button>
+          <button className="btn sm" onClick={openNew}><I.Plus /> {t("New")}</button>
         </div>
         <div className="ggrid" data-pickgrid tabIndex={0}>
           {visible.map(m => (
@@ -439,18 +439,18 @@ function ImportModal({ onClose, layerId }) {
                  onClick={() => setActive(m.name)}
                  onDoubleClick={() => (layerId ? assign() : openEdit(m))}>
               <div className="thumb" style={{ background: thumbBg(m) }} />
-              <div className="badge">PBR</div>
+              <div className="badge">{t("PBR")}</div>
               <div className="dot" />
               <div className="lbl">
                 <div className="n">{m.name}</div>
-                <div className="k">tiling {m.tiling} m{m.hasHeight ? " · height" : ""}</div>
+                <div className="k">{m.hasHeight ? t("tiling {tiling} m · height", { tiling: m.tiling }) : t("tiling {tiling} m", { tiling: m.tiling })}</div>
               </div>
             </div>
           ))}
           {visible.length === 0 && (
             <div style={{ gridColumn: "1 / -1", minHeight: 160, padding: 24, color: "var(--text-faint)", fontSize: 12,
                           display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
-              {materials.length === 0 ? "No materials loaded yet." : (q ? "No materials match your search." : "This folder is empty.")}
+              {materials.length === 0 ? t("No materials loaded yet.") : (q ? t("No materials match your search.") : t("This folder is empty."))}
             </div>
           )}
         </div>
@@ -460,29 +460,29 @@ function ImportModal({ onClose, layerId }) {
         <div className="pv">
           <div ref={browsePreviewRef} style={{ position: "absolute", inset: 0 }} />
           {!sel && <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center",
-                    justifyContent: "center", color: "var(--text-faint)", fontSize: 11, pointerEvents: "none" }}>select a material</span>}
+                    justifyContent: "center", color: "var(--text-faint)", fontSize: 11, pointerEvents: "none" }}>{t("select a material")}</span>}
           {sel && <span style={{ position: "absolute", left: 6, bottom: 6, fontSize: 8.5, color: "var(--text-faint)",
-                    pointerEvents: "none", letterSpacing: ".04em" }}>drag · scroll</span>}
+                    pointerEvents: "none", letterSpacing: ".04em" }}>{t("drag · scroll")}</span>}
         </div>
         <div className="pv-info">
-          <div className="pk">PBR Material</div>
+          <div className="pk">{t("PBR Material")}</div>
           <div className="pn">{sel ? sel.name : "—"}</div>
         </div>
-        <div style={{ padding: "0 12px 6px", fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>Base stats</div>
+        <div style={{ padding: "0 12px 6px", fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>{t("Base stats")}</div>
         <div className="pv-channels">
-          <div className="ch"><span className="sw" style={{ background: matGrad(sel ? sel.name : null) }} />{sel ? `Tiling · ${sel.tiling} m` : "no selection"}</div>
-          {sel && <div className="ch"><span className="sw" style={{ background: "#7a85b0" }} />{sel.hasHeight ? "Height · POM" : "Flat height"}</div>}
+          <div className="ch"><span className="sw" style={{ background: matGrad(sel ? sel.name : null) }} />{sel ? t("Tiling · {tiling} m", { tiling: sel.tiling }) : t("no selection")}</div>
+          {sel && <div className="ch"><span className="sw" style={{ background: "#7a85b0" }} />{sel.hasHeight ? t("Height · POM") : t("Flat height")}</div>}
           {sel && <div className="ch"><span className="sw" style={{ background: "#6f8aa6" }} />{(folders.find(f => f.id === sel.folder) || {}).name || "Unfiled"}</div>}
         </div>
         {sel && (
           <div style={{ padding: "8px 12px", marginTop: "auto", display: "flex", flexDirection: "column", gap: 6 }}>
-            <button className="btn sm" style={{ width: "100%" }} onClick={() => openEdit(sel)}><I.Edit /> Edit Material…</button>
+            <button className="btn sm" style={{ width: "100%" }} onClick={() => openEdit(sel)}><I.Edit /> {t("Edit Material…")}</button>
             {/* Deleting renumbers every material above this one, and those numbers are
                 written into every splat texel on disk — so it rewrites the whole world's
                 index tiles. Confirm hard, then block the UI until the sweep finishes. */}
             <button className="btn sm" style={{ width: "100%", color: DANGER }} disabled={!!delBusy}
                     onClick={() => removeSelected(sel)}>
-              {delBusy ? `Deleting… ${delBusy}` : "Delete Material…"}
+              {delBusy ? `Deleting… ${delBusy}` : t("Delete Material…")}
             </button>
           </div>
         )}
@@ -499,7 +499,7 @@ function ImportModal({ onClose, layerId }) {
   );
   const RGB = ["r", "g", "b"];
   const routeChip = (label, key) => (
-    <button key={key} title={`${label} source channel`}
+    <button key={key} title={t("{channel} source channel", { channel: label })}
             onClick={(e) => { e.stopPropagation();
               setOrmRouting(p => ({ ...p, [key]: RGB[(RGB.indexOf(p[key]) + 1) % 3] })); }}
             style={{ fontSize: 9, padding: "2px 6px", borderRadius: 3, cursor: "pointer",
@@ -513,20 +513,21 @@ function ImportModal({ onClose, layerId }) {
       <div style={{ fontSize: 12, color: "var(--text)" }}>{value}</div>
     </div>
   );
+  const bandLabel = (band) => band === "low" ? t("Low (rumble)") : band === "mid" ? t("Mid (voices)") : t("High (hiss)");
   const configure = () => (
     <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: "auto 1fr" }}>
       {/* Prominent identity bar — name (required), tiling, folder, up top where they're seen */}
       <div style={{ display: "flex", gap: 12, alignItems: "flex-end", padding: "12px 16px",
                     borderBottom: "1px solid var(--border)", flexWrap: "wrap" }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "2 1 220px" }}>
-          <span>Name {!isEdit && <span style={{ color: DANGER }}>*</span>}{isEdit && <span style={{ color: "var(--text-faint)" }}> — fixed</span>}</span>
-          <input value={matName} disabled={isEdit} onChange={(e) => setMatName(e.target.value)} placeholder="e.g. Mossy Rock"
+          <span>{t("Name")} {!isEdit && <span style={{ color: DANGER }}>*</span>}{isEdit && <span style={{ color: "var(--text-faint)" }}> {t("— fixed")}</span>}</span>
+          <input value={matName} disabled={isEdit} onChange={(e) => setMatName(e.target.value)} placeholder={t("e.g. Mossy Rock")}
                  style={{ background: isEdit ? "var(--bg-app)" : "var(--bg-panel-2)", color: "var(--text)",
                           border: `1px solid ${attempted && errName ? DANGER : "var(--border)"}`,
                           borderRadius: 4, padding: "7px 10px", fontSize: 14, opacity: isEdit ? 0.65 : 1 }} />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "1 1 110px" }}>
-          <span>Tiling — m / repeat</span>
+          <span>{t("Tiling — m / repeat")}</span>
           <input type="number" min="0.1" step="0.1" value={matTilingStr}
                  onChange={(e) => setMatTilingStr(e.target.value)}
                  onBlur={() => { const n = parseFloat(matTilingStr); if (!isFinite(n) || n <= 0) setMatTilingStr("4"); }}
@@ -534,7 +535,7 @@ function ImportModal({ onClose, layerId }) {
                           borderRadius: 4, padding: "7px 10px", fontSize: 14 }} />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "1 1 110px" }}>
-          <span>Relief — m deep</span>
+          <span>{t("Relief — m deep")}</span>
           <input type="number" min="0" step="0.05" value={matDispStr}
                  onChange={(e) => setMatDispStr(e.target.value)}
                  onBlur={() => { const n = parseFloat(matDispStr); if (!isFinite(n) || n < 0) setMatDispStr("0.15"); }}
@@ -542,19 +543,19 @@ function ImportModal({ onClose, layerId }) {
                           borderRadius: 4, padding: "7px 10px", fontSize: 14 }} />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "1 1 110px" }}
-               title="How strongly this material's transitions fade by its own height map instead of cross-fading — cobbles rise out of dirt, mortar sinks under it. Leave blank for auto: on when the material has a height map, off when it doesn't.">
-          <span>Height blend — auto</span>
-          <input type="number" min="0" max="1" step="0.05" value={matHBStr} placeholder="auto"
+               title={t("How strongly this material's transitions fade by its own height map instead of cross-fading — cobbles rise out of dirt, mortar sinks under it. Leave blank for auto: on when the material has a height map, off when it doesn't.")}>
+          <span>{t("Height blend — auto")}</span>
+          <input type="number" min="0" max="1" step="0.05" value={matHBStr} placeholder={t("auto")}
                  onChange={(e) => setMatHBStr(e.target.value)}
                  onBlur={() => { const n = parseFloat(matHBStr); if (matHBStr.trim() !== "" && (!isFinite(n) || n < 0)) setMatHBStr(""); }}
                  style={{ background: "var(--bg-panel-2)", color: "var(--text)", border: "1px solid var(--border)",
                           borderRadius: 4, padding: "7px 10px", fontSize: 14 }} />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "1 1 140px" }}>
-          <span>Folder</span>
+          <span>{t("Folder")}</span>
           <select value={matFolder || ""} onChange={(e) => setMatFolder(e.target.value || null)}
                   className="dd">
-            <option value="">Unfiled</option>
+            <option value="">{t("Unfiled")}</option>
             {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
         </label>
@@ -567,20 +568,18 @@ function ImportModal({ onClose, layerId }) {
                         background: "#0e1014", overflow: "hidden" }}>
             <div ref={previewHostRef} style={{ position: "absolute", inset: 0 }} />
             {!preview && <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center",
-                          justifyContent: "center", color: "var(--text-faint)", fontSize: 11, pointerEvents: "none" }}>assign maps to preview</span>}
-            <button title="Reset view" onClick={() => B && B.materialPreview && B.materialPreview.resetView()}
+                          justifyContent: "center", color: "var(--text-faint)", fontSize: 11, pointerEvents: "none" }}>{t("assign maps to preview")}</span>}
+            <button title={t("Reset view")} onClick={() => B && B.materialPreview && B.materialPreview.resetView()}
                     style={{ position: "absolute", right: 6, bottom: 6, fontSize: 9, padding: "2px 7px", borderRadius: 3,
-                             cursor: "pointer", border: "1px solid var(--border)", background: "rgba(14,16,20,.7)", color: "var(--text-dim)" }}>
-              ⟲ reset
-            </button>
+                             cursor: "pointer", border: "1px solid var(--border)", background: "rgba(14,16,20,.7)", color: "var(--text-dim)" }}>{t("⟲ reset")}</button>
             <span style={{ position: "absolute", left: 6, bottom: 6, fontSize: 8.5, color: "var(--text-faint)",
-                           pointerEvents: "none", letterSpacing: ".04em" }}>drag · scroll</span>
+                           pointerEvents: "none", letterSpacing: ".04em" }}>{t("drag · scroll")}</span>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-            {stat("Maps", preview ? String(preview.maps) : "0")}
-            {stat("Est. VRAM", preview && preview.megabytes ? `~${preview.megabytes.toFixed(1)} MB` : "—")}
-            {stat("Resolution", preview && preview.width ? `${preview.width}²` : "—")}
-            {stat("Format", "PBR · array")}
+            {stat(t("Maps"), preview ? String(preview.maps) : "0")}
+            {stat(t("Est. VRAM"), preview && preview.megabytes ? `~${preview.megabytes.toFixed(1)} MB` : "—")}
+            {stat(t("Resolution"), preview && preview.width ? `${preview.width}²` : "—")}
+            {stat(t("Format"), t("PBR · array"))}
           </div>
           {/* Detected channels */}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
@@ -590,7 +589,7 @@ function ImportModal({ onClose, layerId }) {
                 <span key={s.key} style={{ fontSize: 9, padding: "2px 6px", borderRadius: 3,
                        border: "1px solid var(--border)", color: on ? "var(--text)" : "var(--text-faint)",
                        background: on ? "var(--bg-panel-2)" : "transparent" }}>
-                  {on ? "●" : "○"} {s.label.replace(" packed", "")}
+                  {on ? "●" : "○"} {t(s.short || s.label)}
                 </span>
               );
             })}
@@ -600,7 +599,7 @@ function ImportModal({ onClose, layerId }) {
         {/* Map slot list */}
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>
-            Material maps — {Object.keys(slots).length} assigned
+            {t("Material maps — {count} assigned", { count: Object.keys(slots).length })}
           </div>
           {MAT_SLOTS.map(s => {
             const slot = slots[s.key];
@@ -621,13 +620,13 @@ function ImportModal({ onClose, layerId }) {
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontSize: 12, color: "var(--text)" }}>{s.label}</span>
+                    <span style={{ fontSize: 12, color: "var(--text)" }}>{t(s.label)}</span>
                     {s.key === "albedo" && !isEdit && <span style={{ color: DANGER, fontSize: 11 }}>*</span>}
                     {csChip(s.cs)}
                   </div>
                   <div style={{ fontSize: 10, color: isAlbedoErr ? DANGER : "var(--text-faint)", whiteSpace: "nowrap",
                                 overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {slot ? (slot.file ? slot.file.name : "current map — click to replace") : (isAlbedoErr ? "required — assign an albedo map" : s.hint)}
+                    {slot ? (slot.file ? slot.file.name : t("current map — click to replace")) : (isAlbedoErr ? t("required — assign an albedo map") : t(s.hint))}
                   </div>
                   {/* Normal Y-flip toggle */}
                   {s.flip && (
@@ -644,15 +643,11 @@ function ImportModal({ onClose, layerId }) {
                   {s.key === "emissive" && slot && (
                     <label style={{ marginTop: 4, display: "flex", gap: 6, alignItems: "center", fontSize: 10, color: "var(--text-dim)" }}
                            onClick={(e) => e.stopPropagation()}
-                           title="How bright the glow is, in nits. A phone screen is a few hundred; glowing lava a few thousand. Blank = 100.">
-                      Glow
-                      <input type="number" min="0" step="50" value={matEmisStr} placeholder="100"
+                           title={t("How bright the glow is, in nits. A phone screen is a few hundred; glowing lava a few thousand. Blank = 100.")}>{t("Glow")}<input type="number" min="0" step="50" value={matEmisStr} placeholder="100"
                              onChange={(e) => setMatEmisStr(e.target.value)}
                              onBlur={() => { const n = parseFloat(matEmisStr); if (matEmisStr.trim() !== "" && (!isFinite(n) || n < 0)) setMatEmisStr(""); }}
                              style={{ width: 70, background: "var(--bg-panel)", color: "var(--text)", border: "1px solid var(--border)",
-                                      borderRadius: 3, padding: "2px 6px", fontSize: 11 }} />
-                      nits
-                    </label>
+                                      borderRadius: 3, padding: "2px 6px", fontSize: 11 }} />{t("nits")}</label>
                   )}
                   {/* ORM channel routing */}
                   {s.routing && slot && (
@@ -662,35 +657,28 @@ function ImportModal({ onClose, layerId }) {
                   )}
                 </div>
                 {slot && (
-                  <button className="x" title="Remove" style={{ flex: "0 0 auto" }}
+                  <button className="x" title={t("Remove")} style={{ flex: "0 0 auto" }}
                           onClick={(e) => { e.stopPropagation(); setSlot(s.key, null); }}><I.Close /></button>
                 )}
               </div>
             );
           })}
-          <div title="More channel types are coming"
+          <div title={t("More channel types are coming")}
                style={{ fontSize: 10.5, color: "var(--text-faint)", padding: "4px 2px", cursor: "default" }}>
-            + Add map channel <span style={{ opacity: 0.6 }}>(more types soon)</span>
+            {t("+ Add map channel")} <span style={{ opacity: 0.6 }}>{t("(more types soon)")}</span>
           </div>
-          <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5, marginTop: 4 }}>
-            Albedo is sRGB; the rest are linear. ORM packs AO·Rough·Metal (click the R/G/B
-            chips to remap a non-standard channel order). Use DX −Y if a normal map renders
-            inverted. Missing maps use neutral defaults. Configure once — the material then
-            lives in the library to reuse.
-          </div>
+          <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5, marginTop: 4 }}>{t("Albedo is sRGB; the rest are linear. ORM packs AO·Rough·Metal (click the R/G/B chips to remap a non-standard channel order). Use DX −Y if a normal map renders inverted. Missing maps use neutral defaults. Configure once — the material then lives in the library to reuse.")}</div>
 
           {/* Sound — the surface's acoustic response (ABRDF-lite). On the MATERIAL so the
               painted splat spatializes it: wherever this material is painted, the world
               sounds like it. Feeds the acoustic probe bake + the soundscape export. */}
-          <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em", marginTop: 10 }}>
-            Sound — surface acoustics
-          </div>
+          <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em", marginTop: 10 }}>{t("Sound — surface acoustics")}</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 10, border: "1px solid var(--border)", borderRadius: 6 }}>
             <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
-              <span>Surface type</span>
+              <span>{t("Surface type")}</span>
               <select value={matSurface} onChange={(e) => setMatSurface(e.target.value)}
                       className="dd">
-                <option value="">Default (neutral)</option>
+                <option value="">{t("Default (neutral)")}</option>
                 {/* Movement's list is the superset (adds mud/ice/gravel); acoustics falls
                     back to 'default' for rows it doesn't know, so one shared tag is safe. */}
                 {(((typeof ALand !== "undefined") && ALand.core && ALand.core.movement && ALand.core.movement.SURFACE_TYPES) ||
@@ -704,11 +692,11 @@ function ImportModal({ onClose, layerId }) {
             {/* Absorption — energy the surface eats per reflection. */}
             <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
               <input type="checkbox" checked={matAcousticOn} onChange={(e) => setMatAcousticOn(e.target.checked)} />
-              <span>Custom absorption (overrides the type)</span>
+              <span>{t("Custom absorption (overrides the type)")}</span>
             </label>
             {matAcousticOn && ["low", "mid", "high"].map(band => (
               <label key={band} style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
-                <span>{band === "low" ? "Low (rumble)" : band === "mid" ? "Mid (voices)" : "High (hiss)"} · {matAbs[band]}% absorbed</span>
+                <span>{t("{band} · {pct}% absorbed", { band: bandLabel(band), pct: matAbs[band] })}</span>
                 <input type="range" min={0} max={100} step={1} value={matAbs[band]}
                        onChange={(e) => setMatAbs(p => ({ ...p, [band]: +e.target.value }))} />
               </label>
@@ -719,12 +707,12 @@ function ImportModal({ onClose, layerId }) {
             <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
               <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
                 <input type="checkbox" checked={matScatterAuto} onChange={(e) => setMatScatterAuto(e.target.checked)} />
-                <span>Scattering: auto from displacement map{matScatterAuto && matScatter != null ? ` (≈${matScatter}%)` : ""}</span>
+                <span>{t("Scattering: auto from displacement map")}{matScatterAuto && matScatter != null ? ` (≈${matScatter}%)` : ""}</span>
               </label>
               {matScatterAuto ? (
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <button type="button" className="btn sm" disabled={deriving || !(slots.displacement)}
-                          title={slots.displacement ? "Analyse the displacement map's roughness now (also runs at save)" : "Needs a displacement map"}
+                          title={slots.displacement ? t("Analyse the displacement map's roughness now (also runs at save)") : t("Needs a displacement map")}
                           onClick={() => {
                             setDeriving(true);
                             const f = slots.displacement && slots.displacement.file;
@@ -736,16 +724,16 @@ function ImportModal({ onClose, layerId }) {
                             }).then(s => { setDeriving(false); if (s != null) setMatScatter(Math.round(s * 100)); })
                               .catch(() => setDeriving(false));
                           }}>
-                    {deriving ? "Analysing…" : "Derive now"}
+                    {deriving ? t("Analysing…") : t("Derive now")}
                   </button>
                   <span style={{ fontSize: 10, color: "var(--text-faint)" }}>
-                    {slots.displacement ? "runs on Save too" : "no displacement map — preset used"}
+                    {slots.displacement ? t("runs on Save too") : t("no displacement map — preset used")}
                   </span>
                 </div>
               ) : (
                 <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
-                  <span>Scattering · {matScatter != null ? matScatter : Math.round(acousticPreset(matSurface || "default").scattering * 100)}% diffuse
-                    <span style={{ color: "var(--text-faint)" }}> (0 = mirror slapback, 100 = smeared wash)</span></span>
+                  <span>{t("Scattering · {pct}% diffuse", { pct: matScatter != null ? matScatter : Math.round(acousticPreset(matSurface || "default").scattering * 100) })}
+                    <span style={{ color: "var(--text-faint)" }}> {t("(0 = mirror slapback, 100 = smeared wash)")}</span></span>
                   <input type="range" min={0} max={100} step={1}
                          value={matScatter != null ? matScatter : Math.round(acousticPreset(matSurface || "default").scattering * 100)}
                          onChange={(e) => setMatScatter(+e.target.value)} />
@@ -757,23 +745,18 @@ function ImportModal({ onClose, layerId }) {
             <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
               <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
                 <input type="checkbox" checked={matTransOn} onChange={(e) => setMatTransOn(e.target.checked)} />
-                <span>Custom transmission (through the surface)</span>
+                <span>{t("Custom transmission (through the surface)")}</span>
               </label>
               {matTransOn && ["low", "mid", "high"].map(band => (
                 <label key={band} style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
-                  <span>{band === "low" ? "Low (rumble)" : band === "mid" ? "Mid (voices)" : "High (hiss)"} · {matTrans[band]}% passes / m</span>
+                  <span>{t("{band} · {pct}% passes / m", { band: bandLabel(band), pct: matTrans[band] })}</span>
                   <input type="range" min={0} max={100} step={1} value={matTrans[band]}
                          onChange={(e) => setMatTrans(p => ({ ...p, [band]: +e.target.value }))} />
                 </label>
               ))}
             </div>
 
-            <div style={{ fontSize: 10.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
-              Soft surfaces (snow, moss, foliage) swallow echoes; hard ones throw them back —
-              flat stone as a distinct slap, broken rock as a diffuse wash. Transmission lets
-              muffled sound leak through thin walls (a wooden hut passes bass). Where you paint
-              this material, the acoustic bake hears it — no separate painting pass.
-            </div>
+            <div style={{ fontSize: 10.5, color: "var(--text-faint)", lineHeight: 1.45 }}>{t("Soft surfaces (snow, moss, foliage) swallow echoes; hard ones throw them back — flat stone as a distinct slap, broken rock as a diffuse wash. Transmission lets muffled sound leak through thin walls (a wooden hut passes bass). Where you paint this material, the acoustic bake hears it — no separate painting pass.")}</div>
           </div>
 
           {/* Movement editor hidden for now (kept, not deleted): the fields are baked and handed to
@@ -783,9 +766,7 @@ function ImportModal({ onClose, layerId }) {
           {/* Movement — the surface's response to a BODY (navmesh/avatar side). Same shared
               surface type; the navmesh bake + avatar queries resolve it wherever this
               material is painted. See core/movement.js for the laws. */}
-          <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em", marginTop: 10 }}>
-            Movement — underfoot
-          </div>
+          <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em", marginTop: 10 }}>{t("Movement — underfoot")}</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 10, border: "1px solid var(--border)", borderRadius: 6 }}>
             <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
               <input type="checkbox" checked={matMoveOn}
@@ -794,7 +775,7 @@ function ImportModal({ onClose, layerId }) {
                        setMatMoveOn(on);
                        if (on && !matMove) setMatMove({ ...movementPreset(matSurface || "default") });
                      }} />
-              <span>Custom movement (overrides the type)</span>
+              <span>{t("Custom movement (overrides the type)")}</span>
             </label>
             {matMoveOn && matMove && (() => {
               const upd = (k, v) => setMatMove(p => ({ ...p, [k]: v }));
@@ -810,25 +791,25 @@ function ImportModal({ onClose, layerId }) {
               const slopeDeg = Math.round(Math.atan(matMove.staticFriction) * 180 / Math.PI);
               return (
                 <>
-                  {slider("staticFriction", `Grip — walkable up to ≈${slopeDeg}°`, 0, 1.5, 0.01, (v) => "μ " + v.toFixed(2))}
-                  {slider("kineticFriction", "Slide friction (braking while sliding)", 0, 1.5, 0.01, (v) => "μ " + v.toFixed(2))}
-                  {slider("sinkDepthM", "Foot sink (75 kg reference)", 0, 0.6, 0.005, cm)}
-                  {slider("maxSinkM", "Sink bottoms out at", 0, 1.0, 0.01, cm)}
-                  {slider("drag", "Drag — speed lost to the sink", 0, 1, 0.01, pct)}
-                  {slider("suction", "Suction — resistance to lifting a foot", 0, 1, 0.01, pct)}
-                  {slider("restitution", "Impact bounce on landing", 0, 1, 0.01, pct)}
-                  {slider("squish", "Print depth (plastic fraction of the sink)", 0, 1, 0.01, pct)}
+                  {slider("staticFriction", t("Grip — walkable up to ≈{deg}°", { deg: slopeDeg }), 0, 1.5, 0.01, (v) => "μ " + v.toFixed(2))}
+                  {slider("kineticFriction", t("Slide friction (braking while sliding)"), 0, 1.5, 0.01, (v) => "μ " + v.toFixed(2))}
+                  {slider("sinkDepthM", t("Foot sink (75 kg reference)"), 0, 0.6, 0.005, cm)}
+                  {slider("maxSinkM", t("Sink bottoms out at"), 0, 1.0, 0.01, cm)}
+                  {slider("drag", t("Drag — speed lost to the sink"), 0, 1, 0.01, pct)}
+                  {slider("suction", t("Suction — resistance to lifting a foot"), 0, 1, 0.01, pct)}
+                  {slider("restitution", t("Impact bounce on landing"), 0, 1, 0.01, pct)}
+                  {slider("squish", t("Print depth (plastic fraction of the sink)"), 0, 1, 0.01, pct)}
                   <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ flex: 1 }}>Print recovery (s) — 0 rigid, snow ≈ 3600</span>
+                    <span style={{ flex: 1 }}>{t("Print recovery (s) — 0 rigid, snow ≈ 3600")}</span>
                     <input type="number" min={0} step={1} value={matMove.reboundTimeS}
                            onChange={(e) => upd("reboundTimeS", Math.max(0, +e.target.value || 0))}
                            style={{ width: 70, background: "var(--bg-panel-2)", color: "var(--text)", border: "1px solid var(--border)",
                                     borderRadius: 4, padding: "4px 6px", fontSize: 11 }} />
                   </label>
-                  {slider("wetnessRate", "Wets the avatar (per s of contact)", 0, 1, 0.01, pct)}
-                  {slider("soilingRate", "Dirties the avatar (negative cleans)", -1, 1, 0.01, pct)}
+                  {slider("wetnessRate", t("Wets the avatar (per s of contact)"), 0, 1, 0.01, pct)}
+                  {slider("soilingRate", t("Dirties the avatar (negative cleans)"), -1, 1, 0.01, pct)}
                   <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ flex: 1 }}>Animation / foley tag</span>
+                    <span style={{ flex: 1 }}>{t("Animation / foley tag")}</span>
                     <input type="text" value={matMove.animTag || ""} placeholder={matSurface || "default"}
                            onChange={(e) => upd("animTag", e.target.value)}
                            style={{ width: 110, background: "var(--bg-panel-2)", color: "var(--text)", border: "1px solid var(--border)",
@@ -837,12 +818,7 @@ function ImportModal({ onClose, layerId }) {
                 </>
               );
             })()}
-            <div style={{ fontSize: 10.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
-              How a body moves over this surface: grip sets the steepest restful slope, sliding
-              starts beyond it; sink + drag slow you in mud and snow; squish × sink is the
-              footprint that stays. Ice = low grip, mud = deep sink + suction. Where you paint
-              this material, the navmesh bake and the avatar feel it — no separate painting pass.
-            </div>
+            <div style={{ fontSize: 10.5, color: "var(--text-faint)", lineHeight: 1.45 }}>{t("How a body moves over this surface: grip sets the steepest restful slope, sliding starts beyond it; sink + drag slow you in mud and snow; squish × sink is the footprint that stays. Ice = low grip, mud = deep sink + suction. Where you paint this material, the navmesh bake and the avatar feel it — no separate painting pass.")}</div>
           </div>
           </>)}
         </div>
@@ -861,7 +837,7 @@ function ImportModal({ onClose, layerId }) {
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
           <I.Paint />
-          <span className="t">{step === "browse" ? "Materials" : (isEdit ? matName : "New Material")}</span>
+          <span className="t">{step === "browse" ? t("Materials") : (isEdit ? matName : t("New Material"))}</span>
           <div className="grow" />
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
@@ -871,20 +847,20 @@ function ImportModal({ onClose, layerId }) {
         <div className="mfoot">
           {step === "browse" ? (
             <>
-              <span className="hint">{layerId ? "Double-click a material (or select + Assign) to set this layer" : "Double-click a material to edit it, or New to add one"}</span>
+              <span className="hint">{layerId ? t("Double-click a material (or select + Assign) to set this layer") : t("Double-click a material to edit it, or New to add one")}</span>
               <div className="grow" />
-              <button className="btn" onClick={onClose}>{layerId ? "Cancel" : "Close"}</button>
-              {layerId && <button className="btn primary" disabled={!sel} onClick={assign}><I.Check /> Assign to Layer</button>}
+              <button className="btn" onClick={onClose}>{layerId ? t("Cancel") : t("Close")}</button>
+              {layerId && <button className="btn primary" disabled={!sel} onClick={assign}><I.Check /> {t("Assign to Layer")}</button>}
             </>
           ) : (
             <>
-              <span className="hint">{busy ? "Saving…" : (canSubmit
-                ? (isEdit ? "Update re-injects it live" : "Ready — Create adds it to the library")
-                : (errAlbedo ? "Albedo map required" : "Name your material"))}</span>
+              <span className="hint">{busy ? t("Saving…") : (canSubmit
+                ? (isEdit ? t("Update re-injects it live") : t("Ready — Create adds it to the library"))
+                : (errAlbedo ? t("Albedo map required") : t("Name your material")))}</span>
               <div className="grow" />
-              <button className="btn" onClick={() => { setStep("browse"); resetForm(); }}><I.Chev dir="left" /> Back</button>
+              <button className="btn" onClick={() => { setStep("browse"); resetForm(); }}><I.Chev dir="left" /> {t("Back")}</button>
               <button className="btn primary" disabled={busy} onClick={submit}>
-                <I.Check /> {isEdit ? "Update" : "Create"}
+                <I.Check /> {isEdit ? t("Update") : t("Create")}
               </button>
             </>
           )}
@@ -901,7 +877,7 @@ function ImportModal({ onClose, layerId }) {
 // later; placement/apply is deferred.
 const ASSET_KINDS = {
   object: {
-    title: "Objects", icon: "Objects", noun: "object", primary: "Use Object",
+    title: tn("Objects"), icon: "Objects", noun: tn("object"), primary: tn("Use Object"),
     // .obj needs its sibling .mtl (+ referenced textures) picked in the SAME multi-select —
     // OBJ text carries no materials of its own. See ObjectLibrary.importFiles' grouping pass.
     accept: ".glb,.gltf,.fbx,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp,.tga,.gif,model/gltf-binary,model/gltf+json",
@@ -909,25 +885,25 @@ const ASSET_KINDS = {
     folders: () => window.ALandEditor && window.ALandEditor.objectFolders,
     groups: () => window.ALandEditor && window.ALandEditor.objectGroups,
     preview: () => window.ALandEditor && window.ALandEditor.objectPreview,
-    meta: (a) => a.tris != null ? `${(a.tris/1000).toFixed(1)}k tris` : (a._failed ? "failed" : "loading…"),
+    meta: (a) => a.tris != null ? T("{count}k tris", { count: (a.tris/1000).toFixed(1) }) : (a._failed ? T("failed") : T("loading…")),
     sub: (a) => a.size ? `${a.size.x.toFixed(1)}×${a.size.y.toFixed(1)}×${a.size.z.toFixed(1)} m` : "glTF",
     thumb: (a) => a.thumbnail,
   },
   sound: {
-    title: "Sounds", icon: "Sound", noun: "sound", primary: "Use Sound",
+    title: tn("Sounds"), icon: "Sound", noun: tn("sound"), primary: tn("Use Sound"),
     accept: ".ogg,.oga,.mp3,.wav,.m4a,.aac,.flac,.webm,.opus,audio/*",
     lib: () => window.ALandEditor && window.ALandEditor.sounds,
     folders: () => window.ALandEditor && window.ALandEditor.soundFolders,
-    meta: (a) => a.duration != null ? `${a.duration.toFixed(1)}s` : (a._failed ? "failed" : "loading…"),
+    meta: (a) => a.duration != null ? `${a.duration.toFixed(1)}s` : (a._failed ? T("failed") : T("loading…")),
     sub: (a) => (a.format || "audio").toUpperCase(),
     thumb: (a) => a.thumbnail,
   },
   cookie: {
-    title: "Cookies", icon: "Lighting", noun: "cookie", primary: "Use Cookie",
+    title: tn("Cookies"), icon: "Lighting", noun: tn("cookie"), primary: tn("Use Cookie"),
     accept: ".png,.jpg,.jpeg,.webp,.gif,image/*",
     lib: () => window.ALandEditor && window.ALandEditor.cookies,
-    meta: (a) => a.width ? `${a.width}×${a.height}` : (a._failed ? "failed" : "loading…"),
-    sub: () => "spot projection",
+    meta: (a) => a.width ? `${a.width}×${a.height}` : (a._failed ? T("failed") : T("loading…")),
+    sub: () => T("spot projection"),
     thumb: (a) => a.thumbnail,
   },
 };
@@ -949,9 +925,10 @@ const selStyle = { background: "var(--bg-panel-2)", color: "var(--text)", border
 // real-world size, so a tree authored at 137 units imports at ~8 m instead of swallowing the map.
 const REF_SIZES = { box: 1, human: 1.8, tree: 8, house: 5 };
 // Collision rules (ObjectLibrary.collidesOf), as named on folders and in Configure.
-const COLLIDES_LABEL = { auto: "Auto", solid: "Solid", phantom: "Phantom" };
+const COLLIDES_LABEL = { auto: tn("Auto"), solid: tn("Solid"), phantom: tn("Phantom") };
 
 function AssetBrowseModal({ kind, onClose, onSelect }) {
+  const { t } = useTranslation();
   const cfg = ASSET_KINDS[kind] || ASSET_KINDS.object;
   const lib = cfg.lib();
   const foldersApi = cfg.folders && cfg.folders();
@@ -1176,7 +1153,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     e.target.value = "";
     if (!f || !sel || !lib.loadColliderMesh) return;
     lib.loadColliderMesh(sel.id, f, (ok) => {
-      if (!ok) { window.alert("Couldn't read that collision mesh (need .glb/.gltf)."); return; }
+      if (!ok) { window.alert(t("Couldn't read that collision mesh (need .glb/.gltf).")); return; }
       const s = lib.getAssets().find(a => a.id === sel.id);
       setDraftCfg(p => ({ ...p, collider: "mesh", colliderMesh: f.name, colliderTris: (s && s.config && s.config.colliderTris) || 0 }));
       if (prev && !collTab) prev.setCollider(sel.id);
@@ -1222,13 +1199,13 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     setMatBusy(true);
     lib.setMaterialTexture(sel.id, matLevel, pick.matKey, pick.channel, f, (ok) => {
       setMatBusy(false);
-      if (!ok) window.alert(`Couldn't decode "${f.name}" as an image.`);
+      if (!ok) window.alert(t("Couldn't decode \"{name}\" as an image.", { name: f.name }));
     });
   };
   const setMatParam = (matKey, key, value) => lib.setMaterialParam(sel.id, matLevel, matKey, key, value);
   const removeAsset = (a) => {
     if (!a || !lib.remove) return;
-    if (!window.confirm(`Delete "${a.name}" from the library?`)) return;
+    if (!window.confirm(t("Delete \"{name}\" from the library?", { name: a.name }))) return;
     if (activeId === a.id) setActiveId(null);
     lib.remove(a.id);
     if (view === "inspect") setView("browse");
@@ -1236,17 +1213,17 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const importedCount = assets.filter(a => a.kind === "Imported").length;
 
   // Folders (objects only) — same prompt-based create/rename/delete as the material modal.
-  const newFolder = () => { const n = window.prompt("New folder name:", "Folder"); if (n && foldersApi) { foldersApi.createFolder(n.trim() || "Folder"); force(); } };
-  const renameFolder = (f) => { const n = window.prompt("Rename folder:", f.name); if (n && foldersApi) { foldersApi.renameFolder(f.id, n.trim() || f.name); force(); } };
+  const newFolder = () => { const n = window.prompt(t("New folder name:"), "Folder"); if (n && foldersApi) { foldersApi.createFolder(n.trim() || "Folder"); force(); } };
+  const renameFolder = (f) => { const n = window.prompt(t("Rename folder:"), f.name); if (n && foldersApi) { foldersApi.renameFolder(f.id, n.trim() || f.name); force(); } };
   const deleteFolder = (f) => { if (foldersApi) { foldersApi.deleteFolder(f.id); if (activeFolder === f.id) setActiveFolder("all"); force(); } };
 
   // Groups (objects only) — reusable named asset-sets, built by multi-selecting cards. A group can
   // be added to a scatter palette as one entry (resolves to a random member when drawn).
   const activeGroupObj = activeGroup ? groups.find(g => g.id === activeGroup) : null;
   const pickGroupNav = (g) => { setActiveGroup(g.id); setActiveFolder("all"); cancelSelect(); };
-  const renameGroup = (g) => { const n = window.prompt("Rename group:", g.name); if (n && groupsApi) { groupsApi.renameGroup(g.id, n.trim() || g.name); force(); } };
+  const renameGroup = (g) => { const n = window.prompt(t("Rename group:"), g.name); if (n && groupsApi) { groupsApi.renameGroup(g.id, n.trim() || g.name); force(); } };
   const deleteGroup = (g) => {
-    if (!groupsApi || !window.confirm(`Delete group "${g.name}"? (the objects themselves stay)`)) return;
+    if (!groupsApi || !window.confirm(t("Delete group \"{name}\"? (the objects themselves stay)", { name: g.name }))) return;
     groupsApi.deleteGroup(g.id);
     if (activeGroup === g.id) setActiveGroup(null);
     cancelSelect(); force();
@@ -1258,7 +1235,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const confirmSelect = () => {
     if (!groupsApi || !selectedIds.size) return;
     if (editingGroupId) { groupsApi.setGroupMembers(editingGroupId, [...selectedIds]); }
-    else { const n = window.prompt("Group name:", "Group"); if (!n) return; groupsApi.createGroup(n.trim() || "Group", [...selectedIds]); }
+    else { const n = window.prompt(t("Group name:"), "Group"); if (!n) return; groupsApi.createGroup(n.trim() || "Group", [...selectedIds]); }
     cancelSelect(); force();
   };
 
@@ -1346,9 +1323,9 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const browseBody = () => (
     <div className="mbody">
       <div className="nav">
-        <div className="group">Library</div>
+        <div className="group">{t("Library")}</div>
         <div className={`nitem ${activeFolder === "all" && !activeGroup ? "active" : ""}`} onClick={() => { setActiveFolder("all"); setActiveGroup(null); }}>
-          <I.Folder /><span>All {cfg.title}</span><span className="count">{assets.length}</span>
+          <I.Folder /><span>{t("All {things}", { things: t(cfg.title) })}</span><span className="count">{assets.length}</span>
         </div>
         {foldersApi ? (
           folders.map(f => {
@@ -1363,40 +1340,40 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   const rule = f.collision || "auto";
                   const next = { auto: "solid", solid: "phantom", phantom: "auto" }[rule];
                   return (
-                    <button className={`colltag ${rule}`} title={`Collision: ${COLLIDES_LABEL[rule]} — click for ${COLLIDES_LABEL[next]}`}
+                    <button className={`colltag ${rule}`} title={t("Collision: {rule} — click for {next}", { rule: t(COLLIDES_LABEL[rule]), next: t(COLLIDES_LABEL[next]) })}
                             onClick={(e) => { e.stopPropagation(); foldersApi.setCollision(f.id, next); force(); }}>
-                      {COLLIDES_LABEL[rule]}
+                      {t(COLLIDES_LABEL[rule])}
                     </button>
                   );
                 })()}
                 <span className="count">{c}</span>
-                <button className="x" title="Delete folder" style={{ marginLeft: 2 }}
+                <button className="x" title={t("Delete folder")} style={{ marginLeft: 2 }}
                         onClick={(e) => { e.stopPropagation(); deleteFolder(f); }}><I.Close /></button>
               </div>
             );
           })
         ) : (
           <>
-            <div className="group">Project</div>
-            <div className="nitem"><I.Import /><span>Imported</span><span className="count">{importedCount}</span></div>
+            <div className="group">{t("Project")}</div>
+            <div className="nitem"><I.Import /><span>{t("Imported")}</span><span className="count">{importedCount}</span></div>
           </>
         )}
         {groupsApi && groups.length > 0 && (
           <>
-            <div className="group">Groups</div>
+            <div className="group">{t("Groups")}</div>
             {groups.map(g => (
               <div key={g.id} className={`nitem ${activeGroup === g.id ? "active" : ""}`}
-                   onClick={() => pickGroupNav(g)} onDoubleClick={() => renameGroup(g)} title={`${g.name} — ${(g.assetIds || []).length} objects`}>
+                   onClick={() => pickGroupNav(g)} onDoubleClick={() => renameGroup(g)} title={tp("{name} — {count} object", "{name} — {count} objects", (g.assetIds || []).length, { name: g.name })}>
                 <I.Objects /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{g.name}</span>
                 <span className="count">{(g.assetIds || []).length}</span>
-                <button className="x" title="Delete group" style={{ marginLeft: 2 }}
+                <button className="x" title={t("Delete group")} style={{ marginLeft: 2 }}
                         onClick={(e) => { e.stopPropagation(); deleteGroup(g); }}><I.Close /></button>
               </div>
             ))}
           </>
         )}
         <div style={{ flex: 1 }} />
-        {foldersApi && <button className="btn sm" style={{ margin: 8 }} onClick={newFolder}><I.Plus /> Folder</button>}
+        {foldersApi && <button className="btn sm" style={{ margin: 8 }} onClick={newFolder}><I.Plus /> {t("Folder")}</button>}
         <input ref={fileRef} type="file" accept={cfg.accept} multiple style={{ display: "none" }} onChange={onFiles} />
       </div>
 
@@ -1404,21 +1381,21 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
         <div className="ghead">
           <div className="search">
             <I.Search />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search all ${cfg.title.toLowerCase()}…`}
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search all {things}…", { things: t(cfg.title).toLowerCase() })}
                    style={{ background: "transparent", border: "none", outline: "none", color: "var(--text)", fontSize: 12, width: "100%" }} />
           </div>
           {canInspect && groupsApi && (selectMode ? (
             <>
               <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} disabled={!selectedIds.size} onClick={confirmSelect}>
-                {editingGroupId ? `Save (${selectedIds.size})` : `Create Group (${selectedIds.size})`}
+                {editingGroupId ? t("Save ({count})", { count: selectedIds.size }) : t("Create Group ({count})", { count: selectedIds.size })}
               </button>
-              <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={cancelSelect}>Cancel</button>
+              <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={cancelSelect}>{t("Cancel")}</button>
             </>
           ) : (
             <>
-              {activeGroupObj && <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => enterSelectEdit(activeGroupObj)}><I.Objects /> Edit</button>}
+              {activeGroupObj && <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => enterSelectEdit(activeGroupObj)}><I.Objects /> {t("Edit")}</button>}
               <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} disabled={!assets.length}
-                      title={assets.length ? "Build a group from selected objects" : "Import objects first"} onClick={enterSelectCreate}><I.Plus /> Group</button>
+                      title={assets.length ? t("Build a group from selected objects") : t("Import objects first")} onClick={enterSelectCreate}><I.Plus /> {t("Group")}</button>
             </>
           ))}
           {/* A live stream is a clip whose "file" is a URL — an internet radio station, an
@@ -1426,9 +1403,9 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               because the stream-ness lives on the ASSET, not the emitter. */}
           {kind === "sound" && (
             <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }}
-                    title="Add an internet radio / streaming URL as a clip. Plays live instead of being loaded into memory — the endpoint must allow cross-origin access (CORS) or it will be silent."
+                    title={t("Add an internet radio / streaming URL as a clip. Plays live instead of being loaded into memory — the endpoint must allow cross-origin access (CORS) or it will be silent.")}
                     onClick={() => {
-                      let url = (window.prompt("Stream URL (internet radio, Icecast, HLS…)") || "").trim();
+                      let url = (window.prompt(t("Stream URL (internet radio, Icecast, HLS…)")) || "").trim();
                       if (!url) return;
                       // An .m3u/.pls is a PLAYLIST FILE, not audio — a text file naming the
                       // real stream. Feeding one to an <audio> element mostly doesn't work,
@@ -1451,37 +1428,36 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                           "[a-faraway-land] '" + a.name + "' plays in the editor (relayed) but sends no CORS " +
                           "header, so it will be SILENT in a compiled build unless you proxy it yourself:", url);
                       });
-                    }}><I.Plus /> Stream URL</button>
+                    }}><I.Plus /> {t("Stream URL")}</button>
           )}
-          <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => fileRef.current && fileRef.current.click()}><I.Import /> Import</button>
+          <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => fileRef.current && fileRef.current.click()}><I.Import /> {t("Import")}</button>
         </div>
         {selectMode && (
           <div style={{ padding: "5px 12px", fontSize: 11, color: "var(--text-dim)", background: "rgba(107,138,255,.10)", borderBottom: "1px solid var(--border)" }}>
-            {editingGroupId ? "Editing group members — " : "Building a group — "}
-            click objects to {editingGroupId ? "add/remove, then Save." : "select, then Create Group."}
+            {editingGroupId ? t("Editing group members — click objects to add/remove, then Save.") : t("Building a group — click objects to select, then Create Group.")}
           </div>
         )}
         <div className="ggrid" {...(selectMode ? {} : { "data-pickgrid": true, tabIndex: 0 })}>
           {visible.map(a => {
-            const t = cfg.thumb(a);
+            const thumb = cfg.thumb(a);
             const picked = selectMode && selectedIds.has(a.id);
             return (
               <div key={a.id} {...(selectMode ? {} : { "data-pick": activeId === a.id ? "on" : "off" })} className={`gcard ${(selectMode ? picked : activeId === a.id) ? "active" : ""}`}
                    onClick={() => (selectMode ? toggleSelect(a.id) : setActiveId(a.id))}
                    onDoubleClick={() => { if (selectMode) return; canInspect ? openInspect(a) : use(); }}>
                 <div className="thumb" style={{ background: "#0e1014", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  {t ? <img src={t} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                  {thumb ? <img src={thumb} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                      : <span style={{ color: "var(--text-faint)", fontSize: 10 }}>{a._failed ? "✕" : "…"}</span>}
                 </div>
                 {picked && <div style={{ position: "absolute", top: 4, left: 4, zIndex: 2, width: 18, height: 18, borderRadius: 9,
                         background: "var(--accent,#6b8aff)", color: "#fff", fontSize: 12, lineHeight: "18px", textAlign: "center" }}>✓</div>}
                 <div className="badge">{kind === "object" ? (a.format || "glTF").split(" ")[0] : kind === "sound" ? (a.format || "aud").toUpperCase() : "HM"}</div>
-                {!selectMode && lib.remove && <button className="x" title="Delete from library"
+                {!selectMode && lib.remove && <button className="x" title={t("Delete from library")}
                         style={{ position: "absolute", top: 4, right: 4, zIndex: 2 }}
                         onClick={(e) => { e.stopPropagation(); removeAsset(a); }}><I.Close /></button>}
                 <div className="lbl">
                   <div className="n">{a.name}</div>
-                  <div className="k">{cfg.meta(a)}{kind === "object" && a.animations && a.animations.length ? " · ▸anim" : ""}</div>
+                  <div className="k">{cfg.meta(a)}{kind === "object" && a.animations && a.animations.length ? " · " + t("▸anim") : ""}</div>
                 </div>
               </div>
             );
@@ -1489,9 +1465,9 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
           {visible.length === 0 && (
             <div style={{ gridColumn: "1 / -1", minHeight: 160, padding: 24, color: "var(--text-faint)", fontSize: 12,
                           display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
-              {activeGroupObj ? "This group has no objects yet — add some with Edit."
-                : assets.length === 0 ? `No ${cfg.title.toLowerCase()} yet — Import to add to the library.`
-                                   : (q ? "Nothing matches your search." : "This folder is empty.")}
+              {activeGroupObj ? t("This group has no objects yet — add some with Edit.")
+                : assets.length === 0 ? t("No {things} yet — Import to add to the library.", { things: t(cfg.title).toLowerCase() })
+                                   : (q ? t("Nothing matches your search.") : t("This folder is empty."))}
             </div>
           )}
         </div>
@@ -1505,17 +1481,17 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 ? <img src={cfg.thumb(sel)} alt={sel.name} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }} />
                 : null)}
           {!sel && <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center",
-                    justifyContent: "center", color: "var(--text-faint)", fontSize: 11, pointerEvents: "none" }}>select an asset</span>}
+                    justifyContent: "center", color: "var(--text-faint)", fontSize: 11, pointerEvents: "none" }}>{t("select an asset")}</span>}
           {sel && prev && <span style={{ position: "absolute", left: 6, bottom: 6, fontSize: 8.5, color: "var(--text-faint)",
-                    pointerEvents: "none", letterSpacing: ".04em" }}>drag · scroll</span>}
+                    pointerEvents: "none", letterSpacing: ".04em" }}>{t("drag · scroll")}</span>}
         </div>
         <div className="pv-info">
-          <div className="pk">{kind === "object" ? `Object · ${sel ? (sel.format || "glTF") : "glTF"}` : kind === "sound" ? `Sound · ${sel ? (sel.format || "clip") : "clip"}` : "Terrain · Heightmap"}</div>
+          <div className="pk">{kind === "object" ? `Object · ${sel ? (sel.format || "glTF") : "glTF"}` : kind === "sound" ? `Sound · ${sel ? (sel.format || "clip") : "clip"}` : t("Terrain · Heightmap")}</div>
           <div className="pn">{sel ? sel.name : "—"}</div>
         </div>
         {sel && clips.length > 0 && (
           <div style={{ display: "flex", gap: 6, alignItems: "center", padding: "0 12px 8px" }}>
-            <button className="btn sm" onClick={togglePlay} title={playing ? "Pause" : "Play clip"}>
+            <button className="btn sm" onClick={togglePlay} title={playing ? t("Pause") : t("Play clip")}>
               {playing ? "❚❚" : "▸"}
             </button>
             <select value={clipIdx} onChange={(e) => { const i = +e.target.value; setClipIdx(i); if (playing && prev) prev.playClip(i); }}
@@ -1524,24 +1500,23 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             </select>
           </div>
         )}
-        <div style={{ padding: "0 12px 6px", fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>Details</div>
+        <div style={{ padding: "0 12px 6px", fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>{t("Details")}</div>
         <div className="pv-channels">
-          <div className="ch"><span className="sw" style={{ background: "#7a85b0" }} />{sel ? cfg.meta(sel) : "no selection"}</div>
+          <div className="ch"><span className="sw" style={{ background: "#7a85b0" }} />{sel ? cfg.meta(sel) : t("no selection")}</div>
           {sel && <div className="ch"><span className="sw" style={{ background: "#6f8aa6" }} />{cfg.sub(sel)}</div>}
           {sel && kind === "object" && sel.materials != null &&
-            <div className="ch"><span className="sw" style={{ background: "#a68a6f" }} />{sel.materials} material{sel.materials === 1 ? "" : "s"} · {sel.verts || 0} verts</div>}
+            <div className="ch"><span className="sw" style={{ background: "#a68a6f" }} />{tp("{count} material", "{count} materials", sel.materials)} · {t("{count} verts", { count: sel.verts || 0 })}</div>}
           {sel && kind === "object" && (sel.skinned || (sel.animations && sel.animations.length > 0)) &&
             <div className="ch"><span className="sw" style={{ background: "#6fa68a" }} />
-              {sel.skinned ? `Rigged · ${sel.bones || 0} bones` : ""}{sel.skinned && sel.animations.length ? " · " : ""}
-              {sel.animations.length ? `${sel.animations.length} clip${sel.animations.length === 1 ? "" : "s"}` : ""}</div>}
+              {[sel.skinned ? t("Rigged · {count} bones", { count: sel.bones || 0 }) : "", sel.animations.length ? tp("{count} clip", "{count} clips", sel.animations.length) : ""].filter(Boolean).join(" · ")}</div>}
         </div>
         {kind === "sound" && sel && (
           <button className="btn sm" style={{ margin: "8px 12px 0" }} onClick={toggleAudition}>
-            {auditioning ? "■ Stop" : "▶ Play clip"}
+            {auditioning ? t("■ Stop") : t("▶ Play clip")}
           </button>
         )}
         {(canInspect || kind === "sound") && sel &&
-          <button className="btn sm" style={{ margin: "8px 12px" }} onClick={() => openInspect()}><I.Cog /> {kind === "sound" ? "Configure clip…" : "Configure import…"}</button>}
+          <button className="btn sm" style={{ margin: "8px 12px" }} onClick={() => openInspect()}><I.Cog /> {kind === "sound" ? t("Configure clip…") : t("Configure import…")}</button>}
       </div>
     </div>
   );
@@ -1570,17 +1545,17 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                       overflow: "hidden", minHeight: 0 }}>
           {prev
             ? <div ref={inspectPreviewRef} style={{ position: "absolute", inset: 0 }} />
-            : <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--text-faint)", fontSize: 11 }}>no preview</span>}
-          <div className="buoy-tip" style={{ left: 10, top: 8 }}>{buoySea ? "sea view · orbit above to look into the hull" : "drag ▢ corner / ● face to size · drag empty space to rotate"}</div>
+            : <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--text-faint)", fontSize: 11 }}>{t("no preview")}</span>}
+          <div className="buoy-tip" style={{ left: 10, top: 8 }}>{buoySea ? t("sea view · orbit above to look into the hull") : t("drag ▢ corner / ● face to size · drag empty space to rotate")}</div>
           <div className="buoy-tip" style={{ left: 10, bottom: 8, color: "var(--accent-text)" }}>
-            {sinks ? "sinks · no waterline" : `waterline · ${draft.toFixed(2)} m deep`}
+            {sinks ? t("sinks · no waterline") : t("waterline · {depth} m deep", { depth: draft.toFixed(2) })}
           </div>
-          {buoyWind && <div className="buoy-tip" style={{ right: 10, top: 8 }}>wind {windSpeed} m/s</div>}
+          {buoyWind && <div className="buoy-tip" style={{ right: 10, top: 8 }}>{t("wind {speed} m/s", { speed: windSpeed })}</div>}
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingBottom: 12 }}>
-            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Box collider</span>
+            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>{t("Box collider")}</span>
             <div>
               <Slider label="Width" value={r.size[0]} min={BUm.MIN_SIZE_M} max={dimMax} step={0.01} unit=" m" onChange={setDim(0)} />
               <Slider label="Height" value={r.size[1]} min={BUm.MIN_SIZE_M} max={dimMax} step={0.01} unit=" m" onChange={setDim(1)} />
@@ -1589,30 +1564,29 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--border-soft)" }}>
-            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Density</span>
+            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>{t("Density")}</span>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
               {BUm.PRESETS.map(pr => (
                 <button key={pr.name} className={`bchip ${Math.abs(r.density - pr.density) < 0.005 ? "on" : ""}`}
                         onClick={() => setBuoy({ density: pr.density })}>
-                  {pr.name}<span className="v">{pr.density.toFixed(2)}</span>
+                  {t(pr.name)}<span className="v">{pr.density.toFixed(2)}</span>
                 </button>
               ))}
             </div>
             <div style={{ marginTop: 4 }}>
-              <Slider label={`Density · sea ${BUm.SEA_KG_L}`} value={r.density} min={BUm.DENSITY_MIN} max={BUm.DENSITY_MAX}
+              <Slider label={t("Density · sea {density}", { density: BUm.SEA_KG_L })} value={r.density} min={BUm.DENSITY_MIN} max={BUm.DENSITY_MAX}
                       step={0.01} unit=" kg/L" onChange={(v) => setBuoy({ density: +v })} />
             </div>
             {sinks
-              ? <div style={{ padding: "6px 8px", borderRadius: 3, background: "var(--bg-panel-2)", color: "var(--danger)", fontWeight: 500, fontSize: 11 }}>
-                  Sinks — heavier than water</div>
+              ? <div style={{ padding: "6px 8px", borderRadius: 3, background: "var(--bg-panel-2)", color: "var(--danger)", fontWeight: 500, fontSize: 11 }}>{t("Sinks — heavier than water")}</div>
               : <div style={{ padding: "6px 8px", borderRadius: 3, background: "var(--bg-panel-2)", color: "var(--good)", fontWeight: 500, fontSize: 11 }}>
-                  Floats ~{Math.round(frac * 100)} % under water</div>}
+                  {t("Floats ~{pct} % under water", { pct: Math.round(frac * 100) })}</div>}
           </div>
 
           {/* WATER MASK — no sea inside a hull (ObjectWaterMask → a-water's exclusion atlas). */}
           <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--border-soft)" }}
-               title="Hides the sea inside the hull, so you can look into a boat. Auto cuts the hull at its waterline. Mesh uses a part of the model you made for it; it is not drawn. The pink shape here is the mask.">
-            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Water mask</span>
+               title={t("Hides the sea inside the hull, so you can look into a boat. Auto cuts the hull at its waterline. Mesh uses a part of the model you made for it; it is not drawn. The pink shape here is the mask.")}>
+            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>{t("Water mask")}</span>
             <Seg label="" options={["None", "Auto", "Mesh"]}
                  value={({ auto: "Auto", mesh: "Mesh" })[(buoyMask && buoyMask.mode) || ""] || "None"}
                  onChange={(x) => setBuoy({ mask: x === "None" ? null : { ...(buoyMask || {}), mode: x.toLowerCase() } })} />
@@ -1622,10 +1596,10 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               if (asset && asset.scene) asset.scene.traverse((o) => { if (o !== asset.scene && o.name && names.indexOf(o.name) < 0) names.push(o.name); });
               return names.length
                 ? <select className="dd" value={buoyMask.node || ""} onChange={(e) => setBuoy({ mask: { ...buoyMask, node: e.target.value || null } })}>
-                    <option value="">Pick the mask part…</option>
+                    <option value="">{t("Pick the mask part…")}</option>
                     {names.map((n) => <option key={n} value={n}>{n}</option>)}
                   </select>
-                : <div style={{ fontSize: 11, color: "var(--text-faint)" }}>This model has no named parts. Name the mask part in your modelling tool and import again.</div>;
+                : <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{t("This model has no named parts. Name the mask part in your modelling tool and import again.")}</div>;
             })()}
             {buoyMask && buoyMask.mode === "auto" && (
               <Slider label="Margin" value={buoyMask.marginM ?? 0.25} min={0} max={1} step={0.05} unit=" m"
@@ -1634,19 +1608,19 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--border-soft)" }}>
-            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Preview</span>
+            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>{t("Preview")}</span>
             <Slider label="Wind" value={windSpeed} min={0} max={20} step={1} unit=" m/s" onChange={(v) => setWindSpeed(+v)} />
             <button className={`btn ${buoySea ? "active" : ""}`} onClick={() => setBuoySea(v => !v)}
-                    title="Shows what the world will show: the hull solid, the sea solid, and no box or handles in the way. With a water mask there is sea outside the hull and none inside it; without one the sea fills the hull. Drag to look from above."
+                    title={t("Shows what the world will show: the hull solid, the sea solid, and no box or handles in the way. With a water mask there is sea outside the hull and none inside it; without one the sea fills the hull. Drag to look from above.")}
                     style={{ width: "100%", justifyContent: "center", marginBottom: 6,
                              ...(buoySea ? { background: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--accent-text)" } : {}) }}>
-              {buoySea ? "Back to the box" : "Sea view"}
+              {buoySea ? t("Back to the box") : t("Sea view")}
             </button>
             <button className={`btn ${buoyWind ? "active" : ""}`} onClick={() => setBuoyWind(w => !w)}
-                    title="Rides the box on a small wind sea in this pane, using a copy of a-water's buoyancy solver. The waves are a stand-in for a-water's at this wind; the world's own sea is what a placed object rides."
+                    title={t("Rides the box on a small wind sea in this pane, using a copy of a-water's buoyancy solver. The waves are a stand-in for a-water's at this wind; the world's own sea is what a placed object rides.")}
                     style={{ width: "100%", justifyContent: "center",
                              ...(buoyWind ? { background: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--accent-text)" } : {}) }}>
-              <I.Wind /> {buoyWind ? "Stop preview" : "Preview with wind"}
+              <I.Wind /> {buoyWind ? t("Stop preview") : t("Preview with wind")}
             </button>
           </div>
         </div>
@@ -1720,7 +1694,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
       setTimeout(() => {
         prev.generateCollision(sel.id, draftCfg, genMethod, genDetail).then((list) => {
           setGenBusy(false);
-          if (!list) { window.alert("Couldn't generate a shape for this model."); return; }
+          if (!list) { window.alert(t("Couldn't generate a shape for this model.")); return; }
           setDraftCfg(p => ({ ...p, collider: "parts", colliderParts: list }));
           setCollSel(0);
         }, (err) => { setGenBusy(false); console.warn("[a-land] generate collision failed", err); });
@@ -1732,15 +1706,15 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     const slope = draftCfg.walkSlopeDeg > 0 ? draftCfg.walkSlopeDeg : 50;
     const stats = (d && (d.kind === "hulls" || d.kind === "compound") && prev && prev.collisionStats) ? prev.collisionStats() : null;
     const f2 = (v) => (+v).toFixed(2);
-    const line = !d ? (rule === "phantom" ? "Nothing — walked straight through."
-                      : "Nothing — too small, or no trunk to bump into. Collides: Solid makes it collide.")
-      : d.kind === "box" ? `Box, ${f2(d.h[0] * 2 * scale)} × ${f2(d.h[1] * 2 * scale)} × ${f2(d.h[2] * 2 * scale)} m.`
-      : d.kind === "compound" ? `${d.parts.length} primitive${d.parts.length === 1 ? "" : "s"}${stats ? ` — ${stats.carry} of ${stats.faces} faces walkable.` : "."}`
-      : d.kind === "trunk" ? `Trunk, ${f2(d.r * scale)} m radius, ${f2(d.hh * 2 * scale)} m tall.`
-      : `${d.source === "mesh" ? "Your mesh" : "The model's hull"}${stats ? ` — ${stats.parts} part${stats.parts === 1 ? "" : "s"}, ${stats.carry} of ${stats.faces} faces walkable.` : "."}`;
-    const head = (t, tip) => (
+    const line = !d ? (rule === "phantom" ? t("Nothing — walked straight through.")
+                      : t("Nothing — too small, or no trunk to bump into. Collides: Solid makes it collide."))
+      : d.kind === "box" ? t("Box, {x} × {y} × {z} m.", { x: f2(d.h[0] * 2 * scale), y: f2(d.h[1] * 2 * scale), z: f2(d.h[2] * 2 * scale) })
+      : d.kind === "compound" ? tp("{count} primitive", "{count} primitives", d.parts.length) + (stats ? " " + t("— {carry} of {faces} faces walkable.", { carry: stats.carry, faces: stats.faces }) : ".")
+      : d.kind === "trunk" ? t("Trunk, {r} m radius, {h} m tall.", { r: f2(d.r * scale), h: f2(d.hh * 2 * scale) })
+      : (d.source === "mesh" ? t("Your mesh") : t("The model's hull")) + (stats ? " " + tp("— {count} part, {carry} of {faces} faces walkable.", "— {count} parts, {carry} of {faces} faces walkable.", stats.parts, { carry: stats.carry, faces: stats.faces }) : ".");
+    const head = (label, tip) => (
       <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>
-        {t}{tip && <InfoTip>{tip}</InfoTip>}</span>
+        {label}{tip && <InfoTip>{tip}</InfoTip>}</span>
     );
     const sect = { display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--border-soft)" };
     return (
@@ -1749,44 +1723,42 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                       overflow: "hidden", minHeight: 0 }}>
           {prev
             ? <div ref={inspectPreviewRef} style={{ position: "absolute", inset: 0 }} />
-            : <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--text-faint)", fontSize: 11 }}>no preview</span>}
+            : <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--text-faint)", fontSize: 11 }}>{t("no preview")}</span>}
           <div className="buoy-tip" style={{ left: 10, top: 8 }}>
-            {d && d.kind === "compound" ? "click a part · ▢ ● size · ◆ move · rings turn (Shift snaps) · drag empty space to rotate"
-              : d && d.kind === "box" ? "drag to rotate · scroll to zoom"
-              : d && d.kind === "trunk" ? "drag ● to set the radius · drag empty space to rotate"
-              : "drag to rotate · scroll to zoom"}
+            {d && d.kind === "compound" ? t("click a part · ▢ ● size · ◆ move · rings turn (Shift snaps) · drag empty space to rotate")
+              : d && d.kind === "box" ? t("drag to rotate · scroll to zoom")
+              : d && d.kind === "trunk" ? t("drag ● to set the radius · drag empty space to rotate")
+              : t("drag to rotate · scroll to zoom")}
           </div>
           <div className="buoy-tip" style={{ left: 10, bottom: 8 }}>
-            <span style={{ color: "#5fbf7a" }}>■</span> carries · <span style={{ color: "#d9625b" }}>■</span> blocks
+            <span style={{ color: "#5fbf7a" }}>■</span> {t("carries")} · <span style={{ color: "#d9625b" }}>■</span> {t("blocks")}
           </div>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingBottom: 12 }}>
-            {head("Collides", <>Folder follows the folder's rule (Auto there lets grass and small things through). Solid collides
-              with the shape below. Phantom you walk straight through.</>)}
+            {head(t("Collides"), <>{t("Folder follows the folder's rule (Auto there lets grass and small things through). Solid collides with the shape below. Phantom you walk straight through.")}</>)}
             {/* Per asset it is only Solid or Phantom: the shape is chosen right here, so the folder's
                 "Auto" judgement (no trunk → nothing) is the folder's alone. An asset saved with an
                 own 'auto' keeps showing it until changed. */}
             <div className="seg">
-              {[["folder", `Folder · ${COLLIDES_LABEL[folderRule]}`, "Follow this asset's folder", 1.7]]
-                .concat(own === "auto" ? [["auto", "Auto", "Rocks collide as their own shape, trees by their trunk, grass not at all", 1]] : [])
-                .concat([["solid", "Solid", "Collides with the shape below, even grass and small things", 1],
-                         ["phantom", "Phantom", "Walk straight through it", 1.2]]).map(([v, l, t, fl]) => (
-                <div key={v} className={`opt ${own === v ? "active" : ""}`} title={t} onClick={() => pickRule(v)}
+              {[["folder", t("Folder · {rule}", { rule: t(COLLIDES_LABEL[folderRule]) }), t("Follow this asset's folder"), 1.7]]
+                .concat(own === "auto" ? [["auto", t("Auto"), t("Rocks collide as their own shape, trees by their trunk, grass not at all"), 1]] : [])
+                .concat([["solid", t("Solid"), t("Collides with the shape below, even grass and small things"), 1],
+                         ["phantom", t("Phantom"), t("Walk straight through it"), 1.2]]).map(([v, l, tip, fl]) => (
+                <div key={v} className={`opt ${own === v ? "active" : ""}`} title={tip} onClick={() => pickRule(v)}
                      style={{ flex: fl, whiteSpace: "nowrap", padding: "0 4px" }}>{l}</div>
               ))}
             </div>
           </div>
 
           <div style={{ ...sect, opacity: rule === "phantom" ? 0.45 : 1, pointerEvents: rule === "phantom" ? "none" : undefined }}>
-            {head("Shape", <>Steep faces stop you; gentle ones you can walk up. Auto is the outline of the model you see (a trunk for
-              trees). A collision mesh collides as one solid, gap-free piece per part, so give a hollow or arched rock several parts.</>)}
+            {head(t("Shape"), <>{t("Steep faces stop you; gentle ones you can walk up. Auto is the outline of the model you see (a trunk for trees). A collision mesh collides as one solid, gap-free piece per part, so give a hollow or arched rock several parts.")}</>)}
             <div className="seg">
-              {[["auto", "Auto", "The outline of the model you see; a trunk for trees"], ["parts", "Primitive", "Boxes, planes, cylinders… you place here"],
-                ["trunk", "Trunk", "A post, as tall as the model"],
-                ["mesh", "Mesh", hasMesh ? "Your collision mesh, one solid per part" : "Upload a collision mesh first"]].map(([v, l, t]) => (
-                <div key={v} className={`opt ${shape === v ? "active" : ""}`} title={t} onClick={() => pickShape(v)}
+              {[["auto", t("Auto"), t("The outline of the model you see; a trunk for trees")], ["parts", t("Primitive"), t("Boxes, planes, cylinders… you place here")],
+                ["trunk", t("Trunk"), t("A post, as tall as the model")],
+                ["mesh", t("Mesh"), hasMesh ? t("Your collision mesh, one solid per part") : t("Upload a collision mesh first")]].map(([v, l, tip]) => (
+                <div key={v} className={`opt ${shape === v ? "active" : ""}`} title={tip} onClick={() => pickShape(v)}
                      style={v === "mesh" && !hasMesh ? { opacity: 0.5 } : undefined}>{l}</div>
               ))}
             </div>
@@ -1798,22 +1770,22 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   <span style={{ color: "#6fd0ff" }}>◈</span> {draftCfg.colliderMesh}
                   {draftCfg.colliderTris ? ` · ${(draftCfg.colliderTris / 1000).toFixed(1)}k tris` : ""}</div>
                 <div style={{ display: "flex", gap: 6 }}>
-                  <button className="btn sm" onClick={() => colliderFileRef.current && colliderFileRef.current.click()}>Replace…</button>
-                  <button className="btn sm" title="Drop the collision mesh and go back to Auto"
+                  <button className="btn sm" onClick={() => colliderFileRef.current && colliderFileRef.current.click()}>{t("Replace…")}</button>
+                  <button className="btn sm" title={t("Drop the collision mesh and go back to Auto")}
                           onClick={() => setDraftCfg(p => ({ ...p, collider: "box",
-                            colliderMesh: undefined, colliderTris: undefined, colliderFile: undefined }))}>Clear</button>
+                            colliderMesh: undefined, colliderTris: undefined, colliderFile: undefined }))}>{t("Clear")}</button>
                 </div>
               </div>
             )}
             {/* GENERATE: fill the primitive list from the model. Pieces = V-HACD (Rapier's). */}
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}
-                 title="Builds primitives from the model. Box: one box round it. Hull: one shape hugging it. Pieces: several shapes that follow its hollows (V-HACD).">
+                 title={t("Builds primitives from the model. Box: one box round it. Hull: one shape hugging it. Pieces: several shapes that follow its hollows (V-HACD).")}>
               <select className="dd" value={genMethod} onChange={(e) => setGenMethod(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
-                <option value="box">Box</option>
-                <option value="hull">Hull</option>
-                <option value="pieces">Pieces</option>
+                <option value="box">{t("Box")}</option>
+                <option value="hull">{t("Hull")}</option>
+                <option value="pieces">{t("Pieces")}</option>
               </select>
-              <button className="btn sm" onClick={generate} disabled={genBusy}>{genBusy ? "Generating…" : "Generate"}</button>
+              <button className="btn sm" onClick={generate} disabled={genBusy}>{genBusy ? t("Generating…") : t("Generate")}</button>
             </div>
             {genMethod === "pieces" &&
               <Slider label="Pieces" value={genDetail} min={2} max={32} step={1} onChange={(v) => setGenDetail(+v)} />}
@@ -1830,12 +1802,12 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                       {[["box", "Box"], ["plane", "Plane"], ["cylinder", "Cylinder"], ["capsule", "Capsule"], ["sphere", "Sphere"]]
                         .concat(pt.type === "hull" ? [["hull", "Hull"]] : []).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
-                    <button className="btn sm" title="Remove this primitive"
+                    <button className="btn sm" title={t("Remove this primitive")}
                             onClick={(e) => { e.stopPropagation(); setParts(l => { l.splice(i, 1); return l; }); if (sp >= i && sp > 0) setCollSel(sp - 1); }}>×</button>
                   </div>
                 ))}
                 <button className="btn sm" style={{ alignSelf: "flex-start" }}
-                        onClick={() => { setParts(l => l.concat([newPart("box")])); setCollSel(parts.length); }}>+ Add primitive</button>
+                        onClick={() => { setParts(l => l.concat([newPart("box")])); setCollSel(parts.length); }}>{t("+ Add primitive")}</button>
                 {part && part.type !== "hull" && (
                   <div style={{ marginTop: 4 }}>
                     {part.type === "box" && <>
@@ -1871,13 +1843,13 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                           onChange={(v) => setCfg("colliderRadiusM", Math.max(0.05, +v))} />
                 </div>
                 {draftCfg.colliderRadiusM != null &&
-                  <button className="btn sm" title="Measure it from the model again" onClick={() => setCfg("colliderRadiusM", undefined)}>Measure</button>}
+                  <button className="btn sm" title={t("Measure it from the model again")} onClick={() => setCfg("colliderRadiusM", undefined)}>{t("Measure")}</button>}
               </div>
             )}
           </div>
 
           <div style={{ ...sect, opacity: rule === "phantom" ? 0.45 : 1, pointerEvents: rule === "phantom" ? "none" : undefined }}>
-            {head("Walking", <>Faces flatter than this carry you; steeper ones stop you. 50° matches the ground.</>)}
+            {head(t("Walking"), <>{t("Faces flatter than this carry you; steeper ones stop you. 50° matches the ground.")}</>)}
             <Slider label="Walk slope" value={slope} min={10} max={89} step={1} unit="°"
                     onChange={(v) => setCfg("walkSlopeDeg", +v === 50 ? undefined : +v)} />
           </div>
@@ -1895,12 +1867,12 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     // the first thing anyone noticed.
     const tabs = kind === "object" && (
       <div style={{ display: "flex", gap: 4, padding: "10px 16px 8px", borderBottom: "1px solid var(--border)" }}>
-        {[["setup", "Import options"], ["materials", "Materials"], ["collision", "Collision"]].concat(draftCfg.buoyant && BUm ? [["buoyancy", "Buoyancy"]] : [])
-          .map(([t, label]) => (
-          <button key={t} onClick={() => setCfgTab(t)}
+        {[["setup", t("Import options")], ["materials", t("Materials")], ["collision", t("Collision")]].concat(draftCfg.buoyant && BUm ? [["buoyancy", t("Buoyancy")]] : [])
+          .map(([id, label]) => (
+          <button key={id} onClick={() => setCfgTab(id)}
                   style={{ ...selStyle, cursor: "pointer", fontSize: 11, padding: "4px 12px",
-                           background: cfgTab === t ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>
-            {label}{t === "materials" && a.materials ? ` · ${a.materials}` : ""}
+                           background: cfgTab === id ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>
+            {label}{id === "materials" && a.materials ? ` · ${a.materials}` : ""}
           </button>
         ))}
       </div>
@@ -1922,9 +1894,9 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               {prev
                 ? <div ref={inspectPreviewRef} style={{ position: "absolute", inset: 0 }} />
                 : (a.thumbnail ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                               : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>no preview</span>)}
+                               : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{t("no preview")}</span>)}
               {prev && <span style={{ position: "absolute", left: 6, bottom: 6, fontSize: 8.5, color: "var(--text-faint)",
-                        pointerEvents: "none", letterSpacing: ".04em" }}>drag · scroll · up-axis live</span>}
+                        pointerEvents: "none", letterSpacing: ".04em" }}>{t("drag · scroll · up-axis live")}</span>}
             </div>
             {/* Real-world scale — pick a reference and size the object so oversized imports come
                 in sane. Writes config.scale, applied as a base multiplier by ObjectInstancer. */}
@@ -1939,22 +1911,22 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               return (
                 <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>
-                    <span>Real-world scale</span>
+                    <span>{t("Real-world scale")}</span>
                     <span style={{ color: "var(--text-dim)" }}>{sx.toFixed(1)}×{realH.toFixed(1)}×{sz.toFixed(1)} m</span>
                   </div>
                   <div style={{ display: "flex", gap: 4 }}>
-                    {["box", "human", "tree", "house"].map(t => (
-                      <button key={t} onClick={() => setRef(t)} title={`≈ ${REF_SIZES[t]} m tall`}
+                    {["box", "human", "tree", "house"].map(rt => (
+                      <button key={rt} onClick={() => setRef(rt)} title={t("≈ {height} m tall", { height: REF_SIZES[rt] })}
                               style={{ ...selStyle, cursor: "pointer", flex: 1, fontSize: 10, padding: "4px 2px", textTransform: "capitalize",
-                                       background: draftCfg.refType === t ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>{t}</button>
+                                       background: draftCfg.refType === rt ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>{t(rt)}</button>
                     ))}
                   </div>
                   <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
-                    <span>Target height · {realH.toFixed(realH < 10 ? 2 : 1)} m</span>
+                    <span>{t("Target height · {height} m", { height: realH.toFixed(realH < 10 ? 2 : 1) })}</span>
                     <input type="range" min={0.2} max={50} step={0.1} value={Math.min(50, Math.max(0.2, realH))} onChange={(e) => setHeight(+e.target.value)} />
                   </label>
                   <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
-                    <span>Scale · {(scale * 100).toFixed(scale < 0.1 ? 1 : 0)}%</span>
+                    <span>{t("Scale · {pct}%", { pct: (scale * 100).toFixed(scale < 0.1 ? 1 : 0) })}</span>
                     <input type="range" min={1} max={1000} step={1} value={Math.min(1000, Math.max(1, scale * 100))} onChange={(e) => setScale(+e.target.value / 100)} />
                   </label>
                 </div>
@@ -1969,21 +1941,17 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             {a.missingTextures && a.missingTextures.length > 0 && (
               <div style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px",
                             fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>
-                <strong style={{ color: "var(--text)" }}>{a.missingTextures.length} texture
-                {a.missingTextures.length === 1 ? "" : "s"} not found</strong> — {a.missingTextures.join(", ")}.
-                Assign them in <strong style={{ color: "var(--text)" }}>Materials</strong>, or
-                re-import the mesh with these files selected alongside it. (FBX has no roughness
-                slot at all, so a roughness map can only ever be assigned by hand.)
+                {rich("<b>{what}</b> — {list}. Assign them in <b>Materials</b>, or re-import the mesh with these files selected alongside it. (FBX has no roughness slot at all, so a roughness map can only ever be assigned by hand.)", { what: tp("{count} texture not found", "{count} textures not found", a.missingTextures.length), list: a.missingTextures.join(", ") })}
               </div>
             )}
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
-              {aStat("Triangles", a.tris != null ? a.tris.toLocaleString() : "—")}
-              {aStat("Vertices", a.verts != null ? a.verts.toLocaleString() : "—")}
-              {aStat("Materials", a.materials != null ? String(a.materials) : "—")}
-              {aStat("Format", a.format || "glTF")}
-              {aStat("Bounds", a.size ? `${a.size.x.toFixed(1)}×${a.size.y.toFixed(1)}×${a.size.z.toFixed(1)} m` : "—")}
-              {aStat("Source", a.kind || "—")}
+              {aStat(t("Triangles"), a.tris != null ? a.tris.toLocaleString() : "—")}
+              {aStat(t("Vertices"), a.verts != null ? a.verts.toLocaleString() : "—")}
+              {aStat(t("Materials"), a.materials != null ? String(a.materials) : "—")}
+              {aStat(t("Format"), a.format || "glTF")}
+              {aStat(t("Bounds"), a.size ? `${a.size.x.toFixed(1)}×${a.size.y.toFixed(1)}×${a.size.z.toFixed(1)} m` : "—")}
+              {aStat(t("Source"), a.kind || "—")}
             </div>
           </div>
 
@@ -2009,27 +1977,19 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                     <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                       {Array.from({ length: levels }, (_, i) => (
                         <button key={i} onClick={() => setMatLevel(i)}
-                                title={i === 0 ? "The imported base mesh" : `Attached level ${i} — ${lvlName(i)}`}
+                                title={i === 0 ? t("The imported base mesh") : t("Attached level {index} — {name}", { index: i, name: lvlName(i) })}
                                 style={{ ...selStyle, cursor: "pointer", fontSize: 10, padding: "3px 10px",
                                          background: lvl === i ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>
-                          {i === 0 ? "LOD0" : `LOD${i}`}
+                          {i === 0 ? t("LOD0") : `LOD${i}`}
                         </button>
                       ))}
                     </div>
                   )}
 
                   {!slots.length ? (
-                    <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.6 }}>
-                      This level has no material slots to assign to — its mesh either failed to
-                      import or carries no materials at all.
-                    </div>
+                    <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.6 }}>{t("This level has no material slots to assign to — its mesh either failed to import or carries no materials at all.")}</div>
                   ) : (<>
-                  <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
-                    One row per material the mesh ships — faces are already grouped into these by
-                    whoever authored it. Maps assigned here are saved with the project and applied
-                    on top of the mesh, and they survive the conversion to GLB, so an FBX ends up
-                    with maps the format it came from could not carry.
-                  </div>
+                  <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>{t("One row per material the mesh ships — faces are already grouped into these by whoever authored it. Maps assigned here are saved with the project and applied on top of the mesh, and they survive the conversion to GLB, so an FBX ends up with maps the format it came from could not carry.")}</div>
                   {slots.map((s, si) => {
                     const mc = s.cfg || {};
                     const m = s.material;
@@ -2044,9 +2004,9 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                             {s.meshes.length ? ` · ${s.meshes.slice(0, 3).join(", ")}${s.meshes.length > 3 ? "…" : ""}` : ""}
                           </span>
                           {s.inherited && (
-                            <span title={`Using the maps set on ${lvlName(lvl - 1)}. Change anything here and this level gets its own copy.`}
+                            <span title={t("Using the maps set on {level}. Change anything here and this level gets its own copy.", { level: lvlName(lvl - 1) })}
                                   style={{ fontSize: 9, padding: "1px 6px", borderRadius: 3, color: "var(--text-faint)",
-                                           border: "1px solid var(--border)" }}>inherited</span>
+                                           border: "1px solid var(--border)" }}>{t("inherited")}</span>
                           )}
                         </div>
 
@@ -2079,13 +2039,13 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                                 </div>
                                 <div style={{ fontSize: 10, color: "var(--text-faint)", whiteSpace: "nowrap",
                                               overflow: "hidden", textOverflow: "ellipsis" }}>
-                                  {assigned ? "assigned — click to replace" : live ? "from the imported file — click to replace" : ch.hint}
+                                  {assigned ? t("assigned — click to replace") : live ? t("from the imported file — click to replace") : t(ch.hint)}
                                 </div>
                                 {ch.flip && live && (
                                   <div style={{ marginTop: 4, display: "flex", gap: 4 }} onClick={(e) => e.stopPropagation()}>
                                     {[["GL +Y", false], ["DX −Y", true]].map(([lbl, val]) => (
                                       <button key={lbl} onClick={() => setMatParam(s.key, "normalFlipY", val)}
-                                              title="Flip the green channel if the normal map renders inverted (DirectX-authored maps)."
+                                              title={t("Flip the green channel if the normal map renders inverted (DirectX-authored maps).")}
                                               style={{ fontSize: 9, padding: "2px 7px", borderRadius: 3, cursor: "pointer",
                                                        border: "1px solid var(--border)", color: "var(--text)",
                                                        background: !!mc.normalFlipY === val ? "var(--accent,#6f8aa6)" : "transparent" }}>{lbl}</button>
@@ -2100,18 +2060,18 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                                   <div style={{ marginTop: 4, display: "flex", gap: 4 }} onClick={(e) => e.stopPropagation()}>
                                     {ORM_CHANNELS.map(c => (
                                       <button key={c.key} onClick={() => setMatParam(s.key, c.key, mc[c.key] === false)}
-                                              title={`Take ${c.label.toLowerCase()} from this map's ${c.src} channel`}
+                                              title={t("Take {channel} from this map's {src} channel", { channel: t(c.label).toLowerCase(), src: c.src })}
                                               style={{ fontSize: 9, padding: "2px 7px", borderRadius: 3, cursor: "pointer",
                                                        border: "1px solid var(--border)", color: "var(--text)",
                                                        background: mc[c.key] !== false ? "var(--accent,#6f8aa6)" : "transparent" }}>
-                                        {c.src} · {c.label}
+                                        {c.src} · {t(c.label)}
                                       </button>
                                     ))}
                                   </div>
                                 )}
                               </div>
                               {live && (
-                                <button className="x" title="Remove this map" style={{ flex: "0 0 auto" }}
+                                <button className="x" title={t("Remove this map")} style={{ flex: "0 0 auto" }}
                                         onClick={(e) => { e.stopPropagation(); lib.clearMaterialTexture(sel.id, lvl, s.key, ch.key); }}>
                                   <I.Close />
                                 </button>
@@ -2134,7 +2094,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                                 return (
                                   <label key={c.key} style={{ flex: 1, minWidth: 130, fontSize: 10, color: "var(--text-dim)",
                                                               display: "flex", flexDirection: "column", gap: 2 }}>
-                                    <span>{c.label} · {v.toFixed(2)}</span>
+                                    <span>{t(c.label)} · {v.toFixed(2)}</span>
                                     <input type="range" min={0} max={1} step={0.01} value={v}
                                            onChange={(e) => setMatParam(s.key, c.value, +e.target.value)} />
                                   </label>
@@ -2149,10 +2109,10 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                             but one whose textures arrived late — or whose mask lives somewhere it
                             cannot see — renders half its cards invisible until told. */}
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span style={{ fontSize: 10, color: "var(--text-dim)" }}>Faces</span>
-                          {[["auto", `Auto (${s.doubleSided ? "both" : "front"})`], ["front", "Front only"], ["double", "Both"]].map(([v, lbl]) => (
+                          <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{t("Faces")}</span>
+                          {[["auto", t("Auto ({sides})", { sides: s.doubleSided ? t("both") : t("front") })], ["front", t("Front only")], ["double", t("Both")]].map(([v, lbl]) => (
                             <button key={v} onClick={() => setMatParam(s.key, "sides", v)}
-                                    title="Cards (grass, leaves, petals) must draw both faces or half of them vanish depending on which way you look."
+                                    title={t("Cards (grass, leaves, petals) must draw both faces or half of them vanish depending on which way you look.")}
                                     style={{ fontSize: 9.5, padding: "3px 9px", borderRadius: 3, cursor: "pointer",
                                              border: "1px solid var(--border)", color: "var(--text)",
                                              background: (mc.sides || "auto") === v ? "var(--accent,#6f8aa6)" : "transparent" }}>{lbl}</button>
@@ -2174,28 +2134,28 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 const asset = (lib && lib.getAsset) ? lib.getAsset(activeId) : null;
                 const sh = OC && asset ? OC.measureAsset(asset, { ...(asset.config || {}), ...draftCfg }) : null;
                 const k = draftCfg.scale != null ? +draftCfg.scale : 1;
-                const txt = !sh || sh.kind === "none" ? "Nothing — walked through"
-                  : draftCfg.collider === "mesh" ? `Collision mesh${draftCfg.colliderMesh ? ` · ${draftCfg.colliderMesh}` : ""}`
-                  : sh.kind === "trunk" ? `Trunk, ${(sh.r * k).toFixed(2)} m radius`
-                  : sh.parts ? `${sh.parts.length} primitive${sh.parts.length === 1 ? "" : "s"}`
-                  : "Its own outline";
+                const txt = !sh || sh.kind === "none" ? t("Nothing — walked through")
+                  : draftCfg.collider === "mesh" ? t("Collision mesh") + (draftCfg.colliderMesh ? ` · ${draftCfg.colliderMesh}` : "")
+                  : sh.kind === "trunk" ? t("Trunk, {r} m radius", { r: (sh.r * k).toFixed(2) })
+                  : sh.parts ? tp("{count} primitive", "{count} primitives", sh.parts.length)
+                  : t("Its own outline");
                 return (
                   <div style={{ gridColumn: "1 / -1" }}>
-                    {aField("Collision", (
+                    {aField(t("Collision"), (
                       <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)" }}>
                         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{txt}</span>
-                        <button className="btn sm" onClick={() => setCfgTab("collision")}>Edit in Collision ›</button>
+                        <button className="btn sm" onClick={() => setCfgTab("collision")}>{t("Edit in Collision ›")}</button>
                       </div>
                     ))}
                   </div>
                 );
               })()}
-              {aField("Pivot", (
+              {aField(t("Pivot"), (
                 <select className="dd" value={draftCfg.pivot || "center"} onChange={(e) => setCfg("pivot", e.target.value)}>
                   {["center", "bottom", "origin"].map(o => <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}
                 </select>
               ))}
-              {aField("Up axis", (
+              {aField(t("Up axis"), (
                 <div style={{ display: "flex", gap: 4 }}>
                   {["y", "z"].map(o => (
                     <button key={o} onClick={() => setCfg("upAxis", o)}
@@ -2204,20 +2164,20 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   ))}
                 </div>
               ))}
-              {aField("Level of detail", (
+              {aField(t("Level of detail"), (
                 <select className="dd" value={lodMode} onChange={(e) => setLodMode(e.target.value)}
-                        title="Single LOD renders the imported mesh at every distance. Custom lets you attach your own reduced meshes and set the screen size each one takes over at.">
-                  <option value="none">Single LOD</option>
+                        title={t("Single LOD renders the imported mesh at every distance. Custom lets you attach your own reduced meshes and set the screen size each one takes over at.")}>
+                  <option value="none">{t("Single LOD")}</option>
                   {/* No decimator exists, so offering this would promise something that never
                       happens. Kept visible (and disabled) so an asset saved with lodMode:'auto'
                       still shows a truthful selection instead of a blank select. */}
-                  <option value="auto" disabled>Auto-generate — not available yet</option>
-                  <option value="custom">Custom (attach meshes)…</option>
+                  <option value="auto" disabled>{t("Auto-generate — not available yet")}</option>
+                  <option value="custom">{t("Custom (attach meshes)…")}</option>
                 </select>
               ))}
-              {aField("Folder", (
+              {aField(t("Folder"), (
                 <select className="dd" value={draftFolder || ""} onChange={(e) => setDraftFolder(e.target.value || null)}>
-                  <option value="">Unfiled</option>
+                  <option value="">{t("Unfiled")}</option>
                   {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
               ))}
@@ -2228,20 +2188,20 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   asset except a single multiplier, and its absence means 1.0, so no project needs
                   migrating. The read-out below is what this asset's height actually implies —
                   authors should be able to see the consequence, not just the checkbox. */}
-              {aField("Foliage · wind", (
+              {aField(t("Foliage · wind"), (
                 <button onClick={() => setCfg("wind", !draftCfg.wind)}
-                        title="Bend this asset in the wind field. Grass shimmers, a sapling sways, a mature trunk barely moves — and all of that comes from how tall the asset is, so there is nothing else to set."
+                        title={t("Bend this asset in the wind field. Grass shimmers, a sapling sways, a mature trunk barely moves — and all of that comes from how tall the asset is, so there is nothing else to set.")}
                         style={{ ...selStyle, cursor: "pointer", textAlign: "left",
                                  background: draftCfg.wind ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>
-                  {draftCfg.wind ? "Sways in wind" : "Static (no wind)"}
+                  {draftCfg.wind ? t("Sways in wind") : t("Static (no wind)")}
                 </button>
               ))}
-              {draftCfg.wind && aField("Branches move separately", (
+              {draftCfg.wind && aField(t("Branches move separately"), (
                 <button onClick={() => setCfg("windSkeleton", !draftCfg.windSkeleton)}
-                        title="Find this asset's branches from its mesh and let each one turn on its own pivot, so the crown is not carried rigidly by the trunk. Costs one analysis pass when the asset first loads and 32 bytes per vertex of the ASSET (not per instance). Worth it for trees; pointless for grass, which has no branches."
+                        title={t("Find this asset's branches from its mesh and let each one turn on its own pivot, so the crown is not carried rigidly by the trunk. Costs one analysis pass when the asset first loads and 32 bytes per vertex of the ASSET (not per instance). Worth it for trees; pointless for grass, which has no branches.")}
                         style={{ ...selStyle, cursor: "pointer", textAlign: "left",
                                  background: draftCfg.windSkeleton ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>
-                  {draftCfg.windSkeleton ? "Branches turn on their own pivots" : "Whole plant bends as one"}
+                  {draftCfg.windSkeleton ? t("Branches turn on their own pivots") : t("Whole plant bends as one")}
                 </button>
               ))}
               {draftCfg.wind && (() => {
@@ -2254,16 +2214,14 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 const zt  = WF ? WF.dampingForHeight(h) : 0;
                 const tip = WF ? WF.swayFrac(25, h, flex) * h : 0;
                 const ring = (WF && hz > 0 && zt > 0) ? 4 / (zt * 2 * Math.PI * hz) : 0;
-                return aField(`Flexibility · ${flex.toFixed(2)}×`, (
+                return aField(t("Flexibility · {value}×", { value: flex.toFixed(2) }), (
                   <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                     <input type="range" min={0} max={200} step={5}
                            value={Math.min(200, Math.max(0, Math.round(flex * 100)))}
-                           title="How soft this plant is, against what its height would imply. Leave it at 1.00 unless the asset is unusually stiff (a dead trunk, a woody shrub) or unusually floppy (a fern, a hanging vine)."
+                           title={t("How soft this plant is, against what its height would imply. Leave it at 1.00 unless the asset is unusually stiff (a dead trunk, a woody shrub) or unusually floppy (a fern, a hanging vine).")}
                            onChange={(e) => setCfg("windFlex", +e.target.value / 100)} />
                     <span style={{ fontSize: 9.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
-                      {h.toFixed(2)} m tall → rings at {hz.toFixed(2)} Hz for {ring.toFixed(2)} s,
-                      tip travels {(tip * 100).toFixed(0)} cm in a 5 m/s breeze
-                      ({(tip / Math.max(h, 1e-6) * 100).toFixed(0)}% of its height).
+                      {t("{height} m tall → rings at {hz} Hz for {ring} s, tip travels {tip} cm in a 5 m/s breeze ({pct}% of its height).", { height: h.toFixed(2), hz: hz.toFixed(2), ring: ring.toFixed(2), tip: (tip * 100).toFixed(0), pct: (tip / Math.max(h, 1e-6) * 100).toFixed(0) })}
                     </span>
                   </div>
                 ));
@@ -2283,34 +2241,34 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 const row = AC && AC.TABLE[cur === "" || cur === "none" ? "foliage" : cur];
                 const peak = (row && row.wind && row.wind.rustle <= 0.75)
                   ? Math.round(200 * 8 / row.wind.dMm) : null;
-                return aField("Sounds like", (
+                return aField(t("Sounds like"), (
                   <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                     <select className="dd" value={cur}
                             onChange={(e) => setCfg("windVoice", e.target.value || undefined)}
-                            title="Which surface this plant sounds like when wind blows through it. Derived if left alone: anything that sways and dapples light gets the middle canopy row.">
-                      <option value="">Auto — the middle canopy row</option>
-                      <option value="needleleaf">Needleleaf — a pine's rising whisper</option>
-                      <option value="broadleaf">Broadleaf — leaves slapping, a rustle</option>
-                      <option value="palm">Palm — fronds clattering, dry and slow</option>
-                      <option value="grass">Grass — a hiss that shimmers</option>
-                      <option value="foliage">Foliage — between needle and leaf</option>
-                      <option value="wood">Wood — a bare trunk or mast, nearly silent</option>
-                      <option value="none">Silent — makes no wind sound at all</option>
+                            title={t("Which surface this plant sounds like when wind blows through it. Derived if left alone: anything that sways and dapples light gets the middle canopy row.")}>
+                      <option value="">{t("Auto — the middle canopy row")}</option>
+                      <option value="needleleaf">{t("Needleleaf — a pine's rising whisper")}</option>
+                      <option value="broadleaf">{t("Broadleaf — leaves slapping, a rustle")}</option>
+                      <option value="palm">{t("Palm — fronds clattering, dry and slow")}</option>
+                      <option value="grass">{t("Grass — a hiss that shimmers")}</option>
+                      <option value="foliage">{t("Foliage — between needle and leaf")}</option>
+                      <option value="wood">{t("Wood — a bare trunk or mast, nearly silent")}</option>
+                      <option value="none">{t("Silent — makes no wind sound at all")}</option>
                     </select>
                     <span style={{ fontSize: 9.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
-                      {cur === "none" ? "No wind voice: this asset is heard only through what is around it."
+                      {cur === "none" ? t("No wind voice: this asset is heard only through what is around it.")
                         : (row && row.wind
                             ? [
                                 peak
-                                  ? `sings near ${peak >= 1000 ? (peak / 1000).toFixed(1) + " kHz" : peak + " Hz"} in an 8 m/s wind, rising with the speed`
-                                  : "no tone",
+                                  ? t("sings near {freq} in an 8 m/s wind, rising with the speed", { freq: peak >= 1000 ? (peak / 1000).toFixed(1) + " kHz" : peak + " Hz" })
+                                  : t("no tone"),
                                 // ⚠ THE RATE IS QUOTED BECAUSE FOR ANYTHING ABOVE ~0.7 RUSTLE IT IS
                                 // THE WHOLE DISTINCTION. A palm and an oak sit 0.02 octaves apart in
                                 // spectrum — the pitch line alone would tell an author they are the
                                 // same thing, and they are not: one rushes and one clatters.
-                                `${Math.round(row.wind.rustle * 100)}% contact at ${row.wind.contactHz} Hz` +
-                                  (row.wind.contactHz >= 24 ? " (a rush)" : row.wind.contactHz >= 15 ? " (a rustle)" : " (a clatter)"),
-                                row.wind.creak > 0 ? "creaks when it is worked" : "does not creak"
+                                t("{pct}% contact at {hz} Hz", { pct: Math.round(row.wind.rustle * 100), hz: row.wind.contactHz }) +
+                                  " " + (row.wind.contactHz >= 24 ? t("(a rush)") : row.wind.contactHz >= 15 ? t("(a rustle)") : t("(a clatter)")),
+                                row.wind.creak > 0 ? t("creaks when it is worked") : t("does not creak")
                               ].join(" · ")
                             : "")}
                     </span>
@@ -2321,27 +2279,27 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   box, and a tree's box is mostly air — call it Solid and a scattered wood
                   bakes the ground beneath it as if it were under a bunker. Foliage makes the
                   box a medium that dims light instead of stopping it. */}
-              {aField("Blocks light", (
+              {aField(t("Blocks light"), (
                 <select className="dd"
                         value={draftCfg.occlusion || (draftCfg.wind ? "foliage" : "solid")}
                         onChange={(e) => setCfg("occlusion", e.target.value)}
-                        title="What the light bake traces. Solid = an opaque box (buildings, rocks). Foliage = dappled shade, light filters through (trees, bushes). None = ignored (grass, small props).">
-                  <option value="solid">Solid — an opaque box</option>
-                  <option value="foliage">Foliage — dapples the light</option>
-                  <option value="none">None — invisible to light</option>
+                        title={t("What the light bake traces. Solid = an opaque box (buildings, rocks). Foliage = dappled shade, light filters through (trees, bushes). None = ignored (grass, small props).")}>
+                  <option value="solid">{t("Solid — an opaque box")}</option>
+                  <option value="foliage">{t("Foliage — dapples the light")}</option>
+                  <option value="none">{t("None — invisible to light")}</option>
                 </select>
               ))}
               {/* Whether an avatar can stand ON this asset (the navmesh bake extracts a
                   walkable surface). Collision-mesh walking uses the uploaded hull's
                   upward faces — real roof pitches, not just the box top. */}
-              {aField("Walk on it", (
+              {aField(t("Walk on it"), (
                 <select className="dd"
                         value={draftCfg.walkable || "none"}
                         onChange={(e) => setCfg("walkable", e.target.value)}
-                        title="What the navmesh bake lets an avatar stand on. None = a wall/prop (blocks, never carries). Box top = the flat top of the bounding box (platforms, flat roofs). Collision mesh = the uploaded hull's upward faces (pitched roofs, stairs) — needs a collision mesh.">
-                  <option value="none">No — just an obstacle</option>
-                  <option value="top">Box top — stand on the flat top</option>
-                  <option value="collider">Collision mesh — walk its surfaces</option>
+                        title={t("What the navmesh bake lets an avatar stand on. None = a wall/prop (blocks, never carries). Box top = the flat top of the bounding box (platforms, flat roofs). Collision mesh = the uploaded hull's upward faces (pitched roofs, stairs) — needs a collision mesh.")}>
+                  <option value="none">{t("No — just an obstacle")}</option>
+                  <option value="top">{t("Box top — stand on the flat top")}</option>
+                  <option value="collider">{t("Collision mesh — walk its surfaces")}</option>
                 </select>
               ))}
               {/* HOW IT SOUNDS. The acoustic probe bake voxelizes this asset's box and reads
@@ -2350,7 +2308,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   hedge sounded the same. Transparent is the honest answer for small foliage:
                   a fern is geometry you walk through, and it should block sound no more than
                   it blocks a breeze. */}
-              {aField("Sounds like", (
+              {aField(t("Sounds like"), (
                 <select className="dd"
                         value={draftCfg.acousticMode === "none" ? "none" : (draftCfg.surfaceType || "")}
                         onChange={(e) => {
@@ -2358,13 +2316,13 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                           if (v === "none") { setCfg("acousticMode", "none"); }
                           else { setCfg("acousticMode", "surface"); setCfg("surfaceType", v || null); }
                         }}
-                        title="What the acoustic bake treats this asset as. A surface type gives it that material's absorption, scattering and transmission (Wood leaks bass through a thin wall; Foliage barely blocks anything). Transparent removes it from the bake entirely — nothing to reflect off, nothing to hide behind.">
-                  <option value="">Default — neutral surface</option>
+                        title={t("What the acoustic bake treats this asset as. A surface type gives it that material's absorption, scattering and transmission (Wood leaks bass through a thin wall; Foliage barely blocks anything). Transparent removes it from the bake entirely — nothing to reflect off, nothing to hide behind.")}>
+                  <option value="">{t("Default — neutral surface")}</option>
                   {(((typeof ALand !== "undefined") && ALand.core && ALand.core.acoustics && ALand.core.acoustics.SURFACE_TYPES) ||
                     ["rock", "stone", "sand", "soil", "grass", "moss", "snow", "wood", "foliage", "water"])
                     .filter(t => t !== "default")
                     .map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
-                  <option value="none">Transparent — not an acoustic obstacle</option>
+                  <option value="none">{t("Transparent — not an acoustic obstacle")}</option>
                 </select>
               ))}
             </div>
@@ -2380,18 +2338,18 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               const sink = draftCfg.sinkM != null ? +draftCfg.sinkM : 0;
               return (
                 <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
-                  <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Ground contact</div>
+                  <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>{t("Ground contact")}</div>
                   <button onClick={() => setCfg("conform", !on)}
-                          title="Bend the bottom of the mesh onto the terrain under it, instead of dropping the whole object rigidly from one height sample. For grass, ground cover, roots, rubble — anything whose base should disappear into the ground."
+                          title={t("Bend the bottom of the mesh onto the terrain under it, instead of dropping the whole object rigidly from one height sample. For grass, ground cover, roots, rubble — anything whose base should disappear into the ground.")}
                           style={{ ...selStyle, cursor: "pointer", textAlign: "left",
                                    background: on ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>
-                    {on ? "Conforms to the ground" : "Rigid (drops from one point)"}
+                    {on ? t("Conforms to the ground") : t("Rigid (drops from one point)")}
                   </button>
                   {on && (
                     <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
                       {/* The band, in world metres — NOT scaled per instance, so "5 cm of base"
                           means 5 cm however the scatter jittered this particular tuft. */}
-                      <span>Blend height · {blend < 1 ? `${(blend * 100).toFixed(0)} cm` : `${blend.toFixed(2)} m`}</span>
+                      <span>{t("Blend height · {value}", { value: blend < 1 ? `${(blend * 100).toFixed(0)} cm` : `${blend.toFixed(2)} m` })}</span>
                       <input type="range" min={1} max={300} step={1} value={Math.min(300, Math.max(1, Math.round(blend * 100)))}
                              onChange={(e) => setCfg("conformBlendM", +e.target.value / 100)} />
                     </label>
@@ -2399,7 +2357,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
                     {/* Applied on the CPU in the instance transform, so picking, the navmesh and
                         the light bake all see the sunk object — not just the pixels. */}
-                    <span>Sink into ground · {(sink * 100).toFixed(1)} cm</span>
+                    <span>{t("Sink into ground · {cm} cm", { cm: (sink * 100).toFixed(1) })}</span>
                     <input type="range" min={0} max={50} step={0.5} value={Math.min(50, Math.max(0, sink * 100))}
                            onChange={(e) => setCfg("sinkM", +e.target.value / 100)} />
                   </label>
@@ -2414,11 +2372,9 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
                   <input type="checkbox" checked={!!draftCfg.buoyant} onChange={toggleBuoyant}
                          style={{ accentColor: "var(--accent)", width: 14, height: 14, margin: 0 }} />
-                  <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text)" }}>Is buoyant</span>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text)" }}>{t("Is buoyant")}</span>
                 </label>
-                <span style={{ fontSize: 11, color: "var(--text-dim)", paddingLeft: 22 }}>
-                  Adds the Buoyancy tab. Placed in water, it floats on a-water's sea.
-                </span>
+                <span style={{ fontSize: 11, color: "var(--text-dim)", paddingLeft: 22 }}>{t("Adds the Buoyancy tab. Placed in water, it floats on a-water's sea.")}</span>
               </div>
             )}
 
@@ -2437,25 +2393,23 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               const edge = draftCfg.alphaEdge === "hard" ? "hard" : "coverage";
               return (
                 <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
-                  <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Transparency</div>
+                  <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>{t("Transparency")}</div>
                   <select className="dd" value={mode} onChange={(e) => setAlphaCfg("alphaMode", e.target.value)}
-                          title="How this asset's alpha channel is read. Auto decides from the texture. Cut-out treats alpha as a SHAPE (leaves, grass, chain-link) — use it when foliage imports as solid rectangles. Blend treats alpha as see-through-ness (glass, smoke). Opaque ignores the alpha channel — use it when parts of the model vanish for no reason.">
-                    <option value="auto">Auto — decide from the texture</option>
-                    <option value="cutout">Cut-out — alpha is a shape (leaves, grass)</option>
-                    <option value="blend">Blend — alpha is see-through (glass, smoke)</option>
-                    <option value="opaque">Opaque — ignore the alpha channel</option>
+                          title={t("How this asset's alpha channel is read. Auto decides from the texture. Cut-out treats alpha as a SHAPE (leaves, grass, chain-link) — use it when foliage imports as solid rectangles. Blend treats alpha as see-through-ness (glass, smoke). Opaque ignores the alpha channel — use it when parts of the model vanish for no reason.")}>
+                    <option value="auto">{t("Auto — decide from the texture")}</option>
+                    <option value="cutout">{t("Cut-out — alpha is a shape (leaves, grass)")}</option>
+                    <option value="blend">{t("Blend — alpha is see-through (glass, smoke)")}</option>
+                    <option value="opaque">{t("Opaque — ignore the alpha channel")}</option>
                   </select>
                   {(mode === "auto" || mode === "cutout") && (
                     <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
                       {/* Also the coverage target the mip chain is built against, so moving it
                           rebuilds how the mask thins out with distance — not just where the
                           cut falls up close. */}
-                      <span>Cut-off · {at.toFixed(2)}</span>
+                      <span>{t("Cut-off · {value}", { value: at.toFixed(2) })}</span>
                       <input type="range" min={5} max={95} step={1} value={Math.round(Math.min(0.95, Math.max(0.05, at)) * 100)}
                              onChange={(e) => setAlphaCfg("alphaTest", +e.target.value / 100)} />
-                      <span style={{ fontSize: 9, color: "var(--text-faint)" }}>
-                        Lower keeps more of a faint mask; higher trims soft edges.
-                      </span>
+                      <span style={{ fontSize: 9, color: "var(--text-faint)" }}>{t("Lower keeps more of a faint mask; higher trims soft edges.")}</span>
                     </label>
                   )}
                   {/* EDGES — where the cut falls (above) and how it is RESOLVED are two different
@@ -2468,20 +2422,18 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                       worse. Hard is here for when the dithered edge itself is unwanted. */}
                   {(mode === "auto" || mode === "cutout") && (
                     <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
-                      <span>Edges</span>
+                      <span>{t("Edges")}</span>
                       <div style={{ display: "flex", gap: 4 }}>
                         {[["coverage", "Antialiased"], ["hard", "Hard"]].map(([v, lbl]) => (
                           <button key={v} onClick={() => setAlphaCfg("alphaEdge", v)}
                                   title={v === "coverage"
-                                    ? "Alpha-to-coverage: the mask's edge is antialiased against the multisampled framebuffer. Still draws opaque, so nothing sorts wrong."
-                                    : "Binary cut — every pixel is fully in or fully out. Stair-steps on a hard-edged mask."}
+                                    ? t("Alpha-to-coverage: the mask's edge is antialiased against the multisampled framebuffer. Still draws opaque, so nothing sorts wrong.")
+                                    : t("Binary cut — every pixel is fully in or fully out. Stair-steps on a hard-edged mask.")}
                                   style={{ ...selStyle, cursor: "pointer", flex: 1, padding: "4px 6px",
                                            background: edge === v ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>{lbl}</button>
                         ))}
                       </div>
-                      <span style={{ fontSize: 9, color: "var(--text-faint)" }}>
-                        Antialiased needs a multisampled canvas; without one it behaves as Hard.
-                      </span>
+                      <span style={{ fontSize: 9, color: "var(--text-faint)" }}>{t("Antialiased needs a multisampled canvas; without one it behaves as Hard.")}</span>
                     </label>
                   )}
                 </div>
@@ -2498,30 +2450,30 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               const inner = draftCfg.shapeInnerM != null ? +draftCfg.shapeInnerM : 0;
               return (
                 <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
-                  <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Ground shaping</div>
+                  <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>{t("Ground shaping")}</div>
                   <select className="dd" value={shape} onChange={(e) => setCfg("shape", e.target.value)}
-                          title="What this object does to the terrain around it. Mound raises a smooth rise (trees standing in their own root plate, boulders). Pad levels the ground flat (houses, sheds). This edits the real heightfield — leave it None for grass and anything else you scatter in bulk.">
-                    <option value="none">None — sits on the ground as-is</option>
-                    <option value="mound">Mound — raises the earth around it</option>
-                    <option value="pad">Pad — levels the ground flat</option>
+                          title={t("What this object does to the terrain around it. Mound raises a smooth rise (trees standing in their own root plate, boulders). Pad levels the ground flat (houses, sheds). This edits the real heightfield — leave it None for grass and anything else you scatter in bulk.")}>
+                    <option value="none">{t("None — sits on the ground as-is")}</option>
+                    <option value="mound">{t("Mound — raises the earth around it")}</option>
+                    <option value="pad">{t("Pad — levels the ground flat")}</option>
                   </select>
                   {shape !== "none" && (
                     <>
                       <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
-                        <span>Reach · {radius.toFixed(1)} m</span>
+                        <span>{t("Reach · {m} m", { m: radius.toFixed(1) })}</span>
                         <input type="range" min={0.5} max={30} step={0.5} value={Math.min(30, Math.max(0.5, radius))}
                                onChange={(e) => setCfg("shapeRadiusM", +e.target.value)} />
                       </label>
                       <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
                         {/* For a mound this is the rise at the centre; for a pad it caps how much
                             the terrace may cut or fill, so a pad on a cliff edge doesn't build a mesa. */}
-                        <span>{shape === "mound" ? "Rise" : "Max cut / fill"} · {(height * 100).toFixed(0)} cm</span>
+                        <span>{t("{what} · {cm} cm", { what: shape === "mound" ? t("Rise") : t("Max cut / fill"), cm: (height * 100).toFixed(0) })}</span>
                         <input type="range" min={0} max={500} step={5} value={Math.min(500, Math.max(0, height * 100))}
                                onChange={(e) => setCfg("shapeHeightM", +e.target.value / 100)} />
                       </label>
                       {shape === "pad" && (
                         <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
-                          <span>Flat centre · {inner.toFixed(1)} m</span>
+                          <span>{t("Flat centre · {m} m", { m: inner.toFixed(1) })}</span>
                           <input type="range" min={0} max={Math.max(0.5, radius)} step={0.5} value={Math.min(radius, Math.max(0, inner))}
                                  onChange={(e) => setCfg("shapeInnerM", +e.target.value)} />
                         </label>
@@ -2541,20 +2493,20 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                     its mesh and it resolves from the same pool. */}
                 <input type="file" ref={lodFileRef} accept=".glb,.gltf,.fbx,.png,.jpg,.jpeg,.webp,.bmp,.tga,.gif" multiple style={{ display: "none" }} onChange={onLodFiles} />
                 <button className="btn sm" disabled={lodBusy} onClick={() => lodFileRef.current && lodFileRef.current.click()}>
-                  {lodBusy ? "Loading…" : "Attach LOD mesh…"}
+                  {lodBusy ? t("Loading…") : t("Attach LOD mesh…")}
                 </button>
-                <span>{(draftCfg.customLods || []).length} level{(draftCfg.customLods || []).length === 1 ? "" : "s"} attached</span>
+                <span>{tp("{count} level attached", "{count} levels attached", (draftCfg.customLods || []).length)}</span>
                 {(draftCfg.customLods || []).length > 0 &&
-                  <button className="btn sm" onClick={clearLods}>Clear</button>}
+                  <button className="btn sm" onClick={clearLods}>{t("Clear")}</button>}
               </div>
             )}
 
             {/* Rig / animation summary */}
             {(a.skinned || (a.animations && a.animations.length > 0)) && (
               <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.6 }}>
-                {a.skinned && <span>Rigged · {a.bones || 0} bones. </span>}
+                {a.skinned && <span>{t("Rigged · {count} bones.", { count: a.bones || 0 })} </span>}
                 {a.animations && a.animations.length > 0 &&
-                  <span>Clips: {a.animations.map(c => c.name || "clip").join(", ")} (play them in the preview).</span>}
+                  <span>{t("Clips: {names} (play them in the preview).", { names: a.animations.map(c => c.name || t("clip")).join(", ") })}</span>}
               </div>
             )}
 
@@ -2562,7 +2514,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             <div style={{ border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", fontSize: 9.5, color: "var(--text-faint)",
                             padding: "5px 10px", textTransform: "uppercase", letterSpacing: ".06em", borderBottom: "1px solid var(--border)" }}>
-                <span>LOD</span><span>Source</span><span>Tris</span><span>Screen</span>
+                <span>{t("LOD")}</span><span>{t("Source")}</span><span>{t("Tris")}</span><span>{t("Screen")}</span>
               </div>
               {lodRows(a, lodMode, draftCfg.customLods).map((r, i) => (
                 <div key={r.name} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", fontSize: 12, color: "var(--text)",
@@ -2570,7 +2522,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   <span>{r.name}</span>
                   <span title={r.label || ""} style={{ color: r.source === "mesh" ? "var(--text)" : "var(--text-faint)",
                                                        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {r.source === "custom" ? (r.label || "attached") : "embedded"}</span>
+                    {r.source === "custom" ? (r.label || "attached") : t("embedded")}</span>
                   <span>{r.tris ? (r.tris / 1000).toFixed(r.tris < 1000 ? 2 : 1) + "k" : "—"}</span>
                   {/* Level 0 is always the near field, so its 100% is a fact, not a setting.
                       Each attached level's threshold IS editable: it's the screen height (as a
@@ -2579,16 +2531,12 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                     ? <span style={{ color: "var(--text-faint)" }}>≤100%</span>
                     : <input type="number" min={1} max={99} value={r.screen}
                              onChange={(e) => setLodScreen(i - 1, parseInt(e.target.value, 10) || 1)}
-                             title="Screen height, as a % of the viewport, at or below which this level is drawn."
+                             title={t("Screen height, as a % of the viewport, at or below which this level is drawn.")}
                              style={{ ...selStyle, padding: "2px 6px", fontSize: 11, width: 64 }} />}
                 </div>
               ))}
             </div>
-            <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
-              Set up once at import — collider, pivot, orientation and LOD levels are stored on
-              the asset and reused wherever you place it. Attached levels are saved with the
-              project and swapped in as an instance shrinks on screen.
-            </div>
+            <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>{t("Set up once at import — collider, pivot, orientation and LOD levels are stored on the asset and reused wherever you place it. Attached levels are saved with the project and swapped in as an instance shrinks on screen.")}</div>
 
             {/* Split into separate assets. Deliberately BELOW the LOD table: it used to sit
                 between the "Attach LOD mesh" button and the LOD table, where it was the
@@ -2598,60 +2546,57 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             {/* Split into separate assets */}
             {splitInfo && (
               <div style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Split into separate assets</div>
+                <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>{t("Split into separate assets")}</div>
                 {a.skinned ? (
-                  <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
-                    This asset is rigged/skinned — splitting would break its skeleton, so it's disabled.
-                  </div>
+                  <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>{t("This asset is rigged/skinned — splitting would break its skeleton, so it's disabled.")}</div>
                 ) : (splitInfo.meshes === 0) ? (
                   <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
                     {splitInfo.failed
-                      ? "Couldn't read this model — it may have failed to import or references external files (.bin / textures) this importer can't follow."
-                      : "No separable meshes detected in this model."}
+                      ? t("Couldn't read this model — it may have failed to import or references external files (.bin / textures) this importer can't follow.")
+                      : t("No separable meshes detected in this model.")}
                   </div>
                 ) : !splittable ? (
                   <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
-                    Single object ({splitInfo.meshes} mesh{splitInfo.meshes === 1 ? "" : "es"}) — nothing to separate.
-                    Use Spatial grid below to force a split if you need to.
+                    {tp("Single object ({count} mesh) — nothing to separate. Use Spatial grid below to force a split if you need to.", "Single object ({count} meshes) — nothing to separate. Use Spatial grid below to force a split if you need to.", splitInfo.meshes)}
                     <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, color: "var(--text)", cursor: "pointer" }}>
                       <input type="radio" name="splitmode" checked={splitMode === "grid"} onChange={() => setSplitMode("grid")} />
-                      <span>Spatial grid</span>
+                      <span>{t("Spatial grid")}</span>
                     </label>
                     {splitMode === "grid" && (
                       <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4, color: "var(--text-dim)" }}>
-                        <span>rows</span>
+                        <span>{t("rows")}</span>
                         <input type="number" min="1" max="32" value={splitRows} onChange={(e) => setSplitRows(Math.max(1, +e.target.value || 1))} style={{ ...selStyle, width: 56, padding: "4px 6px" }} />
-                        <span>cols</span>
+                        <span>{t("cols")}</span>
                         <input type="number" min="1" max="32" value={splitCols} onChange={(e) => setSplitCols(Math.max(1, +e.target.value || 1))} style={{ ...selStyle, width: 56, padding: "4px 6px" }} />
                         <div style={{ flex: 1 }} />
-                        <button className="btn sm" disabled={splitCount < 2} onClick={doSplit}>Split into {splitCount}</button>
+                        <button className="btn sm" disabled={splitCount < 2} onClick={doSplit}>{t("Split into {count}", { count: splitCount })}</button>
                       </div>
                     )}
                   </div>
                 ) : (
                   <>
-                    {[["connected", `Separate objects (by proximity) — ${splitInfo.connected.count}`],
-                      ["grid", `Spatial grid — ${splitInfo.grid.cells} cells`],
-                      ["node", `By node — ${splitInfo.node.count} found`]].map(([m, label]) => (
+                    {[["connected", t("Separate objects (by proximity) — {count}", { count: splitInfo.connected.count })],
+                      ["grid", t("Spatial grid — {cells} cells", { cells: splitInfo.grid.cells })],
+                      ["node", t("By node — {count} found", { count: splitInfo.node.count })]].map(([m, label]) => (
                       <label key={m} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text)", cursor: "pointer" }}>
                         <input type="radio" name="splitmode" checked={splitMode === m} onChange={() => setSplitMode(m)} />
-                        <span style={{ flex: 1 }}>{label}{splitInfo.suggested === m ? "  (suggested)" : ""}</span>
+                        <span style={{ flex: 1 }}>{label}{splitInfo.suggested === m ? "  " + t("(suggested)") : ""}</span>
                       </label>
                     ))}
                     {splitMode === "grid" && (
                       <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11, color: "var(--text-dim)" }}>
-                        <span>rows</span>
+                        <span>{t("rows")}</span>
                         <input type="number" min="1" max="32" value={splitRows} onChange={(e) => setSplitRows(Math.max(1, +e.target.value || 1))}
                                style={{ ...selStyle, width: 56, padding: "4px 6px" }} />
-                        <span>cols</span>
+                        <span>{t("cols")}</span>
                         <input type="number" min="1" max="32" value={splitCols} onChange={(e) => setSplitCols(Math.max(1, +e.target.value || 1))}
                                style={{ ...selStyle, width: 56, padding: "4px 6px" }} />
                       </div>
                     )}
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <span style={{ fontSize: 12, color: "var(--text-dim)" }}>→ {splitCount} asset{splitCount === 1 ? "" : "s"}</span>
+                      <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{tp("→ {count} asset", "→ {count} assets", splitCount)}</span>
                       <div style={{ flex: 1 }} />
-                      <button className="btn sm" disabled={splitCount < 2} onClick={doSplit}>Split into {splitCount} assets</button>
+                      <button className="btn sm" disabled={splitCount < 2} onClick={doSplit}>{t("Split into {count} assets", { count: splitCount })}</button>
                     </div>
                   </>
                 )}
@@ -2689,46 +2634,44 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                           position: "relative", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
               {a.thumbnail
                 ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "fill", opacity: .9 }} />
-                : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{a._failed ? "decode failed" : "decoding…"}</span>}
+                : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{a._failed ? t("decode failed") : t("decoding…")}</span>}
             </div>
-            <button className="btn sm" onClick={toggleAudition}>{auditioning ? "■ Stop" : "▶ Play clip"}</button>
+            <button className="btn sm" onClick={toggleAudition}>{auditioning ? t("■ Stop") : t("▶ Play clip")}</button>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
-              {aStat("Duration", a.duration != null ? `${a.duration.toFixed(2)} s` : "—")}
-              {aStat("Format", (a.format || "audio").toUpperCase())}
-              {aStat("Audible range", radius > 0 ? `~${Math.round(radius)} m` : "—")}
-              {aStat("Loops", draftCfg.loop === false ? "one-shot" : "loops")}
+              {aStat(t("Duration"), a.duration != null ? `${a.duration.toFixed(2)} s` : "—")}
+              {aStat(t("Format"), (a.format || "audio").toUpperCase())}
+              {aStat(t("Audible range"), radius > 0 ? `~${Math.round(radius)} m` : "—")}
+              {aStat(t("Loops"), draftCfg.loop === false ? t("one-shot") : t("loops"))}
             </div>
           </div>
 
           {/* Loudness / range defaults */}
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>
-              Loudness &amp; range — defaults for every emitter using this clip
-            </div>
+            <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>{t("Loudness & range — defaults for every emitter using this clip")}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
-              {aField(`Loudness · ${(gain * 100).toFixed(0)}%`, (
+              {aField(t("Loudness · {pct}%", { pct: (gain * 100).toFixed(0) }), (
                 <input type="range" min={0} max={200} step={1} value={Math.min(200, Math.max(0, gain * 100))}
                        onChange={(e) => setCfg("gain", +e.target.value / 100)} />
               ))}
-              {aField("Distance model", (
+              {aField(t("Distance model"), (
                 <select className="dd" value={model} onChange={(e) => setCfg("distanceModel", e.target.value)}>
-                  <option value="inverse">Inverse (natural)</option>
-                  <option value="linear">Linear (fades to silent)</option>
-                  <option value="exponential">Exponential (steep)</option>
+                  <option value="inverse">{t("Inverse (natural)")}</option>
+                  <option value="linear">{t("Linear (fades to silent)")}</option>
+                  <option value="exponential">{t("Exponential (steep)")}</option>
                 </select>
               ))}
-              {num("Ref distance", ref, 0.1, 100, 0.1, "refDistance", "m at full volume")}
-              {num("Max distance", max, 1, 2000, 1, "maxDistance", "m falloff cap")}
-              {aField("Playback", (
+              {num(t("Ref distance"), ref, 0.1, 100, 0.1, "refDistance", t("m at full volume"))}
+              {num(t("Max distance"), max, 1, 2000, 1, "maxDistance", t("m falloff cap"))}
+              {aField(t("Playback"), (
                 <button onClick={() => setCfg("loop", draftCfg.loop === false)}
                         style={{ ...selStyle, cursor: "pointer", textAlign: "left",
                                  background: draftCfg.loop === false ? "var(--bg-panel-2)" : "var(--accent,#6f8aa6)" }}>
-                  {draftCfg.loop === false ? "One-shot" : "Looping"}
+                  {draftCfg.loop === false ? t("One-shot") : t("Looping")}
                 </button>
               ))}
-              {aField("Folder", (
+              {aField(t("Folder"), (
                 <select className="dd" value={draftFolder || ""} onChange={(e) => setDraftFolder(e.target.value || null)}>
-                  <option value="">Unfiled</option>
+                  <option value="">{t("Unfiled")}</option>
                   {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
               ))}
@@ -2738,28 +2681,19 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 radio realistically means bouncing it off a server you control. Configured
                 here so it travels with the project and lands in the exported manifest,
                 rather than being retyped per build. */}
-            {draftCfg.stream && aField("Relay through (optional)", (
+            {draftCfg.stream && aField(t("Relay through (optional)"), (
               <input type="text" style={{ ...selStyle, fontFamily: "var(--font-mono)", fontSize: 11 }}
-                     placeholder="/radio?url={url}  or  https://you.example/relay/"
+                     placeholder={t("/radio?url={url}  or  https://you.example/relay/")}
                      value={draftCfg.proxy || ""}
                      onChange={(e) => setCfg("proxy", e.target.value.trim() || null)} />
             ))}
             <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
               {draftCfg.stream ? (
                 <>
-                  Live stream. Most stations don’t allow cross-origin playback, which makes them
-                  silent in a built game — give a Relay on your own server and the export will
-                  point at that instead. <code>{"{url}"}</code> is replaced with the station
-                  address; a relay ending in <code>/</code> or <code>=</code> gets it appended;
-                  anything else is used as-is. While editing, the dev server relays for you.
+                  {rich("Live stream. Most stations don’t allow cross-origin playback, which makes them silent in a built game — give a Relay on your own server and the export will point at that instead. <code>{url}</code> is replaced with the station address; a relay ending in <code>/</code> or <code>=</code> gets it appended; anything else is used as-is. While editing, the dev server relays for you.", { url: "{url}" })}
                 </>
               ) : (
-                <>
-                  Ref distance is where the clip plays at full loudness; beyond it the distance model
-                  rolls it off, capped at Max distance. The viewport's ground ring around each emitter
-                  shows the resulting audible range (≈ where it drops below a quiet room). Placed
-                  emitters using this clip update on Save.
-                </>
+                <>{t("Ref distance is where the clip plays at full loudness; beyond it the distance model rolls it off, capped at Max distance. The viewport's ground ring around each emitter shows the resulting audible range (≈ where it drops below a quiet room). Placed emitters using this clip update on Save.")}</>
               )}
             </div>
           </div>
@@ -2786,25 +2720,25 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
         <div className="mfoot">
           {inspecting ? (
             <>
-              <button className="btn" onClick={() => removeAsset(sel)}><I.Trash /> Delete</button>
+              <button className="btn" onClick={() => removeAsset(sel)}><I.Trash /> {t("Delete")}</button>
               <div className="grow" />
-              <button className="btn" onClick={cancelInspect}><I.Chev dir="left" /> Back</button>
-              <button className="btn primary" onClick={saveInspect}><I.Check /> Save</button>
+              <button className="btn" onClick={cancelInspect}><I.Chev dir="left" /> {t("Back")}</button>
+              <button className="btn primary" onClick={saveInspect}><I.Check /> {t("Save")}</button>
             </>
           ) : canInspect ? (
             // Object library is a manager: assignment happens in the leftrail picker, so there's
             // no "Use" here. Double-click a card (or the preview's Configure button) to set one up.
             <>
-              <span className="hint">{sel ? `${sel.name} — double-click to configure` : "Double-click an object to configure it · Import to add one"}</span>
+              <span className="hint">{sel ? t("{name} — double-click to configure", { name: sel.name }) : t("Double-click an object to configure it · Import to add one")}</span>
               <div className="grow" />
-              <button className="btn primary" onClick={onClose}><I.Check /> Done</button>
+              <button className="btn primary" onClick={onClose}><I.Check /> {t("Done")}</button>
             </>
           ) : (
             <>
-              <span className="hint">{sel ? sel.name : `Pick a ${cfg.noun}, or Import a new one`}</span>
+              <span className="hint">{sel ? sel.name : t("Pick a {noun}, or Import a new one", { noun: t(cfg.noun) })}</span>
               <div className="grow" />
-              <button className="btn" onClick={onClose}>Cancel</button>
-              <button className="btn primary" disabled={!sel} onClick={use}><I.Check /> {cfg.primary}</button>
+              <button className="btn" onClick={onClose}>{t("Cancel")}</button>
+              <button className="btn primary" disabled={!sel} onClick={use}><I.Check /> {t(cfg.primary)}</button>
             </>
           )}
         </div>
@@ -2821,6 +2755,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
 // to settle and checks each road against it. It writes nothing to disk: the Save stays yours,
 // which is why the success state offers it rather than doing it.
 function RoadFixButton({ onCompile, onDone, compact, compileLabel }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [st, setSt] = useState({ phase: "idle" });
   const alive = useRef(true);
@@ -2838,7 +2773,7 @@ function RoadFixButton({ onCompile, onDone, compact, compileLabel }) {
     setSt((s) => ({ ...s, saving: true }));
     Promise.resolve(B && B.doSave ? B.doSave() : null)
       .then(() => { if (onCompile) onCompile(); })
-      .catch((e) => { if (alive.current) setSt({ phase: "error", msg: "Save failed: " + String(e && e.message || e) }); });
+      .catch((e) => { if (alive.current) setSt({ phase: "error", msg: t("Save failed: {reason}", { reason: String(e && e.message || e) }) }); });
   };
 
   if (!B || !B.fixRoads) return null;
@@ -2848,28 +2783,27 @@ function RoadFixButton({ onCompile, onDone, compact, compileLabel }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: compact ? 0 : 6 }}>
       {st.phase !== "done" && (
         <button className="btn" style={{ fontSize: 12 }} onClick={fix} disabled={st.phase === "busy"}
-                title="Re-cut every road's carve to the current rules (one undo step), then check each road sits on its ground">
-          {st.phase === "busy" ? "Re-carving roads…" : "Re-carve roads"}
+                title={t("Re-cut every road's carve to the current rules (one undo step), then check each road sits on its ground")}>
+          {st.phase === "busy" ? t("Re-carving roads…") : t("Re-carve roads")}
         </button>
       )}
       {st.phase === "done" && r.stale.length === 0 && (
         <>
           <span style={{ fontSize: 11, color: "var(--ok, #46a758)" }}>
-            ✓ {r.recarved} road(s) re-carved — every road sits on its ground (worst {cm(worst)}).
-            Not saved yet; Ctrl+Z undoes it.
+            {tp("✓ {count} road re-carved — every road sits on its ground (worst {worst}). Not saved yet; Ctrl+Z undoes it.", "✓ {count} roads re-carved — every road sits on its ground (worst {worst}). Not saved yet; Ctrl+Z undoes it.", r.recarved, { worst: cm(worst) })}
           </span>
           {onCompile && (
             <button className="btn" style={{ fontSize: 12 }} onClick={saveAndCompile} disabled={!!st.saving}>
-              {st.saving ? "Saving…" : (compileLabel || "Save & compile again")}
+              {st.saving ? t("Saving…") : (compileLabel || t("Save & compile again"))}
             </button>
           )}
         </>
       )}
       {st.phase === "done" && r.stale.length > 0 && (
         <span style={{ fontSize: 11, color: "var(--danger, #e5484d)" }}>
-          Re-carved, but {r.stale.length} road(s) still miss their ground:{" "}
-          {r.stale.map((x) => x.route + " by " + cm(x.worstM) + (x.at ? " at " + Math.round(x.at[0]) + ", " + Math.round(x.at[1]) : "")).join("; ")}.
-          {!r.settled && " (The terrain had not finished updating — try the check again in a moment.)"}
+          {tp("Re-carved, but {count} road still misses its ground:", "Re-carved, but {count} roads still miss their ground:", r.stale.length)}{" "}
+          {r.stale.map((x) => t("{route} by {amount}", { route: x.route, amount: cm(x.worstM) }) + (x.at ? " " + t("at {x}, {z}", { x: Math.round(x.at[0]), z: Math.round(x.at[1]) }) : "")).join("; ")}.
+          {!r.settled && " " + t("(The terrain had not finished updating — try the check again in a moment.)")}
         </span>
       )}
       {st.phase === "error" && (
@@ -2889,6 +2823,7 @@ function RoadFixButton({ onCompile, onDone, compact, compileLabel }) {
 // total 0. So the bar is indeterminate until the first real total lands, rather than sitting
 // at a confident 0% for a minute and reading as hung.
 function CompilePopover({ onClose }) {
+  const { t } = useTranslation();
   const [state, setState] = useState({ done: 0, total: 0, phase: "planning…" });
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
@@ -2899,7 +2834,7 @@ function CompilePopover({ onClose }) {
   useEffect(() => {
     setResult(null); setError(null); setState({ done: 0, total: 0, phase: "planning…" });
     const B = window.ALandEditor;
-    if (!B || !B.compile) { setError("compile.js not loaded"); return; }
+    if (!B || !B.compile) { setError(t("compile.js not loaded")); return; }
     let alive = true;
     // Throttle to animation frames: a fast local copy fires onProgress thousands of times a
     // second, and a setState per file would spend more time rendering than copying.
@@ -2911,7 +2846,7 @@ function CompilePopover({ onClose }) {
         if (!raf) raf = requestAnimationFrame(flush);
       },
     })
-      .then((ledger) => { if (window.ALandNotify) window.ALandNotify({ title: "Compile complete", detail: `${ledger.total} files · ${(ledger.ms / 1000).toFixed(1)}s` }); if (alive) { setResult(ledger); setState((s) => ({ ...s, done: ledger.total, total: ledger.total })); } })
+      .then((ledger) => { if (window.ALandNotify) window.ALandNotify({ title: t("Compile complete"), detail: t("{count} files · {sec}s", { count: ledger.total, sec: (ledger.ms / 1000).toFixed(1) }) }); if (alive) { setResult(ledger); setState((s) => ({ ...s, done: ledger.total, total: ledger.total })); } })
       .catch((err) => { if (alive) setError(String(err && err.message || err)); console.error("[a-faraway-land editor] compile failed:", err); });
     return () => { alive = false; if (raf) cancelAnimationFrame(raf); };
   }, [run]);
@@ -2929,11 +2864,11 @@ function CompilePopover({ onClose }) {
         <div className="bh">
           <div className="ic">{done ? <I.Check /> : <I.Bake />}</div>
           <div className="t">
-            {error ? "Compile failed" : done ? "Compile complete" : "Compiling to dist…"}
+            {error ? t("Compile failed") : done ? t("Compile complete") : t("Compiling to dist…")}
             <span className="s">
               {done
                 ? `${result.total} files · ${(result.ms / 1000).toFixed(1)}s · build ${result.buildId}`
-                : "self-contained static build"}
+                : t("self-contained static build")}
             </span>
           </div>
         </div>
@@ -2943,7 +2878,7 @@ function CompilePopover({ onClose }) {
           ) : (
             <>
               <div className="row">
-                <span>{done ? "Complete" : state.phase}</span>
+                <span>{done ? t("Complete") : state.phase}</span>
                 <span className="v">{indeterminate ? "…" : pct + "%"}</span>
               </div>
               <div className={"bar" + (indeterminate ? " indeterminate" : "")}>
@@ -2952,23 +2887,23 @@ function CompilePopover({ onClose }) {
               <div className="row" style={{ marginTop: 6, opacity: 0.7 }}>
                 <span>
                   {indeterminate
-                    ? "flattening layers to tiles — this is the slow part"
+                    ? t("flattening layers to tiles — this is the slow part")
                     : `${state.done.toLocaleString()} / ${state.total.toLocaleString()} files`}
                 </span>
-                {done && <span className="v">dist/index.html</span>}
+                {done && <span className="v">{t("dist/index.html")}</span>}
               </div>
               {/* The prelude is non-aborting, so a build can complete on top of a bake that
                   didn't. That combination is exactly the silent-stale-tiles trap, so it gets
                   the loudest line in the dialog rather than a console message. */}
               {done && bake && bake.status === "failed" && (
                 <div className="row" style={{ marginTop: 8, color: "var(--danger, #e5484d)" }}>
-                  <span>Bake failed — these are the tiles that were already on disk. {bake.error}</span>
+                  <span>{t("Bake failed — these are the tiles that were already on disk.")} {bake.error}</span>
                 </div>
               )}
               {done && bake && bake.status === "partial" && (
                 <div className="row" style={{ marginTop: 8, color: "var(--warn, #f5a524)" }}>
                   <span>
-                    Baked with {bake.failed} failed subsystem(s):{" "}
+                    {tp("Baked with {count} failed subsystem:", "Baked with {count} failed subsystems:", bake.failed)}{" "}
                     {(bake.steps || []).filter((s) => s.status === "failed").map((s) => s.name).join(", ")}
                   </span>
                 </div>
@@ -2980,8 +2915,7 @@ function CompilePopover({ onClose }) {
                 <div className="row" style={{ marginTop: 8, color: "var(--danger, #e5484d)" }}>
                   <div style={{ display: "flex", flexDirection: "column", width: "100%" }}>
                     <span>
-                      {result.routesStale.length} stale road(s)/carve(s) — roads will sit wrong in
-                      this build: {result.routesStale.map((c) => c.gone ? c.carve + " (gone)" : c.route).join(", ")}.
+                      {tp("{count} stale road/carve — roads will sit wrong in this build: {list}.", "{count} stale roads/carves — roads will sit wrong in this build: {list}.", result.routesStale.length, { list: result.routesStale.map((c) => c.gone ? t("{carve} (gone)", { carve: c.carve }) : c.route).join(", ") })}
                     </span>
                     <RoadFixButton onCompile={() => setRun((n) => n + 1)} />
                   </div>
@@ -2992,24 +2926,21 @@ function CompilePopover({ onClose }) {
                 // means an index over-stated what exists, and the runtime negative-caches
                 // that 404 permanently.
                 <div className="row" style={{ marginTop: 8, color: "var(--warn, #f5a524)" }}>
-                  <span>{missing} file(s) could not be copied — see dist/dist.json</span>
+                  <span>{tp("{count} file could not be copied — see dist/dist.json", "{count} files could not be copied — see dist/dist.json", missing)}</span>
                 </div>
               )}
               {done && result && !result.features.lighting && (
                 <div className="row" style={{ marginTop: 8, opacity: 0.75 }}>
                   {/* The compile bakes the lighting itself (reusing a fresh bake), so a build
                       without it means that bake failed or had nothing to trace. */}
-                  <span>
-                    No baked lighting in this build — the lighting bake failed or produced
-                    nothing. The console says why; fix that and compile again.
-                  </span>
+                  <span>{t("No baked lighting in this build — the lighting bake failed or produced nothing. The console says why; fix that and compile again.")}</span>
                 </div>
               )}
             </>
           )}
         </div>
         <div className="bf">
-          {(done || error) && <button className="btn" onClick={onClose}>Close</button>}
+          {(done || error) && <button className="btn" onClick={onClose}>{t("Close")}</button>}
         </div>
       </div>
     </div>
@@ -3017,6 +2948,7 @@ function CompilePopover({ onClose }) {
 }
 
 function UndoLimitModal({ onClose }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const cur = (B && B.getUndoLimit()) || 200;
   const [val, setVal] = useState(cur);
@@ -3028,24 +2960,22 @@ function UndoLimitModal({ onClose }) {
     <div className="scrim" onClick={onClose}>
       <div className="modal" style={{ width: 320 }} onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
-          <span className="t">Undo History Limit</span>
+          <span className="t">{t("Undo History Limit")}</span>
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
         <div className="mbody" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
-            Higher limits let you step back further but keep more data in memory.
-          </p>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>{t("Higher limits let you step back further but keep more data in memory.")}</p>
           <select value={val} onChange={(e) => setVal(Number(e.target.value))}
                   className="dd block">
-            <option value={25}>25 steps</option>
-            <option value={50}>50 steps</option>
-            <option value={100}>100 steps</option>
-            <option value={200}>200 steps (default)</option>
-            <option value={500}>500 steps</option>
+            <option value={25}>{t("25 steps")}</option>
+            <option value={50}>{t("50 steps")}</option>
+            <option value={100}>{t("100 steps")}</option>
+            <option value={200}>{t("200 steps (default)")}</option>
+            <option value={500}>{t("500 steps")}</option>
           </select>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button className="btn" onClick={onClose}>Cancel</button>
-            <button className="btn primary" onClick={apply}>Apply</button>
+            <button className="btn" onClick={onClose}>{t("Cancel")}</button>
+            <button className="btn primary" onClick={apply}>{t("Apply")}</button>
           </div>
         </div>
       </div>
@@ -3058,6 +2988,7 @@ function UndoLimitModal({ onClose }) {
  * ALandEditor.generateErosionBake; the sim is a synchronous JS loop, so we defer it one
  * tick behind a "Baking…" state to let the busy UI paint first. */
 function ErosionModal({ onClose }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const ready = !!(B && B.heightReady && B.heightReady());
   const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
@@ -3101,34 +3032,26 @@ function ErosionModal({ onClose }) {
       <div className="modal" style={{ width: 360, maxHeight: "88vh", display: "flex", flexDirection: "column" }}
            onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
-          <span className="t">Generate · Erosion Bake</span>
+          <span className="t">{t("Generate · Erosion Bake")}</span>
           <button className="x" onClick={() => !busy && onClose()}><I.Close /></button>
         </div>
         <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflow: "hidden" }}>
           {/* Scrollable field area so the pinned Cancel/Bake row is always reachable, however
               many sliders this grows to. Extra right padding keeps the scrollbar off the sliders. */}
           <div style={{ display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", minHeight: 0, paddingRight: 10 }}>
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
-              Carves dendritic valleys (Valley carve routes real drainage — rivers deepen and widen
-              downstream), storm channels and talus into the composited terrain, added as a new
-              non-destructive layer. Higher resolution authors at LOD-0 and downsamples to coarser
-              levels, so detail stays consistent as you zoom. Runs in the background — the editor
-              stays responsive.
-            </p>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>{t("Carves dendritic valleys (Valley carve routes real drainage — rivers deepen and widen downstream), storm channels and talus into the composited terrain, added as a new non-destructive layer. Higher resolution authors at LOD-0 and downsamples to coarser levels, so detail stays consistent as you zoom. Runs in the background — the editor stays responsive.")}</p>
             {!ready && (
-              <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
-                Terrain isn't streamed yet — pan/zoom to load tiles, then bake.
-              </p>
+              <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>{t("Terrain isn't streamed yet — pan/zoom to load tiles, then bake.")}</p>
             )}
             <div className="field">
-              <div className="lbl"><span>Resolution</span></div>
+              <div className="lbl"><span>{t("Resolution")}</span></div>
               <select value={res} onChange={(e) => setRes(Number(e.target.value))} disabled={busy}
                       className="dd block">
-                <option value={512}>512² · fast</option>
-                <option value={1024}>1024² · balanced</option>
-                <option value={2048}>2048² · detailed</option>
+                <option value={512}>{t("512² · fast")}</option>
+                <option value={1024}>{t("1024² · balanced")}</option>
+                <option value={2048}>{t("2048² · detailed")}</option>
                 {showNative && (
-                  <option value={native}>{`Native (${native}²) · full LOD-0${native > 2048 ? " · slow" : ""}`}</option>
+                  <option value={native}>{native > 2048 ? t("Native ({size}²) · full LOD-0 · slow", { size: native }) : t("Native ({size}²) · full LOD-0", { size: native })}</option>
                 )}
               </select>
             </div>
@@ -3142,16 +3065,16 @@ function ErosionModal({ onClose }) {
             {busy && (
               <div className="bb" style={{ padding: 0 }}>
                 <div className="row" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
-                  <span>{phase === "sampling" ? "Sampling terrain…" : phase === "valleys" ? "Carving valleys…" : phase === "done" ? "Finishing…" : "Eroding…"}</span><span className="v">{pct}%</span>
+                  <span>{phase === "sampling" ? t("Sampling terrain…") : phase === "valleys" ? t("Carving valleys…") : phase === "done" ? t("Finishing…") : t("Eroding…")}</span><span className="v">{pct}%</span>
                 </div>
                 <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
               </div>
             )}
           </div>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4, flex: "0 0 auto" }}>
-            <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+            <button className="btn" onClick={onClose} disabled={busy}>{t("Cancel")}</button>
             <button className="btn primary" onClick={run} disabled={!ready || busy}>
-              {busy ? "Baking…" : "Bake erosion"}
+              {busy ? t("Baking…") : t("Bake erosion")}
             </button>
           </div>
         </div>
@@ -3168,6 +3091,7 @@ function ErosionModal({ onClose }) {
 // Black / White [m] say what a file's greys mean; float files already in metres ignore them.
 const TIMP_PX = 512;
 function TerrainImportModal({ onClose }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const TI = B && B.terrainImport;
   const world = (B && B.getWorldSize && B.getWorldSize()) || [4096, 4096];
@@ -3306,15 +3230,15 @@ function TerrainImportModal({ onClose }) {
     setBusy(true); setErr("");
     TI.commit(tiles.map((t) => ({ item: t.item, x: t.x, z: t.z })), { blackM: black, whiteM: white })
       .then(() => onClose())
-      .catch((e) => { setBusy(false); setErr(`Import failed: ${(e && e.message) || e}`); });
+      .catch((e) => { setBusy(false); setErr(t("Import failed: {reason}", { reason: (e && e.message) || e })); });
   };
 
   const pos = (t) => (drag && drag.key === t.key ? [drag.nx, drag.nz] : [t.x, t.z]);
   const dragT = drag && tiles.find((t) => t.key === drag.key);
   const target = dragT && grid ? snap(dragT, drag.nx, drag.nz) : null;
   const rows = tiles.slice().sort((a, b) => a.seq - b.seq);
-  const hint = err || (pending ? `Reading ${pending} file${pending === 1 ? "" : "s"}…`
-    : busy ? "Importing…" : !n ? "" : grid ? "Drop on another to swap." : "Freeform — last clicked is on top.");
+  const hint = err || (pending ? tp("Reading {count} file…", "Reading {count} files…", pending)
+    : busy ? t("Importing…") : !n ? "" : grid ? t("Drop on another to swap.") : t("Freeform — last clicked is on top."));
 
   const gridPath = [];
   if (grid) {
@@ -3326,26 +3250,26 @@ function TerrainImportModal({ onClose }) {
     <div className="scrim" onClick={() => !busy && onClose()}>
       <div className="modal timp" onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
-          <span className="t" style={{ flex: "none", fontWeight: 500 }}>Import terrain</span>
-          <span className="timp-dim">World · {world[0]} × {world[1]} m</span>
+          <span className="t" style={{ flex: "none", fontWeight: 500 }}>{t("Import terrain")}</span>
+          <span className="timp-dim">{t("World · {w} × {h} m", { w: world[0], h: world[1] })}</span>
           <span style={{ flex: 1 }} />
-          <button className="x" onClick={() => !busy && onClose()} aria-label="Close"><I.Close /></button>
+          <button className="x" onClick={() => !busy && onClose()} aria-label={t("Close")}><I.Close /></button>
         </div>
 
         <div className="timp-bar">
-          <button className="btn" onClick={() => fileRef.current && fileRef.current.click()} disabled={busy}>+ Add files…</button>
-          <span className="timp-dim">raw · r16 · png · bmp · tif · exr</span>
+          <button className="btn" onClick={() => fileRef.current && fileRef.current.click()} disabled={busy}>{t("+ Add files…")}</button>
+          <span className="timp-dim">{t("raw · r16 · png · bmp · tif · exr")}</span>
           <input ref={fileRef} type="file" multiple accept={(TI && TI.ACCEPT) || ""} style={{ display: "none" }}
                  onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
           <label className="timp-grid">
-            <span>Fit to grid</span>
-            <button className={grid ? "timp-sw" : "timp-sw off"} onClick={toggleGrid} aria-label="Fit to grid" aria-pressed={grid} />
+            <span>{t("Fit to grid")}</span>
+            <button className={grid ? "timp-sw" : "timp-sw off"} onClick={toggleGrid} aria-label={t("Fit to grid")} aria-pressed={grid} />
           </label>
         </div>
 
         <div className="timp-body">
           <svg width={TIMP_PX + 22} height={TIMP_PX + 22} viewBox={`-11 -11 ${TIMP_PX + 22} ${TIMP_PX + 22}`}
-               role="img" aria-label="The world with imported terrain tiles you can drag" className="timp-map">
+               role="img" aria-label={t("The world with imported terrain tiles you can drag")} className="timp-map">
             <rect x="-11" y="-11" width={TIMP_PX + 22} height={TIMP_PX + 22} className="timp-out" />
             <rect x="0" y="0" width={W} height={H} className="timp-world" />
             {grid && gridPath.length > 0 && <path d={gridPath.join("")} className="timp-gridline" />}
@@ -3372,19 +3296,19 @@ function TerrainImportModal({ onClose }) {
             })}
           </svg>
           <div className="timp-side">
-            <span className="timp-head">Terrains · {n}</span>
+            <span className="timp-head">{t("Terrains · {count}", { count: n })}</span>
             <div className="timp-list">
-              {rows.map((t) => (
-                <div key={t.key} className={t.key === sel ? "timp-li on" : "timp-li"}
-                     onClick={() => { setSel(t.key); toFront(t.key); }}
-                     title={`${t.item.file} · ${t.item.w}×${t.item.h} · ${Math.round(t.item.sizeX)} × ${Math.round(t.item.sizeZ)} m`}>
-                  <img src={t.item.preview} width="20" height="20" alt="" />
-                  <span className="nm">{t.item.name}</span>
-                  <button className="timp-trash" onClick={(e) => { e.stopPropagation(); remove(t.key); }}
-                          aria-label={`Remove ${t.item.name}`} disabled={busy}><I.Trash /></button>
+              {rows.map((row) => (
+                <div key={row.key} className={row.key === sel ? "timp-li on" : "timp-li"}
+                     onClick={() => { setSel(row.key); toFront(row.key); }}
+                     title={t("{file} · {w}×{h} · {sx} × {sz} m", { file: row.item.file, w: row.item.w, h: row.item.h, sx: Math.round(row.item.sizeX), sz: Math.round(row.item.sizeZ) })}>
+                  <img src={row.item.preview} width="20" height="20" alt="" />
+                  <span className="nm">{row.item.name}</span>
+                  <button className="timp-trash" onClick={(e) => { e.stopPropagation(); remove(row.key); }}
+                          aria-label={t("Remove {name}", { name: row.item.name })} disabled={busy}><I.Trash /></button>
                 </div>
               ))}
-              {!n && !pending && <span className="timp-empty">No terrains yet. Add files to start.</span>}
+              {!n && !pending && <span className="timp-empty">{t("No terrains yet. Add files to start.")}</span>}
             </div>
           </div>
         </div>
@@ -3392,16 +3316,16 @@ function TerrainImportModal({ onClose }) {
         <div className="timp-foot">
           {!allMetres && n > 0 && (
             <span className="timp-range">
-              <label>Black <input type="number" value={black} step="1" disabled={busy}
+              <label>{t("Black")} <input type="number" value={black} step="1" disabled={busy}
                                   onChange={(e) => setBlack(Number(e.target.value))} /> m</label>
-              <label>White <input type="number" value={white} step="1" disabled={busy}
+              <label>{t("White")} <input type="number" value={white} step="1" disabled={busy}
                                   onChange={(e) => setWhite(Number(e.target.value))} /> m</label>
             </span>
           )}
-          <span className={err ? "timp-hint err" : "timp-hint"}>{rangeBad ? "White must be higher than Black." : hint}</span>
-          <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <span className={err ? "timp-hint err" : "timp-hint"}>{rangeBad ? t("White must be higher than Black.") : hint}</span>
+          <button className="btn" onClick={onClose} disabled={busy}>{t("Cancel")}</button>
           <button className="btn primary" onClick={doImport} disabled={!n || busy || pending > 0 || rangeBad || !TI}>
-            {busy ? "Importing…" : `Import ${n} ${n === 1 ? "layer" : "layers"}`}
+            {busy ? t("Importing…") : `Import ${n} ${n === 1 ? "layer" : "layers"}`}
           </button>
         </div>
       </div>
@@ -3413,6 +3337,7 @@ function TerrainImportModal({ onClose }) {
 // sampled once on open (the slow part); format/size/range only re-encode. bridge.terrainExport.
 
 function TerrainExportModal({ onClose }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const TX = B && B.terrainExport;
   const formats = (TX && TX.FORMATS) || {};
@@ -3425,11 +3350,11 @@ function TerrainExportModal({ onClose }) {
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    if (!TX) { setErr("Export isn't available."); return; }
+    if (!TX) { setErr(t("Export isn't available.")); return; }
     let live = true;
     TX.sample((f) => live && setProg(f || 0))
-      .then((s) => { if (!live) return; if (s) setSample(s); else setErr("Terrain isn't loaded yet."); })
-      .catch((e) => live && setErr(`Couldn't read the terrain: ${(e && e.message) || e}`));
+      .then((s) => { if (!live) return; if (s) setSample(s); else setErr(t("Terrain isn't loaded yet.")); })
+      .catch((e) => live && setErr(t("Couldn't read the terrain: {reason}", { reason: (e && e.message) || e })));
     return () => { live = false; };
   }, []);
 
@@ -3446,43 +3371,43 @@ function TerrainExportModal({ onClose }) {
     TX.build(sample, { format, size: sz && sz.id, range })
       .then((r) => {
         TX.download(r); onClose();
-        if (window.ALandNotify) window.ALandNotify({ title: "Heightmap exported", detail: r.filename });
+        if (window.ALandNotify) window.ALandNotify({ title: t("Heightmap exported"), detail: r.filename });
       })
-      .catch((e) => { setBusy(false); setErr(`Export failed: ${(e && e.message) || e}`); });
+      .catch((e) => { setBusy(false); setErr(t("Export failed: {reason}", { reason: (e && e.message) || e })); });
   };
 
   const pct = Math.round(prog * 100);
-  const hint = err || (!sample ? `Reading terrain… ${pct}%`
-    : slClip ? "Heights below 0 m or above 508 m will clamp."
-    : black != null ? `Black ${black} m · White ${white} m — enter these when you import.`
-    : "Heights are written in metres.");
+  const hint = err || (!sample ? t("Reading terrain… {pct}%", { pct })
+    : slClip ? t("Heights below 0 m or above 508 m will clamp.")
+    : black != null ? t("Black {black} m · White {white} m — enter these when you import.", { black, white })
+    : t("Heights are written in metres."));
 
   return (
     <div className="scrim" onClick={() => !busy && onClose()}>
       <div className="modal" style={{ width: 380 }} onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
-          <span className="t">Export heightmap</span>
-          <button className="x" onClick={() => !busy && onClose()} aria-label="Close"><I.Close /></button>
+          <span className="t">{t("Export heightmap")}</span>
+          <button className="x" onClick={() => !busy && onClose()} aria-label={t("Close")}><I.Close /></button>
         </div>
         <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="field">
-            <div className="lbl"><span>Format</span></div>
+            <div className="lbl"><span>{t("Format")}</span></div>
             <select value={format} onChange={(e) => { setFormat(e.target.value); setSize("native"); }} disabled={busy} className="dd block">
               {Object.keys(formats).map((k) => <option key={k} value={k}>{formats[k].label}</option>)}
             </select>
           </div>
           <div className="field">
-            <div className="lbl"><span>Size</span></div>
+            <div className="lbl"><span>{t("Size")}</span></div>
             <select value={sz ? sz.id : ""} onChange={(e) => setSize(e.target.value)} disabled={busy || sizes.length < 2} className="dd block">
               {sizes.map((z) => <option key={z.id} value={z.id}>{z.label}</option>)}
             </select>
           </div>
           {!F.metres && (
             <div className="field">
-              <div className="lbl"><span>Height range</span></div>
+              <div className="lbl"><span>{t("Height range")}</span></div>
               <select value={range} onChange={(e) => setRange(e.target.value)} disabled={busy} className="dd block">
-                <option value="fit">Fit to terrain{sample ? ` · ${Math.floor(sample.lo)} – ${Math.ceil(sample.hi)} m` : ""}</option>
-                <option value="encoding">World height range{sample ? ` · ${sample.enc[0]} – ${sample.enc[1]} m` : ""}</option>
+                <option value="fit">{t("Fit to terrain")}{sample ? ` · ${Math.floor(sample.lo)} – ${Math.ceil(sample.hi)} m` : ""}</option>
+                <option value="encoding">{t("World height range")}{sample ? ` · ${sample.enc[0]} – ${sample.enc[1]} m` : ""}</option>
               </select>
             </div>
           )}
@@ -3491,9 +3416,9 @@ function TerrainExportModal({ onClose }) {
           )}
           <span className={err ? "timp-hint err" : "timp-hint"} style={{ whiteSpace: "normal", fontSize: 11 }}>{hint}</span>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
-            <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+            <button className="btn" onClick={onClose} disabled={busy}>{t("Cancel")}</button>
             <button className="btn primary" onClick={doExport} disabled={!sample || busy}>
-              {busy ? "Writing…" : "Export"}
+              {busy ? t("Writing…") : t("Export")}
             </button>
           </div>
         </div>
@@ -3506,6 +3431,7 @@ function TerrainExportModal({ onClose }) {
 // undoable delta op ON that layer. Width controls how far the smoothing reaches; Amount how
 // strongly the surface eases toward smooth. Reuses the bake delta path (LOD-consistent).
 function SmoothModal({ onClose }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const ready = !!(B && B.heightReady && B.heightReady());
   const active = (B && B.layers && B.layers.getActiveLayer) ? B.layers.getActiveLayer() : null;
@@ -3539,34 +3465,26 @@ function SmoothModal({ onClose }) {
     <div className="scrim" onClick={() => !busy && onClose()}>
       <div className="modal" style={{ width: 360 }} onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
-          <span className="t">Smooth · {active ? active.name : "Layer"}</span>
+          <span className="t">{t("Smooth · {name}", { name: active ? active.name : t("Layer") })}</span>
           <button className="x" onClick={() => !busy && onClose()}><I.Close /></button>
         </div>
         <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
-            Relaxes the terrain toward a smoother surface, recorded as a non-destructive delta on
-            this layer (undo to remove). Width is how far the smoothing spreads; Amount how strongly
-            it pulls toward smooth.
-          </p>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>{t("Relaxes the terrain toward a smoother surface, recorded as a non-destructive delta on this layer (undo to remove). Width is how far the smoothing spreads; Amount how strongly it pulls toward smooth.")}</p>
           {!ready && (
-            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
-              Terrain isn't streamed yet — pan/zoom to load tiles, then smooth.
-            </p>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>{t("Terrain isn't streamed yet — pan/zoom to load tiles, then smooth.")}</p>
           )}
           {ready && !okLayer && (
-            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
-              Select a terrain layer to smooth.
-            </p>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>{t("Select a terrain layer to smooth.")}</p>
           )}
           <div className="field">
-            <div className="lbl"><span>Resolution</span></div>
+            <div className="lbl"><span>{t("Resolution")}</span></div>
             <select value={res} onChange={(e) => setRes(Number(e.target.value))} disabled={busy}
                     className="dd block">
-              <option value={512}>512² · fast</option>
-              <option value={1024}>1024² · balanced</option>
-              <option value={2048}>2048² · detailed</option>
+              <option value={512}>{t("512² · fast")}</option>
+              <option value={1024}>{t("1024² · balanced")}</option>
+              <option value={2048}>{t("2048² · detailed")}</option>
               {showNative && (
-                <option value={native}>{`Native (${native}²) · full LOD-0${native > 2048 ? " · slow" : ""}`}</option>
+                <option value={native}>{native > 2048 ? t("Native ({size}²) · full LOD-0 · slow", { size: native }) : t("Native ({size}²) · full LOD-0", { size: native })}</option>
               )}
             </select>
           </div>
@@ -3575,15 +3493,15 @@ function SmoothModal({ onClose }) {
           {busy && (
             <div className="bb" style={{ padding: 0 }}>
               <div className="row" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
-                <span>Smoothing…</span><span className="v">{pct}%</span>
+                <span>{t("Smoothing…")}</span><span className="v">{pct}%</span>
               </div>
               <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
             </div>
           )}
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
-            <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+            <button className="btn" onClick={onClose} disabled={busy}>{t("Cancel")}</button>
             <button className="btn primary" onClick={run} disabled={!ready || !okLayer || busy}>
-              {busy ? "Smoothing…" : "Smooth layer"}
+              {busy ? t("Smoothing…") : t("Smooth layer")}
             </button>
           </div>
         </div>
@@ -3607,6 +3525,7 @@ const SHORE_PRESETS = {
 };
 
 function ShoreModal({ onClose }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const ready = !!(B && B.heightReady && B.heightReady());
   const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
@@ -3666,28 +3585,22 @@ function ShoreModal({ onClose }) {
     <div className="scrim" onClick={() => !busy && onClose()}>
       <div className="modal" style={{ width: 360 }} onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
-          <span className="t">Shore bake</span>
+          <span className="t">{t("Shore bake")}</span>
           <button className="x" onClick={() => !busy && onClose()}><I.Close /></button>
         </div>
         {/* Waterline picker + six sliders outgrow short viewports — the body scrolls
             (title stays put) so the Bake button can't fall off the bottom. */}
         <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12,
                                         maxHeight: "min(72vh, 620px)", overflowY: "auto" }}>
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
-            Sculpts the coastline wherever the terrain crosses the water: a beach easing up from
-            the waterline, and a shallow shelf ramping down offshore before the drop. Lands as a
-            new Shore layer (undo removes it; re-run after resculpting).
-          </p>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>{t("Sculpts the coastline wherever the terrain crosses the water: a beach easing up from the waterline, and a shallow shelf ramping down offshore before the drop. Lands as a new Shore layer (undo removes it; re-run after resculpting).")}</p>
           {!ready && (
-            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
-              Terrain isn't streamed yet — pan/zoom to load tiles first.
-            </p>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>{t("Terrain isn't streamed yet — pan/zoom to load tiles first.")}</p>
           )}
           <div className="field">
-              <div className="lbl"><span>Waterline</span></div>
+              <div className="lbl"><span>{t("Waterline")}</span></div>
               <select value={wl} onChange={(e) => pickWaterline(e.target.value)} disabled={busy}
                       className="dd block">
-                <option value="ocean">{seaM != null ? `Ocean · ${(+seaM).toFixed(1)} m` : "Ocean · no sea level set"}</option>
+                <option value="ocean">{seaM != null ? `Ocean · ${(+seaM).toFixed(1)} m` : t("Ocean · no sea level set")}</option>
                 {lakes.map((l, i) => (
                   <option key={l.id} value={l.id}>
                     {`Lake ${i + 1} · ${(+l.levelM).toFixed(1)} m · (${Math.round(l.x)}, ${Math.round(l.z)})`}
@@ -3696,18 +3609,16 @@ function ShoreModal({ onClose }) {
               </select>
           </div>
           {ready && !hasLevel && (
-            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
-              This project has no sea level — set one in Project Properties (or pick a lake).
-            </p>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>{t("This project has no sea level — set one in Project Properties (or pick a lake).")}</p>
           )}
           <div className="field">
-            <div className="lbl"><span>Resolution</span></div>
+            <div className="lbl"><span>{t("Resolution")}</span></div>
             <select value={res} onChange={(e) => setRes(Number(e.target.value))} disabled={busy}
                     className="dd block">
-              <option value={1024}>1024² · fast</option>
-              <option value={2048}>2048² · detailed</option>
+              <option value={1024}>{t("1024² · fast")}</option>
+              <option value={2048}>{t("2048² · detailed")}</option>
               {showNative && (
-                <option value={native}>{`Native (${native}²) · full LOD-0${native > 2048 ? " · slow" : ""}`}</option>
+                <option value={native}>{native > 2048 ? t("Native ({size}²) · full LOD-0 · slow", { size: native }) : t("Native ({size}²) · full LOD-0", { size: native })}</option>
               )}
             </select>
           </div>
@@ -3715,10 +3626,10 @@ function ShoreModal({ onClose }) {
               material as its own texture layer, so the dressing follows the reshape —
               without it, whatever texture was there runs straight into the water. */}
           <div className="field">
-            <div className="lbl"><span>Beach material</span></div>
+            <div className="lbl"><span>{t("Beach material")}</span></div>
             <select value={beachMat} onChange={(e) => setBeachMat(e.target.value)} disabled={busy}
                     className="dd block">
-              <option value="">None · terrain only</option>
+              <option value="">{t("None · terrain only")}</option>
               {mats.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
             </select>
           </div>
@@ -3735,15 +3646,15 @@ function ShoreModal({ onClose }) {
           {busy && (
             <div className="bb" style={{ padding: 0 }}>
               <div className="row" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
-                <span>Shoring…</span><span className="v">{pct}%</span>
+                <span>{t("Shoring…")}</span><span className="v">{pct}%</span>
               </div>
               <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
             </div>
           )}
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
-            <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+            <button className="btn" onClick={onClose} disabled={busy}>{t("Cancel")}</button>
             <button className="btn primary" onClick={run} disabled={!ready || !hasLevel || busy}>
-              {busy ? "Shoring…" : "Bake shore"}
+              {busy ? t("Shoring…") : t("Bake shore")}
             </button>
           </div>
         </div>
@@ -3776,6 +3687,7 @@ function writeSavedInsolation(s) {
 // insolation mask in the layer panel (which runs whatever was last Saved here). This is just
 // the recipe editor: adjust, Save (persists as default + becomes the recipe the panel bakes).
 function InsolationModal({ onClose }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
   // Settings persistence, two tiers: the session DRAFT (auto-saved on every change, survives
@@ -3826,7 +3738,7 @@ function InsolationModal({ onClose }) {
       <div className="modal" style={{ width: 420, maxHeight: "88vh", display: "flex", flexDirection: "column" }}
            onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
-          <span className="t">Insolation · Settings</span>
+          <span className="t">{t("Insolation · Settings")}</span>
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
         <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflow: "hidden" }}>
@@ -3834,11 +3746,7 @@ function InsolationModal({ onClose }) {
               many sliders this grows to. Extra right padding keeps the scrollbar off the sliders. */}
           <div style={{ display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", minHeight: 0, paddingRight: 10 }}>
             <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
-              Sets how <b>minutes of direct sun</b> are baked — true sun positions (A-Starry-Sky)
-              across a Gaussian window of days around the centre date, with ridge cast-shadows.
-              Spread averages the season; a low sun (winter / high latitude) rakes the longest
-              shadows into eroded gullies. <b>Save</b>, then Bake from the insolation mask in the
-              layer panel.
+              {rich("Sets how <b>minutes of direct sun</b> are baked — true sun positions (A-Starry-Sky) across a Gaussian window of days around the centre date, with ridge cast-shadows. Spread averages the season; a low sun (winter / high latitude) rakes the longest shadows into eroded gullies. <b>Save</b>, then Bake from the insolation mask in the layer panel.")}
             </p>
             <Slider label="Latitude"  value={lat} min={-90}  max={90}  unit="°" onChange={setLat} />
             <Slider label="Longitude" value={lon} min={-180} max={180} unit="°" onChange={setLon} />
@@ -3849,14 +3757,14 @@ function InsolationModal({ onClose }) {
             <Slider label="Season spread" value={spread} min={0} max={182} unit=" σd" onChange={setSpread} />
             <Slider label="Day samples" value={maxDays} min={1} max={90} onChange={setMaxDays} />
             <div className="field">
-              <div className="lbl"><span>Resolution</span></div>
+              <div className="lbl"><span>{t("Resolution")}</span></div>
               <select value={res} onChange={(e) => setRes(Number(e.target.value))}
                       className="dd block">
-                <option value={512}>512² · fast</option>
-                <option value={1024}>1024² · balanced</option>
-                <option value={2048}>2048² · detailed</option>
+                <option value={512}>{t("512² · fast")}</option>
+                <option value={1024}>{t("1024² · balanced")}</option>
+                <option value={2048}>{t("2048² · detailed")}</option>
                 {showNative && (
-                  <option value={native}>{`Native (${native}²) · full LOD-0${native > 2048 ? " · slow" : ""}`}</option>
+                  <option value={native}>{native > 2048 ? t("Native ({size}²) · full LOD-0 · slow", { size: native }) : t("Native ({size}²) · full LOD-0", { size: native })}</option>
                 )}
               </select>
             </div>
@@ -3864,14 +3772,14 @@ function InsolationModal({ onClose }) {
             <div>
               <Slider label="Time step" value={step} min={1} max={60} unit="m" onChange={setStep} />
               <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2, textAlign: "right" }}>
-                {Math.floor(1440 / step)} sun samples/day · randomized within each step
+                {t("{count} sun samples/day · randomized within each step", { count: Math.floor(1440 / step) })}
               </div>
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4, flex: "0 0 auto" }}>
-            <button className="btn" onClick={onClose}>Cancel</button>
+            <button className="btn" onClick={onClose}>{t("Cancel")}</button>
             <button className="btn primary" onClick={saveDefaults}
-                    title="Save these settings as the default (persists across editor reloads). Bake from the layer's insolation mask.">Save</button>
+                    title={t("Save these settings as the default (persists across editor reloads). Bake from the layer's insolation mask.")}>{t("Save")}</button>
           </div>
         </div>
       </div>

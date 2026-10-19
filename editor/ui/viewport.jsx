@@ -8,6 +8,8 @@ import { useStore } from "./app.jsx";
 import { I } from "./icons.jsx";
 import { TOOL_OPTS } from "./leftrail.jsx";
 import { WorldCanvas } from "./worldcanvas.jsx";
+import { useTranslation } from "react-i18next";
+import { t as T, tn } from "./i18n.js";
 
 function fmtStatsWorld(stats) {
   if (!stats || !stats.worldSize) return "—";
@@ -89,6 +91,7 @@ function playShutter() {
 }
 
 function NavWidget({ state, setState, onFullscreen, isFullscreen }) {
+  const { t } = useTranslation();
   const set = (m) => setState(s => ({ ...s, navMode: m }));
   const B = window.ALandEditor;
   const [shot, setShot] = useState(null);   // "ok" | "err" | null — brief snapshot feedback
@@ -97,20 +100,20 @@ function NavWidget({ state, setState, onFullscreen, isFullscreen }) {
     playShutter();
     B.saveSnapshot().then((path) => {
       setShot("ok"); setTimeout(() => setShot(null), 1200);
-      if (window.ALandNotify) window.ALandNotify({ title: "Snapshot saved", detail: path });
+      if (window.ALandNotify) window.ALandNotify({ title: T("Snapshot saved"), detail: path });
     }).catch((e) => {
       setShot("err"); setTimeout(() => setShot(null), 1600);
-      if (window.ALandNotify) window.ALandNotify({ kind: "err", title: "Snapshot failed", detail: (e && e.message) || String(e) });
+      if (window.ALandNotify) window.ALandNotify({ kind: "err", title: T("Snapshot failed"), detail: (e && e.message) || String(e) });
     });
   };
   return (
     <div className="overlay nav-widget panel-mini">
-      <button className={`nw-btn ${state.navMode === "orbit" ? "active" : ""}`} title="Fly — right/middle-drag to look around (WASD/QE to move)" onClick={() => set("orbit")}><I.Fly /></button>
-      <button className={`nw-btn ${state.navMode === "pan" ? "active" : ""}`}   title="Pan — right/middle-drag to slide along the view plane"   onClick={() => set("pan")}><I.Pan /></button>
-      <button className={`nw-btn ${state.navMode === "zoom" ? "active" : ""}`}  title="Zoom — right/middle-drag to dolly along the view axis"  onClick={() => set("zoom")}><I.Zoom /></button>
+      <button className={`nw-btn ${state.navMode === "orbit" ? "active" : ""}`} title={t("Fly — right/middle-drag to look around (WASD/QE to move)")} onClick={() => set("orbit")}><I.Fly /></button>
+      <button className={`nw-btn ${state.navMode === "pan" ? "active" : ""}`}   title={t("Pan — right/middle-drag to slide along the view plane")}   onClick={() => set("pan")}><I.Pan /></button>
+      <button className={`nw-btn ${state.navMode === "zoom" ? "active" : ""}`}  title={t("Zoom — right/middle-drag to dolly along the view axis")}  onClick={() => set("zoom")}><I.Zoom /></button>
       <div className="sep" />
-      <button className={`nw-btn ${shot === "ok" ? "active" : ""}`} title="Save snapshot to disk" onClick={snapshot}><I.Camera /></button>
-      <button className="nw-btn" title={isFullscreen ? "Exit full screen (Esc)" : "Full screen viewport"} onClick={onFullscreen}>
+      <button className={`nw-btn ${shot === "ok" ? "active" : ""}`} title={t("Save snapshot to disk")} onClick={snapshot}><I.Camera /></button>
+      <button className="nw-btn" title={isFullscreen ? t("Exit full screen (Esc)") : t("Full screen viewport")} onClick={onFullscreen}>
         {isFullscreen ? <I.FullscreenExit /> : <I.Fullscreen />}
       </button>
     </div>
@@ -238,6 +241,7 @@ function mmTint(ctx, cov, N, rgb, maxA) {
 }
 
 function MiniMap({ inline }) {
+  const { t } = useTranslation();
   const canvasRef = useRef(null);
   const [mode, setMode] = useState("all");   // "layer" | "all"
   const [cam, setCam] = useState(null);      // camera marker {x,y} in % | null
@@ -356,23 +360,23 @@ function MiniMap({ inline }) {
   return (
     <div className={`minimap ${inline ? "inline" : "overlay panel-mini"}`}>
       {inline ? (
-        <div className="label fold" style={{ marginBottom: folded ? 0 : 4 }} onClick={() => setFolded(!folded)} title={folded ? "Show preview" : "Hide preview"}>
-          <span>PREVIEW</span>
+        <div className="label fold" style={{ marginBottom: folded ? 0 : 4 }} onClick={() => setFolded(!folded)} title={folded ? t("Show preview") : t("Hide preview")}>
+          <span>{t("PREVIEW")}</span>
           <span style={{ display: "inline-grid", transition: "transform .15s", transform: folded ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
         </div>
-      ) : <div className="label"><span>PREVIEW</span></div>}
+      ) : <div className="label"><span>{t("PREVIEW")}</span></div>}
       {!isFolded && (
       <div className="mm-canvas">
-        <canvas ref={canvasRef} className="mm-relief" onClick={onClick} title="Click to fly here" />
+        <canvas ref={canvasRef} className="mm-relief" onClick={onClick} title={t("Click to fly here")} />
         {cam && <div className="cam-mark" style={{ left: cam.x + "%", top: cam.y + "%" }} />}
       </div>
       )}
       {inline && !isFolded && (
         <div className="mm-foot">
-          <button className={`mm-btn ${mode === "layer" ? "active" : ""}`} title="Active layer"
-                  onClick={() => setMode("layer")}>Layer</button>
-          <button className={`mm-btn ${mode === "all" ? "active" : ""}`} title="All layers"
-                  onClick={() => setMode("all")}>All</button>
+          <button className={`mm-btn ${mode === "layer" ? "active" : ""}`} title={t("Active layer")}
+                  onClick={() => setMode("layer")}>{t("Layer")}</button>
+          <button className={`mm-btn ${mode === "all" ? "active" : ""}`} title={t("All layers")}
+                  onClick={() => setMode("all")}>{t("All")}</button>
         </div>
       )}
     </div>
@@ -402,16 +406,17 @@ function VPopover({ onClose, onCancel, children }) {
 // bed overlay on, which otherwise only appears while a bed tool is held. That's what makes
 // it useful for painting — you can see every region while sculpting or placing objects.
 const VIEW_MODES = [
-  { id: "wire",     label: "Wireframe", hint: "All mesh edges" },
-  { id: "solid",    label: "Solid",     hint: "Clay — untextured" },
-  { id: "texture",  label: "Texture",   hint: "Materials, flat lit" },
-  { id: "preview",  label: "Preview",   hint: "Full lighting + sky" },
-  { id: "ambience", label: "Ambience",  hint: "Painted sound beds" },
-  { id: "masks",    label: "Masks",     hint: "Selected mask in red over clay" },
+  { id: "wire",     label: tn("Wireframe"), hint: tn("All mesh edges") },
+  { id: "solid",    label: tn("Solid"),     hint: tn("Clay — untextured") },
+  { id: "texture",  label: tn("Texture"),   hint: tn("Materials, flat lit") },
+  { id: "preview",  label: tn("Preview"),   hint: tn("Full lighting + sky") },
+  { id: "ambience", label: tn("Ambience"),  hint: tn("Painted sound beds") },
+  { id: "masks",    label: tn("Masks"),     hint: tn("Selected mask in red over clay") },
 ];
 const SNAP_PRESETS = [0, 0.5, 1, 5, 10];   // 0 = Free
 
 function ViewportToolStrip({ state, setState }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(null);   // "view" | "snap" | "cam" | null
   const toggle = (k) => setOpen(o => (o === k ? null : k));
   // Camera changes go straight to the bridge (never via load-time React state) so the
@@ -431,9 +436,9 @@ function ViewportToolStrip({ state, setState }) {
     if (B && B.setDisplayMasks) B.setDisplayMasks(on);
   };
 
-  const viewLabel = (VIEW_MODES.find(v => v.id === state.viewMode) || VIEW_MODES[3]).label;
-  const snapLabel = (state.snapStep > 0) ? state.snapStep + "m" : "Free";
-  const camLabel = (state.camType === "ortho") ? "Ortho" : ("Persp · " + state.focal + "mm");
+  const viewLabel = t((VIEW_MODES.find(v => v.id === state.viewMode) || VIEW_MODES[3]).label);
+  const snapLabel = (state.snapStep > 0) ? state.snapStep + "m" : t("Free");
+  const camLabel = (state.camType === "ortho") ? t("Ortho") : t("Persp · {mm}mm", { mm: state.focal });
 
   // Snap popover keeps a draft so Escape / Cancel can back out. Everything ELSE commits: the
   // preset chips apply on click (a chip is a decision, not a draft edit) and dismissing by
@@ -449,33 +454,33 @@ function ViewportToolStrip({ state, setState }) {
     <div className="overlay viewport-tools">
       {/* View mode */}
       <div className="vt-wrap">
-        <button className={`vt panel-mini ${open === "view" ? "on" : ""}`} title="View mode" onClick={() => toggle("view")}>
+        <button className={`vt panel-mini ${open === "view" ? "on" : ""}`} title={t("View mode")} onClick={() => toggle("view")}>
           <I.Eye /><span><span className="v">{viewLabel}</span></span>
         </button>
         {open === "view" && (
           <VPopover onClose={() => setOpen(null)}>
-            <div className="vt-pop-h">View Mode</div>
+            <div className="vt-pop-h">{t("View Mode")}</div>
             {VIEW_MODES.map(v => (
               <div key={v.id} className={`vt-row ${state.viewMode === v.id ? "sel" : ""}`}
                    onClick={() => { setState(s => ({ ...s, viewMode: v.id })); setOpen(null); }}>
                 <span className="ck">{state.viewMode === v.id ? <I.Check /> : null}</span>
-                <span className="l">{v.label}</span><span className="h">{v.hint}</span>
+                <span className="l">{t(v.label)}</span><span className="h">{t(v.hint)}</span>
               </div>
             ))}
             {/* An overlay, not a shading mode: it stays open on click so you can flip it and
                 watch. Water mode ignores it (the Water panel's Preview owns water there). */}
             <div className="vt-sep" />
-            <div className="vt-row" title="Draw the sea level and solved water outside Water mode"
+            <div className="vt-row" title={t("Draw the sea level and solved water outside Water mode")}
                  onClick={toggleWater}>
               <span className="ck">{displayWater ? <I.Check /> : null}</span>
-              <span className="l">Display water</span><span className="h">Sea level + solved water</span>
+              <span className="l">{t("Display water")}</span><span className="h">{t("Sea level + solved water")}</span>
             </div>
             {/* Masks always show while you work on one (and in the Masks view); this adds a faint
                 one for the selected layer's linked mask while working on anything else. */}
-            <div className="vt-row" title="Show the selected layer's mask in faint red outside the Masks tools"
+            <div className="vt-row" title={t("Show the selected layer's mask in faint red outside the Masks tools")}
                  onClick={toggleMasks}>
               <span className="ck">{displayMasks ? <I.Check /> : null}</span>
-              <span className="l">Display masks</span><span className="h">Selected layer's mask</span>
+              <span className="l">{t("Display masks")}</span><span className="h">{t("Selected layer's mask")}</span>
             </div>
           </VPopover>
         )}
@@ -483,20 +488,20 @@ function ViewportToolStrip({ state, setState }) {
 
       {/* Snap */}
       <div className="vt-wrap">
-        <button className={`vt panel-mini ${open === "snap" ? "on" : ""}`} title="Snap to grid" onClick={() => toggle("snap")}>
-          <I.Snap /><span>Snap: <span className="v">{snapLabel}</span></span>
+        <button className={`vt panel-mini ${open === "snap" ? "on" : ""}`} title={t("Snap to grid")} onClick={() => toggle("snap")}>
+          <I.Snap /><span>{t("Snap:")} <span className="v">{snapLabel}</span></span>
         </button>
         {open === "snap" && (
           <VPopover onClose={commitSnap} onCancel={() => setOpen(null)}>
-            <div className="vt-pop-h">Snap to Grid</div>
+            <div className="vt-pop-h">{t("Snap to Grid")}</div>
             <div className="vt-chips">
               {SNAP_PRESETS.map(p => (
                 <button key={p} className={`chip ${(+draft.step === p) ? "on" : ""}`}
-                        onClick={() => pickPreset(p)}>{p === 0 ? "Free" : p + "m"}</button>
+                        onClick={() => pickPreset(p)}>{p === 0 ? t("Free") : p + "m"}</button>
               ))}
             </div>
             <label className="vt-field">
-              <span>Step</span>
+              <span>{t("Step")}</span>
               <input type="range" min="0" max="20" step="0.5" value={draft.step}
                      onChange={(e) => setDraft(d => ({ ...d, step: +e.target.value }))} />
               <input type="number" min="0" step="0.5" value={draft.step}
@@ -504,14 +509,14 @@ function ViewportToolStrip({ state, setState }) {
                      onChange={(e) => setDraft(d => ({ ...d, step: e.target.value }))} />
             </label>
             <label className="vt-field">
-              <span>Offset</span>
+              <span>{t("Offset")}</span>
               <input type="number" step="0.5" value={draft.offset}
                      onKeyDown={(e) => { if (e.key === "Enter") commitSnap(); }}
                      onChange={(e) => setDraft(d => ({ ...d, offset: e.target.value }))} />
             </label>
             <div className="vt-actions">
-              <button className="btn ghost" onClick={() => setOpen(null)}>Cancel</button>
-              <button className="btn primary" onClick={commitSnap}>Save</button>
+              <button className="btn ghost" onClick={() => setOpen(null)}>{t("Cancel")}</button>
+              <button className="btn primary" onClick={commitSnap}>{t("Save")}</button>
             </div>
           </VPopover>
         )}
@@ -519,21 +524,19 @@ function ViewportToolStrip({ state, setState }) {
 
       {/* Camera */}
       <div className="vt-wrap">
-        <button className={`vt panel-mini ${open === "cam" ? "on" : ""}`} title="Camera" onClick={() => toggle("cam")}>
+        <button className={`vt panel-mini ${open === "cam" ? "on" : ""}`} title={t("Camera")} onClick={() => toggle("cam")}>
           <I.Camera /><span className="v">{camLabel}</span>
         </button>
         {open === "cam" && (
           <VPopover onClose={() => setOpen(null)}>
-            <div className="vt-pop-h">Camera</div>
+            <div className="vt-pop-h">{t("Camera")}</div>
             <div className="vt-seg">
               <button className={state.camType === "persp" ? "on" : ""}
-                      onClick={() => setCam({ type: "persp", focal: 50 })}><I.Persp /> Persp · 50mm</button>
+                      onClick={() => setCam({ type: "persp", focal: 50 })}><I.Persp /> {t("Persp · 50mm")}</button>
               <button className={state.camType === "ortho" ? "on" : ""}
-                      onClick={() => setCam({ type: "ortho" })}><I.Ortho /> Ortho</button>
+                      title={t("Position the ortho view with the nav tools (pan / zoom / look). It stays until you switch back to perspective.")}
+                      onClick={() => setCam({ type: "ortho" })}><I.Ortho /> {t("Ortho")}</button>
             </div>
-            {state.camType === "ortho" && (
-              <div className="vt-note">Position the ortho view with the nav tools (pan / zoom / look). It stays until you switch back to perspective.</div>
-            )}
           </VPopover>
         )}
       </div>
@@ -554,6 +557,7 @@ function CoordsHud({ pos }) {
 }
 
 function Viewport({ state, setState, onAction }) {
+  const { t } = useTranslation();
   const stageRef = useRef(null);
   const vpRef = useRef(null);
   const [cursorPos, setCursorPos] = useState(null);
@@ -634,9 +638,9 @@ function Viewport({ state, setState, onAction }) {
       <NavWidget state={state} setState={setState} onFullscreen={toggleFull} isFullscreen={isFull} />
 
       <div className="viewport-status">
-        <div className="chip panel-mini">WORLD <span className="v">{fmtStatsWorld(stats)}</span></div>
-        <div className="chip panel-mini">HEIGHT <span className="v">{hovering ? worldPos.y.toFixed(1) + "m" : "—"}</span></div>
-        <div className="chip panel-mini">TRIS <span className="v">{fmtTris(stats)}</span></div>
+        <div className="chip panel-mini">{t("WORLD")} <span className="v">{fmtStatsWorld(stats)}</span></div>
+        <div className="chip panel-mini">{t("HEIGHT")} <span className="v">{hovering ? worldPos.y.toFixed(1) + "m" : "—"}</span></div>
+        <div className="chip panel-mini">{t("TRIS")} <span className="v">{fmtTris(stats)}</span></div>
       </div>
     </div>
   );

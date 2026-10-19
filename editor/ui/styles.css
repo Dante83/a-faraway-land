@@ -320,7 +320,12 @@ input, select { font: inherit; color: inherit; }
 .tool-opts .title .sub { font-size: 9.5px; color: var(--text-faint); font-family: var(--font-mono); text-transform: uppercase; }
 
 .field { margin-bottom: 8px; }
-.field .lbl { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-dim); margin-bottom: 2px; }
+.field .lbl { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; font-size: 10px; color: var(--text-dim); margin-bottom: 2px; }
+/* A label row is "Name … value": when both do not fit on one line the value drops to its own
+   line, right-aligned, as a unit (never split mid-word). */
+.field .lbl > * { white-space: nowrap; }
+.field .lbl > :first-child { white-space: normal; min-width: 0; }
+.field .lbl > :last-child:not(:first-child) { margin-left: auto; text-align: right; }
 .field .lbl .v { font-family: var(--font-mono); color: var(--text); }
 .field .slider {
   height: 16px; background: var(--bg-panel-2); border-radius: 2px; position: relative;
@@ -340,7 +345,9 @@ input, select { font: inherit; color: inherit; }
   justify-content: space-between;
 }
 .field .select:hover { border-color: var(--accent); }
-.field .select .chev { color: var(--text-faint); }
+.field .select .chev { color: var(--text-faint); flex: none; margin-left: 6px; }
+/* A value too long for the box is cut with an ellipsis (the full text is the tooltip). */
+.field .select > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ConditionEditor's enable-gated min/max range (leftrail.jsx RangeCond) */
 .cond-gate {
@@ -487,15 +494,21 @@ input, select { font: inherit; color: inherit; }
 .coords-hud .v.z { color: #8fa9c6; }
 .coords-hud .unit { color: var(--text-faint); font-size: 9.5px; margin-left: 1px; }
 
+/* A segmented control wraps instead of overflowing: while every pill fits it is one row of equal
+   pills; once a longer translation no longer fits, whole pills drop to the next row (a lone long
+   pill takes a full row, so it ends up a vertical stack). The 1px gap shows the divider lines.
+   The row break is decided by each pill's flex-basis (its natural width); min-width 0 + the
+   ellipsis only matter for a lone pill wider than the whole control, the last resort. */
 .seg {
-  display: flex; border: 1px solid var(--border); border-radius: 2px; overflow: hidden;
-  background: var(--bg-panel-2);
+  display: flex; flex-wrap: wrap; gap: 1px; border: 1px solid var(--border); border-radius: 2px; overflow: hidden;
+  background: var(--border-soft);
 }
 .seg .opt {
-  flex: 1; height: 22px; display: grid; place-items: center;
-  color: var(--text-dim); font-size: 10.5px; border-right: 1px solid var(--border-soft);
+  flex: 1 1 max-content; min-width: 0; max-width: 100%; min-height: 22px; box-sizing: border-box;
+  padding: 0 6px; line-height: 22px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: var(--bg-panel-2);
+  color: var(--text-dim); font-size: 10.5px;
 }
-.seg .opt:last-child { border-right: 0; }
 .seg .opt:hover { background: var(--bg-hover); color: var(--text); }
 .seg .opt.active { background: var(--accent-soft); color: var(--accent-text); }
 
@@ -670,7 +683,7 @@ input, select { font: inherit; color: inherit; }
 /* viewport-tool popovers (View / Snap / Camera) */
 .vt-pop {
   position: absolute; top: calc(100% + 4px); left: 0;
-  min-width: 188px; padding: 8px; z-index: 50;
+  min-width: 188px; width: max-content; max-width: min(380px, calc(100vw - 24px)); padding: 8px; z-index: 50;
   display: flex; flex-direction: column; gap: 6px;
   border-radius: var(--r); font-size: 11px; color: var(--text);
 }
@@ -685,8 +698,11 @@ input, select { font: inherit; color: inherit; }
 .vt-row:hover { background: var(--bg-hover); }
 .vt-row.sel { background: var(--accent-soft); }
 .vt-row .ck { width: 12px; height: 12px; display: grid; place-items: center; color: var(--accent-text); }
-.vt-row .l { flex: 0 0 auto; }
-.vt-row .h { margin-left: auto; color: var(--text-faint); font-size: 9.5px; font-family: var(--font-mono); }
+.vt-row { align-items: baseline; }
+.vt-row .ck { align-self: center; flex: none; }
+/* The label keeps its natural width (ellipsis only as a last resort); the hint gives way and wraps. */
+.vt-row .l { flex: 0 0 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt-row .h { flex: 1 1 0; min-width: 4em; margin-left: auto; text-align: right; color: var(--text-faint); font-size: 9.5px; font-family: var(--font-mono); }
 .vt-sep { height: 1px; margin: 4px 0; background: var(--border-soft); }
 
 .vt-chips { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -699,7 +715,7 @@ input, select { font: inherit; color: inherit; }
 .vt-chips .chip.on { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent); }
 
 .vt-field { display: flex; align-items: center; gap: 6px; }
-.vt-field > span { width: 38px; color: var(--text-dim); font-size: 10px; }
+.vt-field > span { flex: none; min-width: 38px; white-space: nowrap; color: var(--text-dim); font-size: 10px; }
 .vt-field input[type="range"] { flex: 1; min-width: 0; }
 .vt-field input[type="number"] {
   width: 48px; height: 20px; padding: 0 5px;
@@ -711,7 +727,7 @@ input, select { font: inherit; color: inherit; }
 
 .vt-seg { display: flex; gap: 2px; padding: 2px; border-radius: 4px; background: var(--bg-hover); }
 .vt-seg button {
-  flex: 1; height: 24px; display: flex; align-items: center; justify-content: center; gap: 5px;
+  flex: 1 1 auto; min-height: 24px; padding: 0 10px; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 5px;
   border-radius: 3px; color: var(--text-dim); font-size: 10.5px; background: transparent;
 }
 .vt-seg button:hover { color: var(--text); }
@@ -1168,8 +1184,10 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .modal .mfoot .grow { flex: 1; }
 .modal .mfoot .hint { font-size: 10px; color: var(--text-faint); font-family: var(--font-mono); }
 
+/* A button grows taller instead of overflowing when its text wraps (a longer translation, or a
+   narrow panel): min-height is the old fixed height, min-width 0 lets a flex:1 button shrink. */
 .btn {
-  height: 24px; padding: 0 12px;
+  min-height: 24px; padding: 3px 12px; min-width: 0; line-height: 1.25; text-align: center;
   border-radius: 2px;
   font-size: 11px;
   cursor: pointer;
@@ -1184,7 +1202,7 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-dim); }
 .btn.ghost:hover { color: var(--text); }
-.btn.sm { height: 20px; padding: 0 8px; font-size: 10.5px; }
+.btn.sm { min-height: 20px; padding: 2px 8px; font-size: 10.5px; }
 /* Latched state, for a button acting as a toggle (Mix/Sequence, In order/Shuffle, the
    playlist transport). This was used in the JSX long before it was defined here, so those
    toggles rendered with no visible active state at all — you could not see which half of a
@@ -1209,7 +1227,7 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 /* The ONE dropdown. Native <select> skinned with theme tokens + a chevron (no browser chrome).
    .dd = dialog size, .dd.sm = panel size (matches .inp.sm), .dd.block = full width. */
 .dd {
-  height: 28px; padding: 0 24px 0 8px; font: inherit; font-size: 12px;
+  min-width: 0; height: 28px; padding: 0 24px 0 8px; font: inherit; font-size: 12px;
   background-color: var(--bg-panel-2); color: var(--text);
   border: 1px solid var(--border); border-radius: 3px; outline: none; cursor: pointer;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'><path d='M1 2.5L4 5.5L7 2.5' fill='none' stroke='%238a93a0' stroke-width='1.2'/></svg>");
@@ -1611,6 +1629,7 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
   background: rgba(90, 140, 200, 0.10);
   border-left: 2px solid rgba(80, 150, 230, 0.55);
   border-radius: 3px;
+  overflow-wrap: anywhere;
 }
 
 /* Live value readout that follows the cursor through a gizmo drag ("X: 12.40 m",

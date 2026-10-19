@@ -12,7 +12,9 @@
 
 // Re-render whenever the mask library changes (contents, names, links).
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { I } from "./icons.jsx";
+import { tn, tp } from "./i18n.js";
 import { InfoTip, Seg, Slider } from "./leftrail.jsx";
 import { EditableName, MaskEditor } from "./rightpanel.jsx";
 
@@ -48,22 +50,27 @@ function MaskThumb({ maskId, size = 40, rev, onClick, title, ring }) {
 }
 
 const MASK_GEN_ITEMS = [
-  { type: "noise",      label: "Noise" },
-  { type: "height",     label: "Height" },
-  { type: "slope",      label: "Slope" },
-  { type: "aspect",     label: "Aspect" },
-  { type: "curvature",  label: "Curvature" },
-  { type: "insolation", label: "Insolation" },
-  { type: "wind",       label: "Wind exposure" },
-  { type: "shoreline",  label: "Shoreline" },
-  { type: "water",      label: "Below water" },
-  { type: "fill",       label: "Solid fill" },
+  { type: "noise",      label: tn("Noise") },
+  { type: "height",     label: tn("Height") },
+  { type: "slope",      label: tn("Slope") },
+  { type: "aspect",     label: tn("Aspect") },
+  { type: "curvature",  label: tn("Curvature") },
+  { type: "insolation", label: tn("Insolation") },
+  { type: "wind",       label: tn("Wind exposure") },
+  { type: "shoreline",  label: tn("Shoreline") },
+  { type: "water",      label: tn("Below water") },
+  { type: "fill",       label: tn("Solid fill") },
 ];
 const MASK_COMBINES = [
-  { value: "add", label: "Add" }, { value: "sub", label: "Sub", title: "Subtract" },
-  { value: "mul", label: "Mul", title: "Multiply" }, { value: "max", label: "Max" },
-  { value: "min", label: "Min" }, { value: "set", label: "Set", title: "Replace" },
+  { value: "add", label: tn("Add") }, { value: "sub", label: tn("Sub"), title: tn("Subtract") },
+  { value: "mul", label: tn("Mul"), title: tn("Multiply") }, { value: "max", label: tn("Max") },
+  { value: "min", label: tn("Min") }, { value: "set", label: tn("Set"), title: tn("Replace") },
 ];
+
+// NoiseField.TYPES are ids; the picker capitalises them and runs the result through t(), so the
+// words are listed here for the key extractor.
+const NOISE_TYPE_NAMES = [tn("Dunes"), tn("Hills"), tn("Mountains"), tn("Mesas"), tn("Canyons"), tn("Karst"),
+  tn("Badlands"), tn("Glacial"), tn("Volcanic"), tn("Terraces"), tn("Strato")];
 
 function maskGenDefaults(type) {
   const L = window.ALand.runtime.layers;
@@ -77,6 +84,7 @@ function maskGenDefaults(type) {
 
 // "+ Generate" — a small menu of generator kinds. Shift-click = Subtract (the alternate action).
 function MaskGenMenu({ maskId, onDone }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState(null);
@@ -88,7 +96,7 @@ function MaskGenMenu({ maskId, onDone }) {
   };
   return (
     <div style={{ position: "relative", padding: "2px 8px" }}>
-      <button className="btn" style={{ width: "100%", height: 22, fontSize: 10.5 }} onClick={() => setOpen(!open)}>+ Generate</button>
+      <button className="btn" style={{ width: "100%", minHeight: 22, fontSize: 10.5 }} onClick={() => setOpen(!open)}>{t("+ Generate")}</button>
       {err && <div style={{ fontSize: 9.5, color: "#e8b04a", padding: "3px 0" }}>{err}</div>}
       {open && (
         <div style={{ position: "absolute", left: 8, right: 8, top: 26, zIndex: 50, background: "var(--bg-panel)",
@@ -98,7 +106,7 @@ function MaskGenMenu({ maskId, onDone }) {
             <div key={g.type} className="menu-item" onClick={(e) => add(g.type, e)}
                  style={{ padding: "4px 8px", fontSize: 11, cursor: "pointer", borderRadius: 2 }}
                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
-                 onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>{g.label}</div>
+                 onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>{t(g.label)}</div>
           ))}
         </div>
       )}
@@ -109,6 +117,7 @@ function MaskGenMenu({ maskId, onDone }) {
 // One generator step's controls. Edits are DEBOUNCED into one superseding op: every edit
 // refolds the mask's users, so a slider drag must not file 60 of them.
 function MaskGenEditor({ maskId, op }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const p = op.payload, type = p.gen.type;
   const [draft, setDraft] = useState(null);
@@ -141,7 +150,7 @@ function MaskGenEditor({ maskId, op }) {
               onChange={(v) => push({ levels: [levels[0], Math.max(v / 100, levels[0])] })} />
       <div style={{ padding: "0 8px" }}>
         <button type="button" className={`btn sm ${cur.invert ? "on" : ""}`} style={{ width: "100%", justifyContent: "center" }}
-                onClick={() => push({ invert: !cur.invert })}>Invert</button>
+                onClick={() => push({ invert: !cur.invert })}>{t("Invert")}</button>
       </div>
       {type === "noise" && NF && (
         <>
@@ -149,10 +158,10 @@ function MaskGenEditor({ maskId, op }) {
             <div className="mask-head">
               <select className="mask-type" value={gp.type || "hills"}
                       onChange={(e) => push({ gen: { params: { ...gp, type: e.target.value, params: NF.defaults(e.target.value) } } })}>
-                {NF.TYPES.map(t => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
+                {NF.TYPES.map(ty => <option key={ty} value={ty}>{t(ty.charAt(0).toUpperCase() + ty.slice(1))}</option>)}
               </select>
-              <button className="btn" style={{ height: 22, fontSize: 10 }} title="New random seed"
-                      onClick={() => push({ gen: { params: { ...gp, seed: ((Math.random() * 0x7fffffff) | 0) || 1 } } })}>Reseed</button>
+              <button className="btn" style={{ minHeight: 22, fontSize: 10 }} title={t("New random seed")}
+                      onClick={() => push({ gen: { params: { ...gp, seed: ((Math.random() * 0x7fffffff) | 0) || 1 } } })}>{t("Reseed")}</button>
             </div>
           </div>
           <Slider label="Scale" value={Math.round((gp.params && gp.params.scale) || 300)} min={10} max={4000} unit=" m" log
@@ -180,6 +189,7 @@ function MaskGenEditor({ maskId, op }) {
 
 // The ordered steps of a mask: generator rows (expandable) and runs of paint.
 function MaskSteps({ maskId, rev }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const [openUid, setOpenUid] = useState(null);
   const steps = B.masks.steps(maskId);
@@ -190,8 +200,8 @@ function MaskSteps({ maskId, rev }) {
         if (s.kind === "paint") {
           return (
             <div key={"p" + i} className="mask-step" style={stepRow}>
-              <span style={{ flex: 1 }}>Painted · {s.count} {s.count === 1 ? "stroke" : "strokes"}</span>
-              <button className="iconbtn" title="Delete these strokes"
+              <span style={{ flex: 1 }}>{t("Painted")} · {tp("{count} stroke", "{count} strokes", s.count)}</span>
+              <button className="iconbtn" title={t("Delete these strokes")}
                       onClick={() => s.ops.slice().reverse().forEach(o => B.masks.deleteOp(o.action))}><I.Trash /></button>
             </div>
           );
@@ -202,14 +212,14 @@ function MaskSteps({ maskId, rev }) {
             <div className="mask-step" style={{ ...stepRow, background: isOpen ? "var(--bg-hover)" : undefined }}>
               <span className="chev" style={{ cursor: "pointer", transform: isOpen ? "rotate(0)" : "rotate(-90deg)", display: "grid" }}
                     onClick={() => setOpenUid(isOpen ? null : uid)}><I.Chev /></span>
-              <span style={{ flex: 1, cursor: "pointer" }} onClick={() => setOpenUid(isOpen ? null : uid)}>{L.opLabel(s.op).replace(/^Generate · /, "")}</span>
-              <button className="iconbtn" title="Remove this step" onClick={() => B.masks.removeGenerator(maskId, uid)}><I.Trash /></button>
+              <span style={{ flex: 1, cursor: "pointer" }} onClick={() => setOpenUid(isOpen ? null : uid)}>{t(L.opLabel(s.op).replace(/^Generate · /, ""))}</span>
+              <button className="iconbtn" title={t("Remove this step")} onClick={() => B.masks.removeGenerator(maskId, uid)}><I.Trash /></button>
             </div>
             {isOpen && <MaskGenEditor key={s.op.action} maskId={maskId} op={s.op} />}
           </div>
         );
       })}
-      {!steps.length && <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "2px 8px" }}>Empty</div>}
+      {!steps.length && <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "2px 8px" }}>{t("Empty")}</div>}
     </div>
   );
 }
@@ -231,6 +241,7 @@ function masksRootSelected() {
 // The PAINTED mask slot of a layer or folder: which saved mask it links, invert/amount and the
 // link count. The mask's own content (steps, painting) lives on the mask — "Edit" selects it.
 function MaskSlot({ layer }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const M = useMaskLib();
   const A = B && B.layers;
@@ -254,21 +265,20 @@ function MaskSlot({ layer }) {
   return (
     <div className={`mask-editor ${mask ? "on" : ""}`}>
       <div className="mask-head">
-        {mask && <MaskThumb maskId={mask.id} size={30} rev={M.rev()} onClick={() => edit(mask.id)} title="Edit this mask" />}
+        {mask && <MaskThumb maskId={mask.id} size={30} rev={M.rev()} onClick={() => edit(mask.id)} title={t("Edit this mask")} />}
         <select className="mask-type" value={mask ? mask.id : "__none"} onChange={(e) => pick(e.target.value)}>
-          <option value="__none">None</option>
+          <option value="__none">{t("None")}</option>
           {list.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-          <option value="__black">New mask (black)</option>
-          <option value="__white">New mask (white)</option>
+          <option value="__black">{t("New mask (black)")}</option>
+          <option value="__white">{t("New mask (white)")}</option>
         </select>
         {mask && (
-          <label className="mask-inv" title="Use the mask inverted">
+          <label className="mask-inv" title={t("Use the mask inverted")}>
             <input type="checkbox" checked={!!ref.invert} onChange={(e) => A.setMaskRef(layer.id, { invert: e.target.checked })} />
-            <span>Invert</span>
+            <span>{t("Invert")}</span>
           </label>
         )}
-        <InfoTip>A mask from the Masks section of the Layers panel. White (red on the ground) lets this layer or folder
-          through; black hides it. One mask can serve many layers. Edit selects it to paint it or change its steps.</InfoTip>
+        <InfoTip>{t("A mask from the Masks section of the Layers panel. White (red on the ground) lets this layer or folder through; black hides it. One mask can serve many layers. Edit selects it to paint it or change its steps.")}</InfoTip>
       </div>
       {mask && (
         <>
@@ -276,15 +286,15 @@ function MaskSlot({ layer }) {
                   onChange={(v) => A.setMaskRef(layer.id, { amount: v / 100 })} />
           <div style={{ display: "flex", gap: 4, padding: "0 8px", alignItems: "center" }}>
             <span style={{ fontSize: 9.5, color: users > 1 ? "var(--accent-text)" : "var(--text-faint)", fontFamily: "var(--font-mono)" }}
-                  title="How many layers and folders use this mask">linked ×{users}</span>
+                  title={t("How many layers and folders use this mask")}>{t("linked ×{count}", { count: users })}</span>
             <span style={{ flex: 1 }} />
-            {users > 1 && <button className="btn" style={{ height: 20, fontSize: 10 }} title="Give this layer its own copy"
-                                  onClick={() => M.makeUnique(layer.id)}>Make unique</button>}
-            <button className="btn" style={{ height: 20, fontSize: 10 }} onClick={() => edit(mask.id)}>Edit</button>
+            {users > 1 && <button className="btn" style={{ minHeight: 20, fontSize: 10 }} title={t("Give this layer its own copy")}
+                                  onClick={() => M.makeUnique(layer.id)}>{t("Make unique")}</button>}
+            <button className="btn" style={{ minHeight: 20, fontSize: 10 }} onClick={() => edit(mask.id)}>{t("Edit")}</button>
           </div>
         </>
       )}
-      {ref && !mask && <div style={{ fontSize: 10, color: "#e8b04a", padding: "0 8px" }}>Linked mask is missing — pick another.</div>}
+      {ref && !mask && <div style={{ fontSize: 10, color: "#e8b04a", padding: "0 8px" }}>{t("Linked mask is missing — pick another.")}</div>}
     </div>
   );
 }
@@ -300,6 +310,7 @@ const MASKS_FOLD_KEY = "aland.masksFold";
 function masksFold() { try { return JSON.parse(localStorage.getItem(MASKS_FOLD_KEY) || "{}") || {}; } catch (e) { return {}; } }
 
 function MaskStackRows({ pickerOnly }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const M = useMaskLib();
   const [fold, setFold] = useState(masksFold);
@@ -316,7 +327,7 @@ function MaskStackRows({ pickerOnly }) {
   const select = (id) => { if (!B.maskEdit) return; if (sel === id) B.maskEdit.exit(); else B.maskEdit.enter(id); };
   const del = (m) => {
     const users = M.users(m.id);
-    if (users.length && !confirm(`Delete "${m.name}"? ${users.length} layer(s) will lose this mask.`)) return;
+    if (users.length && !confirm(tp("Delete \"{name}\"? {count} layer will lose this mask.", "Delete \"{name}\"? {count} layers will lose this mask.", users.length, { name: m.name }))) return;
     M.remove(m.id);
   };
   const fileInto = (folder) => { if (drag.current) M.update(drag.current, { folder: folder || null }); drag.current = null; };
@@ -325,15 +336,15 @@ function MaskStackRows({ pickerOnly }) {
     <div key={m.id} className={`stack-node is-layer ${sel === m.id ? "active" : ""}`} style={{ paddingLeft: 6 + depth * 14 }}
          onClick={() => select(m.id)}>
       <span className="vis" style={{ visibility: "hidden" }}><I.Eye /></span>
-      <span className="handle" draggable={!pickerOnly} title={pickerOnly ? undefined : "Drag onto a folder to file it"}
+      <span className="handle" draggable={!pickerOnly} title={pickerOnly ? undefined : t("Drag onto a folder to file it")}
             onDragStart={(e) => { e.stopPropagation(); drag.current = m.id; }}>
         <MaskThumb maskId={m.id} size={22} rev={M.rev()} />
       </span>
       <div className="meta">
         <div className="name"><EditableName value={m.name} active={sel === m.id} onCommit={(n) => M.rename(m.id, n)} /></div>
-        <div className="kind">mask · ×{M.users(m.id).length} linked</div>
+        <div className="kind">{t("mask · ×{count} linked", { count: M.users(m.id).length })}</div>
       </div>
-      {!pickerOnly && <button className="row-del" title="Delete mask" onClick={(e) => { e.stopPropagation(); del(m); }}><I.Trash /></button>}
+      {!pickerOnly && <button className="row-del" title={t("Delete mask")} onClick={(e) => { e.stopPropagation(); del(m); }}><I.Trash /></button>}
     </div>
   );
 
@@ -345,13 +356,13 @@ function MaskStackRows({ pickerOnly }) {
         <span className="chev" onClick={(e) => { e.stopPropagation(); toggle("root"); }}
               style={{ transform: fold.root ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
         <span className="handle"><I.Mask /></span>
-        <div className="meta"><div className="name"><span className="name-text locked">Masks</span></div></div>
+        <div className="meta"><div className="name"><span className="name-text locked">{t("Masks")}</span></div></div>
       </div>
       {!fold.root && <>
         {folders.map(f => (
           <React.Fragment key={f.id}>
             <div className="stack-node is-group" style={{ paddingLeft: 20 }}
-                 onClick={() => toggle(f.id)} title="Folders only organise masks"
+                 onClick={() => toggle(f.id)} title={t("Folders only organise masks")}
 
                  onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); fileInto(f.id); }}>
               <span className="chev" style={{ transform: fold[f.id] ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
@@ -360,7 +371,7 @@ function MaskStackRows({ pickerOnly }) {
                 {pickerOnly ? <span className="name-text">{f.name}</span>
                             : <EditableName value={f.name} active={false} onCommit={(n) => M.renameFolder(f.id, n)} />}
               </div></div>
-              {!pickerOnly && <button className="row-del" title="Delete folder (keeps its masks)"
+              {!pickerOnly && <button className="row-del" title={t("Delete folder (keeps its masks)")}
                                       onClick={(e) => { e.stopPropagation(); M.deleteFolder(f.id); }}><I.Trash /></button>}
             </div>
             {!fold[f.id] && masks.filter(m => m.folder === f.id).map(m => maskRow(m, 2))}
@@ -369,7 +380,7 @@ function MaskStackRows({ pickerOnly }) {
         {masks.filter(m => !m.folder || !folders.some(f => f.id === m.folder)).map(m => maskRow(m, 1))}
         {!masks.length && (
           <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "4px 8px 6px 34px" }}>
-            No masks yet.
+            {t("No masks yet.")}
           </div>
         )}
       </>}
@@ -381,12 +392,13 @@ function MaskStackRows({ pickerOnly }) {
 // [id, label, body] sections for the Layers panel's properties pane.
 function maskPropSections(maskId) {
   return [
-    ["maskInfo", "Mask", <MaskInfo maskId={maskId} />],
-    ["maskSteps", "Steps", <MaskStepsBody maskId={maskId} />],
+    ["maskInfo", tn("Mask"), <MaskInfo maskId={maskId} />],
+    ["maskSteps", tn("Steps"), <MaskStepsBody maskId={maskId} />],
   ];
 }
 
 function MaskInfo({ maskId }) {
+  const { t } = useTranslation();
   const B = window.ALandEditor;
   const M = useMaskLib();
   const m = M && M.get(maskId);
@@ -395,23 +407,21 @@ function MaskInfo({ maskId }) {
   const A = B.layers;
   return (
     <div className="mask-editor on" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ display: "flex", gap: 4 }}>
-        <button className="btn sm" style={{ flex: 1, justifyContent: "center" }}
-                onClick={() => { const d = M.duplicate(m.id); if (d && B.maskEdit) B.maskEdit.enter(d.id); }}>Duplicate</button>
-        <button className="btn sm" style={{ flex: 1, justifyContent: "center" }}
-                onClick={() => B.maskEdit && B.maskEdit.exit()}>Done</button>
-        <InfoTip>Paint it with the Masks tools: white (red on the ground) lets the layers using it through, black
-          hides them. Steps build it up from generators first; painting lands on top. Link it from a layer's Painted mask.
-          Esc or picking a layer finishes.</InfoTip>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+        <button className="btn sm" style={{ flex: "1 1 auto", justifyContent: "center" }}
+                onClick={() => { const d = M.duplicate(m.id); if (d && B.maskEdit) B.maskEdit.enter(d.id); }}>{t("Duplicate")}</button>
+        <button className="btn sm" style={{ flex: "1 1 auto", justifyContent: "center" }}
+                onClick={() => B.maskEdit && B.maskEdit.exit()}>{t("Done")}</button>
+        <InfoTip>{t("Paint it with the Masks tools: white (red on the ground) lets the layers using it through, black hides them. Steps build it up from generators first; painting lands on top. Link it from a layer's Painted mask. Esc or picking a layer finishes.")}</InfoTip>
       </div>
       <div style={{ fontSize: 10, color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: ".06em" }}>
-        {users.length ? `Used by · ${users.length}` : "Not used by any layer"}
+        {users.length ? t("Used by · {count}", { count: users.length }) : t("Not used by any layer")}
       </div>
       {users.length > 0 && (
         <div style={{ maxHeight: 96, overflowY: "auto", border: "1px solid var(--border-soft)", borderRadius: 2,
                       background: "var(--bg-app)", padding: "2px 0" }}>
           {users.map(u => (
-            <div key={u.id} className="mask-user" title="Select this layer" onClick={() => A && A.select && A.select(u.id)}
+            <div key={u.id} className="mask-user" title={t("Select this layer")} onClick={() => A && A.select && A.select(u.id)}
                  style={{ fontSize: 10.5, color: "var(--accent-text)", cursor: "pointer", padding: "2px 8px",
                           overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{u.name}</div>
           ))}

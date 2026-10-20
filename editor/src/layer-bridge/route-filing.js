@@ -83,12 +83,13 @@
     var defs = B.routeDefs(), def = defs[pathId];
     if(!def || !newPoints || newPoints.length < 2) return false;
     var pts2 = newPoints.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; });
-    //Dragging a node until the two ends meet closes the ring, and dragging one away reopens
-    //it — the shape follows the geometry rather than whatever it was when it was drawn. An
-    //explicit Line/Loop choice still overrides, since it is stored on the def.
+    //Dragging a node until the two ends meet closes the ring. A ring STAYS closed though: a
+    //loop closed by clicking its first point stores no duplicate end point, so its last node
+    //sits a whole edge from its first and the geometry test alone would reopen it on the
+    //first node drag. Only the Line/Loop toggle opens a loop.
     var next = { pathId: pathId, curve: def.curve, seed: def.seed, params: def.params, palette: def.palette,
                  joins: (joins !== undefined ? joins : def.joins) || null,
-                 closed: !!(B._shouldCloseRoute && B._shouldCloseRoute(pts2, def.params)),
+                 closed: !!def.closed || !!(B._shouldCloseRoute && B._shouldCloseRoute(pts2, def.params)),
                  points: pts2 };
     return _refileRoute(next, 'route-edit');
   };

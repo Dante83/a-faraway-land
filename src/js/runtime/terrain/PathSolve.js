@@ -204,6 +204,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     };
   }
 
+  //Arc position on a closed solve, wrapped into [0, length). Open routes pass through.
+  function _wrapAt(sv, at){
+    if(!sv.closed || !(sv.length > 0)) return at;
+    at = at % sv.length;
+    return at < 0 ? at + sv.length : at;
+  }
+
   //Interpolate a per-sample array at segment (i, t).
   function _lerpAt(arr, i, t){ return arr[i] + (arr[i + 1] - arr[i]) * t; }
 
@@ -998,8 +1005,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //matches the rotationY = atan2(tanX, tanZ) convention, so a mesh's local +X maps
     //along it). THE seam for anything that bends geometry along a route: the mesh
     //builder maps local +Z to arc length through this, one vertex at a time.
+    //A LOOP has no ends to clamp to: arc length is cyclic, so `at` wraps. A kit piece that
+    //straddles the seam bends its far half on round past s=0 instead of pinching onto the
+    //last frame.
     frameAt: function(sv, at){
-      var loc = _locate(sv, at);
+      var loc = _locate(sv, _wrapAt(sv, at));
       var tx = _lerpAt(sv.tanX, loc.i, loc.t), tz = _lerpAt(sv.tanZ, loc.i, loc.t);
       var tl = Math.sqrt(tx * tx + tz * tz) || 1; tx /= tl; tz /= tl;
       return {
@@ -1046,6 +1056,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         return rep[rep.length - 1];
       }
       function place(key, at, scaleZ){
+        at = _wrapAt(sv, at);
         var lo = 0, hi = sv.n - 1;
         while(hi - lo > 1){ var mid = (lo + hi) >> 1; if(sv.s[mid] <= at) lo = mid; else hi = mid; }
         var span = sv.s[hi] - sv.s[lo] || 1, t = (at - sv.s[lo]) / span;
@@ -1120,6 +1131,26 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           }
         } else {
           //Surface tiling (also every fallback): natural lengths, route-end caps only.
+          //A LOOP has no route ends — no caps — and nothing to stop short of: its run is
+          //stretched to fill the span exactly, as a bridge deck is, so the last piece meets
+          //the first at the seam instead of leaving up to a whole piece of bare ground.
+          if(sv.closed){
+            var runs = [], run = 0, guard3 = 0;
+            while(rep.length && guard3++ < CAP && runs.length + out.length < CAP){
+              var lp = pickFrom(rep);
+              if(!lp) break;
+              //Stop at whichever count lands nearest the span length — never squash a piece
+              //past half its own length just to avoid stretching the previous one.
+              if(run > 0 && run + lp.lenM + gap > len && (run + lp.lenM + gap) - len > len - run) break;
+              runs.push({ key: lp.key, mid: run + lp.lenM / 2 });
+              run += lp.lenM + gap;
+            }
+            var fit = run > 0 ? len / run : 1;
+            for(var lr = 0; lr < runs.length && out.length < CAP; lr++){
+              place(runs[lr].key, sp.s0 + runs[lr].mid * fit, fit);
+            }
+            continue;
+          }
           var cursor = sp.s0, guard2 = 0;
           var isFirst = sp.s0 < 0.05, isLast = sp.s1 > sv.length - 0.05;
           var endLen = (isLast && kit.end && kit.end.lenM > 0.01) ? kit.end.lenM : 0;

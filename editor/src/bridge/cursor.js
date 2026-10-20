@@ -573,6 +573,7 @@ window.ALandEditor = window.ALandEditor || {};
       var live = (dp && dp.pathId === k) ? dp.points : (xfp && xfp[k]) ? xfp[k] : null;
       if(live){
         for(i = 0; i < live.length; i++){ node(k, i, live[i].x, live[i].z, selected, live[i].y); if(i < live.length - 1) groundLine(out, live[i], live[i + 1]); }
+        if(def.closed && live.length >= 3) groundLine(out, live[live.length - 1], live[0]);
         continue;
       }
       for(i = 0; i < pts.length; i++) node(k, i, pts[i].x, pts[i].z, selected, pts[i].y);
@@ -587,6 +588,7 @@ window.ALandEditor = window.ALandEditor || {};
                  sv.x[sv.n - 1], sv.y[sv.n - 1] + 0.4, sv.z[sv.n - 1]);
       } else {
         for(i = 0; i < pts.length - 1; i++) groundLine(out, pts[i], pts[i + 1]);
+        if(def.closed && pts.length >= 3) groundLine(out, pts[pts.length - 1], pts[0]);
       }
     }
     //In-progress drawing ghost: clicked points (+ live cursor) as ground connectors.

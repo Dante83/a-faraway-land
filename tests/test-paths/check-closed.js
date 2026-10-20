@@ -296,4 +296,40 @@ console.log('--- degenerate closures are refused, not built ---');
     `check above is not passing just because self-crossings stopped working)`);
 }
 
+//--- kit walk on a loop --------------------------------------------------------------------
+//A railroad is a route with a mesh kit. On a loop the walk used to treat s=0 and s=length as
+//two route ENDS: it capped both with the kit's start/end pieces and stopped the repeat run as
+//soon as the next piece didn't fit, leaving up to a whole piece of bare ground at the seam —
+//"my railroad never connects back together, it just stops on both ends".
+{
+  const { mulberry32 } = require('./common');
+  const sv = PS.solve({ points: ring(12, 80, 200, 200), curve: 'curve', closed: true,
+                        sampleHeight: flat(10), params: { widthM: 4 } });
+  assert(sv.closed, '(kit) the ring solves closed');
+  const kit = { start: { key: 'S', lenM: 3 }, end: { key: 'E', lenM: 3 },
+                repeat: [{ key: 'A', lenM: 7, weight: 1 }, { key: 'B', lenM: 5, weight: 1 }] };
+  for(const gapM of [0, 0.25]){
+    const out = PS.layoutKit(sv, kit, { gapM, rand: mulberry32(9) });
+    assert(!out.some(p => p.key === 'S' || p.key === 'E'),
+      `(kit, gap ${gapM}) a loop places no start/end caps — it has no ends`);
+    //Every piece spans [s - lenM·scaleZ/2, s + lenM·scaleZ/2]; together with the stretched
+    //gaps they must tile the whole perimeter, the last one meeting the first at the seam.
+    const len = { A: 7, B: 5 };
+    let covered = 0;
+    for(const p of out) covered += (len[p.key] + gapM) * p.scaleZ;
+    assert(approx(covered, sv.length, 1e-6),
+      `(kit, gap ${gapM}) pieces + gaps fill the perimeter exactly (${covered.toFixed(3)} vs ${sv.length.toFixed(3)} m)`);
+    const last = out[out.length - 1];
+    const lastEnd = last.s + len[last.key] * last.scaleZ / 2 + gapM * last.scaleZ;
+    assert(approx(lastEnd, sv.length, 1e-6), `(kit, gap ${gapM}) the last piece ends on the seam`);
+    assert(out.every(p => p.scaleZ > 0.75 && p.scaleZ < 1.34),
+      `(kit, gap ${gapM}) the fit stretches pieces gently, never squashing one past half its length`);
+  }
+  //A piece straddling the seam bends ON ROUND past s=0, not onto a pinched last frame.
+  const a = PS.frameAt(sv, sv.length + 2), b = PS.frameAt(sv, 2);
+  assert(approx(a.x, b.x, 1e-6) && approx(a.z, b.z, 1e-6), '(kit) frameAt wraps past the seam on a loop');
+  const c = PS.frameAt(sv, -2), d = PS.frameAt(sv, sv.length - 2);
+  assert(approx(c.x, d.x, 1e-6) && approx(c.z, d.z, 1e-6), '(kit) frameAt wraps before s=0 on a loop');
+}
+
 console.log(process.exitCode ? 'check-closed: FAILURES' : 'check-closed: all ok');

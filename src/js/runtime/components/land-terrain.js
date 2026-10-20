@@ -311,6 +311,10 @@ AFRAME.registerComponent('land-terrain', {
         //allocated lazily — a consumer must read that as "unknown", never as "calm".
         getWind: function(){ return self.getWind(); },
         getWindField: function(){ return self.getWindField(); },
+        //'dawn' | 'day' | 'dusk' | 'night' from the sun (core/sun-cycle period), or null while
+        //the sky cannot say yet. echo-engine's a-sound feeds it to every emitter / playlist
+        //Situation; null must stay "unknown" (permissive), never be read as night.
+        getTimeOfDay: function(){ return self._timeOfDay || null; },
         //The vector at a point — the read peaceful-island's liam-physics.js has had a dormant
         //seam for since it was written ("when a-land grows getWindAt(x, z), this function
         //starts with it"). Returns { x, z, speed } in METRES PER SECOND, blowing TOWARD the
@@ -1260,6 +1264,32 @@ AFRAME.registerComponent('land-terrain', {
     this._applyPhotometry(sc, SE);
   },
 
+  //TIME OF DAY, for sound: 'dawn' | 'day' | 'dusk' | 'night', or null while unknown. echo's
+  //a-sound reads it off api.getTimeOfDay() into the condition context, so a playlist or
+  //emitter limited to Night is silent at noon — before this nothing in a shipped world told
+  //echo the time, and every time-limited sound played around the clock.
+  //
+  //Whether the sun is RISING is what splits Dawn from Dusk. Our own sun knows exactly (its
+  //`time` climbs to 0.5 at culmination). A sibling sky on its own clock only shows us an
+  //altitude, so the trend is read off that: the direction is decided once the altitude has
+  //moved TOD_TREND_RAD from where it was last decided, and held between decisions. A paused
+  //sky never moves, so its trend stays unknown and twilight answers null (permissive).
+  _trackTimeOfDay: function(alt){
+    var SC = ALand.core && ALand.core.SunCycle;
+    if(!SC) return;
+    var rising = null;
+    if(this._sunState && typeof this._sunState.altitude === 'number'){
+      var t = this._sunParams && this._sunParams.time;
+      rising = (typeof t === 'number' ? t : SC.DEFAULTS.time) < 0.5;
+    } else {
+      var TOD_TREND_RAD = 0.05 * Math.PI / 180;
+      var tr = this._todTrend || (this._todTrend = { alt: alt, rising: null });
+      if(Math.abs(alt - tr.alt) > TOD_TREND_RAD){ tr.rising = alt > tr.alt; tr.alt = alt; }
+      rising = tr.rising;
+    }
+    this._timeOfDay = SC.period(alt, rising);
+  },
+
   //--- a-land as the photometric authority ----------------------------------------------------
   //
   //Everything in an a-land scene is already SI except the sun and the sky. `core/lights.js:9-13`
@@ -1310,6 +1340,7 @@ AFRAME.registerComponent('land-terrain', {
     //Null means "nobody can say yet" — and it must not become 0, which is a real altitude
     //(sunset) and would meter the whole world for dusk while the sky is still loading.
     if(alt === null) return;
+    this._trackTimeOfDay(alt);
 
     //THE MOON IS NOT OPTIONAL, and leaving it out did not merely lose moonlight — it DELETED it.
     //a-starry-sky shares one shadow-casting directional light between the sun and the moon and

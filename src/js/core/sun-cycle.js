@@ -177,7 +177,39 @@ ALand.core.SunCycle = {
     };
   },
 
-  clock: function(time){ return _scClock(6 + _scNum(time, 0.5) * 12); }
+  clock: function(time){ return _scClock(6 + _scNum(time, 0.5) * 12); },
+
+  //--- time of day, for sound ---------------------------------------------------
+  //A playlist or emitter can be limited to Dawn / Day / Dusk / Night (the "Situations" in
+  //the editor), and echo-engine judges that against `timeOfDay` in its condition context.
+  //This is the one place that turns a sun into that word, so a shipped world (land-terrain
+  //api.getTimeOfDay) and the editor's Listen preview cannot disagree about it.
+  //
+  //Twilight is CIVIL twilight: the sun within TWILIGHT_DEG of the horizon, above or below.
+  //Inside it, rising is Dawn and setting is Dusk. When which way the sun is going cannot be
+  //told (a sky on a paused clock), the answer is null — UNKNOWN — and echo then leaves dawn-
+  //and dusk-only sounds permissive rather than guessing them silent.
+  TWILIGHT_DEG: 6,
+
+  //'dawn' | 'day' | 'dusk' | 'night', or null. `rising`: true / false / null (unknown).
+  period: function(altRad, rising){
+    if(typeof altRad !== 'number' || !isFinite(altRad)) return null;
+    var band = this.TWILIGHT_DEG * Math.PI / 180;
+    if(altRad > band) return 'day';
+    if(altRad < -band) return 'night';
+    if(rising === true) return 'dawn';
+    if(rising === false) return 'dusk';
+    return null;
+  },
+
+  //The period for THIS file's sun (params as evaluate takes them). Its arc runs rise → set
+  //as `time` goes 0 → 1, so the sun is climbing exactly while time < 0.5.
+  periodAt: function(p){
+    p = p || {};
+    var d = this.DEFAULTS, time = _scNum(p.time, d.time);
+    var alt = this.angles(time, _scNum(p.arc, d.arc), _scNum(p.heading, d.heading)).altitude;
+    return this.period(alt, time < 0.5);
+  }
 };
 
 function _scNum(v, dflt){ v = +v; return isFinite(v) ? v : dflt; }

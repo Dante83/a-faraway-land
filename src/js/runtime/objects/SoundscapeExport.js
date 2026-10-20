@@ -229,12 +229,20 @@ function _alEmitterPool(inst, byId, heightAt){
   if(t.volumeVar) e.volume = [t.volumeVar[0], t.volumeVar[1]];
   else if(inst.volume != null) e.volume = [inst.volume, inst.volume];
   if(t.pitchVar) e.pitch = [t.pitchVar[0], t.pitchVar[1]];
+  //The clip's falloff, as a looping emitter gets it (_alEmitterEntry) — a one-shot is the same
+  //clip, and used to play with echo's 1 m default whatever the clip's Ref/Max distance said.
+  var cfg = byId[inst.assetId].config || {};
+  e.distanceModel = cfg.distanceModel || 'inverse';
+  e.refDistance = cfg.refDistance != null ? cfg.refDistance : 1;
+  e.maxDistance = cfg.maxDistance != null ? cfg.maxDistance : 10000;
   var cond = _alNormalizeCondition(inst.condition);
   if(cond){
     //Pools carry their condition categories at the TOP level (echo's historical shape), not
     //in a nested block — core/conditions reads both, but match the engine's own schema.
     if(cond.timeOfDay) pool.timeOfDay = cond.timeOfDay;
     if(cond.weather) pool.weather = cond.weather;
+    //Was dropped: an interval emitter limited to Below water fired above it too.
+    if(cond.waterZone) pool.waterZone = cond.waterZone;
   }
   return pool;
 }

@@ -641,9 +641,24 @@ const COND_TIME_OPTS    = ["Dawn", "Day", "Dusk", "Night"];
 const COND_WEATHER_OPTS = ["Clear", "Cloudy", "Rain", "Snow"];
 const COND_WATER_OPTS   = ["Above water", "Below water"];
 
+// The wind Situation, shown in km/h (what people read off a forecast) but STORED in metres per
+// second, the unit echo judges it in (AmbienceLibrary.WIND_UNIT, core/wind-field.js). Both
+// condition editors used to label the raw value km/h, so "10–40 km/h" gated on 10–40 m/s: a
+// gale to a hurricane. Converted here, at the one boundary, so nothing downstream changes.
+const KMH_PER_MS = 3.6;
+function WindCond({ c, onPatch }) {
+  const toKmh = (ms) => Math.round((+ms || 0) * KMH_PER_MS);
+  const toMs = (kmh) => Math.round((+kmh || 0) / KMH_PER_MS * 100) / 100;
+  return (
+    <RangeCond label="Wind velocity" enabled={c.windEnabled} onToggle={(b) => onPatch({ windEnabled: b })}
+               min={toKmh(c.windMin)} max={toKmh(c.windMax)} lo={0} hi={120} unit=" km/h"
+               onMinChange={(x) => onPatch({ windMin: toMs(x) })} onMaxChange={(x) => onPatch({ windMax: toMs(x) })} />
+  );
+}
+
 const DEFAULT_CONDITION = {
   timeOfDay: [], weather: [], waterZone: [],   // [] = unconstrained/"always matches"
-  windEnabled: false, windMin: 0,  windMax: 40,
+  windEnabled: false, windMin: 0,  windMax: 20,   // m/s (72 km/h), as AmbienceLibrary.defaultCondition
 };
 // NOTE: a "Distance from listener" gate used to live here and was REMOVED. Audible distance
 // is already authored once, on the clip (refDistance/maxDistance/distanceModel), and drawn
@@ -726,9 +741,7 @@ function ConditionEditor({ value, onChange }) {
       <CheckSet label="Time of day" options={COND_TIME_OPTS}    values={c.timeOfDay} onChange={(v) => patch({ timeOfDay: v })} />
       <CheckSet label="Weather"     options={COND_WEATHER_OPTS} values={c.weather}   onChange={(v) => patch({ weather: v })} />
       <CheckSet label="Water zone"  options={COND_WATER_OPTS}   values={c.waterZone} onChange={(v) => patch({ waterZone: v })} />
-      <RangeCond label="Wind velocity" enabled={c.windEnabled} onToggle={(b) => patch({ windEnabled: b })}
-                 min={c.windMin} max={c.windMax} lo={0} hi={120} unit=" km/h"
-                 onMinChange={(x) => patch({ windMin: x })} onMaxChange={(x) => patch({ windMax: x })} />
+      <WindCond c={c} onPatch={patch} />
     </>
   );
 }
@@ -2682,4 +2695,4 @@ function LeftRail({ state, setState }) {
   );
 }
 
-export { COND_TIME_OPTS, COND_WATER_OPTS, COND_WEATHER_OPTS, CheckSet, InfoTip, LeftRail, MODES, RangeCond, Seg, SelectOpts, Slider, TOOL_OPTS, WORLD_TOOLS, matGrad, snapToGrey, useHeldMods, worldHeightOf, worldRangeOf, worldUsesHeight };
+export { COND_TIME_OPTS, COND_WATER_OPTS, COND_WEATHER_OPTS, CheckSet, InfoTip, LeftRail, MODES, RangeCond, Seg, SelectOpts, Slider, TOOL_OPTS, WindCond, WORLD_TOOLS, matGrad, snapToGrey, useHeldMods, worldHeightOf, worldRangeOf, worldUsesHeight };

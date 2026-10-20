@@ -24,7 +24,7 @@
 // hue into a colour) and the panel cannot disagree about what "Forest" is.
 import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
-import { COND_TIME_OPTS, COND_WATER_OPTS, COND_WEATHER_OPTS, CheckSet, RangeCond, Slider } from "./leftrail.jsx";
+import { COND_TIME_OPTS, COND_WATER_OPTS, COND_WEATHER_OPTS, CheckSet, Slider, WindCond } from "./leftrail.jsx";
 import { useTranslation } from "react-i18next";
 import { layerName as dispLayer, rich, t as T, tn, tp } from "./i18n.js";
 
@@ -205,7 +205,9 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   const [folder, setFolder]     = useState("all");
   const [query, setQuery]       = useState("");
   const [colorReturn, setColorReturn] = useState("edit");
-  const [sitOpen, setSitOpen]   = useState(false);
+  // null = automatic: Situations opens by itself when the playlist has any (so a Night-only
+  // bed says so without a click) and stays folded when it plays always. A click overrides.
+  const [sitOpen, setSitOpen]   = useState(null);
   const [soundQuery, setSoundQuery]   = useState("");
   const [soundFolder, setSoundFolder] = useState("all");
   const [picks, setPicks]       = useState({});         // assetId → { synth }
@@ -266,7 +268,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   const trackNoun = (n) => tp("{count} track", "{count} tracks", n);
 
   const openEdit = (kind, id) => {
-    setEditId(id);
+    setEditId(id); setSitOpen(null);
     setView(kind === "stream" ? "editStream" : "edit");
     setCheck(null);
   };
@@ -597,14 +599,17 @@ function AmbienceLibraryModal({ onClose, layerId }) {
     if (c.timeOfDay.length) parts.push(c.timeOfDay.map((x) => t(x)).join("/"));
     if (c.weather.length) parts.push(c.weather.map((x) => t(x)).join("/"));
     if (c.waterZone.length) parts.push(c.waterZone.map((x) => t(x)).join("/"));
-    if (c.windEnabled) parts.push(t("wind {min}–{max} km/h", { min: c.windMin, max: c.windMax }));
+    if (c.windEnabled) parts.push(t("wind {min}–{max} km/h", { min: Math.round(c.windMin * 3.6), max: Math.round(c.windMax * 3.6) }));
     return parts.length ? parts.join(" · ") : t("Always");
   };
 
   const editBody = () => {
     if (!editPl) return <div className="mbody" style={{ gridTemplateColumns: "1fr", padding: 20 }}>{t("This playlist no longer exists.")}</div>;
     const c = editPl.condition;
-    const patchCond = (p) => setPl({ condition: Object.assign({}, c, p) });
+    // Editing inside pins it open, or unticking the last box would fold it under the cursor.
+    const patchCond = (p) => { setPl({ condition: Object.assign({}, c, p) }); if (sitOpen === null) setSitOpen(true); };
+    const constrained = c.timeOfDay.length || c.weather.length || c.waterZone.length || c.windEnabled;
+    const sitShown = sitOpen === null ? !!constrained : sitOpen;
     const through = editPl.mode === "through";
     const aud = (auditionOf && auditionOf.entryId === editPl.id) ? auditionOf : null;
 
@@ -649,20 +654,18 @@ function AmbienceLibraryModal({ onClose, layerId }) {
           )}
 
           <div style={{ marginTop: 12, borderTop: "1px solid var(--border-soft)", paddingTop: 10 }}>
-            <div onClick={() => setSitOpen(!sitOpen)}
+            <div onClick={() => setSitOpen(!sitShown)}
                  style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 10.5, color: "var(--text-dim)" }}>
-              <span style={{ display: "flex", color: "var(--text-faint)" }}><I.Chev dir={sitOpen ? "down" : "right"} /></span>
+              <span style={{ display: "flex", color: "var(--text-faint)" }}><I.Chev dir={sitShown ? "down" : "right"} /></span>
               <span>{t("Situations")}</span>
               <span style={{ color: "var(--text-faint)" }}>· {situationsSummary(c)}</span>
             </div>
-            {sitOpen && (
+            {sitShown && (
               <div style={{ marginTop: 6 }}>
                 <CheckSet label="Time of day" options={COND_TIME_OPTS} values={c.timeOfDay} onChange={(v) => patchCond({ timeOfDay: v })} />
                 <CheckSet label="Weather" options={COND_WEATHER_OPTS} values={c.weather} onChange={(v) => patchCond({ weather: v })} />
                 <CheckSet label="Water zone" options={COND_WATER_OPTS} values={c.waterZone} onChange={(v) => patchCond({ waterZone: v })} />
-                <RangeCond label="Wind velocity" enabled={c.windEnabled} onToggle={(b) => patchCond({ windEnabled: b })}
-                           min={c.windMin} max={c.windMax} lo={0} hi={120} unit=" km/h"
-                           onMinChange={(x) => patchCond({ windMin: x })} onMaxChange={(x) => patchCond({ windMax: x })} />
+                <WindCond c={c} onPatch={patchCond} />
                 <div className="opt-note" style={{ fontSize: 10, color: "var(--text-faint)", lineHeight: 1.4, marginTop: 4 }}>
                   {rich("Nothing ticked means \"always\". The game reports the situation at runtime; in the editor, set it in the Listen panel's <b>Preview as</b>.")}
                 </div>

@@ -126,7 +126,11 @@ function layerSubtitle(layer) {
     if (entry.url !== undefined) return `${entry.name} · ${T("stream")} · ${op}%`;   // a stream has a url, a playlist has tracks
     const n = entry.tracks.length;
     const mode = entry.mode === "through" ? (entry.order === "shuffle" ? T("shuffle") : T("in order")) : T("together");
-    return `${entry.name} · ${tp("{count} track", "{count} tracks", n)} · ${mode} · ${op}%`;
+    // A time-limited playlist says when, right in the list: a Night-only bed that is silent
+    // at noon is working, and nothing else on screen would tell you so.
+    const tod = (entry.condition && entry.condition.timeOfDay) || [];
+    const when = tod.length ? ` · ${tod.map((x) => T(x)).join("/")}` : "";
+    return `${entry.name} · ${tp("{count} track", "{count} tracks", n)} · ${mode}${when} · ${op}%`;
   }
   // Next-wave chunks share a placement payload (instances/paths); show the count or the kind.
   if (layer.sound || layer.water || layer.paths || layer.lighting || layer.navmesh) {
@@ -1297,7 +1301,8 @@ function BedInspector() {
 // "Any" leaves a category unconstrained, which is exactly how echo reads a missing value —
 // so the default preview hears everything, and narrowing is an explicit act.
 const PREVIEW_CATS = [
-  { key: "timeOfDay", label: tn("Time"),    opts: [["dawn", tn("Dawn")], ["day", tn("Day")], ["dusk", tn("Dusk")], ["night", tn("Night")]] },
+  // "Sun" follows the sun slider (Lighting), the way a shipped world follows its sky.
+  { key: "timeOfDay", label: tn("Time"),    opts: [["sun", tn("Sun")], ["dawn", tn("Dawn")], ["day", tn("Day")], ["dusk", tn("Dusk")], ["night", tn("Night")]] },
   { key: "weather",   label: tn("Weather"), opts: [["clear", tn("Clear")], ["cloudy", tn("Cloudy")], ["rain", tn("Rain")], ["snow", tn("Snow")]] },
   { key: "waterZone", label: tn("Water"),   opts: [["above", tn("Above")], ["below", tn("Below")]] },
 ];
@@ -1312,7 +1317,7 @@ function PreviewContext({ A, onChange }) {
       <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10,
                                           display: "flex", alignItems: "center", gap: 6 }}>
         {t("Preview as")}
-        <InfoTip>{t("Hear emitters as if it were this time, weather or water zone. Click a lit pill again to go back to Any, which leaves that category unconstrained.")}</InfoTip>
+        <InfoTip>{t("Hear emitters as if it were this time, weather or water zone. Time ▸ Sun follows the sun slider, as a built world follows its sky. Click a lit pill again to go back to Any, which leaves that category unconstrained.")}</InfoTip>
       </div>
       {PREVIEW_CATS.map((c) => (
         <Seg key={c.key} label={c.label} value={ctx[c.key] || ""}

@@ -47,6 +47,23 @@
     _raf: null, _policyTimer: null
   };
 
+  //The context conditions are actually judged against. Identical to previewCtx except for
+  //Time ▸ Sun, which follows the editor's sun slider through the same SunCycle.period a
+  //shipped world uses (land-terrain api.getTimeOfDay), so a Night-only sound goes quiet as
+  //you drag the sun up — what the build will do. Rebuilt per call: the 1 Hz policy and the
+  //ecotope/playlist ticks all pick a slider change up within a second.
+  var _ctxOut = {};
+  function _condCtx(){
+    var src = A.previewCtx, k;
+    for(k in src) if(src.hasOwnProperty(k)) _ctxOut[k] = src[k];
+    if(src.timeOfDay === 'sun'){
+      var SC = ALand.core && ALand.core.SunCycle;
+      _ctxOut.timeOfDay = (SC && B.getSun) ? SC.periodAt(B.getSun()) : null;
+    }
+    return _ctxOut;
+  }
+  A._condCtx = _condCtx;
+
   function _echoReady(){
     return !!(window.Echo && Echo.runtime && Echo.runtime.ThreadedEngine &&
               Echo.runtime.streaming && Echo.core && Echo.core.bake);
@@ -97,7 +114,7 @@
       var dt = A._ecoT ? Math.min(0.25, (now - A._ecoT) / 1000) : 0;
       A._ecoT = now;
       if(dt > 0){
-        var live = A._engine.tickEcotope(dt, A.previewCtx, function(assetId){
+        var live = A._engine.tickEcotope(dt, _condCtx(), function(assetId){
           //Kick a decode on first need; `true` means "ready enough to place" once cached.
           return _bufferFor(assetId) ? true : null;
         });
@@ -114,7 +131,7 @@
       var pdt = A._plT ? Math.min(0.25, (pnow - A._plT) / 1000) : 0;
       A._plT = pnow;
       if(pdt > 0 && A._engine.tickPlaylists){
-        A._engine.tickPlaylists(pdt, A.previewCtx);
+        A._engine.tickPlaylists(pdt, _condCtx());
         //Re-push only when the voice set actually turned over (a track started or ended),
         //not every frame — same rule ecotope follows above. The KEY is what is playing, not
         //just how many: a crossfade holds two voices, then one, and a straight swap at the
@@ -313,7 +330,7 @@
   function _policy(){
     if(!A.active || !A._manifest) return;
     var entries = A._manifest.emitters || [];
-    var active = Echo.runtime.streaming.selectActive(entries, _camPos(), A.radius, A.previewCtx);
+    var active = Echo.runtime.streaming.selectActive(entries, _camPos(), A.radius, _condCtx());
     var now = {}, changed = false, i, k;
     for(i = 0; i < active.length; i++){
       var entry = active[i], key = entry.id;

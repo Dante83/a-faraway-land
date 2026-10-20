@@ -2307,6 +2307,18 @@ function RouteInspector() {
       <Slider label="Shoulder" value={common("shoulderM") ?? common("featherM") ?? 2} min={0.5} max={12} unit="m" onCommit={(x) => patch({ shoulderM: x })} />
       <Slider label="End Fade" value={common("endFadeM") ?? 3} min={0} max={20} unit="m" onCommit={(x) => patch({ endFadeM: x })} />
       <Slider label="Sink" value={Math.round((common("sinkM") ?? 0.04) * 100)} min={0} max={30} unit="cm" onCommit={(x) => patch({ sinkM: x / 100 })} />
+      {/* Edge blend: a kit's flanks settle onto the ground beside it while the middle stays on
+          the smooth bed. Falloff = how far in from each side vertices are affected. */}
+      {surfMode !== "Texture" && (
+        <>
+          <Seg label="Blend Edges" options={["Off", "On"]} value={common("edgeBlend") ? "On" : "Off"}
+               onChange={(x) => patch({ edgeBlend: x === "On" })} />
+          {common("edgeBlend") && (
+            <Slider label="Edge Falloff" value={Math.round((common("edgeBlendM") ?? 0.6) * 100)} min={10} max={200} unit="cm"
+                    onCommit={(x) => patch({ edgeBlendM: x / 100 })} />
+          )}
+        </>
+      )}
       {/* Auto-states, each its own opt-in — see the road tool's field renderers for why
           bridges default off. Their tuning sliders only show while the state is on. */}
       {!forced && (

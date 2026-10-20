@@ -582,8 +582,24 @@
         for(var i = 0; i < places.length; i++){
           if(places[i] && places[i].assetId) used[places[i].assetId] = 1;
         }
+        //EDGE BLEND: a build has no live ground at load, so ship the ground across the kit's
+        //flanks — the falloff band either side, +-0.2 m — sampled off the same lod-0 authoring
+        //surface the editor blended against. Only for routes that asked for it.
+        var edgeGround = null, pp = def.params || {};
+        var RMB = ALand.runtime.RouteMeshBuilder;
+        if(pp.edgeBlend && RMB && RMB.edgeProfile && B._routeKitWidth && B.ground0At && places.length){
+          var half = B._routeKitWidth(pp) / 2;
+          var fall = pp.edgeBlendM > 0 ? pp.edgeBlendM : RMB.EDGE_BLEND_DEFAULT_M;
+          if(half > 0){
+            var offs = [], o, lo = Math.max(0, half - fall - 0.2), hi = half + 0.2;
+            for(o = lo; o <= hi + 1e-6; o += 0.2) offs.push(+o.toFixed(2));
+            offs = offs.map(function(v){ return -v; }).reverse().concat(offs);
+            edgeGround = RMB.edgeProfile(e.solve, offs, function(x, z){ return B.ground0At(x, z, NaN); });
+          }
+        }
         out.push({
           pathId: pid, layerId: l.id,
+          edgeGround: edgeGround,
           //Hidden rides along flagged (own eye or a hidden folder), matching the objects layers above.
           visible: effVisible(l),
           //params carries materialId (which strip texture), widthM, sinkM — everything the

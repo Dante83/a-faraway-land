@@ -38,10 +38,11 @@
   //         sunk 12 cm into flat ground it was simply below it — the sand showed through.
   //null for a painted route or a kit with nothing measurable: no trough, exactly as before.
   var TROUGH_EDGE_M = 0.15, TROUGH_FEATHER_M = 0.5, TROUGH_CLEAR_M = 0.05, TROUGH_MAX_M = 0.4;
-  function _routeTrough(p){
-    if(!p || p.surface === 'texture' || !p.kitId || !B.pathKits || !B.objects) return null;
+  //The kit's widest surface piece as DRAWN (bounds × the asset's own scale), metres, or 0.
+  function _routeKitWidth(p){
+    if(!p || p.surface === 'texture' || !p.kitId || !B.pathKits || !B.objects) return 0;
     var kit = B.pathKits.getKit(p.kitId);
-    if(!kit || !kit.pieces) return null;
+    if(!kit || !kit.pieces) return 0;
     var w = 0;
     for(var i = 0; i < kit.pieces.length; i++){
       var pc = kit.pieces[i];
@@ -52,6 +53,11 @@
       var sc = (a.config && a.config.scale) || 1;
       if(a.size.x * sc > w) w = a.size.x * sc;
     }
+    return w;
+  }
+  B._routeKitWidth = _routeKitWidth;
+  function _routeTrough(p){
+    var w = _routeKitWidth(p);
     var full = w - 2 * (TROUGH_EDGE_M + TROUGH_FEATHER_M);
     if(!(full > 0)) return null;
     var mats = (B.director && B.director.mapJson && B.director.mapJson.materials) || [], relief = 0;

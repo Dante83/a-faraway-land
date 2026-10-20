@@ -64,6 +64,37 @@ ALand.runtime = ALand.runtime || {};
     return y < floor ? floor : y;
   }
 
+  //EDGE BLEND defaults and the ground a BUILD blends toward. A build has no live ground at load
+  //(see RouteScene: a coarse lod must never decide a road's geometry), so compile samples the
+  //lod-0 ground across each blended route's EDGE BANDS only — the falloff either side of the
+  //kit's flanks, not the whole hillside — every EDGE_PROFILE_DS metres of arc, and ships it in
+  //centimetres relative to the bed (`frameAt(s).y`): small integers, a few thousand per route.
+  var EDGE_BLEND_DEFAULT_M = 0.6, EDGE_PROFILE_DS = 2;
+  var EDGE_PROFILE_GAP_M = 0.45;   //wider than compile's 0.2 m lateral step = a gap between bands
+  //prof = { ds, offs:[lateral m, ascending], h:[cm, row-major by station then offset; null =
+  //no ground], n:stations }. Returns fn(at, lat) → world ground, or NaN outside the bands.
+  function _edgeProfileSampler(prof, solve){
+    var PS = ALand.runtime.terrain.PathSolve;
+    var offs = prof.offs, m = offs.length, ds = prof.ds || EDGE_PROFILE_DS, n = prof.n | 0, h = prof.h;
+    var L = solve.length;
+    function cell(k, j){ var v = h[k * m + j]; return (v == null) ? NaN : v / 100; }
+    return function(at, lat){
+      if(!(m > 1) || !(n > 1) || lat < offs[0] || lat > offs[m - 1]) return NaN;
+      var j = 0; while(j < m - 2 && offs[j + 1] < lat) j++;
+      //The two flank bands are shipped, not the road between them: never bridge the gap.
+      if(offs[j + 1] - offs[j] > EDGE_PROFILE_GAP_M) return NaN;
+      var tj = (lat - offs[j]) / ((offs[j + 1] - offs[j]) || 1);
+      if(solve.closed && L > 0){ at = at % L; if(at < 0) at += L; }
+      var fk = at / ds, k = Math.floor(fk);
+      if(k < 0){ k = 0; fk = 0; } if(k > n - 2){ k = n - 2; fk = n - 1; }
+      var tk = fk - k;
+      var a = cell(k, j) * (1 - tj) + cell(k, j + 1) * tj;
+      var b = cell(k + 1, j) * (1 - tj) + cell(k + 1, j + 1) * tj;
+      var rel = a * (1 - tk) + b * tk;
+      return rel === rel ? PS.frameAt(solve, at).y + rel : NaN;
+    };
+  }
+
   function _group(director){
     if(director._routeMeshGroup) return director._routeMeshGroup;
     var g = new THREE.Group();
@@ -81,7 +112,7 @@ ALand.runtime = ALand.runtime || {};
     if(asset.config && asset.config.upAxis === 'z')
       correction.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     var cMat = new THREE.Matrix4().makeRotationFromQuaternion(correction);
-    var protos = [], minY = 0, maxY = 0;
+    var protos = [], minY = 0, maxY = 0, minX = 0, maxX = 0;
     if(asset.scene){
       asset.scene.updateMatrixWorld(true);
       var box = new THREE.Box3().setFromObject(asset.scene);
@@ -93,11 +124,13 @@ ALand.runtime = ALand.runtime || {};
           new THREE.Vector3(box.max.x, box.max.y, box.min.z), new THREE.Vector3(box.max.x, box.min.y, box.max.z),
           new THREE.Vector3(box.min.x, box.max.y, box.max.z), new THREE.Vector3(box.max.x, box.max.y, box.max.z)
         ];
-        minY = Infinity; maxY = -Infinity;
+        minY = Infinity; maxY = -Infinity; minX = Infinity; maxX = -Infinity;
         for(var c = 0; c < 8; c++){
           pts[c].applyQuaternion(correction);
           if(pts[c].y < minY) minY = pts[c].y;
           if(pts[c].y > maxY) maxY = pts[c].y;
+          if(pts[c].x < minX) minX = pts[c].x;
+          if(pts[c].x > maxX) maxX = pts[c].x;
         }
       }
       asset.scene.traverse(function(o){
@@ -112,7 +145,10 @@ ALand.runtime = ALand.runtime || {};
       });
     }
     var entry = { assetRef: asset, protos: protos, minY: (minY === Infinity ? 0 : minY),
-                  maxY: (maxY === -Infinity ? 0 : maxY) };
+                  maxY: (maxY === -Infinity ? 0 : maxY),
+                  //The piece's lateral extent (local X, across the route) — where its EDGES are,
+                  //for the edge blend.
+                  minX: (minX === Infinity ? 0 : minX), maxX: (maxX === -Infinity ? 0 : maxX) };
     asset._routeProtos = entry;
     return entry;
   }
@@ -248,7 +284,12 @@ ALand.runtime = ALand.runtime || {};
   //Both heights were measured by PathSolve.layoutKit off the live solve, so a build, which
   //has no live ground, draws the same pier the editor did.
   var PIER_BURY = 0.3;
-  function _bendProto(solve, proto, placements, scale, minY, sink, groundAtS, maxY){
+  //`edge` (optional) — THE EDGE BLEND: { falloff, minX, maxX (scaled local X of the piece's
+  //sides), groundAt(at, lat, x, z) → world ground or NaN, trough(at, |lat|) }. Within `falloff`
+  //of either side, a vertex eases from the solved bed toward the ground under it — keeping its
+  //height above the piece's bottom — fully on the side itself, smoothstepped to none inward. So
+  //the middle of a track stays on its smooth bed and only its flanks settle into the land.
+  function _bendProto(solve, proto, placements, scale, minY, sink, groundAtS, maxY, edge){
     var PS = ALand.runtime.terrain.PathSolve;
     var src = proto.geometry;
     var pos = src.getAttribute('position');
@@ -294,6 +335,21 @@ ALand.runtime = ALand.runtime || {};
           outPos[o3]     = f.x + f.rightX * v.x;
           outPos[o3 + 1] = groundAtS(sv2) + (v.y - minY * scale) - sink;
           outPos[o3 + 2] = f.z + f.rightZ * v.x;
+          if(edge){
+            var dEdge = Math.min(v.x - edge.minX, edge.maxX - v.x);
+            if(dEdge < edge.falloff){
+              var we = 1 - (dEdge > 0 ? dEdge : 0) / edge.falloff;
+              we = we * we * (3 - 2 * we);
+              var gE = edge.groundAt(sv2, v.x, outPos[o3], outPos[o3 + 2]);
+              if(gE === gE){
+                //The ground as it would be without our own trough: an edge settles onto the
+                //LAND, not into the clearance cut for the ballast.
+                gE += edge.trough(sv2, v.x < 0 ? -v.x : v.x);
+                var yE = gE + (v.y - minY * scale) - sink;
+                outPos[o3 + 1] += (yE - outPos[o3 + 1]) * we;
+              }
+            }
+          }
         }
         if(outNrm){
           v.fromBufferAttribute(nrm, i).applyMatrix4(_nrmMat(proto.cl));
@@ -1110,6 +1166,20 @@ ALand.runtime = ALand.runtime || {};
         //profile, so rails run as clean lines instead of tracing every texel of the terrain.
         //The texture strip keeps `groundAtS`: paint belongs ON the ground.
         var kitAtS = groundAt ? _baseSampler(route.solve, null) : groundAtS;
+        //EDGE BLEND (params.edgeBlend): where the flanks look for the ground. The editor has the
+        //real ground (`groundAt`, the lod-0 authoring surface); a build has none at load, so it
+        //reads the strip of ground heights compile shipped beside the solve (route.edgeGround —
+        //see edgeProfile). Neither → no blend, and the piece sits exactly as before.
+        var rp = route.params || {}, edgeGroundAt = null, edgeFalloff = 0, edgeTrough = null;
+        if(rp.edgeBlend && route.placements && route.placements.length){
+          edgeFalloff = rp.edgeBlendM > 0 ? rp.edgeBlendM : EDGE_BLEND_DEFAULT_M;
+          if(groundAt){
+            edgeGroundAt = function(at, lat, x, z){ return groundAt(x, z); };
+          } else if(route.edgeGround){
+            edgeGroundAt = _edgeProfileSampler(route.edgeGround, route.solve);
+          }
+          edgeTrough = ALand.runtime.terrain.PathSolve.troughAt(route.solve);
+        }
         //Texture strip.
         if(route.surface){
           //ADOPT THE STRIP TOO, for the same reason the kit pieces below are adopted — and
@@ -1150,8 +1220,13 @@ ALand.runtime = ALand.runtime || {};
             if(!asset || !asset.scene) continue;
             var entry = _protosFor(asset);
             var scale = (asset.config && asset.config.scale) || 1;
+            var edge = null;
+            if(edgeGroundAt){
+              edge = { falloff: edgeFalloff, minX: entry.minX * scale, maxX: entry.maxX * scale,
+                       groundAt: edgeGroundAt, trough: edgeTrough };
+            }
             for(var q = 0; q < entry.protos.length; q++){
-              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY);
+              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY, edge);
               if(!geo) continue;
               //ADOPT, exactly as ObjectInstancer._build does. Without this a kit piece is lit by
               //three's stock standard material — no baked probe irradiance, no sun EVSM, no
@@ -1296,6 +1371,25 @@ ALand.runtime = ALand.runtime || {};
     //⚠ The whole burial depth, sink included — the outer columns and the ends tuck to the same
     //place, which is what makes the end of a road look like its edge seen end-on.
     endDiveFor: function(params){ return _endDiveFor(params); },
+
+    //The edge-blend ground strip a BUILD ships for one route (see _edgeProfileSampler). `offs`
+    //are the lateral offsets to sample (metres, ascending — compile picks the flanks' bands);
+    //`groundAt(x, z)` the authoring ground. Values are cm above the bed, null where no ground.
+    edgeProfile: function(solve, offs, groundAt, ds){
+      var PS = ALand.runtime.terrain.PathSolve;
+      ds = ds > 0 ? ds : EDGE_PROFILE_DS;
+      var n = Math.max(2, Math.floor(solve.length / ds) + 1), h = new Array(n * offs.length);
+      for(var k = 0; k < n; k++){
+        var f = PS.frameAt(solve, Math.min(solve.length, k * ds));
+        for(var j = 0; j < offs.length; j++){
+          var g = groundAt(f.x + f.rightX * offs[j], f.z + f.rightZ * offs[j]);
+          h[k * offs.length + j] = (g === g) ? Math.round((g - f.y) * 100) : null;
+        }
+      }
+      return { ds: ds, offs: offs.slice(), n: n, h: h };
+    },
+    EDGE_BLEND_DEFAULT_M: EDGE_BLEND_DEFAULT_M,
+    _edgeProfileSampler: _edgeProfileSampler,      //exported for the Node checks
 
     //The largest vertex-displacement amplitude any terrain material in this world can apply,
     //which is the excursion a road surface has to clear. Cached on the director and invalidated

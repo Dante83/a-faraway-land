@@ -948,6 +948,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //treatment, nothing under a deck). The carved centreline is
     //`y + surfaceOffsetAt(at) − troughDepthAt(at)`; anything that checks the ground against a
     //road (roadFitAudit) must subtract it, or every kit route reads as sunk by its trough.
+    //The trough at arc position `at` AND lateral distance `d` (metres, unsigned) — the full
+    //cross-section rasterizeCarve cut. RouteMeshBuilder's edge blend adds it back onto the
+    //ground it samples, so a kit edge reaching into the trough's ramp is not pulled down into
+    //the clearance the trough exists to make.
+    troughAt: function(sv){
+      var depth = PathSolve.troughDepthAt(sv), P = (sv && sv.params) || {};
+      if(!(P.troughM > 0)) return function(){ return 0; };
+      return function(at, d){ return depth(at) * _troughT(P, d); };
+    },
+
     troughDepthAt: function(sv){
       var tr = (sv && sv.params && sv.params.troughM) || 0;
       if(!(tr > 0)) return function(){ return 0; };

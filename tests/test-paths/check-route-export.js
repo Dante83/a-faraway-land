@@ -211,5 +211,33 @@ console.log('--- the kit walk the compiler ships is deterministic ---');
   assert(walk(1234) !== walk(9876), '...and a different seed really does lay a different road');
 }
 
+console.log('--- the edge-blend ground a build ships ---');
+{
+  //A build has no live ground at load, so compile ships the ground across each blended route's
+  //flanks (RouteMeshBuilder.edgeProfile) and the build blends toward that. The strip must hand
+  //back the ground it was sampled from — to the centimetre it is stored at — wherever a flank
+  //vertex can ask, along a curve and across the seam of a loop.
+  const RMB = loadMeshBuilder();
+  const ground = (x, z) => 10 + 0.12 * x + 2 * Math.sin(z / 9);   //cross-slope + rolling
+  const pts = [];
+  for(let i = 0; i < 10; i++){ const a = i / 10 * 2 * Math.PI; pts.push({ x: 300 + 60 * Math.cos(a), y: 0, z: 300 + 60 * Math.sin(a) }); }
+  const sv = PS.solve({ points: pts, curve: 'curve', closed: true, sampleHeight: ground, params: { widthM: 2 } });
+  const offs = [-2.0, -1.8, -1.6, -1.4, -1.2, 1.2, 1.4, 1.6, 1.8, 2.0];
+  const prof = RMB.edgeProfile(sv, offs, ground);
+  const at = RMB._edgeProfileSampler(prof, sv);
+  let worst = 0, n = 0;
+  for(let s = 0; s < sv.length; s += 0.7){
+    for(const lat of [-1.9, -1.5, -1.25, 1.3, 1.75, 1.95]){
+      const f = PS.frameAt(sv, s), want = ground(f.x + f.rightX * lat, f.z + f.rightZ * lat), got = at(s, lat);
+      worst = Math.max(worst, Math.abs(got - want)); n++;
+    }
+  }
+  assert(worst < 0.06, `the shipped strip reproduces the ground across the flanks (worst ${worst.toFixed(3)} m over ${n} samples)`);
+  const fs0 = at(1, 1.6), fsWrap = at(sv.length + 1, 1.6);
+  assert(Math.abs(fs0 - fsWrap) < 1e-9, 'a loop wraps the strip across its seam');
+  assert(isNaN(at(10, 0)) && isNaN(at(10, 2.5)), 'outside the shipped bands the answer is NaN (no blend), never invented');
+  assert(prof.h.every((v) => v === null || Number.isInteger(v)), 'stored as integer cm');
+}
+
 if(process.exitCode) console.error('check-route-export: FAILURES');
 else console.log('check-route-export: all ok');

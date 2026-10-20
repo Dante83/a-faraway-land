@@ -78,6 +78,9 @@ ALand.runtime = ALand.runtime || {};
         list.push({
           pathId: r.pathId, solve: solve, params: r.params || solve.params,
           placements: r.placements || null,
+          //Edge blend's ground strip (compile's RouteMeshBuilder.edgeProfile) — a build has no
+          //live ground at load, so the flanks blend toward what was shipped.
+          edgeGround: r.edgeGround || null,
           //`materialId` names a map.json material; the builder pulls its source images out of
           //the MaterialLibrary the terrain already loaded, so a road's texture costs no extra
           //download — it is the same material the ribbon under it was painted with.

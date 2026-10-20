@@ -172,7 +172,33 @@
   //the measured 13.87 m where the ground was really 17.94 m, and the cobbled fin four metres
   //above both roads at every crossing. Composing from pristine every time means this surface is
   //`pristine + journal + exactly the grids the ledger names`, always, fold or no fold.
+  //⚠⚠ THE JOURNAL IS AN INPUT TOO, AND NOTHING USED TO SAY WHEN IT MOVED. The composition is
+  //`pristine + journal + grids`, but only terrain EDITS bumped _ground0Gen — and the boot fold
+  //fills the journal (TerrainCompositor seeds it with every stroke layer's replay) many seconds
+  //after the first solve has already asked for ground. Those tiles were composed with an EMPTY
+  //journal and kept for the whole session: starry-desert's railway was solved, drawn, audited
+  //and RE-CARVED against ground missing its sculpted hills — 17 m low at (554, 129), the track
+  //buried in every rise, and a carve that was right to 2.4 cm reported stale at rms 0.20 m.
+  //So the journal's own version stamp (heightJournal._hjVer, bumped by every write and every
+  //seed) is checked here, and a move drops every composed tile AND every route solve, exactly
+  //as a terrain edit does. Identity too: a director swap brings a fresh Map whose stamp could
+  //collide with the old one's.
+  //Compared as numbers, not heightJournal.stamp()'s string: this runs once per ground SAMPLE,
+  //and a carve takes hundreds of thousands of them.
+  var _jRef = null, _jVer = -1, _jSize = -1;
+  function _syncJournal(){
+    var d = B.director, J = d && d._heightJournal;
+    if(!J) return;
+    var ver = J._hjVer | 0;
+    if(J === _jRef && ver === _jVer && J.size === _jSize) return;
+    var first = _jRef === null;
+    _jRef = J; _jVer = ver; _jSize = J.size;
+    if(first) return;                              //nothing was composed against an older one
+    if(B._invalidateRouteSolves) B._invalidateRouteSolves(); else B._invalidateGround0();
+  }
+
   function _ground0Tile(tx, ty){
+    _syncJournal();
     var id = ALand.core.tileMath.tileId(0, tx, ty);
     var e = _ground0[id];
     if(e && e.gen === _ground0Gen) return e.tile;

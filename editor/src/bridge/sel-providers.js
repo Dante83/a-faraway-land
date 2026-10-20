@@ -403,8 +403,11 @@ window.ALandEditor = window.ALandEditor || {};
       var p = kit.pieces[i], asset = B.objects.getAsset(p.assetId);
       if(!asset) continue;
       var st = p.state || 'surface';
-      var lenM = (asset.size && asset.size.z > 0.05) ? asset.size.z
-               : (asset.size ? Math.max(0.5, asset.size.x || 0.5) : 1);
+      //× the asset's own scale: RouteMeshBuilder draws each piece scaled, so a piece laid at
+      //its UNSCALED length overlapped (scale > 1) or left gaps (scale < 1) along the route.
+      var sc = (asset.config && asset.config.scale) || 1;
+      var lenM = ((asset.size && asset.size.z > 0.05) ? asset.size.z
+               : (asset.size ? Math.max(0.5, asset.size.x || 0.5) : 1)) * sc;
       var entry = { key: p.assetId, lenM: lenM, weight: (p.weight != null ? p.weight : 1) };
       var slot = out[st] || (out[st] = { repeat: [] });
       if(p.role === 'start' && !slot.start) slot.start = entry;

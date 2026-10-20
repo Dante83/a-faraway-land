@@ -285,7 +285,6 @@ ALand.runtime.ObjectInstancer = function(director){
       vOff += n;
     }
 
-    var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
     var r;
     try { r = SK.extract(pos, idx.subarray(0, iOff), { up: [0, 1, 0] }); }
     catch(e){ console.warn('[a-land] wind skeleton failed:', e); lv._windSkel = 'failed'; return; }
@@ -313,11 +312,6 @@ ALand.runtime.ObjectInstancer = function(director){
       p.geometry.setAttribute('aAlandWindSeg1', new THREE.BufferAttribute(s1, 4));
     }
     lv._windSkel = r;
-    var ms = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : 0) - t0;
-    console.log('[a-land] wind skeleton (' + (entry.assetId || '?') + '): ' + r.branches +
-                ' branches, ' + (r.maxOrder + 1) + ' level(s), ' + total + ' verts across ' +
-                protos.length + ' mesh(es), ' + r.pieces + ' piece(s) after stitching, ' +
-                ms.toFixed(0) + ' ms');
   }
 
   function _foliageCutout(material, cfg){

@@ -163,8 +163,6 @@ AFRAME.registerComponent('land-terrain', {
     var keys = ['windSpeed', 'windGust', 'windDir', 'windTimeScale', 'windVariability'], i;
     if(oldData.windStyle !== d.windStyle || oldData.windStyleAmp !== d.windStyleAmp){
       this._applyWindStyle();
-      console.log('[a-land] wind: ' + d.windStyle + ' sway' +
-                  (d.windStyle === 'stylised' ? ' (depth ' + d.windStyleAmp.toFixed(2) + ')' : ''));
     }
     for(i = 0; i < keys.length; i++){
       if(oldData[keys[i]] !== d[keys[i]]){
@@ -172,10 +170,6 @@ AFRAME.registerComponent('land-terrain', {
         //a direct write leaves the field advecting at the OLD speed while every plant leans at
         //the new one. See WindField.setOptions.
         this._wind.setOptions(this._windOptions());
-        var st = this._wind.state(this._worldSeconds(this._windLastTime || 0));
-        console.log('[a-land] wind: now ' + st.speedMs.toFixed(2) + ' m/s mean from ' +
-                    st.dirDeg.toFixed(0) + ' deg, gusting to about ' +
-                    (st.speedMs * st.gustFactor).toFixed(1) + ' m/s');
         return;
       }
     }
@@ -906,25 +900,6 @@ AFRAME.registerComponent('land-terrain', {
       //per-material bookkeeping — the same trick the probe volume and the sun cascade use.
       var bus = R.ObjectMaterial.uniforms, u = this._windField.uniforms, k;
       for(k in u) if(bus[k]) bus[k].value = u[k].value;
-      //Said out loud, once. Wind allocates lazily off a checkbox buried in an asset's config,
-      //so "is it even on?" is otherwise unanswerable from outside — and a silently-absent
-      //feature is the failure mode this whole subsystem is most prone to.
-      var bandsMsg = this._windField.bands.map(function(b){
-        return b.heightM.toFixed(2) + ' m/' + b.extentM.toFixed(0) + ' m';
-      }).join(', ');
-      //Say what is actually swaying, not just that the field exists. Those are different
-      //claims and only the second one is easy: a field can bake perfectly while every material
-      //reads it with `on` = 0, which looks exactly like a field that is not baking at all.
-      //A SNAPSHOT, and it says so. Assets stream in, and the field allocates on the first frame
-      //where ANY of them sways — so this list is whatever had loaded by that moment, not the
-      //world's total. The ones that arrive later are stamped by ObjectInstancer._windPlant as
-      //they are built and sway just the same; without the qualifier this line reads like a
-      //count, and someone will one day chase the missing nine.
-      var sw = this._swayingAssets();
-      console.log('[a-land] wind: baking ' + this._windField.bands.length + ' bands (' +
-                  bandsMsg + ') at ' + this.data.windResolution + '² each · ' +
-                  sw.length + ' swaying asset(s) loaded so far: ' + sw.join(', ') +
-                  ' (more may still be streaming)');
     }
 
     var cam = sc.camera;

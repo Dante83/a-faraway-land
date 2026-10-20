@@ -321,8 +321,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         atlas.worldZ = size[1];
         atlas.sourceLod = lod;
         atlas.ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
-        console.log('[a-land] sun shadow rebuilt ' + n + '×' + n + ' × ' + K +
-                    ' azimuths from height lod ' + lod + ' in ' + (atlas.ms / 1000).toFixed(1) + 's');
         if(onAtlas) onAtlas(atlas);
         return atlas;
       });

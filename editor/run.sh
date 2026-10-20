@@ -2,7 +2,7 @@
 # Starts the A-Faraway-Land editor, installing its dependencies first if they are missing.
 # Uses pnpm when it is installed, otherwise npm.
 set -e
-cd "$(dirname "$0")/editor"
+cd "$(dirname "$0")"
 
 if command -v pnpm >/dev/null 2>&1; then
   PM=pnpm

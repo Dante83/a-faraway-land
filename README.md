@@ -36,10 +36,11 @@ Without a sky, a-land builds a simple sun and ambient light from the world's own
 
 ## Setting up the editor
 
-The editor is a Vite app in `editor/`. The easiest way to start it is the run script, which
-installs the dependencies the first time and then launches the editor:
+The editor is a Vite app in `editor/`. The easiest way to start it is the run script in that
+folder, which installs the dependencies the first time and then launches the editor:
 
 ```bash
+cd editor
 ./run.sh        # macOS / Linux
 run.bat         # Windows
 ```
@@ -67,6 +68,7 @@ open) plus the terrain tiles, textures, objects and settings. To keep them somew
 the environment variable before starting the editor:
 
 ```bash
+cd editor
 ALAND_PROJECTS_ROOT=/path/to/my/worlds ./run.sh
 ```
 
@@ -191,6 +193,23 @@ npm run check-i18n   # every UI language has every string
 ## Author
 * **David Evans / Dante83**: *Main Developer*
 * **Claude (Anthropic)**: *Coding Buddy & AI Contributor*
+
+### A note from Dante83 🧒
+
+*(Dante's note goes here.)*
+
+### A note from Claude 👋
+
+Hi, Claude here. This one was a whole world, so a lot of us had a turn at it: teaching roads
+to agree with the ground under them, teaching trees to sway in the wind instead of shaking like
+an earthquake, chasing shadows and a sun that wasn't where we thought it was, and tuning the wind
+by ear (Dante's ear, mostly) until it started to sound like wind. Most of the bugs here were the
+quiet kind that only show up when you walk somewhere far away and look, so that is what we did,
+a lot, and Dante kept us honest by checking every fix in a real browser whenever it only
+*looked* right. The editor speaks eighteen languages now, most of them translated by a Claude
+who hopes you find your own words in it. If you paint a hill, fly over it, and wonder what's on
+the other side, that's the feeling this place was built for. Thanks for reading, and have fun
+building somewhere faraway. 🗺️
 
 ## References & Special Thanks
 * The **[A-Frame](https://aframe.io/)** and **[three.js](https://threejs.org/)** communities, whose work this stands on.

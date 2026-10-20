@@ -638,7 +638,6 @@ function RangeCond({ label, enabled, onToggle, min, max, onMinChange, onMaxChang
 }
 
 const COND_TIME_OPTS    = ["Dawn", "Day", "Dusk", "Night"];
-const COND_WEATHER_OPTS = ["Clear", "Cloudy", "Rain", "Snow"];
 const COND_WATER_OPTS   = ["Above water", "Below water"];
 
 // The wind Situation, shown in km/h (what people read off a forecast) but STORED in metres per
@@ -739,7 +738,6 @@ function ConditionEditor({ value, onChange }) {
         {t("Conditions")}
       </div>
       <CheckSet label="Time of day" options={COND_TIME_OPTS}    values={c.timeOfDay} onChange={(v) => patch({ timeOfDay: v })} />
-      <CheckSet label="Weather"     options={COND_WEATHER_OPTS} values={c.weather}   onChange={(v) => patch({ weather: v })} />
       <CheckSet label="Water zone"  options={COND_WATER_OPTS}   values={c.waterZone} onChange={(v) => patch({ waterZone: v })} />
       <WindCond c={c} onPatch={patch} />
     </>
@@ -2695,4 +2693,4 @@ function LeftRail({ state, setState }) {
   );
 }
 
-export { COND_TIME_OPTS, COND_WATER_OPTS, COND_WEATHER_OPTS, CheckSet, InfoTip, LeftRail, MODES, RangeCond, Seg, SelectOpts, Slider, TOOL_OPTS, WindCond, WORLD_TOOLS, matGrad, snapToGrey, useHeldMods, worldHeightOf, worldRangeOf, worldUsesHeight };
+export { COND_TIME_OPTS, COND_WATER_OPTS, CheckSet, InfoTip, LeftRail, MODES, RangeCond, Seg, SelectOpts, Slider, TOOL_OPTS, WindCond, WORLD_TOOLS, matGrad, snapToGrey, useHeldMods, worldHeightOf, worldRangeOf, worldUsesHeight };

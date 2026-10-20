@@ -24,7 +24,7 @@
 // hue into a colour) and the panel cannot disagree about what "Forest" is.
 import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
-import { COND_TIME_OPTS, COND_WATER_OPTS, COND_WEATHER_OPTS, CheckSet, Slider, WindCond } from "./leftrail.jsx";
+import { COND_TIME_OPTS, COND_WATER_OPTS, CheckSet, Slider, WindCond } from "./leftrail.jsx";
 import { useTranslation } from "react-i18next";
 import { layerName as dispLayer, rich, t as T, tn, tp } from "./i18n.js";
 
@@ -663,7 +663,6 @@ function AmbienceLibraryModal({ onClose, layerId }) {
             {sitShown && (
               <div style={{ marginTop: 6 }}>
                 <CheckSet label="Time of day" options={COND_TIME_OPTS} values={c.timeOfDay} onChange={(v) => patchCond({ timeOfDay: v })} />
-                <CheckSet label="Weather" options={COND_WEATHER_OPTS} values={c.weather} onChange={(v) => patchCond({ weather: v })} />
                 <CheckSet label="Water zone" options={COND_WATER_OPTS} values={c.waterZone} onChange={(v) => patchCond({ waterZone: v })} />
                 <WindCond c={c} onPatch={patchCond} />
                 <div className="opt-note" style={{ fontSize: 10, color: "var(--text-faint)", lineHeight: 1.4, marginTop: 4 }}>

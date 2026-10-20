@@ -1303,7 +1303,6 @@ function BedInspector() {
 const PREVIEW_CATS = [
   // "Sun" follows the sun slider (Lighting), the way a shipped world follows its sky.
   { key: "timeOfDay", label: tn("Time"),    opts: [["sun", tn("Sun")], ["dawn", tn("Dawn")], ["day", tn("Day")], ["dusk", tn("Dusk")], ["night", tn("Night")]] },
-  { key: "weather",   label: tn("Weather"), opts: [["clear", tn("Clear")], ["cloudy", tn("Cloudy")], ["rain", tn("Rain")], ["snow", tn("Snow")]] },
   { key: "waterZone", label: tn("Water"),   opts: [["above", tn("Above")], ["below", tn("Below")]] },
 ];
 
@@ -1317,7 +1316,7 @@ function PreviewContext({ A, onChange }) {
       <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10,
                                           display: "flex", alignItems: "center", gap: 6 }}>
         {t("Preview as")}
-        <InfoTip>{t("Hear emitters as if it were this time, weather or water zone. Time ▸ Sun follows the sun slider, as a built world follows its sky. Click a lit pill again to go back to Any, which leaves that category unconstrained.")}</InfoTip>
+        <InfoTip>{t("Hear emitters as if it were this time or water zone. Time ▸ Sun follows the sun slider, as a built world follows its sky. Click a lit pill again to go back to Any, which leaves that category unconstrained.")}</InfoTip>
       </div>
       {PREVIEW_CATS.map((c) => (
         <Seg key={c.key} label={c.label} value={ctx[c.key] || ""}

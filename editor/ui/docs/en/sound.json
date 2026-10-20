@@ -14,7 +14,7 @@
     { "t": "list", "items": [
       "{{PointEmit}}**Point Emitter**: click to place. A ring shows its audible range.",
       "{{Line}}**Line/Spline Emitter**: sound along a path, such as a stream bank. Choose Straight or Curve.",
-      "Both take a **Clip**, a **Volume** (0 to 200%), a **Trigger** and a **Condition** (time of day, weather, water)."
+      "Both take a **Clip**, a **Volume** (0 to 200%), a **Trigger** and a **Condition** (time of day, water zone, wind)."
     ] },
     { "t": "tip", "text": "Loudness and range belong to the **clip** in the Sound Library, not the emitter. If a sound is too quiet or carries too far, fix it on the clip." },
     { "t": "h", "text": "Ambience beds (Ambience mode)" },

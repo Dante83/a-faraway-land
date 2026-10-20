@@ -83,7 +83,7 @@
         ],
         [
           "**Condition**",
-          "Time of day, weather, water and wind gates. Saved with the light, but not enforced yet. See below."
+          "Time of day, water and wind gates. Saved with the light, but not enforced yet. See below."
         ]
       ]
     },
@@ -249,7 +249,7 @@
     },
     {
       "t": "p",
-      "text": "**Condition** lets a light be limited to a time of day, a kind of weather, a water zone or a wind speed. They are saved with the light, but nothing reads them yet: the light stays on whatever the weather is doing, and the bake ignores any light that has a condition set. Leave the boxes empty for a light that is always on."
+      "text": "**Condition** lets a light be limited to a time of day, a water zone or a wind speed. They are saved with the light, but nothing reads them yet: the light stays on whatever the time, and the bake ignores any light that has a condition set. Leave the boxes empty for a light that is always on."
     },
     {
       "t": "h",

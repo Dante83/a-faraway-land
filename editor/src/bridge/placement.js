@@ -228,7 +228,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(Math.sqrt(dx * dx + dz * dz) < _bedPaint.radius / 3) return;
     }
     d.push({ worldX: wx, worldZ: wz });
-    if(B._bedPaintDab) B._bedPaintDab(_bedPaint.bed, wx, wz, _bedPaint.radius, _bedPaint.erase);
+    if(B._bedPaintDab) B._bedPaintDab(_bedPaint.bed, wx, wz, _bedPaint.radius, _bedPaint.erase, _bedPaint.brush.strength);
   }
 
   function _endBedPaint(){

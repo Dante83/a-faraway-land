@@ -173,6 +173,7 @@
   //Every visible bed LAYER, bottom-to-top (stack order is reversed: layers[0] is topmost).
   //Visibility-gated like every other painted layer, so hiding a bed silences it.
   function _bedLayers(){
+    if(B.layers._healBedMaskIds) B.layers._healBedMaskIds();
     var stack = B.layers._stack, layers = stack.layers, out = [];
     for(var i = layers.length - 1; i >= 0; i--){
       var l = layers[i];
@@ -412,8 +413,9 @@
   };
 
   //Mid-drag feedback: stamp straight onto the canvas so the brush doesn't lag the pointer.
-  //The commit rebuild corrects it a moment later.
-  B._bedPaintDab = function(layer, worldX, worldZ, radiusM, erase){
+  //The commit rebuild corrects it a moment later. Alpha follows the redraw's rule for the
+  //active bed (cov·190, cov = strength), so a 60% brush doesn't flash bright then fade on release.
+  B._bedPaintDab = function(layer, worldX, worldZ, radiusM, erase, strength){
     if(!_bedPaintCanvas || !B.ui || B.ui.mode !== 'ambience') return;
     var size = B.getWorldSize(); if(!size) return;
     var c2 = _bedPaintCanvas.getContext('2d');
@@ -422,7 +424,8 @@
     var rgb = _bedRgb(layer);
     c2.save();
     if(erase) c2.globalCompositeOperation = 'destination-out';
-    c2.fillStyle = erase ? 'rgba(0,0,0,1)' : 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.72)';
+    var alpha = Math.min(200, 190 * (strength != null ? strength : 1)) / 255;
+    c2.fillStyle = erase ? 'rgba(0,0,0,1)' : 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + alpha.toFixed(3) + ')';
     c2.beginPath(); c2.arc(px, pz, pr, 0, Math.PI * 2); c2.fill();
     c2.restore();
     if(_bedPaintTex) _bedPaintTex.needsUpdate = true;

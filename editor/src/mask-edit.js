@@ -92,7 +92,14 @@ window.ALandEditor = window.ALandEditor || {};
 
   //Does a mask own the overlay channel right now? (layer-bridge's bed overlay yields to it.)
   //In the Masks view the answer is always yes — an empty map is still the masks' map.
-  function _wants(){ return !!(cur && cur.maskId) || !!_previewRef() || _mapView(); }
+  //EXCEPT while painting beds: the Ambience tools draw on the same channel, and a Masks view
+  //left on from earlier would swallow every bed stroke (recorded, never shown). An explicitly
+  //selected mask still wins — that is an edit in progress, not a leftover view.
+  function _wants(){
+    if(cur && cur.maskId) return true;
+    if(B.ui && B.ui.mode === 'ambience') return false;
+    return !!_previewRef() || _mapView();
+  }
 
   //`force` redraws even when nothing it depends on changed (a live stroke drew over the canvas).
   function _show(maskId, e, ref, force){

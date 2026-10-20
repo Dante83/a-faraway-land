@@ -261,5 +261,40 @@ function legacyStack(){
   eq(L.serializeLayer(l).bed.instances, [], 'and it serializes that way');
 }
 
+//--- 8: every bed owns a distinct, non-null mask id ---------------------------------------
+//A bed with maskId null is skipped by the overlay AND the export: its strokes are filed and
+//nothing ever draws or ships them. A desert world shipped one with 16 such strokes. Two beds
+//sharing an id would overwrite each other's tiles. The store heals both, on load and on add/dup.
+{
+  const vm = require('vm');
+  const A2 = { VERSION: '0.1.0', runtime: {}, core: {} };
+  const sandbox = { ALand: A2, console, window: { ALand: A2, ALandEditor: { projectSession: () => null } } };
+  vm.createContext(sandbox);
+  ['src/js/runtime/layers/Operation.js', 'src/js/runtime/layers/OpLog.js', 'src/js/runtime/layers/LayerMask.js',
+   'src/js/runtime/layers/Layer.js', 'src/js/runtime/layers/LayerStack.js', 'editor/src/layer-store.js']
+    .forEach(f => vm.runInContext(fs.readFileSync(path.resolve(ROOT, f), 'utf8'), sandbox));
+  const store = sandbox.window.ALandEditor.layers;
+  const L2 = A2.runtime.layers;
+  store.init();
+  const doc = store.serialize();
+  const amb = doc.layers.find(l => l.chunk === 'bed' && l.root);
+  const seed = doc.layers.find(l => l.kind === 'bed');
+  const broken = L2.serializeLayer(L2.Layer({ kind: 'bed', name: 'Lost', parentId: amb.id, bed: { params: {} } }));
+  const twin = L2.serializeLayer(L2.Layer({ kind: 'bed', name: 'Twin', parentId: amb.id, bed: { params: { maskId: seed.bed.params.maskId } } }));
+  eq(broken.bed.params.maskId, null, '(setup) a bed can be serialized with no mask id');
+  //New layers land ABOVE older ones (layers[0] is topmost), so a later twin sits before the seed.
+  doc.layers.splice(doc.layers.indexOf(seed), 0, broken, twin);
+  store.load(JSON.parse(JSON.stringify(doc)));
+  const beds = store._stack.layers.filter(l => l.kind === 'bed');
+  const ids = beds.map(l => l.bed.params.maskId);
+  ok(ids.every(v => v != null), 'load gives every bed a mask id (got ' + JSON.stringify(ids) + ')');
+  eq(new Set(ids).size, ids.length, 'and no two beds share one');
+  eq(beds.find(l => l.name === seed.name).bed.params.maskId, seed.bed.params.maskId, 'the original bed keeps its id — its shipped tiles stay its own');
+  //Duplicate copies params wholesale; the copy must not inherit the source's tiles.
+  const dupId = store.duplicate(beds[0].id);
+  const dup = store._stack.find(dupId);
+  ok(dup && dup.bed.params.maskId !== beds[0].bed.params.maskId, 'a duplicated bed gets its own mask id');
+}
+
 console.log((fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

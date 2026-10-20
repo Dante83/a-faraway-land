@@ -169,7 +169,7 @@ window.ALandEditor = window.ALandEditor || {};
       //Next-wave chunks seed an empty placement payload (factory normalizes it anyway).
       if(NS.PLACEMENT_KINDS && NS.PLACEMENT_KINDS.indexOf(kind) >= 0) spec[kind] = { instances: [] };
       var l = NS.Layer(spec);
-      this._stack.add(l); this._activeId = l.id; this._bump();
+      this._stack.add(l); this._healBedMaskIds(); this._activeId = l.id; this._bump();
       return l.id;
     },
     //Patch a bed layer's params (tracks, playback mode, acoustics, colour…). Re-normalised
@@ -201,6 +201,26 @@ window.ALandEditor = window.ALandEditor || {};
       return max;
     },
 
+    //Every bed must own a DISTINCT, non-null mask id — the id names its tiles on disk, and
+    //a bed without one is skipped by the overlay and the export alike: its strokes land in
+    //the op log and nothing ever draws or ships them (a desert world's second bed carried 16
+    //invisible strokes this way). Two beds sharing an id would overwrite each other's tiles.
+    //Heals both cases: the first bed keeps a contested id, the rest get fresh ones. Cheap,
+    //idempotent, and called wherever beds are created, loaded or read.
+    _healBedMaskIds: function(){
+      if(!this._stack) return 0;
+      var ls = this._stack.layers, seen = {}, healed = 0, i, p;
+      //Bottom-up (layers[0] is topmost), so the OLDEST bed keeps a shared id.
+      for(i = ls.length - 1; i >= 0; i--){
+        p = ls[i].kind === 'bed' && ls[i].bed && ls[i].bed.params;
+        if(!p) continue;
+        if(p.maskId != null && !seen[p.maskId]){ seen[p.maskId] = 1; continue; }
+        p.maskId = this.nextMaskId();
+        seen[p.maskId] = 1; healed++;
+      }
+      return healed;
+    },
+
     //New SUBGROUP under the active chunk/group (inherits the chunk; never a new root).
     addGroup: function(){
       var parentId = this._activeGroupId();
@@ -220,7 +240,8 @@ window.ALandEditor = window.ALandEditor || {};
     duplicate: function(id){
       id = id || this._activeId;
       var copy = this._stack.duplicate(id);
-      if(copy){ this._activeId = copy.id; this._bump(); this._recompose(copy); }
+      //A duplicated bed copies its params, maskId included — give the copy its own.
+      if(copy){ this._healBedMaskIds(); this._activeId = copy.id; this._bump(); this._recompose(copy); }
       return copy ? copy.id : null;
     },
     move: function(id, dir){ if(this._stack.move(id || this._activeId, dir)){ this._bump(); this._recompose(); } },
@@ -419,6 +440,8 @@ window.ALandEditor = window.ALandEditor || {};
       //(see layer-bridge.onDirectorReady). Nothing is marked baked.
       this._stack = NS.LayerStack.fromJSON(doc.layers);
       this._migrateBedInstances();
+      var healed = this._healBedMaskIds();
+      if(healed) console.info('[a-faraway-land editor] gave ' + healed + ' ambient bed(s) a missing or shared mask id');
       //NOT _migrateBedPlaylists — that one runs LATER, from save.js's loadAmbience(), once
       //ambience.json has had its chance to restore the library. Running it here would mint
       //playlists into an empty B.ambience that the subsequent ambience.json load then

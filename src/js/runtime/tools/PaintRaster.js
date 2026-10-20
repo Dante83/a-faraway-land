@@ -112,7 +112,11 @@ ALand.runtime.tools.PaintRaster = {
   //regions into one PNG's RGBA — not done here because it forces the union of four regions'
   //resident sets, and the empty/full flags already remove most of the cost.
   //
-  //regions: [{ maskId, hue?, color?, ops:[paint ops], eraseId, featherM, opacity? }]
+  //regions: [{ maskId, hue?, color?, ops:[paint ops], eraseId, featherM, opacity?, weight?, fillEmpty? }]
+  //  weight(ox, oz, spanX, spanZ, w, h) → Float32Array(w*h)|null — an optional gate multiplied
+  //            into the coverage, sampled at the SAME cell centres rasterF32 uses (a linked mask).
+  //  fillEmpty — a region with no paint covers everything (then gated by `weight`): a bed whose
+  //            region is defined by its mask alone.
   //opts:    { worldX, worldZ, tileMetres?, texelsPerMetre?, apron?, url? }
   //Returns { header, tiles:[{ maskId, tx, tz, idx, n, pixels:Uint8Array }] } or null.
   packRegionTiles: function(regions, opts){
@@ -137,14 +141,15 @@ ALand.runtime.tools.PaintRaster = {
       if(r.maskId == null) continue;
       var op = (typeof r.opacity === 'number') ? r.opacity : 1;
       if(!(op > 0)) continue;                    //a hidden / fully transparent layer contributes nothing
-      if(!r.ops || !r.ops.length) continue;      //nothing painted for this region
+      var painted = !!(r.ops && r.ops.length);
+      if(!painted && !r.fillEmpty) continue;     //nothing painted for this region
       //Only visit tiles the strokes could possibly touch. Without this a 32×32-tile world
       //rasterizes every dab against all 1024 tiles just to throw the result away, and save
       //time grows with WORLD size rather than with how much was painted.
       //A fill has no box (it covers the world), so _dabBounds returns null and we sweep the
       //whole grid. That is the expensive case by construction — but a filled region is almost
       //all `full` tiles, which cost a flag and no bytes, so it is cheap where it counts.
-      var bb = _dabBounds(r.ops, r.featherM);
+      var bb = painted ? _dabBounds(r.ops, r.featherM) : null;
       var tx0 = 0, tx1 = gw - 1, tz0 = 0, tz1 = gh - 1;
       if(bb){
         tx0 = Math.max(0, Math.floor(bb.minX / tileM)); tx1 = Math.min(gw - 1, Math.floor(bb.maxX / tileM));
@@ -153,10 +158,14 @@ ALand.runtime.tools.PaintRaster = {
       var full = [], partial = [];
       for(var tz = tz0; tz <= tz1; tz++){
         for(var tx = tx0; tx <= tx1; tx++){
-          var g = this.rasterF32(r.ops, r.eraseId, n, n,
-                                 tx * tileM - aM, tz * tileM - aM,
-                                 tileM + aM * 2, tileM + aM * 2, r.featherM, r.tipOpts);
+          var ox = tx * tileM - aM, oz = tz * tileM - aM, span = tileM + aM * 2;
+          var g = painted ? this.rasterF32(r.ops, r.eraseId, n, n, ox, oz, span, span, r.featherM, r.tipOpts)
+                          : new Float32Array(n * n).fill(1);
           if(!g) continue;
+          if(r.weight){
+            var wt = r.weight(ox, oz, span, span, n, n);
+            if(wt) for(var wi = 0; wi < g.length; wi++) g[wi] *= wt[wi];
+          }
           //Classify off the INTERIOR only — an apron is a copy of a neighbour, so letting it
           //vote would mark an edge tile partial purely because the tile next door is painted.
           var lo = 1, hi = 0;

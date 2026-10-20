@@ -630,6 +630,18 @@ window.ALandEditor = window.ALandEditor || {};
         for(i = 0; i < t.length; i++){ var lv = inv ? 1 - t[i] : t[i]; t[i] = 1 - a * (1 - lv); }
         return t;
       }
+      return this._staticTile(ref, x0, z0, sx, sz, w, h);
+    },
+    //Gate weights from the mask's WHOLE-WORLD evaluation, live steps included (evaluate()
+    //resolves them against the whole terrain at the mask's own grid resolution). For readers
+    //with no streamed tile surface to hand — the ambience beds, whose regions are painted and
+    //shipped whole-world — where refTile's per-tile live program would have nothing to run on.
+    refTileWorld: function(ref, x0, z0, sx, sz, w, h){
+      if(!L.maskRefActive(ref) || !this.get(ref.id)) return null;
+      return this._staticTile(ref, x0, z0, sx, sz, w, h);
+    },
+    _staticTile: function(ref, x0, z0, sx, sz, w, h){
+      var inv = ref.invert, a = ref.amount, i, t;
       var e = this.evaluate(ref.id);
       if(!e) return null;
       var key = ref.id + '@' + e.sig + '|' + (ref.invert ? 1 : 0) + ':' + ref.amount + '|' + x0 + ',' + z0 + ',' + sx + ',' + sz + ',' + w + 'x' + h;

@@ -1729,15 +1729,17 @@ function RightPanel({ state, setState, onAction }) {
   const isContent = !maskMode && !!active && active.kind !== "group";
   const showBlend = !!active && !active.root && activeChunk === "terrain" && isContent;
   // Masks gate where a layer applies, by the surface below — terrain layers, texture layers
-  // (rock-on-slopes, snow-up-high), AND objects layers (scatter only on slopes / in valleys /
-  // above the waterline). All route through MaskEditor.
-  const showMask = showBlend || (!!active && !active.root && isContent && (activeChunk === "texture" || activeChunk === "objects"));
+  // (rock-on-slopes, snow-up-high), objects layers (scatter only on slopes / in valleys /
+  // above the waterline), AND ambience beds (the mask limits where the bed plays; a bed with
+  // no paint plays wherever its mask is white). All route through MaskEditor.
+  const showMask = showBlend || (!!active && !active.root && isContent && (activeChunk === "texture" || activeChunk === "objects" || activeChunk === "bed"));
   // Picking a layer row always leaves the selected mask (even re-picking the active layer).
   const selectLayer = (id) => { if (maskMode && B.maskEdit) B.maskEdit.exit(); if (A.select) A.select(id); };
   // Folders in the masked chunks carry masks too: terrain/texture folders composite their
-  // children and blend the result through the mask; an objects folder gates placement under it.
+  // children and blend the result through the mask; an objects folder gates placement under
+  // it, and an Ambience folder gates every bed inside it.
   const isMaskFolder = !maskMode && !!active && !active.root && active.kind === "group"
-                       && (activeChunk === "terrain" || activeChunk === "texture" || activeChunk === "objects");
+                       && (activeChunk === "terrain" || activeChunk === "texture" || activeChunk === "objects" || activeChunk === "bed");
   // Opacity only means something where the engine reads it: terrain and texture layers/folders
   // (the fold scales them) and ambience beds (it multiplies the bed's painted coverage). Objects,
   // sound, water, paths, lighting and navmesh never read it, so the slider stays but is disabled
@@ -1822,7 +1824,7 @@ function RightPanel({ state, setState, onAction }) {
     props.push(["noise", tn("Noise"), <NoiseEditor layerId={activeId} />]);
   // Masks gate where a layer applies by the surface below: terrain, texture (rock-on-slopes,
   // snow-up-high) and objects (scatter only on slopes / in valleys / above the waterline).
-  if (isMaskFolder && activeChunk !== "objects") {
+  if (isMaskFolder && activeChunk !== "objects" && activeChunk !== "bed") {
     const iso = window.ALand.runtime.layers.groupIsolates(active);
     props.push(["folder", tn("Folder"), (
       <div className="mask-editor">

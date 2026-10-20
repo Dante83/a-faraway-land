@@ -80,14 +80,14 @@ window.ALandEditor = window.ALandEditor || {};
   }
 
   //The mask a LAYER selection previews: the active layer's linked mask, for the chunks whose
-  //layers can link one (terrain / texture / objects, layers and folders).
+  //layers can link one (terrain / texture / objects / ambience, layers and folders).
   function _previewRef(){
     if(!(B.ui && B.ui.displayMasks)) return null;
     if(!B.layers || !B.layers._stack || !B.layers.getActiveLayer) return null;
     var l = B.layers.getActiveLayer();
     if(!l || l.root || !L.maskRefActive(l.maskRef) || !B.masks.get(l.maskRef.id)) return null;
     var c = B.layers._stack.chunkOf(l);
-    return (c === 'terrain' || c === 'texture' || c === 'objects') ? l.maskRef : null;
+    return (c === 'terrain' || c === 'texture' || c === 'objects' || c === 'bed') ? l.maskRef : null;
   }
 
   //Does a mask own the overlay channel right now? (layer-bridge's bed overlay yields to it.)

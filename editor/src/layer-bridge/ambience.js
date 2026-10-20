@@ -185,6 +185,48 @@
   }
   B._bedLayers = _bedLayers;
 
+  //--- linked masks ------------------------------------------------------------------------
+  //A bed (or any Ambience folder above it) can link a library mask, like every other layer.
+  //The rule ("mask limits paint"): the mask MULTIPLIES the painted coverage, and a bed with no
+  //paint at all but an active mask plays wherever the mask is white — so a mask alone can
+  //define a region. Overlay, minimap, audition and export all go through _bedCoverage /
+  //_bedWeight, so the four can never disagree about where a bed plays.
+  function _bedRefs(l){
+    var refs = [], stack = B.layers._stack, guard = 0;
+    if(!B.masks) return refs;
+    for(var n = l; n && guard++ < 64; n = n.parentId ? stack.find(n.parentId) : null){
+      if(L.maskRefActive(n.maskRef) && B.masks.get(n.maskRef.id)) refs.push(n.maskRef);
+    }
+    return refs;
+  }
+  //Gate weights over a rect, sampled at rasterF32's CELL CENTRES (refTileWorld samples the
+  //rect's edges, so the rect is pulled in half a cell — otherwise the mask sits half a texel
+  //off the paint it multiplies). null = no linked mask.
+  function _bedWeight(l){
+    var refs = _bedRefs(l);
+    if(!refs.length) return null;
+    return function(ox, oz, spanX, spanZ, w, h){
+      var cx = spanX / w, cz = spanZ / h, out = null;
+      for(var r = 0; r < refs.length; r++){
+        var t = B.masks.refTileWorld(refs[r], ox + cx / 2, oz + cz / 2, spanX - cx, spanZ - cz, w, h);
+        if(!t) continue;
+        if(!out){ out = new Float32Array(t); continue; }      //copy: the mask tile is cached
+        for(var i = 0; i < out.length; i++) out[i] *= t[i];
+      }
+      return out;
+    };
+  }
+  //A bed's coverage at w×h over [ox, ox+spanX]×[oz, oz+spanZ], 0..1, or null when empty.
+  function _bedCoverage(l, w, h, ox, oz, spanX, spanZ){
+    var ops = _bedPaintOps(l.id), weight = _bedWeight(l), p = l.bed.params;
+    var g = ops.length ? ALand.runtime.tools.PaintRaster.rasterF32(ops, 'bedPaintErase', w, h, ox, oz, spanX, spanZ, p.featherM, _bedTipOpts()) : null;
+    if(!g){ if(!weight) return null; g = new Float32Array(w * h).fill(1); }
+    var wt = weight ? weight(ox, oz, spanX, spanZ, w, h) : null;
+    if(wt) for(var i = 0; i < g.length; i++) g[i] *= wt[i];
+    return g;
+  }
+  B._bedCoverage = _bedCoverage;
+
   //The resolved playlist/stream a bed layer plays, or null. One helper so the overlay, the
   //minimap, the layer subtitle and the export all agree about what a bed IS.
   function _bedEntry(layer){
@@ -355,12 +397,11 @@
     }
     var c2 = _bedPaintCanvas.getContext('2d');
     c2.clearRect(0, 0, N, N);
-    var beds = _bedLayers(), PR = ALand.runtime.tools.PaintRaster;
+    var beds = _bedLayers();
     var selId = B.layers._activeId || null;
     for(var b = 0; b < beds.length; b++){
-      var bed = beds[b], bp = bed.bed.params;
-      var g = PR.rasterF32(_bedPaintOps(bed.id), 'bedPaintErase', N, N,
-                           0, 0, size[0], size[1], bp.featherM, _bedTipOpts());
+      var bed = beds[b];
+      var g = _bedCoverage(bed, N, N, 0, 0, size[0], size[1]);
       if(!g) continue;
       //The active bed layer is drawn brighter, so painting into a crowded map is legible.
       var strong = (selId === bed.id) ? 1 : 0.55;
@@ -503,6 +544,8 @@
         color: _bedColor(b),
         ops: _bedPaintOps(b.id),
         eraseId: 'bedPaintErase',
+        weight: _bedWeight(b),
+        fillEmpty: _bedRefs(b).length > 0,
         featherM: p.featherM,
         tipOpts: _bedTipOpts(),
         opacity: (typeof b.opacity === 'number') ? b.opacity : 1
@@ -529,10 +572,10 @@
   B.sampleBedRegions = function(n){
     var size = B.getWorldSize(); if(!size) return null;
     n = n | 0 || 144;
-    var beds = _bedLayers(), PR = ALand.runtime.tools.PaintRaster, out = [];
+    var beds = _bedLayers(), out = [];
     for(var i = 0; i < beds.length; i++){
       var b = beds[i], p = b.bed.params;
-      var g = PR.rasterF32(_bedPaintOps(b.id), 'bedPaintErase', n, n, 0, 0, size[0], size[1], p.featherM, _bedTipOpts());
+      var g = _bedCoverage(b, n, n, 0, 0, size[0], size[1]);
       if(!g) continue;
       var op = (typeof b.opacity === 'number') ? b.opacity : 1;
       if(op !== 1) for(var k = 0; k < g.length; k++) g[k] *= op;

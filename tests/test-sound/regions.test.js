@@ -350,5 +350,43 @@ const eraseA  = { toolId: 'paintErase', payload: { radius: 15, dabs: [dab(100, 9
   ok(orphan[25 * N + 2] > 0.99, 'an unresolvable grid op is a no-op');
 }
 
+//--- 9: a linked MASK limits a bed ---------------------------------------------------------
+//"Mask limits paint": the mask multiplies the painted coverage, and a bed with no paint but a
+//mask plays wherever the mask is white. The packer takes the gate as a `weight(ox, oz, spanX,
+//spanZ, w, h)` callback sampled at rasterF32's own cell centres, so these pin the tiler's half.
+{
+  //Gate: the west half of a 1024 m world (x < 512) white, the east half black.
+  const westHalf = (ox, oz, sx, sz, w, h) => {
+    const g = new Float32Array(w * h);
+    for(let j = 0; j < h; j++) for(let i = 0; i < w; i++) g[j * w + i] = (ox + (i + 0.5) / w * sx) < 512 ? 1 : 0;
+    return g;
+  };
+  const opts = { worldX: 1024, worldZ: 1024 };
+  const fill = { toolId: 'bedPaint', payload: { fill: true } };
+  const tileIds = (L) => L.full.concat(L.partial).sort((a, b) => a - b);
+  const westTiles = [0, 1, 4, 5, 8, 9, 12, 13];          //4×4 grid of 256 m tiles, x index 0..1
+
+  //Mask only: no paint, the region IS the mask.
+  const maskOnly = PR.packRegionTiles([{ maskId: 3, ops: [], eraseId: 'e', featherM: 0, weight: westHalf, fillEmpty: true }], opts);
+  ok(!!maskOnly, 'a bed with no paint but a linked mask still ships a region');
+  eq(JSON.stringify(tileIds(maskOnly.header.layers[0])), JSON.stringify(westTiles), 'mask-only coverage is exactly the mask');
+  //…and without the mask, no paint means nothing at all (unchanged behaviour).
+  eq(PR.packRegionTiles([{ maskId: 3, ops: [], eraseId: 'e', featherM: 0 }], opts), null, 'no paint and no mask ships nothing');
+
+  //Paint × mask: a world fill gated by the west-half mask covers only the west.
+  const gated = PR.packRegionTiles([{ maskId: 4, ops: [fill], eraseId: 'e', featherM: 0, weight: westHalf }], opts);
+  eq(JSON.stringify(tileIds(gated.header.layers[0])), JSON.stringify(westTiles), 'the mask multiplies the painted coverage');
+
+  //A dab entirely in the black half is silenced by the mask.
+  const eastDab = [{ toolId: 'bedPaint', payload: { radius: 40, dabs: [dab(800, 500)] } }];
+  eq(PR.packRegionTiles([{ maskId: 5, ops: eastDab, eraseId: 'e', featherM: 0, weight: westHalf }], opts), null,
+     'paint where the mask is black plays nowhere');
+
+  //Partial gate values scale the shipped bytes (amount < 1 / a soft mask).
+  const half = () => (ox, oz, sx, sz, w, h) => new Float32Array(w * h).fill(0.5);
+  const soft = PR.packRegionTiles([{ maskId: 6, ops: [fill], eraseId: 'e', featherM: 0, weight: half() }], opts);
+  ok(soft.tiles.length === 16 && Math.abs(soft.tiles[0].pixels[300] - 127) <= 1, 'a half-strength gate halves the coverage bytes');
+}
+
 console.log((fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

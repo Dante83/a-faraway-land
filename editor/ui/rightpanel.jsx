@@ -454,6 +454,17 @@ function RoadFitRow({ onAction }) {
       .catch((e) => { setChecking(false); console.error("[a-faraway-land editor] road fit check:", e); });
   };
   useEffect(check, []);
+  // …and once more when the project has finished loading. A check made while it loads can read
+  // the ground before the boot fold has replayed the sculpt strokes, and its verdict ("misses
+  // its ground by 1.44 m") then stood until someone pressed Check.
+  useEffect(() => {
+    if (!B || !B.subscribeBoot) return undefined;
+    let done = false;
+    return B.subscribeBoot((st) => {
+      const rc = st && st.steps && st.steps.find((x) => x.key === "recompute");
+      if (!done && rc && rc.status === "done") { done = true; check(); }
+    });
+  }, []);
   if (!B || !B.roadFitAudit) return null;
   const cm = (m) => (Math.abs(m) < 1 ? Math.round(m * 100) + " cm" : m.toFixed(2) + " m");
   const stale = rows ? rows.filter((r) => r.stale) : [];

@@ -1103,6 +1103,13 @@ ALand.runtime = ALand.runtime || {};
         if(!route || !route.solve) continue;
         var sink = (route.params && route.params.sinkM) || 0;
         var groundAtS = _baseSampler(route.solve, groundAt);
+        //KIT PIECES SIT ON THE SOLVED BED, NOT ON THE LIVE GROUND — in the editor as in a build.
+        //A kit route carves a ballast trough under itself (PathSolve troughM), so the ground
+        //there is deliberately BELOW the surface; conforming to it would drop the track into
+        //its own trough and undo the clearance. The bed is also the smooth, grade-limited
+        //profile, so rails run as clean lines instead of tracing every texel of the terrain.
+        //The texture strip keeps `groundAtS`: paint belongs ON the ground.
+        var kitAtS = groundAt ? _baseSampler(route.solve, null) : groundAtS;
         //Texture strip.
         if(route.surface){
           //ADOPT THE STRIP TOO, for the same reason the kit pieces below are adopted — and
@@ -1144,7 +1151,7 @@ ALand.runtime = ALand.runtime || {};
             var entry = _protosFor(asset);
             var scale = (asset.config && asset.config.scale) || 1;
             for(var q = 0; q < entry.protos.length; q++){
-              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, groundAtS, entry.maxY);
+              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY);
               if(!geo) continue;
               //ADOPT, exactly as ObjectInstancer._build does. Without this a kit piece is lit by
               //three's stock standard material — no baked probe irradiance, no sun EVSM, no

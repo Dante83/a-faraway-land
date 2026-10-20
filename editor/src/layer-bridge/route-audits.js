@@ -576,7 +576,8 @@
     return chain.then(function(){
       var rows = [];
       for(var k = 0; k < list.length; k++){
-        var sv = list[k].sv, off = PS.surfaceOffsetAt(sv), deck = PS.bridgeWeight(sv);
+        var sv = list[k].sv, off = PS.surfaceOffsetAt(sv), deck = PS.bridgeWeight(sv),
+            trough = PS.troughDepthAt(sv);
         B.resetGround0Stats();
         var n = 0, sq = 0, worst = 0, at = null;
         for(var i = 0; i < sv.x.length; i++){
@@ -584,7 +585,7 @@
           if(deck(s) < 0.999) continue;
           var g = B.ground0At(sv.x[i], sv.z[i], NaN);
           if(!(g === g)) continue;
-          var r = g - (sv.y[i] + off(s));
+          var r = g - (sv.y[i] + off(s) - trough(s));
           n++; sq += r * r;
           if(Math.abs(r) > Math.abs(worst)){ worst = r; at = [sv.x[i], sv.z[i]]; }
         }

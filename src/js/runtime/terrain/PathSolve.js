@@ -32,6 +32,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   var DEFAULTS = {
     widthM: 3,           //walkable surface width (metres)
+    //BALLAST TROUGH, for routes that lay a mesh kit: the carve sinks the ground this much
+    //further under the kit's footprint, so a thin ballast slab sits ABOVE the terrain instead
+    //of being poked through by it (and by its materials' displacement relief). Full depth
+    //across troughWidthM, smoothstepping back to grade over troughFeatherM — sized by the
+    //editor to end inside the ballast's own edges, so the cut is never seen. 0 = none. Only
+    //the GROUND moves: the mesh still sits on `y + surfaceOffsetM`, so the trough is the gap
+    //between them (troughDepthAt).
+    troughM: 0,
+    troughWidthM: 0,
+    troughFeatherM: 0.5,
     featherM: 2,         //carve shoulder: metres beyond the half-width to blend back to ground
     //Where the finished surface sits relative to the roadbed profile, SIGNED. Negative =
     //recessed (a dirt path worn into a hollow, which is what every route used to be);
@@ -209,6 +219,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(!sv.closed || !(sv.length > 0)) return at;
     at = at % sv.length;
     return at < 0 ? at + sv.length : at;
+  }
+
+  //How much of the ballast trough applies at lateral distance `d` from the centreline, 0..1.
+  function _troughT(P, d){
+    if(!(P.troughM > 0)) return 0;
+    var full = (P.troughWidthM || 0) / 2, f = P.troughFeatherM > 0 ? P.troughFeatherM : 0.5;
+    if(d <= full) return 1;
+    var t = 1 - (d - full) / f;
+    if(t <= 0) return 0;
+    return t * t * (3 - 2 * t);
   }
 
   //Interpolate a per-sample array at segment (i, t).
@@ -836,7 +856,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           //earthworks — and the roadbed is already anchored to the ground at its endpoints, so
           //the cut relaxes to nothing there on its own.
           var atSp = _lerpAt(sv.s, hit.i, hit.t);
-          var profY = _lerpAt(sv.y, hit.i, hit.t) + P.surfaceOffsetM * (fadeW ? fadeW(atSp) : 1);
+          var profY = _lerpAt(sv.y, hit.i, hit.t) +
+                      (P.surfaceOffsetM - P.troughM * _troughT(P, hit.d)) * (fadeW ? fadeW(atSp) : 1);
           var t = _carveT(hit.d, halfW, plateau, feather);
           var atS = _lerpAt(sv.s, hit.i, hit.t);
           t *= carveW(atS);
@@ -921,6 +942,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //crossfading onto a chord, say) reads the same answer the carve did instead of keeping a
     //copy with its own feather. 1 on the earth, 0 under a deck.
     bridgeWeight: function(sv){ return _bridgeMask(sv && sv.spans); },
+
+    //How far the carved ground sits BELOW the surface on the centreline at arc position `at`:
+    //the ballast trough, faded and masked exactly as rasterizeCarve applies it (end fade on the
+    //treatment, nothing under a deck). The carved centreline is
+    //`y + surfaceOffsetAt(at) − troughDepthAt(at)`; anything that checks the ground against a
+    //road (roadFitAudit) must subtract it, or every kit route reads as sunk by its trough.
+    troughDepthAt: function(sv){
+      var tr = (sv && sv.params && sv.params.troughM) || 0;
+      if(!(tr > 0)) return function(){ return 0; };
+      var fade = PathSolve.endFade(sv);
+      var mask = _bridgeMask(sv.spans);
+      return function(at){ return tr * (fade ? fade(at) : 1) * mask(at); };
+    },
 
     surfaceOffsetAt: function(sv){
       var off = (sv && sv.params && sv.params.surfaceOffsetM) || 0;

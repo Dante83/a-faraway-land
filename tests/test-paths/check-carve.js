@@ -357,4 +357,28 @@ function gridAt(grid, wx, wz){
     `road edge ${halfW} m)`);
 }
 
+//BALLAST TROUGH: a mesh-kit route sinks the ground under its kit by troughM, full depth across
+//troughWidthM, back to the plain carve by troughWidthM/2 + troughFeatherM. The mesh stays on
+//`y + surfaceOffsetM`, so the trough is the clearance between ballast and ground — a 4-9 cm
+//ballast slab sunk 12 cm into flat ground (starry-desert's railway) had the sand show through it.
+{
+  const ground = flat(10);
+  const solveWith = (params) => PS.solve({ points: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 50 }, { x: 0, y: 0, z: 100 }],
+                        curve: 'line', sampleHeight: ground,
+                        params: Object.assign({ widthM: 2, featherM: 2, surfaceOffsetM: 0, maxGradePct: 8, endFadeM: 0 }, params) });
+  const plain = solveWith({}), tr = solveWith({ troughM: 0.3, troughWidthM: 2.3, troughFeatherM: 0.5 });
+  const gPlain = PS.rasterizeCarve(plain, { sampleHeight: ground, gridSpacing: 0.25 });
+  const gTr = PS.rasterizeCarve(tr, { sampleHeight: ground, gridSpacing: 0.25 });
+  const at = (g, x) => gridAt(g, x, 50);
+  assert(approx(at(gTr, 0) - at(gPlain, 0), -0.3, 0.005), `full trough depth on the centreline (got ${(at(gTr, 0) - at(gPlain, 0)).toFixed(3)} m)`);
+  assert(approx(at(gTr, 1.0) - at(gPlain, 1.0), -0.3, 0.005), 'full depth across troughWidthM');
+  const mid = at(gTr, 1.4) - at(gPlain, 1.4);
+  assert(mid < -0.01 && mid > -0.3, `ramps back over the feather (got ${mid.toFixed(3)} m at 1.4 m)`);
+  assert(approx(at(gTr, 1.75) - at(gPlain, 1.75), 0, 0.005), 'back to the plain carve by troughWidthM/2 + feather');
+  assert(approx(at(gTr, 6) || 0, at(gPlain, 6) || 0, 1e-9), 'nothing changes outside the carve');
+  assert(approx(PS.troughDepthAt(tr)(50), 0.3, 1e-9) && PS.troughDepthAt(plain)(50) === 0, 'troughDepthAt reports what the carve applied');
+  assert(JSON.stringify(PS.rasterizeCarve(solveWith({ troughM: 0 }), { sampleHeight: ground, gridSpacing: 0.25 }).delta) === JSON.stringify(gPlain.delta),
+         'troughM 0 is byte-identical to no trough');
+}
+
 console.log(process.exitCode ? 'check-carve: FAILURES' : 'check-carve: all ok');

@@ -27,6 +27,43 @@
   //PathSolve runs are cached per pathId keyed by a geometry+params signature, so plan
   //building (texture fold), the overlay, and node drags don't re-solve unchanged routes.
   B._routeSolves = B._routeSolves || {};
+  //THE BALLAST TROUGH a mesh-kit route carves under itself (PathSolve troughM), derived — not
+  //authored — from two things the def does not hold:
+  //  width  the kit's widest piece as DRAWN (bounds × the asset's own scale, which
+  //         RouteMeshBuilder applies), ending TROUGH_EDGE_M inside the ballast's outer edges so
+  //         the cut never shows past the mesh;
+  //  depth  half the deepest material relief in the world (displacement is zero-mean, so half of
+  //         it rises above the heightfield) + the route's own sink + TROUGH_CLEAR_M. A railway's
+  //         ballast is a slab a few cm thick between the rails (starry-desert's: 4-9 cm), and
+  //         sunk 12 cm into flat ground it was simply below it — the sand showed through.
+  //null for a painted route or a kit with nothing measurable: no trough, exactly as before.
+  var TROUGH_EDGE_M = 0.15, TROUGH_FEATHER_M = 0.5, TROUGH_CLEAR_M = 0.05, TROUGH_MAX_M = 0.4;
+  function _routeTrough(p){
+    if(!p || p.surface === 'texture' || !p.kitId || !B.pathKits || !B.objects) return null;
+    var kit = B.pathKits.getKit(p.kitId);
+    if(!kit || !kit.pieces) return null;
+    var w = 0;
+    for(var i = 0; i < kit.pieces.length; i++){
+      var pc = kit.pieces[i];
+      //Bridge decks fly (the carve skips their spans) and piers stand under them.
+      if(pc.state === 'bridge' || pc.role === 'pier') continue;
+      var a = B.objects.getAsset(pc.assetId);
+      if(!a || !a.size) continue;
+      var sc = (a.config && a.config.scale) || 1;
+      if(a.size.x * sc > w) w = a.size.x * sc;
+    }
+    var full = w - 2 * (TROUGH_EDGE_M + TROUGH_FEATHER_M);
+    if(!(full > 0)) return null;
+    var mats = (B.director && B.director.mapJson && B.director.mapJson.materials) || [], relief = 0;
+    for(var m = 0; m < mats.length; m++){
+      var r = mats[m] && mats[m].displacementScale;
+      if(typeof r === 'number' && r > relief) relief = r;
+    }
+    var depth = Math.min(TROUGH_MAX_M, relief / 2 + (p.sinkM || 0) + TROUGH_CLEAR_M);
+    return { troughM: +depth.toFixed(3), troughWidthM: +full.toFixed(3), troughFeatherM: TROUGH_FEATHER_M };
+  }
+  B._routeTrough = _routeTrough;
+
   function _routeSig(def){
     //Joins are part of the signature now: they decide where junctions land, junctions trim
     //the ribbon and the carve, so a route whose joins changed must re-solve and re-file even
@@ -42,6 +79,10 @@
     //Every param is solve- or ribbon-relevant; fingerprint them all so a retarget always
     //re-solves (params are a small flat object built by _routeParams — stable key order).
     s += ';' + JSON.stringify(def.params || {});
+    //The trough is derived from the kit's assets and the world's materials, neither of which is
+    //in the def — so it has to be in the signature, or a wider kit piece or a deeper sand never
+    //re-solves and re-carves.
+    s += ';t' + JSON.stringify(_routeTrough(def.params || {}));
     return s;
   }
   //Ground sampler for a route's solve/carve: the live composite MINUS the carve delta of
@@ -194,6 +235,9 @@
     var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
     var d = B.director;
     if(!PS || !d || !d.getHeightAt || !def) return null;
+    //The ground may have moved under every cached solve without an edit (the boot fold seeding
+    //the height journal) — let ground.js notice before a stale solve is served.
+    if(B._syncGround0Journal) B._syncGround0Journal();
     var sig = _routeSig(def);
     var e = B._routeSolves[def.pathId];
     if(e && e.sig === sig && !e.stale){
@@ -207,7 +251,7 @@
       }
       return e;
     }
-    var p = def.params || {};
+    var p = def.params || {}, tr = _routeTrough(p);
     //How much of this solve had to read the finest-RESIDENT tile instead of LOD-0 ground.
     var fell0 = B._ground0Stats.fallback;
     var solve = PS.solve({
@@ -247,7 +291,9 @@
                             !!(B.kitHasState && B.kitHasState(p.kitId, 'bridge')),
                 autoStairs: p.autoStairs !== false,
                 //The Stairs / Bridge tools (one forced span), and piers under a deck.
-                forceState: p.forceState || null, pierSpacingM: p.pierSpacingM }
+                forceState: p.forceState || null, pierSpacingM: p.pierSpacingM,
+                troughM: tr ? tr.troughM : 0, troughWidthM: tr ? tr.troughWidthM : 0,
+                troughFeatherM: tr ? tr.troughFeatherM : null }
     });
     if(!solve) return null;
     var fell = B._ground0Stats.fallback;

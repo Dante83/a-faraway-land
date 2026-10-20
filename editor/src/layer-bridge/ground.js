@@ -197,6 +197,12 @@
     if(B._invalidateRouteSolves) B._invalidateRouteSolves(); else B._invalidateGround0();
   }
 
+  //Also called by _ensureRouteSolve BEFORE it hands out a cached solve: a solve is cached by
+  //its def's signature, and returning it does not sample the ground — so without this a solve
+  //made before the journal landed would be served (to the mesh rebuild that follows the fold,
+  //say) until something else happened to read the ground first.
+  B._syncGround0Journal = _syncJournal;
+
   function _ground0Tile(tx, ty){
     _syncJournal();
     var id = ALand.core.tileMath.tileId(0, tx, ty);

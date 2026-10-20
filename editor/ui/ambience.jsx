@@ -98,6 +98,28 @@ function ModalShell({ title, subtitle, icon, onBack, onClose, width, body, foot 
   );
 }
 
+// The name of a playlist or stream, as a labelled text box. It used to be heading text you
+// could click to rename, and nothing about it said it was editable. Always a box now: commits
+// on blur or Enter, Escape puts back what was there. Keyed by the entry's id by the caller,
+// so the draft resets when you open a different one.
+function AmbNameField({ value, onCommit }) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(value);
+  useEffect(() => { setDraft(value); }, [value]);
+  const commit = () => { const v = draft.trim(); if (v && v !== value) onCommit(v); else setDraft(value); };
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 3, flex: 1, minWidth: 0 }}>
+      <span style={{ fontSize: 10.5, color: "var(--text-dim)" }}>{t("Name")}</span>
+      <input className="inp" value={draft} style={{ fontSize: 14, width: "100%" }}
+             onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+             onKeyDown={(e) => {
+               if (e.key === "Enter") e.target.blur();
+               if (e.key === "Escape") { e.stopPropagation(); setDraft(value); setTimeout(() => e.target.blur(), 0); }
+             }} />
+    </label>
+  );
+}
+
 // A labelled on/off switch. There is no Toggle component in the codebase — three different
 // idioms exist and none of them is a switch — and the playlist panel needs four of them.
 function AmbToggle({ on, onChange, label, title }) {
@@ -182,8 +204,6 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   const [editId, setEditId]     = useState(null);       // the playlist/stream being edited
   const [folder, setFolder]     = useState("all");
   const [query, setQuery]       = useState("");
-  const [renaming, setRenaming] = useState(false);
-  const [nameDraft, setNameDraft] = useState("");
   const [colorReturn, setColorReturn] = useState("edit");
   const [sitOpen, setSitOpen]   = useState(false);
   const [soundQuery, setSoundQuery]   = useState("");
@@ -246,7 +266,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   const trackNoun = (n) => tp("{count} track", "{count} tracks", n);
 
   const openEdit = (kind, id) => {
-    setEditId(id); setRenaming(false);
+    setEditId(id);
     setView(kind === "stream" ? "editStream" : "edit");
     setCheck(null);
   };
@@ -591,20 +611,11 @@ function AmbienceLibraryModal({ onClose, layerId }) {
     return (
       <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: "auto 1fr auto", minHeight: 0 }}>
         <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-soft)", overflowY: "auto" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 12, marginBottom: 12 }}>
             <button title={t("Colour")} onClick={() => { setColorReturn("edit"); setView("color"); }}
                     style={{ width: 26, height: 26, borderRadius: 5, flex: "0 0 auto", cursor: "pointer",
                              background: editPl.color, border: "1px solid var(--border)" }} />
-            {renaming ? (
-              <input className="inp" autoFocus value={nameDraft} style={{ fontSize: 14, flex: 1 }}
-                     onChange={(e) => setNameDraft(e.target.value)}
-                     onBlur={() => { const v = nameDraft.trim(); if (v) setPl({ name: v }); setRenaming(false); }}
-                     onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setRenaming(false); }} />
-            ) : (
-              <div onClick={() => { setNameDraft(editPl.name); setRenaming(true); }} title={t("Click to rename")}
-                   style={{ fontSize: 15, color: "var(--text)", cursor: "text", flex: 1, minWidth: 0,
-                            whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{editPl.name}</div>
-            )}
+            <AmbNameField key={editPl.id} value={editPl.name} onCommit={(v) => setPl({ name: v })} />
             <button className="btn sm" title={t("Duplicate this playlist")}
                     onClick={() => { const d = lib.duplicatePlaylist(editPl.id); if (d) setEditId(d.id); }}>
               <I.Duplicate /> {t("Duplicate")}</button>
@@ -717,20 +728,11 @@ function AmbienceLibraryModal({ onClose, layerId }) {
     return (
       <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: "auto 1fr auto", minHeight: 0 }}>
         <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-soft)",
-                      display: "flex", alignItems: "center", gap: 12 }}>
+                      display: "flex", alignItems: "flex-end", gap: 12 }}>
           <button title={t("Colour")} onClick={() => { setColorReturn("editStream"); setView("color"); }}
                   style={{ width: 26, height: 26, borderRadius: 5, flex: "0 0 auto", cursor: "pointer",
                            background: editStr.color, border: "1px solid var(--border)" }} />
-          {renaming ? (
-            <input className="inp" autoFocus value={nameDraft} style={{ fontSize: 14, flex: 1 }}
-                   onChange={(e) => setNameDraft(e.target.value)}
-                   onBlur={() => { const v = nameDraft.trim(); if (v) setStr({ name: v }); setRenaming(false); }}
-                   onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setRenaming(false); }} />
-          ) : (
-            <div onClick={() => { setNameDraft(editStr.name); setRenaming(true); }} title={t("Click to rename")}
-                 style={{ fontSize: 15, color: "var(--text)", cursor: "text", flex: 1, minWidth: 0,
-                          whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{editStr.name}</div>
-          )}
+          <AmbNameField key={editStr.id} value={editStr.name} onCommit={(v) => setStr({ name: v })} />
         </div>
 
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14, maxWidth: 520, overflowY: "auto" }}>

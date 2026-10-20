@@ -54,6 +54,7 @@
   //resting on the live surface (+ yOffset). Acoustics come from ObjectLibrary.acousticsOf —
   //the ONE definition of how an asset sounds — and an asset that resolves to null is
   //acoustically TRANSPARENT and contributes no box at all, so a fern doesn't wall off a room.
+  var FOLIAGE_FILL = 0.04;
   function _gatherAcousticBoxes(){
     var d = B.director, OL = ALand.runtime.ObjectLibrary, out = [];
     var plan = LBP._buildObjectPlan();
@@ -66,13 +67,19 @@
         var ac = OL.acousticsOf(a.config);
         if(!ac) continue;                       //acoustically transparent — not an occluder
         var sA = OL.scaleAxesOf(inst);
-        out.push({
+        var box = {
           x: inst.x, z: inst.z,
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
           sx: a.size.x * sA[0], sy: a.size.y * sA[1], sz: a.size.z * sA[2],
           acoustics: ac
-        });
+        };
+        //A tree's box is its whole crown, which is mostly AIR. Only FOLIAGE_FILL of the depth
+        //a sightline crosses counts as leaves (echo LineOfSight `fill`), so ~12 m through an
+        //elm is ~0.5 m of hedge — a soft treble cut — rather than a soundproof wall. Same
+        //solid/foliage call the light bake makes (occlusionOf), so a tree is leaves to both.
+        if(OL.occlusionOf(a.config) === 'foliage') box.fill = FOLIAGE_FILL;
+        out.push(box);
       }
     }
     return out;

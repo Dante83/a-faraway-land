@@ -1301,8 +1301,7 @@ function BedInspector() {
 // "Any" leaves a category unconstrained, which is exactly how echo reads a missing value —
 // so the default preview hears everything, and narrowing is an explicit act.
 const PREVIEW_CATS = [
-  // "Sun" follows the sun slider (Lighting), the way a shipped world follows its sky.
-  { key: "timeOfDay", label: tn("Time"),    opts: [["sun", tn("Sun")], ["dawn", tn("Dawn")], ["day", tn("Day")], ["dusk", tn("Dusk")], ["night", tn("Night")]] },
+  { key: "timeOfDay", label: tn("Time"),    opts: [["dawn", tn("Dawn")], ["day", tn("Day")], ["dusk", tn("Dusk")], ["night", tn("Night")]] },
   { key: "waterZone", label: tn("Water"),   opts: [["above", tn("Above")], ["below", tn("Below")]] },
 ];
 
@@ -1316,7 +1315,7 @@ function PreviewContext({ A, onChange }) {
       <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10,
                                           display: "flex", alignItems: "center", gap: 6 }}>
         {t("Preview as")}
-        <InfoTip>{t("Hear emitters as if it were this time or water zone. Time ▸ Sun follows the sun slider, as a built world follows its sky. Click a lit pill again to go back to Any, which leaves that category unconstrained.")}</InfoTip>
+        <InfoTip>{t("Hear emitters as if it were this time or water zone. Click a lit pill again to go back to Any, which leaves that category unconstrained.")}</InfoTip>
       </div>
       {PREVIEW_CATS.map((c) => (
         <Seg key={c.key} label={c.label} value={ctx[c.key] || ""}

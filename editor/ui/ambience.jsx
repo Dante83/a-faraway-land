@@ -163,6 +163,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   const [, force] = React.useReducer((x) => x + 1, 0);
   useEffect(() => { if (lib && lib.subscribe) return lib.subscribe(force); }, []);
   useEffect(() => { if (B && B.sounds && B.sounds.subscribe) return B.sounds.subscribe(force); }, []);
+  useEffect(() => { if (B && B.soundFolders && B.soundFolders.subscribe) return B.soundFolders.subscribe(force); }, []);
   // …and as texture analyses finish, so a row stops saying "analysing…" on its own.
   useEffect(() => { if (B && B.textures && B.textures.subscribe) return B.textures.subscribe(force); }, []);
 
@@ -787,7 +788,8 @@ function AmbienceLibraryModal({ onClose, layerId }) {
     if (files && files.length && B && B.sounds && B.sounds.importFiles) {
       // importFiles reports a COUNT, not the assets, so diff the library around the call.
       const before = {}; clips.forEach(c => { before[c.id] = 1; });
-      B.sounds.importFiles(files);
+      // Into the open folder, like the Sound Library's own Import.
+      B.sounds.importFiles(files, { folder: soundFolder !== "all" ? soundFolder : null });
       const ids = ((B.sounds.getAssets && B.sounds.getAssets()) || [])
                     .filter(a => !before[a.id]).map(a => a.id);
       if (ids.length) setPicks(prev => {
@@ -797,6 +799,13 @@ function AmbienceLibraryModal({ onClose, layerId }) {
       });
     }
     e.target.value = "";
+  };
+
+  // Same prompt-based create as the Sound Library; the new folder opens, so an Import right
+  // after it files straight in.
+  const newSoundFolder = () => {
+    const v = window.prompt(t("Folder name"), t("New Folder"));
+    if (v && B && B.soundFolders) setSoundFolder(B.soundFolders.createFolder(v.trim() || t("New Folder")));
   };
 
   const addSoundBody = () => (
@@ -813,6 +822,8 @@ function AmbienceLibraryModal({ onClose, layerId }) {
           </div>
         ))}
         <div style={{ flex: 1 }} />
+        <button className="btn sm" style={{ margin: "8px 8px 0" }} onClick={newSoundFolder}>
+          <I.Plus /> {t("Folder")}</button>
         {/* Imports INLINE rather than dispatching aland:open-sounds. The app holds one modal
             at a time, so opening the sound browser tore this panel down mid-playlist and its
             "use this clip" wired back to the active TOOL, not to the playlist that asked. The

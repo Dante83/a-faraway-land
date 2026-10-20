@@ -22,6 +22,11 @@ const MENU_TREE = [
       { type: "item", id: "imp",    label: tn("Textures…"),   hk: "file.import", action: "openImport" },
       { type: "item", id: "imph",   label: tn("Heightmap…"),  action: "openHeightmap" },
       { type: "item", id: "impo",   label: tn("Object…"),     action: "openObjects" },
+      // Every library that imports files is reachable from here, not only from the tool that
+      // happens to use it (sounds used to hide behind the Sound tool's button).
+      { type: "item", id: "imps",   label: tn("Sounds…"),            action: "openSounds" },
+      { type: "item", id: "impa",   label: tn("Ambience Playlists…"), action: "openAmbience" },
+      { type: "item", id: "impc",   label: tn("Light Cookies…"),     action: "openCookies" },
     ]},
     { type: "item", id: "exp",    label: tn("Export Heightmap…"),      action: "openExportHeightmap" },
     { type: "sep" },

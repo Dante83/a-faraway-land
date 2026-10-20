@@ -254,7 +254,7 @@ window.ALandEditor = window.ALandEditor || {};
     },
     getAssets:   function(){ return this._get().getAssets(); },
     getAsset:    function(id){ return this._get().getAsset(id); },
-    importFiles: function(fileList){ return this._get().importFiles(fileList); },
+    importFiles: function(fileList, opts){ return this._get().importFiles(fileList, opts); },
     //Config edits (gain/range/loop) can change how already-placed emitters export/play, so
     //re-sync the emitter renderer if it's wired.
     setConfig:   function(id, patch){ var r = this._get().setConfig(id, patch); if(B._refreshSounds) B._refreshSounds(); return r; },
@@ -294,7 +294,7 @@ window.ALandEditor = window.ALandEditor || {};
     }
   };
 
-  //Session-only sound-clip folders (parity with B.objectFolders).
+  //Sound-clip folders (parity with B.objectFolders). Persisted in sounds.json by save.js.
   B.soundFolders = {
     list: [],
     _seq: 1,

@@ -1266,6 +1266,12 @@ function BedInspector() {
               onClick={open}>
         {entry ? t("Edit playlist…") : t("Choose a playlist…")}
       </button>
+      {/* The clips themselves (folders, import, loudness/range per clip) live in the Sound
+          Library, which used to be reachable only from the Sound tool. */}
+      <button type="button" className="btn sm" style={{ marginTop: 4, width: "100%", justifyContent: "center" }}
+              onClick={() => window.dispatchEvent(new CustomEvent("aland:open-sounds"))}>
+        {t("Sound Library…")}
+      </button>
 
       {/* No "Edge softness" here any more. It was a LAYER setting that re-feathered every
           stroke on the layer at once, so a hard cave mouth and a soft forest fringe could not

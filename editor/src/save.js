@@ -865,8 +865,11 @@ window.ALandEditor = window.ALandEditor || {};
           .then(function(){ a._persisted = true; });
       });
     });
+    //The folder LIST, like objects.json's: each clip's `folder` id is written above, and
+    //without the list a reopened project showed every filed clip as unfiled.
+    var folders = (B.soundFolders && B.soundFolders.getFolders) ? B.soundFolders.getFolders() : [];
     return chain
-      .then(function(){ return postTile(SOUNDS_MANIFEST, jsonToBase64({ version: '1', assets: manifest })); })
+      .then(function(){ return postTile(SOUNDS_MANIFEST, jsonToBase64({ version: '1', folders: folders, assets: manifest })); })
       .then(function(){ return manifest.length; });
   };
 
@@ -877,6 +880,14 @@ window.ALandEditor = window.ALandEditor || {};
     if(!lib || !lib.importBuffer) return Promise.resolve(0);
     return loadManifestJson(SOUNDS_MANIFEST_URL, 'sounds.json')
       .then(function(doc){
+        //Folders first (ids kept, so each clip's saved `folder` resolves), and even when no
+        //clips came back — an empty folder you made is still yours.
+        if(doc && doc.folders && B.soundFolders){
+          B.soundFolders.list = doc.folders.map(function(f){ return { id: f.id, name: f.name }; });
+          var fx = 0; B.soundFolders.list.forEach(function(f){ var m = /(\d+)$/.exec(f.id || ''); if(m) fx = Math.max(fx, +m[1]); });
+          B.soundFolders._seq = fx + 1;
+          B.soundFolders._emit();
+        }
         if(!doc || !doc.assets || !doc.assets.length) return 0;
         var existing = {}; lib.getAssets().forEach(function(a){ existing[a.id] = 1; });
         var chain = Promise.resolve(), n = 0;

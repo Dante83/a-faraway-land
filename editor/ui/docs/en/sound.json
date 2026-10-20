@@ -9,7 +9,7 @@
     { "t": "fig", "id": "sound-range", "caption": "Emitters sit at a point and fade with distance. Beds fill a painted region at a steady level: silent outside it, and fading in only across its soft edge.",
       "labels": { "alt": "An emitter with range rings, and a painted ambience region with a hole", "emitter": "Emitter: audible within its range", "bed": "Bed: audible inside the painted area", "hole": "erased clearing" } },
     { "t": "h", "text": "Importing sounds" },
-    { "t": "p", "text": "Sounds live in the **Sound Library**. Open it from the Sound tools and press **Import…** to add files: **OGG**, **MP3**, **WAV**, **M4A**, **AAC**, **FLAC**, **WebM** or **Opus**. You can add several at once. Everything you place, emitters and beds alike, then picks its sounds from the library." },
+    { "t": "p", "text": "Sounds live in the **Sound Library**. Open it from **File ▸ Import ▸ Sounds…**, from the Sound tools or from a bed's **Sound Library…** button, and press **Import…** to add files: **OGG**, **MP3**, **WAV**, **M4A**, **AAC**, **FLAC**, **WebM** or **Opus**. You can add several at once, and they land in whichever folder is open. Use **+ Folder** to sort them. Everything you place, emitters and beds alike, then picks its sounds from the library." },
     { "t": "h", "text": "Emitters (Sound mode)" },
     { "t": "list", "items": [
       "{{PointEmit}}**Point Emitter**: click to place. A ring shows its audible range.",

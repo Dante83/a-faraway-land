@@ -367,6 +367,8 @@ function App() {
     else if (id === "openExportHeightmap") setModal("exportHeightmap");
     else if (id === "openObjects") setModal("object");
     else if (id === "openSounds") setModal("sound");
+    else if (id === "openAmbience") { setAmbienceTarget(null); setModal("ambience"); }
+    else if (id === "openCookies") setModal("cookie");
     // Compile Land → a self-contained static dist/ build. It bakes first (compile.js
     // _bakePrelude), so this is the single button that takes authoring all the way to
     // something you can upload.

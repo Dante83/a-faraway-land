@@ -178,8 +178,9 @@ function _alStreamName(url){
 //count queued; fires onAssetsChanged immediately (so the tile shows) and again once each
 //clip decodes (duration + waveform). Decode failures leave the clip usable (URL plays),
 //just without metadata.
-ALand.runtime.SoundLibrary.prototype.importFiles = function(fileList){
-  var self = this;
+//opts (optional): { folder } — file the new clips straight into that folder (the open one).
+ALand.runtime.SoundLibrary.prototype.importFiles = function(fileList, opts){
+  var self = this, folder = (opts && opts.folder) || null;
   var files = Array.prototype.slice.call(fileList || []);
   var queued = 0;
   files.forEach(function(file){
@@ -195,7 +196,7 @@ ALand.runtime.SoundLibrary.prototype.importFiles = function(fileList){
       format: ext ? ext.toLowerCase() : 'audio',
       duration: null,
       thumbnail: null,
-      folder: null,
+      folder: folder,
       config: ALand.runtime.SoundLibrary.defaultConfig(),
       _failed: false
     };

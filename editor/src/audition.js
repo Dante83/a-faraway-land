@@ -111,7 +111,9 @@
     //does: a crossfade you can't hear while authoring can't be tuned.
     if(A._playlistsActive){
       var pnow = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-      var pdt = A._plT ? Math.min(0.25, (pnow - A._plT) / 1000) : 0;
+      //Not clamped to a frame: a hidden tab stops rAF while the audio clock runs on, and a clamped
+      //dt left the playlist believing a track that had long ended was still playing — silence.
+      var pdt = A._plT ? Math.min(3600, (pnow - A._plT) / 1000) : 0;
       A._plT = pnow;
       if(pdt > 0 && A._engine.tickPlaylists){
         A._engine.tickPlaylists(pdt, A.previewCtx);

@@ -96,7 +96,7 @@ function ImportModal({ onClose, layerId }) {
   const [step, setStep] = useState("browse"); // "browse" (pick) | "configure" (new/edit editor)
   const [activeFolder, setActiveFolder] = useState("all"); // nav filter: "all" | folder id
   const [query, setQuery] = useState("");
-  const [thumbs, setThumbs] = useState({});   // material index -> preview-ball dataURL
+  const [thumbs, setThumbs] = useState({});   // material NAME -> preview-ball dataURL (indices shift when one is deleted)
   const sel = materials.find(m => m.name === active) || null;
 
   // Configure-form state.
@@ -172,7 +172,7 @@ function ImportModal({ onClose, layerId }) {
     const next = {};
     materials.forEach(m => { const t = m.thumb || B.getMaterialThumb(m.index); if (t) next[m.index] = t; });
     setThumbs(next);
-  }, [step, version]); // eslint-disable-line
+  }, [step, version, materials.map(m => m.name).join("\n")]); // eslint-disable-line
 
   // Mount the interactive material-ball viewport into the Configure pane (drag to orbit,
   // scroll to zoom). One persistent canvas lives in the bridge; we just attach/detach it.
@@ -207,7 +207,7 @@ function ImportModal({ onClose, layerId }) {
   useEffect(() => {
     if (step !== "browse" || !B || !B.materialPreview || !sel) return;
     B.materialPreview.update({}, { baseIndex: sel.index }).catch(() => {});
-  }, [step, sel ? sel.index : null]);
+  }, [step, sel ? sel.index : null, sel ? sel.name : null, version]);
 
   useEffect(() => revokeAll, []);   // revoke object-URLs on unmount
 
@@ -396,8 +396,8 @@ function ImportModal({ onClose, layerId }) {
   const visible = materials.filter(m =>
     q ? m.name.toLowerCase().includes(q) : (activeFolder === "all" || (m.folder || null) === activeFolder));
 
-  const thumbBg = (m) => thumbs[m.index]
-    ? `#0e1014 center/cover no-repeat url(${thumbs[m.index]})`
+  const thumbBg = (m) => thumbs[m.name]
+    ? `#0e1014 center/cover no-repeat url(${thumbs[m.name]})`
     : matGrad(m.name);
 
   const browse = () => (

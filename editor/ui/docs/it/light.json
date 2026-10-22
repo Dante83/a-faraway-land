@@ -83,7 +83,7 @@
         ],
         [
           "**Condizione**",
-          "Gate per ora del giorno, meteo, acqua e vento. Salvate con la luce, ma non ancora applicate. Vedi sotto."
+          "Filtri per ora del giorno, acqua e vento. Salvati con la luce, ma non ancora applicati. Vedi sotto."
         ]
       ]
     },
@@ -249,7 +249,7 @@
     },
     {
       "t": "p",
-      "text": "**Condizione** permette di limitare una luce a un’ora del giorno, a un tipo di meteo, a una zona d’acqua o a una velocità del vento. Vengono salvate con la luce, ma nulla le legge ancora: la luce resta accesa qualunque cosa faccia il meteo, e il precalcolo ignora ogni luce che ha una condizione impostata. Lascia le caselle vuote per una luce sempre accesa."
+      "text": "**Condizione** permette di limitare una luce a un'ora del giorno, a una zona d'acqua o a una velocità del vento. Vengono salvate con la luce, ma per ora nulla le legge: la luce resta accesa a qualsiasi ora, e il precalcolo ignora ogni luce con una condizione impostata. Lascia le caselle vuote per una luce sempre accesa."
     },
     {
       "t": "h",
@@ -287,7 +287,7 @@
     },
     {
       "t": "p",
-      "text": "I cookie vivono nella loro libreria. Aprila con **Libreria cookie** nelle opzioni del Faretto e **Importa…** i tuoi come **PNG**, **JPG**, **WebP** o **GIF**. Una GIF animata mostra solo il suo primo fotogramma. Elimina un cookie dalla libreria e ogni faretto che lo usava torna a essere luce semplice."
+      "text": "I cookie vivono nella loro libreria. Aprila con **Libreria cookie** nelle opzioni della luce Spot oppure con **File ▸ Importa ▸ Cookie di luce…**, e **Importa…** i tuoi come **PNG**, **JPG**, **WebP** o **GIF**. Una GIF animata mostra solo il primo fotogramma. Seleziona un cookie e premi **Configura cookie…** per dargli un credito. Se elimini un cookie dalla libreria, ogni spot che lo usa torna a luce semplice."
     },
     {
       "t": "h",

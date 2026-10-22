@@ -1,0 +1,35 @@
+{
+  "id": "credits",
+  "group": "output",
+  "order": 22,
+  "title": "Ghi công và điều khoản sử dụng",
+  "blurb": "Cảm ơn những người có công việc nằm trong thế giới của bạn, và cho khách biết nội quy.",
+  "blocks": [
+    { "t": "p", "text": "Hầu hết các thế giới được xây một phần từ công việc của người khác: một bộ cây, một bộ kết cấu đá, một bản ghi âm suối nhỏ. Mỗi tài nguyên có thể mang một **ghi công**, và một thế giới đã biên dịch có thể liệt kê tất cả trên màn hình tải, bên cạnh **Điều khoản sử dụng** của bạn." },
+    { "t": "h", "text": "Ghi công cho một tài nguyên" },
+    { "t": "p", "text": "Phần cài đặt của mỗi tài nguyên đều kết thúc bằng mục **Ghi công**:" },
+    { "t": "list", "items": [
+      "**Đối tượng**: ở cuối **Tùy chọn nhập** trong Cấu hình nhập.",
+      "**Âm thanh**: ở cuối phần Cấu hình đoạn.",
+      "**Cookie ánh sáng**: chọn một cái trong Thư viện Cookie rồi nhấn **Cấu hình cookie…**.",
+      "**Vật liệu địa hình**: ở cuối biểu mẫu vật liệu, khi bạn thêm hoặc sửa một vật liệu."
+    ] },
+    { "t": "table", "head": ["Trường", "Cách hoạt động"], "rows": [
+      ["**Tác giả**", "Gõ một tên rồi nhấn [[Enter]] (hoặc **Thêm**). Thêm bao nhiêu tùy ý: mỗi tên thành một thẻ nhỏ có ✕ để gỡ. [[Backspace]] trong ô trống sẽ xóa tên cuối cùng. Các tên bạn đã dùng ở bất kỳ đâu trong dự án sẽ được gợi ý khi bạn gõ, nên một tên đã gõ một lần thì từ đó trở đi chỉ cần chọn."],
+      ["**Giấy phép**", "Văn bản tự do. Danh sách gợi ý bắt đầu trống và được bổ sung dần bằng các giấy phép bạn gõ trên tài nguyên của mình."],
+      ["**Liên kết nguồn**", "Tài nguyên đến từ đâu, chẳng hạn trang cửa hàng của nó. Chỉ những liên kết bắt đầu bằng `http://` hoặc `https://` mới được hiển thị cho khách."]
+    ] },
+    { "t": "tip", "text": "Các tài nguyên có cùng tác giả, giấy phép và liên kết sẽ chung một dòng trong phần ghi công, nên một bộ bốn mươi cây sẽ hiện thành một dòng nêu tên các cây. Một mô hình bạn tách ra vẫn giữ ghi công ở mọi mảnh." },
+    { "t": "h", "text": "Hiển thị ghi công" },
+    { "t": "p", "text": "Mở **Tệp ▸ Thuộc tính dự án…**, vào tab **Màn hình tải** và bật **Hiện ghi công**. Bên cạnh bạn sẽ thấy thư viện của bạn tạo ra bao nhiêu dòng. Khi đó một thế giới đã biên dịch sẽ hiện liên kết **Ghi công** dưới nút Vào. Danh sách bao gồm mọi thứ bản dựng đóng gói, tức toàn bộ thư viện của bạn, đã đặt hay chưa, và bỏ qua các tài nguyên không có tác giả lẫn liên kết." },
+    { "t": "p", "text": "Có những người không thuộc thư viện nào: một người bạn đã thử thế giới, người làm nhạc trong một luồng phát, và chính bạn. Khi bật Hiện ghi công, nhấn **+ Thêm dòng** và điền **Dành cho** (Nhạc, Thử nghiệm…), **Tên** và **Liên kết** (tùy chọn). Các dòng này nằm sau phần ghi công tài nguyên, theo đúng thứ tự bạn đã thêm." },
+    { "t": "h", "text": "Điều khoản sử dụng" },
+    { "t": "p", "text": "Gõ điều khoản vào ô **Điều khoản sử dụng** trên cùng tab. Đây là văn bản thuần, và một dòng trống sẽ bắt đầu đoạn mới. Để trống nếu không có điều khoản. Sau đó chọn điều gì xảy ra **Trước khi Vào**:" },
+    { "t": "list", "items": [
+      "**Chỉ thông báo**: màn hình tải hiện dòng “Khi vào, bạn đồng ý với Điều khoản sử dụng”, kèm liên kết để đọc.",
+      "**Phải tick “Tôi đồng ý”**: nút Vào vẫn khóa cho đến khi khách tick ô."
+    ] },
+    { "t": "tip", "text": "Việc tick **Tôi đồng ý** được trình duyệt của khách ghi nhớ trong một cookie nhỏ chỉ chứa dấu vân tay (băm SHA-256) của điều khoản của bạn: không tên, không mã định danh, không thời gian. Khi quay lại hoặc sang trang khác của cùng trang web, họ không bị hỏi lại, nhưng nếu bạn đổi điều khoản thì mọi người sẽ được hỏi thêm một lần. Thế giới mở trực tiếp từ một tệp trên đĩa không thể giữ cookie, nên lần nào cũng hỏi. Hãy kiểm tra giấy phép của từng tài nguyên yêu cầu bạn điều gì: nếu nó muốn khách không mang tài nguyên ra khỏi thế giới của bạn, thì điều khoản là nơi để nói điều đó." },
+    { "t": "banter", "text": "Con ngỗng đã yêu cầu được ghi công là “Nhà sản xuất điều hành”. Con ngỗng chẳng sản xuất gì cả. Con ngỗng đã được ghi công."}
+  ]
+}

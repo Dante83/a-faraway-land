@@ -63,12 +63,13 @@
         "Er zeigt dein **Ladebild**, das das Fenster füllt, mit dem Projektnamen und einem dünnen Fortschrittsbalken darüber. Ohne Bild ist er schwarz, mit dem Namen in der Mitte.",
         "Unter dem Balken steht, worauf er wartet: **Gelände**, **Objekte & Straßen** oder **Beleuchtung**.",
         "Wenn sich alles gesetzt hat, wird der Balken zu einem Knopf **Enter**. Klicke darauf oder drücke [[Enter]].",
+        "Hat das Projekt **Nutzungsbedingungen**, führt eine Zeile unter Enter zu ihnen, und es kann den Besucher bitten, **Ich stimme zu** anzuhaken, bevor sich Enter öffnet. Ein Link **Mitwirkende** listet auf, wer was gemacht hat. Siehe Mitwirkende und Nutzungsbedingungen.",
         "Mit dem Eintreten startet auch der Klang. Browser halten eine Seite still, bis du etwas anklickst, und Enter ist dieser Klick."
       ]
     },
     {
       "t": "p",
-      "text": "Wähle das Bild unter **Datei ▸ Projekteigenschaften…**, im Bereich **Ladebildschirm**. JPEG, PNG oder WebP. Es wird zugeschnitten, damit es die Form des Fensters ausfüllt, also halte den interessanten Teil möglichst in der Mitte."
+      "text": "Wähle das Bild in **Datei ▸ Projekteigenschaften…** auf dem Tab **Ladebildschirm**. JPEG, PNG oder WebP. Es wird so zugeschnitten, dass es die Form des Fensters ausfüllt, also halte den interessanten Teil möglichst in der Mitte."
     },
     {
       "t": "tip",

@@ -1007,7 +1007,8 @@ window.ALandEditor = window.ALandEditor || {};
     assets.forEach(function(a){
       var fileName = _cookieFileName(a);
       if(!fileName){ skipped.push(a.name || a.id); return; }
-      manifest.push({ id: a.id, name: a.name, file: fileName, width: a.width || 0, height: a.height || 0 });
+      manifest.push({ id: a.id, name: a.name, file: fileName, width: a.width || 0, height: a.height || 0,
+                      config: a.config || {} });
       a._persistFile = fileName;
       if(a._persisted || !a.file) return;   //already on disk this session (or reloaded asset)
       chain = chain.then(function(){
@@ -1037,7 +1038,7 @@ window.ALandEditor = window.ALandEditor || {};
               .then(function(r){ return r.ok ? r.blob() : null; })
               .then(function(blob){
                 if(!blob) return;
-                var a = B.cookies._add(entry.id, entry.name || entry.id, blob);
+                var a = B.cookies._add(entry.id, entry.name || entry.id, blob, entry.config ? {config: entry.config} : null);
                 a._persisted = true; a._persistFile = entry.file;
                 n++;
               })['catch'](function(){ /* skip a bad cookie */ });
@@ -1530,6 +1531,11 @@ window.ALandEditor = window.ALandEditor || {};
     var routing = mat._ormRouting ? JSON.stringify(mat._ormRouting) : null;
     if(routing !== (entry.ormRouting ? JSON.stringify(entry.ormRouting) : null)){
       if(routing) entry.ormRouting = mat._ormRouting; else delete entry.ormRouting;
+      changed = true;
+    }
+    var credit = mat.credit ? JSON.stringify(mat.credit) : null;
+    if(credit !== (entry.credit ? JSON.stringify(entry.credit) : null)){
+      if(credit) entry.credit = mat.credit; else delete entry.credit;
       changed = true;
     }
     //A material that lost its height map must lose the stale path too, or the next load

@@ -51,6 +51,12 @@
       "[[Maj]]-cliquez une pièce pour la retirer du kit."
     ] },
     { "t": "tip", "text": "Vous avez changé d'avis ? Sélectionnez la route et changez son **Type** entre Route, Escaliers et Pont dans le panneau de la route. Les escaliers affichent **Hauteur de marche** et les ponts affichent **Espacement des piles**. Pente max, Couper ▸ Remplir et les escaliers et ponts Auto ne concernent que les routes. Une boucle est toujours une Route, donc Type est masqué pour les boucles." },
+    { "t": "h", "text": "Kits sur terrain irrégulier" },
+    { "t": "list", "items": [
+      "**La tranchée de ballast.** Sous un tracé dessiné avec un kit de maillage (une voie ferrée, par exemple), le sol est creusé un peu plus profondément que le kit, pour que le terrain ne puisse pas remonter entre les traverses. C'est automatique : la largeur vient de la pièce de kit la plus large, et la profondeur de la rugosité du matériau du sol.",
+      "**Mélanger les bords.** Sélectionnez le tracé et activez **Mélanger les bords** dans le panneau du tracé (Maillage ou Les deux surfaces seulement). La bande extérieure de chaque pièce de kit s'abaisse sur le sol à côté d'elle, tandis que le milieu reste sur le lit lisse, pour qu'un accotement de ballast se pose dans la pente. **Atténuation des bords** règle la largeur de cette bande.",
+      "Si un tracé de kit d'un projet plus ancien paraît enterré ou flottant, appuyez sur **Recreuser les routes** (dans la boîte de dialogue Compiler ou la vérification des routes), puis Enregistrez."
+    ] },
     { "t": "tip", "text": "Si une route semble flotter ou s'enfoncer après que vous avez modifié le terrain à côté, l'éditeur vous avertira lors de la Compilation que le tracé est périmé. Enregistrez, puis compilez à nouveau pour corriger." },
     { "t": "banter", "text": "Tous les chemins mènent à Rome. Les vôtres mènent là où vous cliquez, et Rome peut attendre." }
   ]

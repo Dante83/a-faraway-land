@@ -83,7 +83,7 @@
         ],
         [
           "**Condição**",
-          "Gatilhos de hora do dia, clima, água e vento. Salvos com a luz, mas ainda não são aplicados. Veja abaixo."
+          "Portões de hora do dia, água e vento. Salvos com a luz, mas ainda não aplicados. Veja abaixo."
         ]
       ]
     },
@@ -249,7 +249,7 @@
     },
     {
       "t": "p",
-      "text": "**Condição** permite limitar uma luz a uma hora do dia, um tipo de clima, uma zona de água ou uma velocidade de vento. Elas são salvas com a luz, mas nada as lê ainda: a luz continua ligada qualquer que seja o clima, e o bake ignora qualquer luz que tenha uma condição definida. Deixe as caixas vazias para uma luz sempre ligada."
+      "text": "**Condição** permite limitar uma luz a uma hora do dia, a uma zona de água ou a uma velocidade do vento. Elas são salvas com a luz, mas nada as lê ainda: a luz continua ligada em qualquer horário, e o bake ignora qualquer luz com condição definida. Deixe as caixas vazias para uma luz sempre ligada."
     },
     {
       "t": "h",
@@ -287,7 +287,7 @@
     },
     {
       "t": "p",
-      "text": "Os cookies ficam em sua própria biblioteca. Abra-a com **Biblioteca de cookies** nas opções do spot e **Importe** os seus como **PNG**, **JPG**, **WebP** ou **GIF**. Um GIF animado mostra apenas o primeiro quadro. Exclua um cookie da biblioteca e todo spot que o usava volta a ser uma luz comum."
+      "text": "Os cookies ficam na própria biblioteca. Abra-a com **Biblioteca de cookies** nas opções da luz Spot ou em **Arquivo ▸ Importar ▸ Cookies de luz…**, e **Importar…** os seus como **PNG**, **JPG**, **WebP** ou **GIF**. Um GIF animado mostra só o primeiro quadro. Selecione um cookie e pressione **Configurar cookie…** para dar-lhe um crédito. Ao excluir um cookie da biblioteca, cada spot que o usava volta a ser luz comum."
     },
     {
       "t": "h",

@@ -170,13 +170,74 @@
     return B.loadingImage ? B.loadingImage() : null;
   }
 
-  B.distMapJson = function(mapJson, buildId){
+  //--- terms + credits ---------------------------------------------------------------------
+  //The credit lines for what a build SHIPS: every object, sound and cookie in the library
+  //sidecars (compile copies the whole library, placed or not) and every terrain material.
+  //Each carries its own `credit: {authors[], url, license}`, set in its Configure pane (older
+  //credits have one `author` string).
+  //
+  //Grouped by WHO and WHERE, not by asset: one asset pack split into forty trees is one line
+  //naming forty trees, not forty lines. An asset with neither an author nor a source has
+  //nothing to credit and is left out ("my own work" with no name, typically).
+  B.creditsFor = function(sidecars, mapJson){
+    var groups = [], byKey = {};
+    function add(kind, name, c){
+      if(!c || typeof c !== 'object') return;
+      var authors = (Array.isArray(c.authors) ? c.authors : [c.author])
+        .map(function(a){ return String(a || '').trim(); }).filter(Boolean);
+      var url = String(c.url || '').trim();
+      if(!authors.length && !url) return;
+      if(url && !/^https?:\/\//i.test(url)) url = '';   //a link a visitor can follow, or none
+      var license = String(c.license || '').trim();
+      var key = authors.join('\u0001') + '\u0000' + url + '\u0000' + license;
+      var g = byKey[key];
+      if(!g){ g = byKey[key] = {authors: authors, url: url, license: license, kinds: [], items: []}; groups.push(g); }
+      if(g.kinds.indexOf(kind) < 0) g.kinds.push(kind);
+      if(name && g.items.indexOf(name) < 0) g.items.push(name);
+    }
+    ['objects', 'sounds', 'cookies'].forEach(function(k){
+      ((sidecars && sidecars[k] && sidecars[k].assets) || []).forEach(function(a){
+        if(a) add(k, a.name, a.config && a.config.credit);
+      });
+    });
+    ((mapJson && mapJson.materials) || []).forEach(function(m){ if(m) add('materials', m.name, m.credit); });
+    return groups.map(function(g){
+      var out = {items: g.items, kinds: g.kinds};
+      if(g.authors.length) out.authors = g.authors;
+      if(g.url) out.url = g.url;
+      if(g.license) out.license = g.license;
+      return out;
+    });
+  };
+
+  //What the loading screen says besides the name and image: { terms?, agree?, credits? }.
+  function legalPresentation(credits){
+    var L = B.legal ? B.legal() : {};
+    var p = {};
+    if(L.terms){ p.terms = L.terms; if(L.agree) p.agree = true; }
+    if(L.credits){
+      //Hand-written lines go after the asset credits, in the order they were typed.
+      var extra = (L.extra || []).map(function(r){
+        var line = {items: r.what ? [r.what] : [], kinds: ['extra']};
+        if(r.author) line.author = r.author;
+        if(r.url && /^https?:\/\//i.test(r.url)) line.url = r.url;
+        return line;
+      }).filter(function(l){ return l.items.length || l.author; });
+      var all = (credits || []).concat(extra);
+      if(all.length) p.credits = all;
+    }
+    return p;
+  }
+
+  B.distMapJson = function(mapJson, buildId, credits){
     var m = B.cleanMapJson(mapJson);
     //What a page shows while this world loads. index.html is told directly; this is for a host
     //page (peaceful-island) that loads dist/map.json and mounts its own loader.
     var cover = loadingImage();
     m.presentation = {name: (B._manifest && B._manifest.name) || B.projectId || 'world'};
     if(cover) m.presentation.loadingImage = cover + (buildId ? '?b=' + buildId : '');
+    var legal = legalPresentation(credits);
+    Object.keys(legal).forEach(function(k){ m.presentation[k] = legal[k]; });
     (m.materials || []).forEach(function(mat){
       //`thumb` is a full base64 PNG per material, inlined into a file that is fetched and
       //parsed before a single tile can stream. It exists for the editor's material picker
@@ -649,12 +710,15 @@
   //cache indefinitely and the build silently runs yesterday's code against today's tiles.
   //That asymmetry cost a debugging session — tiles refreshed, the runtime did not, and the
   //symptom was "the fix didn't work" followed later by "it fixed itself".
-  function indexHtml(name, features, mapJson, buildId){
+  function indexHtml(name, features, mapJson, buildId, credits){
     var q = buildId ? '?b=' + encodeURIComponent(buildId) : '';
     var cover = loadingImage();
+    var args = {title: name, image: cover ? './' + cover + q : ''};
+    var legal = legalPresentation(credits);
+    Object.keys(legal).forEach(function(k){ args[k] = legal[k]; });
     //JSON inside an inline <script>: `</` would close the tag, U+2028/9 are line breaks to an
-    //older parser. Escape both and any project name is safe here.
-    var mountArgs = JSON.stringify({title: name, image: cover ? './' + cover + q : ''})
+    //older parser. Escape both and any project name (or terms text) is safe here.
+    var mountArgs = JSON.stringify(args)
       .replace(/<\//g, '<\\/').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
     var tags = RUNTIME_JS.map(function(f){ return '    <script src="./lib/' + f + q + '"></script>'; }).join('\n');
     var s = spawnFor(mapJson);
@@ -867,6 +931,7 @@
     var name = (B._manifest && B._manifest.name) || B.projectId || 'world';
     var mapJson = director.mapJson;
     var ledger = null, phases = null, bakeReport = null, objectScene = null, routesStale = 'unchecked';
+    var credits = null;
 
     //Sidecars name the assets to copy; navmesh.json carries its own tile index.
     return _bakePrelude(director, opts).then(function(rep){
@@ -921,6 +986,7 @@
       B._distNavIndex = (side[3] && side[3].tiles && side[3].tiles.wrote) || null;
       objectScene = objectSceneJson(sidecars);
       phases = planFiles(mapJson, sidecars);
+      credits = B.creditsFor(sidecars, mapJson);
 
       var total = phases.reduce(function(n, p){ return n + p.files.length; }, 0);
       ledger = {
@@ -967,7 +1033,7 @@
     }).then(function(){
       //map.json first: if the build is interrupted, a dist/ with a valid map and partial
       //tiles still opens (missing tiles read as absent), where the reverse does not.
-      return B._postFile(distPath('map.json'), B._jsonToBase64(B.distMapJson(mapJson, buildId)));
+      return B._postFile(distPath('map.json'), B._jsonToBase64(B.distMapJson(mapJson, buildId, credits)));
     }).then(function(){
       //Before the GLBs it names, so an interrupted build never leaves a manifest promising
       //assets that are not there — ObjectScene skips what it cannot load, but the reverse
@@ -975,7 +1041,7 @@
       if(!objectScene) return null;
       return B._postFile(distPath('objects.json'), B._jsonToBase64(objectScene));
     }).then(function(){
-      return B._postFile(distPath('index.html'), b64utf8(indexHtml(name, ledger.features, mapJson, buildId)));
+      return B._postFile(distPath('index.html'), b64utf8(indexHtml(name, ledger.features, mapJson, buildId, credits)));
     }).then(function(){
       var done = 0;
       var chain = Promise.resolve();

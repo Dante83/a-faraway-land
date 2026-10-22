@@ -268,6 +268,34 @@ window.ALandEditor = window.ALandEditor || {};
       .then(function(){ return B.setProjectSettings('loading', {image: rel}); });
   };
 
+  //Terms of use + credits on the loading screen (settings.legal). `terms` is plain text,
+  //`agree` makes Enter wait for a ticked "I agree", `credits` lists the credited assets the
+  //build ships (each asset's own config.credit / material.credit — see compile.js creditsFor)
+  //followed by `extra`, lines typed in by hand for people no library knows about.
+  //The loader remembers an agreement in one cookie holding the terms' SHA-256 (aland-loader.js), so
+  //editing the terms asks every visitor again.
+  B.legal = function(){
+    var s = B.projectSettings('legal');
+    return {terms: s.terms || '', agree: !!s.agree, credits: !!s.credits,
+            extra: Array.isArray(s.extra) ? s.extra.slice() : []};
+  };
+  B.setLegal = function(v){
+    v = v || {};
+    var terms = String(v.terms || '').replace(/\r\n?/g, '\n').trim().slice(0, 20000);
+    var out = {};
+    if(terms) out.terms = terms;
+    if(terms && v.agree) out.agree = true;
+    if(v.credits) out.credits = true;
+    //Hand-written credit lines ({what, author, url}); empty rows are dropped. Kept even while
+    //credits are hidden, so switching them off and on again loses nothing.
+    var clip = function(x, n){ return String(x || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n); };
+    var extra = (Array.isArray(v.extra) ? v.extra : []).map(function(r){
+      return {what: clip(r && r.what, 200), author: clip(r && r.author, 200), url: clip(r && r.url, 500)};
+    }).filter(function(r){ return r.what || r.author || r.url; }).slice(0, 200);
+    if(extra.length) out.extra = extra;
+    return B.setProjectSettings('legal', out);
+  };
+
   //Small named cursors (undo position, active layer) that belong with the project but
   //are too small to deserve a file.
   B.projectSession = function(key){

@@ -24,8 +24,9 @@
       ["**Kolizja**", "Jedna linia opisująca, w co uderza idąca postać. **Edytuj w Kolizji** otwiera zakładkę Kolizja (zob. Kolizje i fizyka)."],
       ["**Oś**", "Miejsce, za które obiekt jest trzymany przy stawianiu: Środek, Dół (stopy na ziemi) albo Początek (własny początek modelu)."],
       ["**Oś pionowa**", "Y albo Z. Zmień, jeśli model leży na plecach. Podgląd aktualizuje się na żywo."],
-      ["**Poziom szczegółowości**", "Pojedynczy LOD rysuje tę samą siatkę z każdej odległości. Własne pozwala dołączyć uproszczone wersje, które przejmują rolę, gdy obiekt kurczy się na ekranie, każda z własnym progiem przełączenia. Auto-generowanie nie jest jeszcze dostępne."],
-      ["**Folder**", "Folder biblioteki, w którym obiekt zostaje zapisany. Domyślna kolizja folderu obowiązuje, gdy Koliduje jest ustawione na Folder."]
+      ["**Poziom szczegółowości**", "Pojedynczy LOD rysuje tę samą siatkę na każdej odległości. Naciśnij **Dołącz siatkę LOD…** (pod opcjami kształtowania podłoża), by dodać zredukowane wersje, które przejmują, gdy obiekt kurczy się na ekranie; dołączenie przełącza to na Własny, a każdy poziom dostaje własny rozmiar przełączenia w tabeli LOD. **Wyczyść** je usuwa. Automatyczne generowanie nie jest jeszcze dostępne."],
+      ["**Folder**", "Folder biblioteki, w którym obiekt zostaje zapisany. Domyślna kolizja folderu obowiązuje, gdy Koliduje jest ustawione na Folder."],
+      ["**Podziękowanie**", "Kto zrobił model, jego licencja i skąd pochodzi, na samym dole Opcji importu. Zobacz Podziękowania i warunki korzystania w Wyjściu."]
     ] },
     {"t": "h", "text": "Siedzenie na ziemi"},
     { "t": "list", "items": [

@@ -51,6 +51,12 @@
       "[[Shift]]-kliknij element, by usunąć go z zestawu."
     ] },
     { "t": "tip", "text": "Zmieniłeś zdanie? Zaznacz trasę i przełącz jej **Rodzaj** między Drogą, Schodami i Mostem w panelu trasy. Schody pokazują **Wzniesienie stopnia**, a mosty **Odstęp filarów**. Maks. nachylenie, Wytnij ▸ Wypełnij oraz Auto dla schodów i mostów dotyczą tylko Drogi. Pętla to zawsze Droga, więc Rodzaj jest na pętlach ukryty." },
+    { "t": "h", "text": "Zestawy na nierównym terenie" },
+    { "t": "list", "items": [
+      "**Koryto podsypki.** Pod trasą rysowaną zestawem elementów (na przykład koleją) ziemia jest wycięta odrobinę głębiej niż element, więc teren nie może wystawać między podkładami. Dzieje się to automatycznie: szerokość pochodzi z najszerszego elementu zestawu, a głębokość z tego, jak nierówny jest materiał terenu.",
+      "**Wtapiaj krawędzie.** Zaznacz trasę i włącz **Wtapiaj krawędzie** w panelu trasy (tylko przy Siatce lub Obu powierzchniach). Zewnętrzny pas każdego elementu opada na sąsiedni teren, a środek zostaje na gładkim podłożu, więc pobocze podsypki wtapia się w zbocze. **Zanikanie krawędzi** ustala, jak szeroki jest ten pas.",
+      "Jeśli trasa z zestawu w starszym projekcie wygląda na zakopaną albo unoszącą się, naciśnij **Wyrzeźb drogi ponownie** (w oknie Kompiluj albo w sprawdzaniu dróg) i zapisz."
+    ] },
     { "t": "tip", "text": "Jeśli droga wygląda na unoszącą się lub zapadniętą po tym, jak zmieniłeś teren obok, edytor ostrzeże przy kompilacji, że trasa jest nieaktualna. Zapisz, a potem skompiluj ponownie, by to naprawić." },
     { "t": "banter", "text": "Wszystkie drogi prowadzą gdzieś. Twoje prowadzą tam, gdzie klikniesz." }
   ]

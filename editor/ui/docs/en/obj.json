@@ -24,8 +24,9 @@
       ["**Collision**", "One line saying what a walking character bumps into. **Edit in Collision** opens the Collision tab (see Collision and physics)."],
       ["**Pivot**", "Where the object is held when you place it: Center, Bottom (feet on the ground) or Origin (the model's own origin)."],
       ["**Up axis**", "Y or Z. Switch it if the model lies on its back. The preview updates live."],
-      ["**Level of detail**", "Single LOD draws the same mesh at every distance. Custom lets you attach reduced versions that take over as the object shrinks on screen, each with its own switch size. Auto-generate is not available yet."],
-      ["**Folder**", "Which library folder it is filed in. The folder's Collision default applies when Collides is set to Folder."]
+      ["**Level of detail**", "Single LOD draws the same mesh at every distance. Press **Attach LOD mesh…** (under the ground shaping options) to add reduced versions that take over as the object shrinks on screen; attaching switches this to Custom, and each level gets its own switch size in the LOD table. **Clear** removes them. Auto-generate is not available yet."],
+      ["**Folder**", "Which library folder it is filed in. The folder's Collision default applies when Collides is set to Folder."],
+      ["**Credit**", "Who made the model, its license and where it came from, at the very bottom of Import options. See Output's Credits and terms of use."]
     ] },
     {"t": "h", "text": "Sitting on the ground"},
     { "t": "list", "items": [

@@ -63,12 +63,13 @@
         "Ela mostra sua **imagem de carregamento** preenchendo a janela, com o nome do projeto e uma barra de progresso fina por cima. Sem imagem, fica preta, com o nome no meio.",
         "Abaixo da barra, diz o que está esperando: **Terreno**, **Objetos e estradas** ou **Iluminação**.",
         "Quando tudo se assentou, a barra vira um botão **Enter**. Clique nele ou pressione [[Enter]].",
+        "Se o projeto tiver **Termos de uso**, uma linha abaixo de Entrar leva até eles, e ele pode pedir que o visitante marque **Concordo** antes que Entrar abra. Um link **Créditos** lista quem fez o quê. Veja Créditos e termos de uso.",
         "Entrar também inicia o som. Os navegadores mantêm a página em silêncio até você clicar em algo, e o Enter é esse clique."
       ]
     },
     {
       "t": "p",
-      "text": "Escolha a imagem em **Arquivo ▸ Propriedades do projeto…**, em **Tela de carregamento**. JPEG, PNG ou WebP. Ela é recortada para preencher o formato que a janela tiver, então mantenha a parte interessante perto do centro."
+      "text": "Escolha a imagem em **Arquivo ▸ Propriedades do projeto…**, na aba **Tela de carregamento**. JPEG, PNG ou WebP. Ela é recortada para preencher o formato da janela, então mantenha a parte interessante perto do centro."
     },
     {
       "t": "tip",

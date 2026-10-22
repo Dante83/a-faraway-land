@@ -24,8 +24,9 @@
       ["**Kollision**", "Eine Zeile, die sagt, woran eine laufende Figur stößt. **In Kollision bearbeiten** öffnet den Kollisions-Tab (siehe Kollision und Physik)."],
       ["**Pivot**", "Wo das Objekt beim Platzieren gehalten wird: Mitte, Unten (Füße auf dem Boden) oder Ursprung (der eigene Ursprung des Modells)."],
       ["**Hochachse**", "Y oder Z. Wechsle sie, wenn das Modell auf dem Rücken liegt. Die Vorschau aktualisiert sich live."],
-      ["**Detailstufe**", "Einzelne LOD zeigt dasselbe Netz in jeder Entfernung. Benutzerdefiniert erlaubt dir, verkleinerte Versionen anzuhängen, die übernehmen, sobald das Objekt auf dem Bildschirm kleiner wird, jede mit eigener Umschaltgröße. Automatisch erzeugen ist noch nicht verfügbar."],
-      ["**Ordner**", "In welchem Bibliotheksordner es abgelegt wird. Der Kollisions-Standard des Ordners gilt, wenn Kollidiert auf Ordner steht."]
+      ["**Detailstufe**", "Einzel-LOD zeichnet dasselbe Mesh in jeder Entfernung. Drücke **LOD-Mesh anhängen…** (unter den Optionen zur Geländeformung), um reduzierte Versionen hinzuzufügen, die übernehmen, wenn das Objekt auf dem Bildschirm kleiner wird. Anhängen schaltet dies auf Benutzerdefiniert, und jede Stufe bekommt ihre eigene Umschaltgröße in der LOD-Tabelle. **Leeren** entfernt sie. Automatisch erzeugen ist noch nicht verfügbar."],
+      ["**Ordner**", "In welchem Bibliotheksordner es abgelegt wird. Der Kollisions-Standard des Ordners gilt, wenn Kollidiert auf Ordner steht."],
+      ["**Nennung**", "Wer das Modell gemacht hat, seine Lizenz und woher es stammt, ganz unten bei den Importoptionen. Siehe Mitwirkende und Nutzungsbedingungen im Kapitel Ausgabe."]
     ] },
     {"t": "h", "text": "Auf dem Boden sitzen"},
     { "t": "list", "items": [

@@ -14,7 +14,7 @@
     { "t": "list", "items": [
       "{{PointEmit}}**Point Emitter**: click to place. A ring shows its audible range.",
       "{{Line}}**Line/Spline Emitter**: sound along a path, such as a stream bank. Choose Straight or Curve.",
-      "Both take a **Clip**, a **Volume** (0 to 200%), a **Trigger** and a **Condition** (time of day, water zone, wind)."
+      "Both take a **Clip**, a **Volume** (0 to 200%), a **Trigger** and a **Condition** (time of day, water zone, or wind in km/h)."
     ] },
     { "t": "tip", "text": "Loudness and range belong to the **clip** in the Sound Library, not the emitter. If a sound is too quiet or carries too far, fix it on the clip." },
     { "t": "h", "text": "Ambience beds (Ambience mode)" },
@@ -25,8 +25,10 @@
       ["{{Eraser}}**Erase**", "Cut the region back. Erase always wins over paint, so you can carve a clearing out of a forest bed."]
     ] },
     { "t": "p", "text": "A bed has **no distance falloff**. It does not sound from a spot in the world: inside the painted area it plays steadily close to your ears, wherever you stand, and outside it does not play at all. For a sound that carries across a distance, such as a waterfall, use an emitter. Wind and the ocean already come with the world, so beds are for everything else: crickets in a meadow, seagulls on the coast, the chatter of a forest. Playlists are named assets you can reuse across beds. Use the Ambience library to manage them, and a bed layer's **Plays** section to choose one.\n\nA bed, or an Ambience folder, has the same **Mask** slot as terrain, texture and object layers. The mask limits where the bed plays: it multiplies whatever you painted. A bed with no paint but a mask plays wherever the mask is white, so a mask alone can shape a region." },
+    { "t": "h", "text": "When a playlist plays" },
+    { "t": "p", "text": "A playlist's **Situations** limit when it plays: **Time of day** (Dawn, Day, Dusk or Night, read from where the sun is), **Water zone** (above or below water) and **Wind** (a speed range in km/h). Nothing ticked means always. Situations opens by itself when a playlist uses any, and a bed's subtitle names its time of day, so a Night-only bed is easy to spot." },
     { "t": "h", "text": "Listening and acoustics" },
-    { "t": "p", "text": "The **Listen & acoustics** section lets you walk the world with ears on. Without a bake it is a distance-only preview. **Bake acoustics** adds the effect of terrain and objects blocking and echoing sound. When you change the land, a **bake stale** chip tells you to re-bake." },
+    { "t": "p", "text": "The **Listen & acoustics** section lets you walk the world with ears on. Without a bake it is a distance-only preview. **Bake acoustics** adds the effect of terrain and objects blocking and echoing sound. When you change the land, a **bake stale** chip tells you to re-bake. **Preview as** sets the time of day, water zone and wind the preview pretends it is, so you can hear the night playlists at noon. Tree crowns only muffle a sound a little, while solid things such as houses and rocks block it." },
     { "t": "h", "text": "Wind and water voices" },
     { "t": "p", "text": "Wind and water get their own sound, made live from the shape of the land and the weather rather than from fixed clips. They come with the world and need no setup. Their quality follows your bake." },
     { "t": "banter", "text": "Somewhere a bird is singing for no one. Paint a bed over it and give it an audience." }

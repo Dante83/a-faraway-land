@@ -50,15 +50,21 @@
         ],
         [
           "{{Sound}}**Âm thanh**",
-          "**Nhập…** trong Thư viện âm thanh",
+          "**Tệp ▸ Nhập ▸ Âm thanh…**, hoặc **Nhập…** trong Thư viện âm thanh",
           "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
           "Thế giới: Âm thanh và môi trường"
         ],
         [
+          "{{Sound}}**Danh sách phát âm thanh môi trường**",
+          "**Tệp ▸ Nhập ▸ Danh sách phát âm thanh môi trường…**",
+          "Không có: tạo từ âm thanh đã có trong thư viện",
+          "Âm thanh & âm thanh môi trường của thế giới"
+        ],
+        [
           "{{Lighting}}**Cookie ánh sáng**",
-          "Thư viện Cookie",
+          "**Tệp ▸ Nhập ▸ Cookie ánh sáng…**, hoặc Thư viện Cookie trong tùy chọn của đèn rọi",
           "PNG, JPG, WebP, GIF",
-          "Thế giới: Chiếu sáng và bầu trời"
+          "Chiếu sáng & bầu trời của thế giới"
         ],
         [
           "{{Road}}**Bộ đường**",

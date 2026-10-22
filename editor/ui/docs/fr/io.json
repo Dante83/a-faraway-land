@@ -50,15 +50,21 @@
         ],
         [
           "{{Sound}}**Sons**",
-          "**Importer…** dans la Bibliothèque sonore",
+          "**Fichier ▸ Importer ▸ Sons…**, ou **Importer…** dans la Bibliothèque sonore",
           "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
           "Monde : Son et ambiance"
         ],
         [
+          "{{Sound}}**Listes de lecture d'ambiance**",
+          "**Fichier ▸ Importer ▸ Listes de lecture d'ambiance…**",
+          "Aucune : construites à partir des sons déjà dans la bibliothèque",
+          "Son et ambiance du monde"
+        ],
+        [
           "{{Lighting}}**Cookies de lumière**",
-          "La bibliothèque de cookies",
+          "**Fichier ▸ Importer ▸ Cookies de lumière…**, ou la Bibliothèque de cookies dans les options d'une lumière Projecteur",
           "PNG, JPG, WebP, GIF",
-          "Monde : Éclairage et ciel"
+          "Éclairage et ciel du monde"
         ],
         [
           "{{Road}}**Kits de route**",

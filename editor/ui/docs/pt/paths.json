@@ -51,6 +51,12 @@
       "[[Shift]]+clique em uma peça para tirá-la do kit."
     ] },
     { "t": "tip", "text": "Mudou de ideia? Selecione a rota e troque o seu **Tipo** entre Estrada, Escadas e Ponte no painel da rota. Escadas mostram **Elevação do degrau** e pontes mostram **Espaçamento de pilares**. Inclinação máx., Recortar ▸ Preencher e as escadas e pontes Auto são exclusivas de Estrada. Um laço é sempre uma Estrada, então o Tipo fica oculto nos laços." },
+    { "t": "h", "text": "Kits em terreno irregular" },
+    { "t": "list", "items": [
+      "**A trincheira de lastro.** Sob uma rota desenhada com um kit de malha (uma ferrovia, por exemplo), o terreno é cortado um pouco mais fundo que o kit, então o terreno não consegue surgir entre os dormentes. Isto é automático: a largura vem da peça mais larga do kit, e a profundidade, de quão acidentado é o material do terreno.",
+      "**Mesclar bordas.** Selecione a rota e ative **Mesclar bordas** no painel da rota (só com Superfície Malha ou Ambos). A faixa externa de cada peça do kit desce suavemente sobre o terreno ao lado dela, enquanto o meio fica no leito liso, então o ombro de lastro se assenta na encosta. **Queda da borda** define a largura dessa faixa.",
+      "Se um kit de rota de um projeto mais antigo parecer enterrado ou flutuando, pressione **Recortar estradas novamente** (no diálogo Compilar ou na verificação de estradas) e Salvar."
+    ] },
     { "t": "tip", "text": "Se uma estrada parecer flutuando ou afundada depois que você mudou o terreno ali perto, o editor vai avisar ao Compilar que a rota está desatualizada. Salve e compile de novo para corrigir." },
     { "t": "banter", "text": "Todas as estradas levam a algum lugar. As suas levam aonde você clicar." }
   ]

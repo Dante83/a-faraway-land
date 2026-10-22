@@ -1,0 +1,35 @@
+{
+  "id": "credits",
+  "group": "output",
+  "order": 22,
+  "title": "Crédits et conditions d'utilisation",
+  "blurb": "Remerciez les personnes dont le travail figure dans votre monde, et indiquez aux visiteurs les règles de la maison.",
+  "blocks": [
+    { "t": "p", "text": "La plupart des mondes sont construits en partie avec le travail d'autres personnes : un pack d'arbres, un jeu de textures de roche, l'enregistrement d'un ruisseau. Chaque ressource peut porter un **crédit**, et un monde compilé peut tous les lister sur son écran de chargement, à côté de vos **Conditions d'utilisation**." },
+    { "t": "h", "text": "Donner un crédit à une ressource" },
+    { "t": "p", "text": "Les réglages de chaque ressource se terminent par une section **Crédit** :" },
+    { "t": "list", "items": [
+      "**Objets** : tout en bas de **Options d'import** dans Configurer l'import.",
+      "**Sons** : tout en bas de Configurer l'extrait.",
+      "**Cookies de lumière** : sélectionnez-en un dans la Bibliothèque de cookies et appuyez sur **Configurer le cookie…**.",
+      "**Matériaux de terrain** : tout en bas du formulaire de matériau, lorsque vous en ajoutez ou modifiez un."
+    ] },
+    { "t": "table", "head": ["Champ", "Fonctionnement"], "rows": [
+      ["**Auteurs**", "Tapez un nom et appuyez sur [[Enter]] (ou **Ajouter**). Ajoutez-en autant que nécessaire : chacun devient une petite étiquette avec un ✕ pour la retirer. [[Backspace]] dans la case vide retire le dernier. Les noms déjà utilisés dans le projet sont proposés pendant la frappe, donc un nom tapé une fois se choisit ensuite."],
+      ["**Licence**", "Texte libre. La liste de suggestions commence vide et se remplit des licences que vous saisissez sur vos ressources."],
+      ["**Lien source**", "D'où vient la ressource, par exemple sa page de boutique. Seuls les liens commençant par `http://` ou `https://` sont montrés aux visiteurs."]
+    ] },
+    { "t": "tip", "text": "Les ressources ayant les mêmes auteurs, licence et lien partagent une seule ligne dans les crédits : un pack de quarante arbres se lit comme une ligne qui nomme les arbres. Un modèle que vous découpez garde son crédit dans chaque morceau." },
+    { "t": "h", "text": "Afficher les crédits" },
+    { "t": "p", "text": "Ouvrez **Fichier ▸ Propriétés du projet…**, allez dans l'onglet **Écran de chargement** et activez **Afficher les crédits**. À côté, vous voyez combien de lignes vos bibliothèques produisent. Un monde compilé affiche alors un lien **Crédits** sous son bouton Entrer. La liste couvre tout ce que le build embarque, c'est-à-dire toute votre bibliothèque, placée ou non, et laisse de côté les ressources sans auteur ni lien." },
+    { "t": "p", "text": "Certaines personnes ne figurent dans aucune bibliothèque : un ami qui a testé le monde, quiconque a fait la musique d'un flux, vous. Avec Afficher les crédits activé, appuyez sur **+ Ajouter une ligne** et remplissez **Pour** (Musique, Tests…), **Nom** et un **Lien** facultatif. Ces lignes viennent après les crédits des ressources, dans l'ordre où vous les avez ajoutées." },
+    { "t": "h", "text": "Conditions d'utilisation" },
+    { "t": "p", "text": "Saisissez vos conditions dans la zone **Conditions d'utilisation** du même onglet. C'est du texte brut, et une ligne vide commence un nouveau paragraphe. Laissez-la vide pour aucune condition. Choisissez ensuite ce qui se passe **Avant l'entrée** :" },
+    { "t": "list", "items": [
+      "**Mention seulement** : l'écran de chargement affiche « En entrant, vous acceptez les Conditions d'utilisation », avec un lien pour les lire.",
+      "**Doit cocher « J'accepte »** : Entrer reste fermé tant que le visiteur n'a pas coché la case."
+    ] },
+    { "t": "tip", "text": "Cocher **J'accepte** est retenu par le navigateur du visiteur dans un petit cookie qui ne contient qu'une empreinte (un hachage SHA-256) de vos conditions : ni nom, ni identifiant, ni heure. Il n'est pas redemandé lors d'une visite ultérieure ni sur une autre page du même site, mais si vous modifiez les conditions, tout le monde est interrogé une fois de plus. Un monde ouvert directement depuis un fichier sur le disque ne peut pas conserver de cookies, il demande donc à chaque fois. Vérifiez ce que la licence de chaque ressource exige de vous : si elle demande de prévenir les visiteurs de ne pas emporter les ressources hors de votre monde, les conditions sont l'endroit pour le dire." },
+    { "t": "banter", "text": "L'oie a demandé à être créditée comme « Producteur exécutif ». L'oie n'a rien produit. L'oie a été créditée."}
+  ]
+}

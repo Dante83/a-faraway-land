@@ -63,12 +63,13 @@
         "Nó hiển thị **ảnh tải** của bạn lấp đầy cửa sổ, với tên dự án và một thanh tiến trình mỏng phủ lên. Không có ảnh thì màn hình đen, với tên ở giữa.",
         "Dưới thanh là dòng chữ cho biết nó đang chờ gì: **Địa hình**, **Đối tượng & đường** hoặc **Chiếu sáng**.",
         "Khi mọi thứ đã ổn định, thanh biến thành nút **Enter**. Nhấn vào nó hoặc nhấn [[Enter]].",
+        "Nếu dự án có **Điều khoản sử dụng**, một dòng dưới nút Vào sẽ liên kết tới chúng, và có thể yêu cầu khách tick **Tôi đồng ý** trước khi Vào mở ra. Liên kết **Ghi công** liệt kê ai làm gì. Xem Ghi công và điều khoản sử dụng.",
         "Vào trong cũng bật âm thanh. Trình duyệt giữ trang im lặng cho đến khi bạn nhấn vào đâu đó, và Enter chính là cú nhấn đó."
       ]
     },
     {
       "t": "p",
-      "text": "Chọn ảnh trong **Tệp ▸ Thuộc tính dự án…**, dưới mục **Màn hình tải**. JPEG, PNG hoặc WebP. Ảnh được cắt để lấp đầy hình dạng bất kỳ của cửa sổ, nên hãy giữ phần thú vị gần giữa."
+      "text": "Chọn ảnh trong **Tệp ▸ Thuộc tính dự án…**, ở tab **Màn hình tải**. JPEG, PNG hoặc WebP. Ảnh sẽ được cắt để lấp đầy mọi hình dạng cửa sổ, nên hãy giữ phần thú vị gần giữa."
     },
     {
       "t": "tip",

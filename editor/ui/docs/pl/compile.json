@@ -63,12 +63,13 @@
         "Pokazuje Twój **obraz ładowania** wypełniający okno, z nazwą projektu i cienkim paskiem postępu nad nim. Bez obrazu jest czarny, z nazwą pośrodku.",
         "Pod paskiem pisze, na co czeka: **Teren**, **Obiekty i drogi** albo **Oświetlenie**.",
         "Gdy wszystko się ustabilizuje, pasek zamienia się w przycisk **Enter**. Kliknij go albo naciśnij [[Enter]].",
+        "Jeśli projekt ma **Warunki korzystania**, pod przyciskiem Wejdź stoi wiersz z odnośnikiem do nich, a przed otwarciem Wejścia można poprosić odwiedzającego, by zaznaczył **Zgadzam się**. Odnośnik **Podziękowania** wymienia, kto co zrobił. Zobacz Podziękowania i warunki korzystania.",
         "Wejście uruchamia też dźwięk. Przeglądarki utrzymują stronę w ciszy, dopóki nie klikniesz czegoś, a Enter to właśnie takie kliknięcie."
       ]
     },
     {
       "t": "p",
-      "text": "Wybierz obraz w **Plik ▸ Właściwości projektu…**, w sekcji **Ekran ładowania**. JPEG, PNG lub WebP. Jest przycinany, by wypełnić dowolny kształt okna, więc trzymaj najciekawszą część blisko środka."
+      "text": "Wybierz obraz w **Plik ▸ Właściwości projektu…**, na karcie **Ekran ładowania**. JPEG, PNG lub WebP. Obraz jest przycinany, by wypełnić kształt okna, więc trzymaj ciekawą część blisko środka."
     },
     {
       "t": "tip",

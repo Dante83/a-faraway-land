@@ -24,8 +24,9 @@
       ["**Colisão**", "Uma linha dizendo no que um personagem andando esbarra. **Editar em Colisão ›** abre a aba Colisão (veja Colisão e física)."],
       ["**Pivô**", "Onde o objeto é segurado quando você o posiciona: Centro, Base (pés no chão) ou Origem (a própria origem do modelo)."],
       ["**Eixo para cima**", "Y ou Z. Troque se o modelo estiver deitado de costas. A prévia atualiza ao vivo."],
-      ["**Nível de detalhe**", "LOD único desenha a mesma malha em todas as distâncias. Personalizado permite anexar versões reduzidas que assumem quando o objeto encolhe na tela, cada uma com sua própria distância de troca. Gerar automaticamente ainda não está disponível."],
-      ["**Pasta**", "Em qual pasta da biblioteca ele é arquivado. O padrão de Colisão da pasta vale quando Colide está em Pasta."]
+      ["**Nível de detalhe**", "LOD único desenha a mesma malha em todas as distâncias. Pressione **Anexar malha LOD…** (abaixo das opções de modelagem do terreno) para adicionar versões reduzidas que assumem quando o objeto diminui na tela; anexar troca isto para Personalizado, e cada nível ganha seu próprio tamanho de troca na tabela LOD. **Limpar** remove-as. Gerar automaticamente ainda não está disponível."],
+      ["**Pasta**", "Em qual pasta da biblioteca ele é arquivado. O padrão de Colisão da pasta vale quando Colide está em Pasta."],
+      ["**Crédito**", "Quem fez o modelo, sua licença e de onde veio, no final de Opções de importação. Veja Créditos e termos de uso no capítulo Compilar Land."]
     ] },
     {"t": "h", "text": "Assentado no chão"},
     { "t": "list", "items": [

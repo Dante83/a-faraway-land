@@ -1,0 +1,35 @@
+{
+  "id": "credits",
+  "group": "output",
+  "order": 22,
+  "title": "Kredit dan syarat penggunaan",
+  "blurb": "Berterima kasihlah kepada orang-orang yang karyanya ada di dunia Anda, dan beri tahu pengunjung aturan rumahnya.",
+  "blocks": [
+    { "t": "p", "text": "Kebanyakan dunia dibangun sebagian dari karya orang lain: paket pohon, sekumpulan tekstur batu, rekaman sungai kecil. Setiap aset bisa membawa sebuah **kredit**, dan dunia yang sudah dikompilasi bisa mencantumkan semuanya di layar pemuatannya, di sebelah **Syarat penggunaan** Anda." },
+    { "t": "h", "text": "Memberi kredit pada aset" },
+    { "t": "p", "text": "Pengaturan setiap aset diakhiri dengan bagian **Kredit**:" },
+    { "t": "list", "items": [
+      "**Objek**: di bagian paling bawah **Opsi impor** pada Atur impor.",
+      "**Suara**: di bagian paling bawah Atur klip.",
+      "**Cookie cahaya**: pilih satu di Pustaka Cookie lalu tekan **Atur cookie…**.",
+      "**Material medan**: di bagian bawah formulir material, saat Anda menambah atau menyunting satu."
+    ] },
+    { "t": "table", "head": ["Kolom", "Cara kerjanya"], "rows": [
+      ["**Pengarang**", "Ketik sebuah nama lalu tekan [[Enter]] (atau **Tambah**). Tambahkan sebanyak yang Anda perlukan: setiap nama menjadi tag kecil dengan ✕ untuk menghapusnya. [[Backspace]] di kotak kosong menghapus nama terakhir. Nama yang pernah Anda pakai di mana pun dalam proyek akan ditawarkan saat Anda mengetik, sehingga nama yang sudah pernah diketik tinggal dipilih sejak saat itu."],
+      ["**Lisensi**", "Teks bebas. Daftar saran dimulai kosong dan terisi dengan lisensi yang Anda ketik pada aset Anda."],
+      ["**Tautan sumber**", "Dari mana aset itu berasal, misalnya halaman tokonya. Hanya tautan yang diawali `http://` atau `https://` yang ditampilkan kepada pengunjung."]
+    ] },
+    { "t": "tip", "text": "Aset dengan pengarang, lisensi, dan tautan yang sama berbagi satu baris dalam kredit, sehingga satu paket empat puluh pohon terbaca sebagai satu baris yang menyebut nama-nama pohon itu. Model yang Anda pecah tetap menyimpan kreditnya di setiap bagiannya." },
+    { "t": "h", "text": "Menampilkan kredit" },
+    { "t": "p", "text": "Buka **Berkas ▸ Properti Proyek…**, masuk ke tab **Layar pemuatan**, dan nyalakan **Tampilkan kredit**. Di sebelahnya Anda melihat berapa baris yang dibuat pustaka Anda. Dunia yang dikompilasi lalu menampilkan tautan **Kredit** di bawah tombol Enter-nya. Daftarnya mencakup semua yang dikirim build, yaitu seluruh pustaka Anda, terpasang atau tidak, dan melewatkan aset tanpa pengarang dan tanpa tautan." },
+    { "t": "p", "text": "Ada orang yang tidak ada di pustaka mana pun: seorang teman yang menguji dunia, siapa pun yang membuat musik di sebuah siaran, atau Anda sendiri. Dengan Tampilkan kredit menyala, tekan **+ Tambah baris** lalu isi **Untuk** (Musik, Pengujian…), **Nama**, dan **Tautan** jika mau. Baris-baris ini muncul setelah kredit aset, sesuai urutan Anda menambahkannya." },
+    { "t": "h", "text": "Syarat penggunaan" },
+    { "t": "p", "text": "Ketik syarat Anda di kotak **Syarat penggunaan** pada tab yang sama. Ini teks biasa, dan baris kosong memulai paragraf baru. Biarkan kosong jika tidak ada syarat. Lalu pilih apa yang terjadi **Sebelum Enter**:" },
+    { "t": "list", "items": [
+      "**Hanya pemberitahuan**: layar pemuatan menampilkan “Dengan masuk, Anda menyetujui Syarat penggunaan”, dengan tautan untuk membacanya.",
+      "**Harus mencentang “Saya setuju”**: Enter tetap tertutup sampai pengunjung mencentang kotak itu."
+    ] },
+    { "t": "tip", "text": "Mencentang **Saya setuju** diingat peramban pengunjung dalam satu cookie kecil yang hanya berisi sidik jari (hash SHA-256) dari syarat Anda: tanpa nama, tanpa ID, tanpa waktu. Mereka tidak ditanya lagi saat kembali atau di halaman lain di situs yang sama, tetapi jika syarat diubah, semua orang ditanya sekali lagi. Dunia yang dibuka langsung dari berkas di disk tidak bisa menyimpan cookie, jadi selalu ditanya. Periksa apa yang diminta lisensi tiap aset dari Anda: jika ia meminta agar pengunjung tidak membawa asetnya keluar dari dunia Anda, syarat itulah tempat untuk mengatakannya." },
+    { "t": "banter", "text": "Angsa telah meminta untuk dikreditkan sebagai “Executive Producer”. Angsa itu tidak menghasilkan apa pun. Angsa itu sudah dikreditkan."}
+  ]
+}

@@ -25,7 +25,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
 import { useTranslation } from "react-i18next";
 import { LANGUAGES, readLocale, rich, setLanguage, t as T, timeAgo, tn, tp } from "./i18n.js";
-import { InfoTip, Slider } from "./leftrail.jsx";
+import { InfoTip, Seg, Slider } from "./leftrail.jsx";
 import { groupLabel, useHotkeys } from "./hotkey-ui.jsx";
 
 const START_LS_KEY = "aland.recentProjects";
@@ -686,6 +686,15 @@ function LoadingScreen({ variant, project, onDone, onBack }) {
 
 /* ---------------------------------------------------------------------------- */
 
+// The credit lines a build would ship right now, from the live libraries (Compile reads the same
+// fields from the saved sidecars; see compile.js creditsFor).
+function liveCredits(B) {
+  if (!B || !B.creditsFor) return [];
+  const assets = (lib) => ({ assets: (lib && lib.getAssets) ? lib.getAssets() : [] });
+  const mats = (B.getMaterials ? B.getMaterials() : []).map(m => ({ name: m.name, credit: m.credit }));
+  return B.creditsFor({ objects: assets(B.objects), sounds: assets(B.sounds), cookies: assets(B.cookies) }, { materials: mats });
+}
+
 function ProjectPropertiesModal({ onClose }) {
   const { t } = useTranslation();
   const B = window.ALandEditor;
@@ -740,6 +749,25 @@ function ProjectPropertiesModal({ onClose }) {
     return B.setLoadingImage(coverPick.dataUrl.slice(coverPick.dataUrl.indexOf(",") + 1), coverPick.ext);
   };
 
+  // Two tabs: the world itself, and what a build shows while it loads. Both are staged and
+  // written together on Apply, so switching tabs never loses an edit.
+  const [propTab, setPropTab] = useState("general");
+  // Terms of use + credits on the loading screen (settings.legal). Staged, written on Apply.
+  const legal0 = (B && B.legal) ? B.legal() : { terms: "", agree: false, credits: false, extra: [] };
+  const [terms, setTerms] = useState(legal0.terms);
+  const [agree, setAgree] = useState(legal0.agree);
+  const [showCredits, setShowCredits] = useState(legal0.credits);
+  // Hand-written credit lines ({what, author, url}) for people who aren't in any library: a
+  // collaborator, a tester, the music. Listed after the asset credits.
+  const [extra, setExtra] = useState(legal0.extra || []);
+  const setExtraRow = (i, k, v) => setExtra(rows => rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const keptRows = (rows) => JSON.stringify(rows.filter(r => (r.what || "").trim() || (r.author || "").trim() || (r.url || "").trim())
+    .map(r => ({ what: (r.what || "").trim(), author: (r.author || "").trim(), url: (r.url || "").trim() })));
+  const legalChanged = terms.trim() !== legal0.terms || agree !== legal0.agree || showCredits !== legal0.credits ||
+                       keptRows(extra) !== keptRows(legal0.extra || []);
+  const writeLegal = () => (legalChanged && B.setLegal ? Promise.resolve(B.setLegal({ terms, agree, credits: showCredits, extra })) : Promise.resolve());
+  const creditCount = React.useMemo(() => liveCredits(B).length, []);
+
   // 24-bit storage: a wider envelope buys headroom and pays in resolution. Showing the
   // tradeoff here is what makes "just pick something generous" an informed choice.
   const stepMm = ((ceiling - floor) / 16777215) * 1000;
@@ -754,9 +782,9 @@ function ProjectPropertiesModal({ onClose }) {
     // already in the .aland when an envelope change reloads the editor.
     if (seaChanged && B.setSeaLevel) B.setSeaLevel(seaLevel);
     if (!changed) {
-      if (!coverChanged && !nameChanged) { onClose(); return; }
+      if (!coverChanged && !nameChanged && !legalChanged) { onClose(); return; }
       setSaving(true);
-      writeName().then(writeCover).then(onClose, (err) => { setSaving(false); setError(t("Could not save: {reason}", { reason: String((err && err.message) || err) })); });
+      writeName().then(writeCover).then(writeLegal).then(onClose, (err) => { setSaving(false); setError(t("Could not save: {reason}", { reason: String((err && err.message) || err) })); });
       return;
     }
     if (!B.setHeightEnvelope) { setError(t("This build has no setHeightEnvelope — use src/python/reencode-height.sh")); return; }
@@ -768,7 +796,7 @@ function ProjectPropertiesModal({ onClose }) {
     // in-memory caches (tiles, compositor base, journal, patch uniforms) are all
     // snapshots of disk truth, so a reload is simpler and safer than invalidating each.
     // The loading image goes first, so the reload cannot lose it.
-    writeName().then(writeCover)
+    writeName().then(writeCover).then(writeLegal)
       .then(() => B.setHeightEnvelope(floor, ceiling, (frac, phase) => setProgress({ frac, phase }), { allowClip: !!allowClip }))
       .then((res) => {
         if (res && res.changed) window.location.reload();
@@ -793,8 +821,15 @@ function ProjectPropertiesModal({ onClose }) {
           <span className="t">{t("Project Properties")}</span>
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
-        <div className="mbody" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ display: "flex", gap: 4, padding: "10px 20px 8px", borderBottom: "1px solid var(--border-soft)" }}>
+          {[["general", t("General")], ["loading", t("Loading screen")]].map(([id, label]) => (
+            <button key={id} className="btn sm" onClick={() => setPropTab(id)}
+                    style={{ padding: "4px 12px", background: propTab === id ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>{label}</button>
+          ))}
+        </div>
+        <div className="mbody" style={{ padding: "18px 20px", overflowY: "auto", display: "flex", flexDirection: "column", gap: 14 }}>
           {!ready && <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>{t("Terrain isn't loaded yet — this opens once the project finishes loading.")}</p>}
+          {propTab === "general" && <>
           <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>{t("Name")}</div>
           <div>
             <input value={projNameIn} disabled={saving} maxLength={120} placeholder={B && B.projectId}
@@ -833,6 +868,8 @@ function ProjectPropertiesModal({ onClose }) {
           </div>
           <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>{t("Water")}</div>
           <SeaLevelField value={seaLevel} onChange={setSeaLevel} min={Math.floor(floor)} max={Math.ceil(ceiling)} />
+          </>}
+          {propTab === "loading" && <>
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>
             {t("Loading screen")}
             <InfoTip>{t("Shown while a compiled build loads, until the terrain, objects, roads and lighting have settled; then it offers Enter. With no image it is black with the project name. The image fills the window, so keep the subject near the middle.")}</InfoTip>
@@ -852,6 +889,43 @@ function ProjectPropertiesModal({ onClose }) {
               {coverShown && <button className="btn" disabled={saving} onClick={() => setCoverPick(cover0 ? "remove" : null)}>{t("Remove")}</button>}
             </div>
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: "var(--text-dim)" }}>
+            {t("Terms of use")}
+            <InfoTip>{t("Shown from a link under Enter on the loading screen. Plain text; a blank line starts a new paragraph. Leave it empty for no terms. When visitors must agree, their browser remembers it in one small cookie holding only a fingerprint of the terms, so they aren't asked again until you change them.")}</InfoTip>
+          </div>
+          <textarea value={terms} disabled={saving} rows={5} maxLength={20000} onChange={(e) => setTerms(e.target.value)}
+                    placeholder={t("No terms")}
+                    style={{ width: "100%", padding: "6px 8px", marginTop: -8, background: "var(--bg-app)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text)", fontSize: 11.5, lineHeight: 1.5, resize: "vertical", boxSizing: "border-box", fontFamily: "inherit" }} />
+          {terms.trim() && (
+            <Seg label="Before Enter" value={agree ? "agree" : "notice"} onChange={(v) => setAgree(v === "agree")}
+                 options={[{ value: "notice", label: "Notice only", title: "“By entering you agree to the Terms of use”" },
+                           { value: "agree", label: "Must tick “I agree”", title: "Enter stays shut until the visitor ticks I agree" }]} />
+          )}
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button className={`btn sm ${showCredits ? "on" : ""}`} disabled={saving} onClick={() => setShowCredits(v => !v)}>{t("Show credits")}</button>
+            <InfoTip>{t("Lists every credited object, sound and material the build ships, grouped by author and source, then any lines you add here. Give an asset a credit in its Configure pane (Credit: author, source link, license).")}</InfoTip>
+            <span style={{ fontSize: 9.5, color: "var(--text-faint)" }}>
+              {tp("{count} line from your libraries", "{count} lines from your libraries", creditCount)}
+            </span>
+          </div>
+          {showCredits && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: -6 }}>
+              {extra.map((r, i) => (
+                <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.4fr 22px", gap: 6, alignItems: "center" }}>
+                  <input className="inp sm" style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }} value={r.what || ""} disabled={saving} maxLength={200} placeholder={t("For (e.g. Music)")}
+                         onChange={(e) => setExtraRow(i, "what", e.target.value)} />
+                  <input className="inp sm" style={{ width: "100%", minWidth: 0, boxSizing: "border-box" }} value={r.author || ""} disabled={saving} maxLength={200} placeholder={t("Name")}
+                         onChange={(e) => setExtraRow(i, "author", e.target.value)} />
+                  <input className="inp sm" value={r.url || ""} disabled={saving} maxLength={500} placeholder="https://…"
+                         onChange={(e) => setExtraRow(i, "url", e.target.value)} style={{ width: "100%", minWidth: 0, boxSizing: "border-box", fontFamily: "var(--font-mono)" }} />
+                  <button className="btn sm" disabled={saving} title={t("Remove line")} aria-label={t("Remove line")}
+                          onClick={() => setExtra(rows => rows.filter((_, j) => j !== i))} style={{ padding: 0, width: 22 }}><I.Close /></button>
+                </div>
+              ))}
+              <div><button className="btn sm" disabled={saving || extra.length >= 200} onClick={() => setExtra(rows => [...rows, { what: "", author: "", url: "" }])}>{t("+ Add line")}</button></div>
+            </div>
+          )}
+          </>}
           {changed && !saving && (
             <div style={{ fontSize: 10, color: "var(--warn, #c98a3a)", lineHeight: 1.5, background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, padding: "8px 10px" }}>{t("Applying rewrites every height tile so your terrain keeps its exact elevations, then reloads the editor. Existing hills do not move. Any unbaked edits are baked down first automatically, so nothing is lost.")}</div>
           )}
@@ -898,6 +972,7 @@ function ProjectPropertiesModal({ onClose }) {
               : changed ? `${encoding[0]} – ${encoding[1]} m  →  ${floor} – ${ceiling} m`
               : seaChanged ? (seaLevel == null ? t("Sea removed") : t("Sea level {from}  →  {to} m", { from: sea0 == null ? t("none") : sea0 + " m", to: seaLevel }))
               : coverChanged ? (coverPick === "remove" ? t("Loading image removed") : t("New loading image"))
+              : legalChanged ? t("Terms & credits changed")
               : t("No changes")
           }</span>
           <div className="grow" />
@@ -905,7 +980,7 @@ function ProjectPropertiesModal({ onClose }) {
           {/* Explicit () => save(false): passing `save` directly would hand React's click
               event in as allowClip, making every ordinary Apply a destructive one. */}
           <button className="btn primary" disabled={!ready || !rangeOk || saving} onClick={() => save(false)}>
-            {(changed || seaChanged || coverChanged || nameChanged) ? t("Apply") : t("Close")}
+            {(changed || seaChanged || coverChanged || nameChanged || legalChanged) ? t("Apply") : t("Close")}
           </button>
         </div>
       </div>

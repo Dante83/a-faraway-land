@@ -51,6 +51,12 @@
       "[[Mayús]] + clic en una pieza para sacarla del kit."
     ] },
     { "t": "tip", "text": "¿Has cambiado de opinión? Selecciona la ruta y cambia su **Tipo** entre Camino, Escaleras y Puente en el panel de la ruta. Las escaleras muestran **Altura del escalón** y los puentes muestran **Separación de pilares**. Pendiente máx., Cortar ▸ Relleno y las escaleras y puentes automáticos son solo de Camino. Un bucle siempre es un Camino, así que Tipo queda oculto en los bucles." },
+    { "t": "h", "text": "Piezas sobre terreno irregular" },
+    { "t": "list", "items": [
+      "**La zanja de balasto.** Bajo una ruta dibujada con un kit de piezas (un ferrocarril, por ejemplo), el suelo se corta un poco más hondo que el kit, para que el terreno no asome entre las traviesas. Es automático: el ancho viene de la pieza más ancha del kit, y la profundidad, de lo irregular que sea el material del suelo.",
+      "**Mezclar bordes.** Selecciona la ruta y activa **Mezclar bordes** en el panel de rutas (solo con Malla o Ambas superficies). La franja exterior de cada pieza del kit baja suavemente hasta el suelo que tiene al lado, mientras el centro se queda en la base lisa, así que el balasto se asienta en la pendiente. **Caída de borde** indica lo ancha que es esa franja.",
+      "Si una ruta de kit de un proyecto antiguo parece enterrada o flotando, pulsa **Retallar caminos** (en el diálogo de Compilar o en la comprobación de caminos) y luego pulsa Guardar."
+    ] },
     { "t": "tip", "text": "Si un camino parece flotar o hundirse después de cambiar el terreno cercano, el editor te avisará al compilar de que la ruta está desactualizada. Guarda y compila de nuevo para arreglarlo." },
     { "t": "banter", "text": "Todos los caminos llevan a algún sitio. Los tuyos llevan adonde hagas clic." }
   ]

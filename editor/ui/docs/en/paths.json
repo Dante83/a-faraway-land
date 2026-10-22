@@ -51,6 +51,12 @@
       "[[Shift]]-click a bit to take it out of the kit."
     ] },
     { "t": "tip", "text": "Changed your mind? Select the route and switch its **Kind** between Road, Stairs and Bridge in the route panel. Stairs show **Step Rise** and bridges show **Pier Spacing**. Max Grade, Cut ▸ Fill and the Auto stairs and bridges are Road-only. A loop is always a Road, so Kind is hidden on loops." },
+    { "t": "h", "text": "Kits on uneven ground" },
+    { "t": "list", "items": [
+      "**The ballast trough.** Under a route drawn with a mesh kit (a railway, say), the ground is cut a little deeper than the kit, so the terrain cannot poke up between the sleepers. This is automatic: the width comes from the widest kit piece, and the depth from how bumpy the ground material is.",
+      "**Blend Edges.** Select the route and switch **Blend Edges** on in the route panel (Mesh or Both surfaces only). The outer strip of each kit piece eases down onto the ground beside it while the middle stays on the smooth bed, so a ballast shoulder settles into the slope. **Edge Falloff** sets how wide that strip is.",
+      "If a kit route from an older project looks buried or floating, press **Re-carve roads** (in the Compile dialog or the road check) and Save."
+    ] },
     { "t": "tip", "text": "If a road looks like it is floating or sinking after you changed the terrain nearby, the editor will warn you when you Compile that the route is out of date. Save, then compile again to fix it." },
     { "t": "banter", "text": "All roads lead somewhere. Yours lead wherever you click." }
   ]

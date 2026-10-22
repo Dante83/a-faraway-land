@@ -82,7 +82,7 @@
     ], "hidden": true },
     { "t": "p", "text": "Press **Create** to add the material to the library, or **Update** when editing one. From then on you simply pick it from the library." },
     { "t": "h", "text": "The starter materials are placeholders" },
-    { "t": "p", "text": "The materials a new project comes with are, to put it kindly, a sad excuse for textures. They are tiny 64 by 64 swatches of flat colour, there only so the ground is not invisible on day one. Treat them as scaffolding. Go out and find real ones: there are free, generously licensed libraries of PBR materials online (ambientCG and Poly Haven are good places to start, and always check the licence). Each download comes as a set of maps that line up with the slots above." },
+    { "t": "p", "text": "The materials a new project comes with are, to put it kindly, a sad excuse for textures. They are tiny 64 by 64 swatches of flat colour, there only so the ground is not invisible on day one. Treat them as scaffolding. Go out and find real ones: there are free, generously licensed libraries of PBR materials online (ambientCG and Poly Haven are good places to start, and always check the license). Each download comes as a set of maps that line up with the slots above." },
     { "t": "warn", "text": "Pick a style and stay in it. A photoreal rock next to hand-painted cartoon grass looks like two different games arguing over one hillside. Mix realistic and stylized materials and no amount of masking will save you." },
     { "t": "h", "text": "What textures cost" },
     { "t": "p", "text": "Materials are not free, and the bill arrives in two places: the download and the graphics card." },

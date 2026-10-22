@@ -83,7 +83,7 @@
         ],
         [
           "**Warunek**",
-          "Pora dnia, pogoda, bramki wody i wiatru. Zapisywane razem ze światłem, ale jeszcze nie wymuszane. Zobacz poniżej."
+          "Pora dnia, bramki wody i wiatru. Zapisywane razem ze światłem, ale jeszcze nie egzekwowane. Zobacz poniżej."
         ]
       ]
     },
@@ -249,7 +249,7 @@
     },
     {
       "t": "p",
-      "text": "**Warunek** pozwala ograniczyć światło do pory dnia, rodzaju pogody, strefy wody albo prędkości wiatru. Są zapisywane razem ze światłem, ale nic ich jeszcze nie czyta: światło świeci niezależnie od tego, co robi pogoda, a zapiekanie ignoruje każde światło, które ma ustawiony warunek. Zostaw pola puste dla światła, które jest zawsze włączone."
+      "text": "**Warunek** pozwala ograniczyć światło do pory dnia, strefy wody albo prędkości wiatru. Są zapisywane razem ze światłem, ale nic ich jeszcze nie czyta: światło świeci o każdej porze, a zapiekanie ignoruje każde światło z ustawionym warunkiem. Zostaw pola puste dla światła, które świeci zawsze."
     },
     {
       "t": "h",
@@ -287,7 +287,7 @@
     },
     {
       "t": "p",
-      "text": "Maski światła mają własną bibliotekę. Otwórz ją przyciskiem **Biblioteka masek światła** w opcjach światła Reflektora i **Importuj…** własne jako **PNG**, **JPG**, **WebP** lub **GIF**. Animowany GIF pokazuje tylko pierwszą klatkę. Usuń maskę z biblioteki, a każdy reflektor, który jej używa, wróci do zwykłego światła."
+      "text": "Maski światła mieszkają we własnej bibliotece. Otwórz ją przez **Biblioteka masek światła** w opcjach reflektora punktowego albo przez **Plik ▸ Import ▸ Maski światła…**, i **Importuj…** własne jako **PNG**, **JPG**, **WebP** albo **GIF**. Animowany GIF pokazuje tylko pierwszą klatkę. Zaznacz maskę i naciśnij **Konfiguruj maskę…**, by dać jej podziękowanie. Usunięcie maski z biblioteki sprawia, że każdy reflektor, który jej używał, wraca do zwykłego światła."
     },
     {
       "t": "h",

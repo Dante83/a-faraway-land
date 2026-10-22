@@ -287,7 +287,7 @@
     },
     {
       "t": "p",
-      "text": "Cookies live in their own library. Open it with **Cookie Library** in the Spot light's options and **Import…** your own as **PNG**, **JPG**, **WebP** or **GIF**. An animated GIF shows only its first frame. Delete a cookie from the library and every spot using it goes back to plain light."
+      "text": "Cookies live in their own library. Open it with **Cookie Library** in the Spot light's options or **File ▸ Import ▸ Light Cookies…**, and **Import…** your own as **PNG**, **JPG**, **WebP** or **GIF**. An animated GIF shows only its first frame. Select a cookie and press **Configure cookie…** to give it a credit. Delete a cookie from the library and every spot using it goes back to plain light."
     },
     {
       "t": "h",

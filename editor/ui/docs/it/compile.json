@@ -63,12 +63,13 @@
         "Mostra la tua **immagine di caricamento** a riempire la finestra, con il nome del progetto e una sottile barra di avanzamento sopra. Senza immagine è nera, con il nome al centro.",
         "Sotto la barra dice cosa sta aspettando: **Terreno**, **Oggetti e strade** o **Illuminazione**.",
         "Quando tutto si è assestato, la barra diventa un pulsante **Invio**. Cliccalo o premi [[Enter]].",
+        "Se il progetto ha **Termini d'uso**, una riga sotto Entra porta a essi, e può chiedere al visitatore di spuntare **Accetto** prima che Entra si apra. Un link **Crediti** elenca chi ha fatto cosa. Vedi Crediti e termini d'uso.",
         "Entrare avvia anche il suono. I browser tengono muta una pagina finché non clicchi qualcosa, e Invio è quel clic."
       ]
     },
     {
       "t": "p",
-      "text": "Scegli l'immagine in **File ▸ Proprietà del progetto…**, sotto **Schermata di caricamento**. JPEG, PNG o WebP. Viene ritagliata per riempire la forma della finestra, quindi tieni la parte interessante vicino al centro."
+      "text": "Scegli l'immagine in **File ▸ Proprietà del progetto…**, nella scheda **Schermata di caricamento**. JPEG, PNG o WebP. Viene ritagliata per riempire la forma della finestra, quindi tieni la parte interessante vicino al centro."
     },
     {
       "t": "tip",

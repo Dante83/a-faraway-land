@@ -83,7 +83,7 @@
         ],
         [
           "**Condición**",
-          "Hora del día, clima, zonas de agua y viento. Se guarda con la luz, pero todavía no se aplica. Mira más abajo."
+          "Hora del día, zona de agua y puertas de viento. Se guardan con la luz, pero todavía no se aplican. Ver abajo."
         ]
       ]
     },
@@ -249,7 +249,7 @@
     },
     {
       "t": "p",
-      "text": "**Condición** permite limitar una luz a una hora del día, un tipo de clima, una zona de agua o una velocidad de viento. Se guardan con la luz, pero todavía nada las lee: la luz sigue encendida con lo que haga el tiempo, y el precálculo ignora cualquier luz que tenga una condición. Deja las casillas vacías para una luz que siempre esté encendida."
+      "text": "**Condición** permite limitar una luz a una hora del día, una zona de agua o una velocidad de viento. Se guardan con la luz, pero nada las lee todavía: la luz permanece encendida sea cual sea la hora, y el precálculo ignora cualquier luz que tenga una condición. Deja las casillas vacías para una luz que esté siempre encendida."
     },
     {
       "t": "h",
@@ -287,7 +287,7 @@
     },
     {
       "t": "p",
-      "text": "Las cookies viven en su propia biblioteca. Ábrela con **Biblioteca de cookies** en las opciones del Foco e **Importar…** las tuyas en **PNG**, **JPG**, **WebP** o **GIF**. Un GIF animado muestra solo su primer fotograma. Si borras una cookie de la biblioteca, cada foco que la usaba vuelve a ser una luz simple."
+      "text": "Las cookies viven en su propia biblioteca. Ábrela con **Biblioteca de cookies** en las opciones del foco o con **Archivo ▸ Importar ▸ Cookies de luz…**, y pulsa **Importar…** para añadir las tuyas en **PNG**, **JPG**, **WebP** o **GIF**. Un GIF animado muestra solo su primer fotograma. Selecciona una cookie y pulsa **Configurar cookie…** para darle crédito. Si borras una cookie de la biblioteca, cada foco que la use vuelve a ser luz normal."
     },
     {
       "t": "h",

@@ -50,15 +50,21 @@
         ],
         [
           "{{Sound}}**Klänge**",
-          "**Importieren…** in der Klangbibliothek",
+          "**Datei ▸ Importieren ▸ Klänge…** oder **Importieren…** in der Klangbibliothek",
           "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
           "Welt: Klang und Ambiente"
         ],
         [
-          "{{Lighting}}**Licht-Cookies**",
-          "Die Cookie-Bibliothek",
+          "{{Sound}}**Ambience-Playlists**",
+          "**Datei ▸ Importieren ▸ Ambience-Playlists…**",
+          "Keine: aus bereits in der Bibliothek vorhandenen Klängen erstellt",
+          "Klänge und Ambience der Welt"
+        ],
+        [
+          "{{Lighting}}**Lichtcookies**",
+          "**Datei ▸ Importieren ▸ Lichtcookies…** oder die Cookie-Bibliothek in den Optionen eines Spotlichts",
           "PNG, JPG, WebP, GIF",
-          "Welt: Beleuchtung und Himmel"
+          "Beleuchtung und Himmel der Welt"
         ],
         [
           "{{Road}}**Straßen-Kits**",

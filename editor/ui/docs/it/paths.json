@@ -51,6 +51,12 @@
       "[[Maiusc]]-clic su un pezzo per toglierlo dal kit."
     ] },
     { "t": "tip", "text": "Hai cambiato idea? Seleziona il percorso e cambia il suo **Tipo** tra Strada, Gradini e Ponte nel pannello del percorso. I gradini mostrano **Alzata del gradino** e i ponti mostrano **Distanza piloni**. Pendenza max, Taglia ▸ Riempi e i gradini e i ponti automatici sono solo per le strade. Un anello è sempre una Strada, quindi Tipo è nascosto sugli anelli." },
+    { "t": "h", "text": "Kit su terreno irregolare" },
+    { "t": "list", "items": [
+      "**La trincea della massicciata.** Sotto un percorso tracciato con un kit mesh (una ferrovia, per esempio), il terreno viene scavato un po' più in profondità del kit, così il terreno non può spuntare tra le traverse. È automatico: la larghezza viene dal pezzo del kit più largo, e la profondità da quanto è irregolare il materiale del terreno.",
+      "**Sfuma bordi.** Seleziona il percorso e attiva **Sfuma bordi** nel pannello del percorso (solo superfici Mesh o Entrambi). La striscia esterna di ogni pezzo del kit scende dolcemente sul terreno accanto, mentre il centro resta sul letto liscio, così la spalla della massicciata si adagia nel pendio. **Attenuazione bordo** imposta quanto è larga quella striscia.",
+      "Se un percorso con kit di un progetto più vecchio appare sepolto o sospeso, premi **Ri-scava strade** (nella finestra di compilazione o nel controllo strade) e Salva."
+    ] },
     { "t": "tip", "text": "Se una strada sembra fluttuare o sprofondare dopo che hai modificato il terreno vicino, l'editor ti avviserà quando compili che il percorso non è aggiornato. Salva, poi compila di nuovo per risolvere." },
     { "t": "banter", "text": "Tutte le strade portano a Roma. Le tue portano dove clicchi." }
   ]

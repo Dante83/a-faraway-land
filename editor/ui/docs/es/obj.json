@@ -24,8 +24,9 @@
       ["**Colisión**", "Una línea que dice con qué choca un personaje que camina. **Editar en Colisión** abre la pestaña Colisión (mira Colisión y física)."],
       ["**Pivote**", "Dónde se sujeta el objeto al colocarlo: Centro, Abajo (los pies en el suelo) u Origen (el propio origen del modelo)."],
       ["**Eje vertical**", "Y o Z. Cámbialo si el modelo está tumbado boca arriba. La vista previa se actualiza en vivo."],
-      ["**Nivel de detalle**", "LOD único dibuja la misma malla a cualquier distancia. Personalizado te deja adjuntar versiones reducidas que toman el relevo a medida que el objeto se encoge en pantalla, cada una con su propio tamaño de cambio. Generar automáticamente todavía no está disponible."],
-      ["**Carpeta**", "En qué carpeta de la biblioteca se archiva. El valor de Colisión de la carpeta se aplica cuando Colisiona está en Carpeta."]
+      ["**Nivel de detalle**", "Un LOD único dibuja la misma malla a cualquier distancia. Pulsa **Adjuntar malla LOD…** (debajo de las opciones de forma del suelo) para añadir versiones reducidas que tomen el relevo a medida que el objeto se achica en pantalla; al adjuntarlas, esto pasa a Personalizado, y cada nivel tiene su propio tamaño de cambio en la tabla de LOD. **Borrar** las quita. La generación automática todavía no está disponible."],
+      ["**Carpeta**", "En qué carpeta de la biblioteca se archiva. El valor de Colisión de la carpeta se aplica cuando Colisiona está en Carpeta."],
+      ["**Crédito**", "Quién hizo el modelo, su licencia y de dónde viene, al final de las Opciones de importación. Ver Créditos y condiciones de uso en Salida."]
     ] },
     {"t": "h", "text": "Asentarse en el suelo"},
     { "t": "list", "items": [

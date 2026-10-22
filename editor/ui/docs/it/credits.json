@@ -1,0 +1,35 @@
+{
+  "id": "credits",
+  "group": "output",
+  "order": 22,
+  "title": "Crediti e termini d'uso",
+  "blurb": "Ringrazia le persone il cui lavoro è nel tuo mondo, e dichiara ai visitatori le regole della casa.",
+  "blocks": [
+    { "t": "p", "text": "La maggior parte dei mondi è costruita in parte con il lavoro di altri: un pacchetto di alberi, un set di texture di roccia, la registrazione di un ruscello. Ogni asset può avere un **credito**, e un mondo compilato può elencarli tutti nella sua schermata di caricamento, accanto ai tuoi **Termini d'uso**." },
+    { "t": "h", "text": "Dare un credito a un asset" },
+    { "t": "p", "text": "Le impostazioni di ogni asset finiscono con una sezione **Crediti**:" },
+    { "t": "list", "items": [
+      "**Oggetti**: in fondo a **Opzioni di importazione** in Configura importazione.",
+      "**Suoni**: in fondo a Configura clip.",
+      "**Cookie di luce**: seleziona uno nella Libreria cookie e premi **Configura cookie…**.",
+      "**Materiali del terreno**: in fondo al modulo del materiale, quando ne aggiungi o modifichi uno."
+    ] },
+    { "t": "table", "head": ["Campo", "Come funziona"], "rows": [
+      ["**Autori**", "Scrivi un nome e premi [[Enter]] (o **Aggiungi**). Aggiungine quanti ne servono: ognuno diventa una piccola etichetta con una ✕ per rimuoverlo. [[Backspace]] nella casella vuota rimuove l'ultimo. I nomi usati altrove nel progetto vengono proposti mentre scrivi, quindi un nome scritto una volta è una scelta da lì in poi."],
+      ["**Licenza**", "Testo libero. L'elenco dei suggerimenti parte vuoto e si riempie con le licenze che scrivi sui tuoi asset."],
+      ["**Link della fonte**", "Da dove viene l'asset, ad esempio la sua pagina nello store. Ai visitatori vengono mostrati solo i link che iniziano con `http://` o `https://`."]
+    ] },
+    { "t": "tip", "text": "Gli asset con gli stessi autori, licenza e link condividono una riga nei crediti, quindi un pacchetto di quaranta alberi occupa una sola riga che nomina gli alberi. Un modello che dividi mantiene il suo credito in ogni pezzo." },
+    { "t": "h", "text": "Mostrare i crediti" },
+    { "t": "p", "text": "Apri **File ▸ Proprietà del progetto…**, vai alla scheda **Schermata di caricamento** e attiva **Mostra crediti**. Accanto vedi quante righe producono le tue librerie. Un mondo compilato mostra poi un link **Crediti** sotto il pulsante Entra. L'elenco copre tutto ciò che la build include, cioè l'intera libreria, piazzata o no, e lascia fuori gli asset senza autore e senza link." },
+    { "t": "p", "text": "Alcune persone non sono in nessuna libreria: un amico che ha provato il mondo, chi ha fatto la musica di uno stream, tu. Con Mostra crediti attivo, premi **+ Aggiungi riga** e compila **Per** (Musica, Test…), **Nome** e, se vuoi, **Link**. Queste righe vengono dopo i crediti degli asset, nell'ordine in cui le hai aggiunte." },
+    { "t": "h", "text": "Termini d'uso" },
+    { "t": "p", "text": "Scrivi i termini nella casella **Termini d'uso** della stessa scheda. È testo semplice, e una riga vuota inizia un nuovo paragrafo. Lasciala vuota se non ci sono termini. Poi scegli cosa succede **Prima di entrare**:" },
+    { "t": "list", "items": [
+      "**Solo avviso**: la schermata di caricamento dice “Entrando accetti i Termini d'uso”, con un link per leggerli.",
+      "**Deve spuntare “Accetto”**: Entra resta chiuso finché il visitatore non spunta la casella."
+    ] },
+    { "t": "tip", "text": "Spuntare **Accetto** viene ricordato dal browser del visitatore in un piccolo cookie che contiene solo un'impronta (un hash SHA-256) dei tuoi termini: niente nome, niente ID, niente orario. Non viene chiesto di nuovo al ritorno o su un'altra pagina dello stesso sito, ma se cambi i termini, tutti vengono interrogati ancora una volta. Un mondo aperto direttamente da un file sul disco non può conservare i cookie, quindi chiede ogni volta. Controlla cosa chiede la licenza di ciascun asset: se vuole che i visitatori sappiano di non portare gli asset fuori dal tuo mondo, i termini sono il posto giusto per dirlo." },
+    { "t": "banter", "text": "L'oca ha chiesto di essere accreditata come “Produttore esecutivo”. L'oca non ha prodotto nulla. L'oca è stata accreditata."}
+  ]
+}

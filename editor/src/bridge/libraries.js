@@ -338,6 +338,15 @@ window.ALandEditor = window.ALandEditor || {};
     },
     getAssets: function(){ return this._assets.slice(); },
     getAsset: function(id){ for(var i = 0; i < this._assets.length; i++) if(this._assets[i].id === id) return this._assets[i]; return null; },
+    //Merge config onto a cookie (today only `credit`, from its Configure pane). Saved in cookies.json.
+    setConfig: function(id, patch){
+      var a = this.getAsset(id);
+      if(!a) return;
+      var c = a.config || (a.config = {});
+      for(var k in patch) if(patch.hasOwnProperty(k)) c[k] = patch[k];
+      this._emit();
+      if(B.onChange) B.onChange();   //unsaved — cookies.json carries it
+    },
     //Add one image blob under a FIXED id (reload path) or a fresh one (import path). The
     //object URL doubles as the thumbnail; decode fills width/height and re-syncs lights so
     //an already-placed spot picks its cookie up the moment the image lands.

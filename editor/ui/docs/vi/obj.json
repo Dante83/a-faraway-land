@@ -24,8 +24,9 @@
       ["**Va chạm**", "Một dòng mô tả những gì nhân vật đi bộ va vào. **Sửa trong Va chạm** mở tab Va chạm (xem Va chạm và vật lý)."],
       ["**Trục xoay**", "Điểm mà đối tượng được giữ khi bạn đặt nó: Tâm, Đáy (chân chạm đất) hoặc Gốc (gốc riêng của mô hình)."],
       ["**Trục lên**", "Y hoặc Z. Đổi nếu mô hình đang nằm ngửa. Xem trước cập nhật ngay lập tức."],
-      ["**Mức chi tiết**", "LOD đơn vẽ cùng một lưới ở mọi khoảng cách. Tùy chỉnh cho phép gắn các phiên bản giảm bớt; chúng thay thế khi đối tượng nhỏ dần trên màn hình, mỗi phiên bản có kích thước chuyển đổi riêng. Tự động tạo chưa có sẵn."],
-      ["**Thư mục**", "Thư mục thư viện nơi nó được lưu. Mặc định Va chạm của thư mục áp dụng khi Va chạm được đặt là Theo thư mục."]
+      ["**Mức chi tiết**", "LOD đơn vẽ cùng một lưới ở mọi khoảng cách. Nhấn **Gắn lưới LOD…** (dưới các tùy chọn tạo hình mặt đất) để thêm các phiên bản giảm bớt sẽ thay thế khi đối tượng thu nhỏ trên màn hình; gắn sẽ chuyển chế độ này sang Tùy chỉnh, và mỗi cấp có kích thước chuyển riêng trong bảng LOD. **Xóa** sẽ gỡ chúng. Tự động tạo chưa có sẵn."],
+      ["**Thư mục**", "Thư mục thư viện nơi nó được lưu. Mặc định Va chạm của thư mục áp dụng khi Va chạm được đặt là Theo thư mục."],
+      ["**Ghi công**", "Ai làm mô hình, giấy phép của nó và nó đến từ đâu, ở cuối cùng của Tùy chọn nhập. Xem Ghi công và điều khoản sử dụng trong chương Đầu ra."]
     ] },
     {"t": "h", "text": "Đứng trên mặt đất"},
     { "t": "list", "items": [

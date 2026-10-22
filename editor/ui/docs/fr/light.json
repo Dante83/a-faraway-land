@@ -83,7 +83,7 @@
         ],
         [
           "**Condition**",
-          "Plages horaires, météo, eau et vent. Enregistrée avec la lumière, mais pas encore appliquée. Voir plus bas."
+          "Heure du jour, zones d'eau et portes de vent. Enregistrées avec la lumière, mais pas encore appliquées. Voir ci-dessous."
         ]
       ]
     },
@@ -249,7 +249,7 @@
     },
     {
       "t": "p",
-      "text": "**Condition** permet de limiter une lumière à une heure du jour, un type de météo, une zone d'eau ou une vitesse de vent. Elles sont enregistrées avec la lumière, mais rien ne les lit encore : la lumière reste allumée quel que soit le temps qu'il fait, et le précalcul ignore toute lumière qui a une condition. Laissez les cases vides pour une lumière toujours allumée."
+      "text": "**Condition** permet de limiter une lumière à une heure du jour, une zone d'eau ou une vitesse de vent. Elles sont enregistrées avec la lumière, mais rien ne les lit encore : la lumière reste allumée quelle que soit l'heure, et le précalcul ignore toute lumière ayant une condition. Laissez les cases vides pour une lumière toujours allumée."
     },
     {
       "t": "h",
@@ -287,7 +287,7 @@
     },
     {
       "t": "p",
-      "text": "Les cookies ont leur propre bibliothèque. Ouvrez-la avec **Bibliothèque de cookies** dans les options du projecteur, et **Importer…** les vôtres en **PNG**, **JPG**, **WebP** ou **GIF**. Un GIF animé ne montre que sa première image. Supprimez un cookie de la bibliothèque, et tous les projecteurs qui l'utilisaient reviennent à une lumière simple."
+      "text": "Les cookies vivent dans leur propre bibliothèque. Ouvrez-la avec **Bibliothèque de cookies** dans les options de la lumière Projecteur ou **Fichier ▸ Importer ▸ Cookies de lumière…**, et **Importer…** les vôtres en **PNG**, **JPG**, **WebP** ou **GIF**. Un GIF animé n'affiche que sa première image. Sélectionnez un cookie et appuyez sur **Configurer le cookie…** pour lui donner un crédit. Si vous supprimez un cookie de la bibliothèque, chaque projecteur qui l'utilisait redevient une lumière simple."
     },
     {
       "t": "h",

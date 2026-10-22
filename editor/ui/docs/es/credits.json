@@ -1,0 +1,35 @@
+{
+  "id": "credits",
+  "group": "output",
+  "order": 22,
+  "title": "Créditos y condiciones de uso",
+  "blurb": "Da las gracias a las personas cuyo trabajo hay en tu mundo, y cuéntales a los visitantes las normas de la casa.",
+  "blocks": [
+    { "t": "p", "text": "La mayoría de los mundos se construyen en parte con trabajo ajeno: un paquete de árboles, un conjunto de texturas de rocas, la grabación de un arroyo. Cada recurso puede llevar un **crédito**, y un mundo compilado puede listarlos todos en su pantalla de carga, junto a tus **Condiciones de uso**." },
+    { "t": "h", "text": "Dar crédito a un recurso" },
+    { "t": "p", "text": "Los ajustes de cada recurso terminan con una sección **Crédito**:" },
+    { "t": "list", "items": [
+      "**Objetos**: al final de **Opciones de importación** en Configurar importación.",
+      "**Sonidos**: al final de Configurar clip.",
+      "**Cookies de luz**: selecciona una en la Biblioteca de cookies y pulsa **Configurar cookie…**.",
+      "**Materiales de terreno**: al final del formulario de material, cuando añades o editas uno."
+    ] },
+    { "t": "table", "head": ["Campo", "Cómo funciona"], "rows": [
+      ["**Autores**", "Escribe un nombre y pulsa [[Intro]] (o **Añadir**). Añade todos los que necesites: cada uno se convierte en una pequeña etiqueta con una ✕ para quitarla. [[Retroceso]] en la casilla vacía quita el último. Los nombres que hayas usado en cualquier parte del proyecto se sugieren mientras escribes, así que un nombre escrito una vez se puede elegir desde entonces."],
+      ["**Licencia**", "Texto libre. La lista de sugerencias empieza vacía y se llena con las licencias que escribes en tus recursos."],
+      ["**Enlace de origen**", "De dónde viene el recurso, como su página en la tienda. Solo se muestran a los visitantes los enlaces que empiezan por `http://` o `https://`."]
+    ] },
+    { "t": "tip", "text": "Los recursos con los mismos autores, licencia y enlace comparten una línea en los créditos, así que un paquete de cuarenta árboles se lee como una sola línea que nombra los árboles. Un modelo que divides conserva su crédito en cada pieza." },
+    { "t": "h", "text": "Mostrar los créditos" },
+    { "t": "p", "text": "Abre **Archivo ▸ Propiedades del proyecto…**, ve a la pestaña **Pantalla de carga** y activa **Mostrar créditos**. Junto a él ves cuántas líneas generan tus bibliotecas. Un mundo compilado muestra entonces un enlace **Créditos** debajo de su botón Enter. La lista cubre todo lo que incluye la compilación, que es toda tu biblioteca, esté colocada o no, y deja fuera los recursos sin autor y sin enlace." },
+    { "t": "p", "text": "Algunas personas no están en ninguna biblioteca: un amigo que probó el mundo, quien hizo la música de una emisión, tú. Con Mostrar créditos activado, pulsa **+ Añadir línea** y rellena **Para** (Música, Pruebas…), **Nombre** y, opcionalmente, **Enlace**. Estas líneas van después de los créditos de recursos, en el orden en que las añadiste." },
+    { "t": "h", "text": "Condiciones de uso" },
+    { "t": "p", "text": "Escribe tus condiciones en el cuadro **Condiciones de uso** de la misma pestaña. Es texto plano, y una línea vacía empieza un párrafo nuevo. Déjalo vacío si no hay condiciones. Luego elige qué pasa **Antes de Enter**:" },
+    { "t": "list", "items": [
+      "**Solo aviso**: la pantalla de carga dice “Al entrar aceptas las Condiciones de uso”, con un enlace para leerlas.",
+      "**Debe marcar “Acepto”**: Enter permanece cerrado hasta que el visitante marque la casilla."
+    ] },
+    { "t": "tip", "text": "Marcar **Acepto** lo recuerda el navegador del visitante en una pequeña cookie que solo guarda una huella (un hash SHA-256) de tus condiciones: ni nombre, ni id, ni hora. No se vuelve a preguntar al regresar ni en otra página del mismo sitio, pero si cambias las condiciones, se pregunta una vez más a todos. Un mundo abierto directamente desde un archivo del disco no puede guardar cookies, así que pregunta en cada visita. Revisa lo que pide la licencia de cada recurso: si pide que los visitantes no se lleven los recursos de tu mundo, las condiciones son el lugar para decirlo." },
+    { "t": "banter", "text": "El ganso ha pedido que se le acredite como «Productor ejecutivo». El ganso no produjo nada. El ganso ha sido acreditado."}
+  ]
+}

@@ -14,6 +14,13 @@
   `map.json` stay separate, and a folder with only a `map.json` still opens.
 * Added **Project Properties** for name, sea level, the elevation envelope and a loading-screen
   image.
+* Split **Project Properties** into **General** and **Loading screen** tabs, saved together by
+  one Apply.
+* Added **Terms of use** and **credits** to the loading screen: plain-text terms behind a link
+  under Enter, either as a notice or behind an **I agree** tick (remembered in one cookie
+  holding the SHA-256 of the terms, so a revisit or another page isn't asked again until the
+  terms change), and a **Show credits** toggle with hand-written lines (For, Name, Link) for people
+  no library knows about. Saved as `settings.legal` in the `.aland`.
 * Added **project display names**: the `.aland` name is shown in the title bar and the tab
   title, while the folder and file keep their slug.
 * Added a **start camera**: the scene opens over the centre of the world, and the `.aland`
@@ -239,6 +246,9 @@
   table.
 * Added the book in **all 18 languages**, falling back to English for any missing chapter,
   and **`pnpm check-docs`** to lint it.
+* Added a **Credits and terms of use** chapter and brought the sound,
+  import/export, roads, objects, projects, Compile and lighting chapters up to date, in all
+  18 languages.
 
 **Editor architecture and build**
 
@@ -297,6 +307,13 @@
 * Added a **Configure inspector** and a **Materials tab** that hand-assigns PBR maps per
   material slot, keyed by a stamp that survives the GLB round trip.
 * Added **LODs**, with custom LOD meshes ranked by triangle count.
+* Made **Attach LOD mesh...** always visible in Import options. It used to appear only after
+  setting Level of detail to Custom, which hid it from nearly everyone; attaching now switches
+  the asset to Custom by itself.
+* Added a **Credit** section at the bottom of every asset's settings (objects, sounds, light
+  cookies and terrain materials): any number of authors, a free-text licence and a source
+  link. Authors and licences used anywhere in the project are suggested again as you type,
+  and a split model keeps its credit in every piece.
 * Added a full **gizmo** (arrows, plane quads, rotate arcs, a uniform scale cage) with
   **per-axis scale**, ported from three-pivot-controls. Objects move freely and snap is off by
   default.
@@ -337,6 +354,18 @@
 * Added a **stale-road audit** (`ALandEditor.roadFitAudit()`) that warns at Compile when a
   build's roads no longer sit on their ground.
 * Made roads **receive sun shadows** and kit pieces cast them.
+* Added a **ballast trough** for mesh-kit routes: the carve sinks the ground under the kit
+  (width from the widest piece, depth from the ground material's relief), so terrain no longer
+  shows between a railway's sleepers. Kit pieces now sit on the solved bed in the editor, as
+  they already did in builds.
+* Added **Blend Edges** and **Edge Falloff** (default 0.6 m) per mesh route: the outer strip of
+  each kit piece eases onto the ground beside it while the middle stays on the bed. Builds
+  ship a thin strip of flank heights for it.
+* Fixed kit routes on **closed loops**: caps no longer land at the seam and the repeat run fills
+  each span exactly. Dragging a node no longer reopens a loop.
+* Fixed routes solved against ground missing its sculpted hills: the route ground cache now
+  follows the height journal, so a railway is no longer buried in every rise (17 m low in
+  one spot) or reported stale when it was right. Scaled kit pieces are measured at their scale.
 
 **Navmesh and movement**
 
@@ -489,6 +518,27 @@
 * Fixed `getMaterialMaskAt` returning zero for every shipped world (a canvas round-trip
   premultiplied the splat away), which had silently broken biome, absorption, friction and
   foley.
+* Made **time of day** and **water zone** reach a shipped world: land-terrain publishes
+  `api.getTimeOfDay()` from the sun (civil twilight, with rising as dawn and setting as dusk),
+  so Night playlists and emitters no longer play around the clock. Interval emitters now
+  export their water zone and their clip's distances.
+* Fixed **wind gates** labelled km/h but compared in m/s (a 10-40 km/h gate meant a gale to a
+  hurricane).
+* Removed the **weather** pills from playlist Situations, Conditions and Listen > Preview as.
+  Nothing in a world reports the weather yet, so they could never do anything. The data model
+  keeps the field, so it can come back without a migration.
+* Made **tree crowns** a light treble veil for line of sight instead of a solid box, so a sound
+  inside a tree is audible again. Solid objects still block.
+* Added **masks on ambience beds** and Ambience folders: the mask multiplies a bed's paint, and
+  a bed with only a mask plays wherever the mask is white.
+* Fixed bed paint that was filed but never drawn or shipped (beds with a missing or shared
+  mask id are healed on load).
+* Made **sound folders** persist, and imports land in the open folder.
+* Added **File > Import > Sounds..., Ambience Playlists... and Light Cookies...**, and a Sound
+  Library... button in a bed's Plays section.
+* Made playlist and stream names an always-visible, labelled text box.
+* Situations opens by itself when a playlist uses any, and a bed's subtitle names its time
+  limit.
 
 **Compile Land and the shipped runtime**
 
@@ -513,6 +563,11 @@
 * Added the **loading curtain** (`ALand.loading`): it waits for terrain, objects, roads and
   lighting, then offers an **Enter** button whose click unlocks audio. `aland-entered` fires
   when it lifts, with a 30 s timeout. A project's loading image is set in Project Properties.
+* Added **terms and credits** to the loading curtain: `presentation.terms`, `agree` and
+  `credits` in the shipped `map.json` (and the generated `index.html`). Enter, by button or key,
+  waits for the I agree tick when asked, and the tick is remembered per terms text
+  (`aland_tos_<hash>` cookie, a year, SameSite=Lax). Credits are grouped by authors, licence and link, cover
+  the whole shipped library, and drop links that are not http(s).
 * Fixed builds that shipped 42 GLBs and placed none, shipped a road's paint but never its mesh,
   ran black with no light, and died on arrival because a runtime file was missing from the
   list. `check-compile` now resolves the shipped file list against itself.

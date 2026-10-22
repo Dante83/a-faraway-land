@@ -63,12 +63,13 @@
         "Ia menampilkan **gambar pemuatan** Anda memenuhi jendela, dengan nama proyek dan bilah kemajuan tipis di atasnya. Tanpa gambar, layarnya hitam dengan nama di tengah.",
         "Di bawah bilah, ia menyebut apa yang sedang ditunggu: **Medan**, **Objek & jalan**, atau **Pencahayaan**.",
         "Setelah semuanya mengendap, bilah berubah menjadi tombol **Enter**. Klik atau tekan [[Enter]].",
+        "Jika proyek punya **Syarat penggunaan**, sebuah baris di bawah Enter menautkannya, dan bisa meminta pengunjung mencentang **Saya setuju** sebelum Enter membuka. Tautan **Kredit** menampilkan siapa membuat apa. Lihat Kredit dan syarat penggunaan.",
         "Masuk juga menyalakan suara. Browser membiarkan halaman hening sampai Anda mengklik sesuatu, dan Enter adalah klik itu."
       ]
     },
     {
       "t": "p",
-      "text": "Pilih gambarnya di **Berkas ▸ Properti Proyek…**, di bawah **Layar pemuatan**. JPEG, PNG, atau WebP. Gambar dipotong agar memenuhi bentuk jendela apa pun, jadi jaga bagian yang menarik tetap di tengah."
+      "text": "Pilih gambarnya di **Berkas ▸ Properti Proyek…**, pada tab **Layar pemuatan**. JPEG, PNG, atau WebP. Gambar dipotong agar memenuhi bentuk jendela apa pun, jadi jaga bagian yang menarik tetap dekat tengah."
     },
     {
       "t": "tip",

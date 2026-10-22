@@ -63,12 +63,13 @@
         "Muestra tu **imagen de carga** llenando la ventana, con el nombre del proyecto y una barra de progreso fina encima. Sin imagen, es negra y el nombre aparece en el centro.",
         "Debajo de la barra dice qué está esperando: **Terreno**, **Objetos y caminos** o **Iluminación**.",
         "Cuando todo se ha asentado, la barra se convierte en un botón **Enter**. Haz clic en él o pulsa [[Intro]].",
+        "Si el proyecto tiene **Condiciones de uso**, una línea debajo de Enter enlaza con ellas, y puede pedir al visitante que marque **Acepto** antes de que Enter se abra. Un enlace **Créditos** lista quién hizo qué. Consulta Créditos y condiciones de uso.",
         "Al entrar también arranca el sonido. Los navegadores mantienen una página en silencio hasta que haces clic en algo, y Enter es ese clic."
       ]
     },
     {
       "t": "p",
-      "text": "Elige la imagen en **Archivo ▸ Propiedades del proyecto…**, en **Pantalla de carga**. JPEG, PNG o WebP. Se recorta para llenar la forma que tenga la ventana, así que deja la parte interesante cerca del centro."
+      "text": "Elige la imagen en **Archivo ▸ Propiedades del proyecto…**, en la pestaña **Pantalla de carga**. JPEG, PNG o WebP. Se recorta para llenar la forma que tenga la ventana, así que mantén la parte interesante cerca del centro."
     },
     {
       "t": "tip",

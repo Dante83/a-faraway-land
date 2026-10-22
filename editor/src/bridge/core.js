@@ -974,6 +974,7 @@ window.ALandEditor = window.ALandEditor || {};
                 height: ML.hasHeightImage(m), emissive: ML.hasEmissiveImage(m) },
         normalFlipY: !!m._normalFlipY, ormRouting: m._ormRouting || null,
         surfaceType: m.surfaceType || null, acoustic: m.acoustic || null,
+        credit: m.credit || null,
         thumb: m.thumb || null
       };
     });
@@ -1362,11 +1363,20 @@ window.ALandEditor = window.ALandEditor || {};
       );
       d.refreshMaterials();
       var m = lib.materials[index];
+      _setMaterialCredit(m, spec.credit);
       _syncMaterialAcoustics(m);
       if(B.onChange) B.onChange();
       return { name: m.name, index: index };
     });
   };
+
+  //Who made a material and where it came from ({author, url, license}; the loading screen's
+  //credits). Lives on the material and is written to its map.json entry by saveMaterials.
+  function _setMaterialCredit(mat, credit){
+    if(!mat) return;
+    if(credit && (credit.author || credit.url || credit.license)) mat.credit = credit;
+    else delete mat.credit;
+  }
 
   //Mirror a material's acoustic + movement profile onto mapJson.materials (matched by
   //name, created if missing) — that's the list the sound probe bake (_surfaceAbsorptionAt),
@@ -1475,6 +1485,7 @@ window.ALandEditor = window.ALandEditor || {};
       );
       d.refreshMaterials();
       var m = lib.materials[spec.index];
+      _setMaterialCredit(m, spec.credit);
       _syncMaterialAcoustics(m);
       if(B.onChange) B.onChange();
       return { name: m.name, index: spec.index };

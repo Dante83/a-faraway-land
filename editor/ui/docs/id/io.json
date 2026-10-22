@@ -50,15 +50,21 @@
         ],
         [
           "{{Sound}}**Suara**",
-          "**Impor…** di Pustaka Suara",
+          "**Berkas ▸ Impor ▸ Suara…**, atau **Impor…** di Pustaka Suara",
           "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
           "Suara dan ambience di bab Dunia"
         ],
         [
+          "{{Sound}}**Daftar putar ambience**",
+          "**Berkas ▸ Impor ▸ Daftar Putar Ambience…**",
+          "Tidak ada: dibuat dari suara yang sudah ada di pustaka",
+          "Suara dan ambience dunia"
+        ],
+        [
           "{{Lighting}}**Cookie cahaya**",
-          "Pustaka cookie",
+          "**Berkas ▸ Impor ▸ Cookie Cahaya…**, atau Pustaka Cookie di opsi lampu Spot",
           "PNG, JPG, WebP, GIF",
-          "Pencahayaan dan langit di bab Dunia"
+          "Pencahayaan dan langit dunia"
         ],
         [
           "{{Road}}**Kit jalan**",

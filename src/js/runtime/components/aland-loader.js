@@ -30,6 +30,13 @@
 //`presentation.loadingImage` is tried once the terrain has read it.
 //
 //Fires `aland-entered` on window (and on the scene) when the curtain lifts.
+//
+//TERMS AND CREDITS (Project Properties ▸ Loading screen; Compile passes them in, or they come
+//from `presentation` like the image). `terms` is plain text, opened from a link under Enter.
+//With `agree`, Enter stays shut until "I agree" is ticked. The tick is remembered in one cookie
+//holding the SHA-256 of the terms text (nothing else: no id, no time), so a revisit or another
+//page of the same site does not ask again, and changing the terms asks everyone once more. Where
+//there is no crypto.subtle (a page opened from file://) it simply asks every visit. `credits` = [{items[], authors[]? | author?, url?, license?}] opens a credits sheet.
 
 window.ALand = window.ALand || {};
 
@@ -72,15 +79,48 @@ window.ALand = window.ALand || {};
     '.aland-loader.ready .al-go::before{opacity:0;}',
     '.aland-loader.ready .al-fill{width:100% !important;opacity:0;}',
     '.aland-loader.ready .al-label{opacity:1;}',
+    //Ready, but waiting on "I agree": the pill is there, dimmed, and does nothing.
+    '.aland-loader.needs-agree .al-go{opacity:.45;cursor:default;}',
+    '.aland-loader.needs-agree .al-go:hover{background:rgba(0,0,0,.3);}',
     '.aland-loader .al-status{min-height:1.4em;font-size:12px;opacity:.8;text-shadow:0 1px 4px rgba(0,0,0,.8);}',
     '.aland-loader.failed .al-status{color:#ff9a8a;opacity:1;}',
-    '.aland-loader.failed .al-go{display:none;}'
+    '.aland-loader.failed .al-go{display:none;}',
+    //Terms + credits: one quiet line under the status, and a sheet over the curtain.
+    '.aland-loader .al-legal{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 14px;',
+    '  font-size:12px;opacity:.85;text-shadow:0 1px 4px rgba(0,0,0,.8);}',
+    '.aland-loader .al-legal:empty{display:none;}',
+    '.aland-loader .al-legal label{display:inline-flex;align-items:center;gap:7px;cursor:pointer;}',
+    '.aland-loader .al-legal input{width:15px;height:15px;margin:0;accent-color:#e8ecf1;cursor:pointer;}',
+    '.aland-loader .al-link{padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;',
+    '  text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.45);}',
+    '.aland-loader .al-link:hover,.aland-loader .al-link:focus-visible{text-decoration-color:currentColor;outline:none;}',
+    '.aland-loader .al-sheet{position:absolute;inset:0;z-index:2;display:none;align-items:center;justify-content:center;',
+    '  padding:16px;background:rgba(0,0,0,.55);}',
+    '.aland-loader .al-sheet.open{display:flex;}',
+    '.aland-loader .al-card{display:flex;flex-direction:column;width:min(560px,100%);max-height:min(640px,82vh);',
+    '  background:rgba(18,20,24,.92);border:1px solid rgba(255,255,255,.14);border-radius:10px;',
+    '  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 12px 40px rgba(0,0,0,.5);}',
+    '.aland-loader .al-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;',
+    '  padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.1);font-size:15px;letter-spacing:.02em;}',
+    '.aland-loader .al-card-body{padding:14px 18px 18px;overflow-y:auto;font-size:13px;line-height:1.6;color:#cfd5dd;text-align:left;}',
+    '.aland-loader .al-card-body p{margin:0 0 .8em;white-space:pre-wrap;overflow-wrap:anywhere;}',
+    '.aland-loader .al-card-body ul{list-style:none;margin:0;padding:0;}',
+    '.aland-loader .al-card-body li{padding:9px 0;border-top:1px solid rgba(255,255,255,.08);overflow-wrap:anywhere;}',
+    '.aland-loader .al-card-body li:first-child{border-top:0;padding-top:0;}',
+    '.aland-loader .al-card-body .al-what{color:#e8ecf1;}',
+    '.aland-loader .al-card-body .al-who{font-size:12px;opacity:.8;}',
+    '.aland-loader .al-card-body a{color:#a9c7ea;}',
+    '.aland-loader .al-x{padding:4px 10px;border:1px solid rgba(255,255,255,.25);border-radius:14px;background:none;',
+    '  color:inherit;font:inherit;font-size:12px;cursor:pointer;}',
+    '.aland-loader .al-x:hover,.aland-loader .al-x:focus-visible{background:rgba(255,255,255,.12);outline:none;}'
   ].join('\n');
 
   var _waits = [];          //{key, label, fn}
   var _root = null, _els = null, _opts = null;
   var _state = 'idle';      //idle | loading | ready | entered | failed
   var _t0 = 0, _stable = 0, _settled = false, _frac = 0, _seen = {}, _terrainComp = null, _presentationTried = false;
+  var _legal = null;        //{terms, agree, credits} once known; null = none passed yet
+  var _agreed = false;
 
   function waitFor(key, label, fn){
     for(var i = 0; i < _waits.length; i++) if(_waits[i].key === key){ _waits[i].fn = fn; _waits[i].label = label; return; }
@@ -137,8 +177,24 @@ window.ALand = window.ALand || {};
     label.textContent = _opts.button || 'Enter';
     var status = _el('div', 'al-status', panel);
     status.textContent = 'Loading…';
+    var legal = _el('div', 'al-legal', panel);
+    var sheet = _el('div', 'al-sheet', _root);
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-modal', 'true');
+    var card = _el('div', 'al-card', sheet);
+    var head = _el('div', 'al-card-head', card);
+    var sheetTitle = _el('span', '', head);
+    var close = _el('button', 'al-x', head);
+    close.type = 'button';
+    close.textContent = 'Close';
+    var body = _el('div', 'al-card-body', card);
     document.body.insertBefore(_root, document.body.firstChild);
-    _els = { img: img, title: title, go: go, fill: fill, status: status };
+    _els = { img: img, title: title, go: go, fill: fill, status: status, legal: legal,
+             sheet: sheet, sheetTitle: sheetTitle, sheetBody: body, close: close };
+    close.addEventListener('click', _closeSheet);
+    //A click on the dim backdrop (not the card) closes it too.
+    sheet.addEventListener('click', function(e){ if(e.target === sheet) _closeSheet(); });
+    if(_opts.terms || _opts.credits) _setLegal(_opts);
 
     go.addEventListener('click', enter);
     window.addEventListener('keydown', _onKey, true);
@@ -156,8 +212,161 @@ window.ALand = window.ALand || {};
   //because that keydown is the gesture the audio unlock listens for.
   function _onKey(e){
     if(_state === 'entered' || _state === 'idle') return;
-    if(_state === 'ready' && e.key === 'Enter'){ enter(); return; }
+    if(_els && _els.sheet.classList.contains('open')){
+      if(e.key === 'Escape') _closeSheet();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if(_state === 'ready' && e.key === 'Enter' && _canEnter()){ enter(); return; }
     e.stopImmediatePropagation();
+  }
+
+  //--- terms + credits ---------------------------------------------------------------------
+  function _canEnter(){ return !(_legal && _legal.agree) || _agreed; }
+
+  //The remembered agreement: cookie `aland_tos_<first 16 hex>` = the full SHA-256 of the terms.
+  //Named by the hash so two worlds on one site, with different terms, don't overwrite each other.
+  var TOS_DAYS = 365;
+  function _termsHash(text){
+    var subtle = window.crypto && window.crypto.subtle;
+    if(!subtle || !window.TextEncoder) return Promise.resolve(null);
+    return subtle.digest('SHA-256', new TextEncoder().encode(text)).then(function(buf){
+      return Array.prototype.map.call(new Uint8Array(buf), function(b){ return (b < 16 ? '0' : '') + b.toString(16); }).join('');
+    })['catch'](function(){ return null; });
+  }
+  function _tosCookie(hash){ return 'aland_tos_' + hash.slice(0, 16); }
+  function _hasAgreed(hash){
+    try {
+      var want = _tosCookie(hash) + '=' + hash;
+      return document.cookie.split(/;\s*/).indexOf(want) >= 0;
+    } catch(e){ return false; }
+  }
+  function _rememberAgreed(hash, yes){
+    try {
+      document.cookie = _tosCookie(hash) + '=' + (yes ? hash : '') + '; path=/; SameSite=Lax; max-age=' +
+                        (yes ? TOS_DAYS * 86400 : 0) + (location.protocol === 'https:' ? '; Secure' : '');
+    } catch(e){}
+  }
+
+  function _setLegal(o){
+    var terms = String(o.terms || '').trim();
+    var credits = Array.isArray(o.credits) ? o.credits.filter(function(c){
+      return c && (c.author || (c.authors && c.authors.length) || c.url || (c.items && c.items.length));
+    }) : [];
+    _legal = { terms: terms, agree: !!(terms && o.agree), credits: credits };
+    var box = _els.legal;
+    box.textContent = '';
+    if(terms){
+      var termsLink = _link('Terms of use', function(){ _openSheet('Terms of use', _termsBody(terms)); });
+      if(_legal.agree){
+        var lab = _el('label', '', box);
+        var cb = _el('input', '', lab);
+        cb.type = 'checkbox';
+        cb.checked = _agreed;
+        var hashP = _termsHash(terms);
+        cb.addEventListener('change', function(){
+          _agreed = cb.checked; _syncGo();
+          hashP.then(function(h){ if(h) _rememberAgreed(h, cb.checked); });
+        });
+        //Agreed to these exact terms before: tick it now. Async, but the curtain is still loading.
+        hashP.then(function(h){
+          if(!h || !_hasAgreed(h) || _legal.terms !== terms) return;
+          _agreed = true; cb.checked = true; _syncGo();
+        });
+        lab.appendChild(document.createTextNode('I agree to the '));
+        lab.appendChild(termsLink);
+        _els.agree = cb;
+      } else {
+        var line = _el('span', '', box);
+        line.appendChild(document.createTextNode('By entering you agree to the '));
+        line.appendChild(termsLink);
+      }
+    }
+    if(credits.length) box.appendChild(_link('Credits', function(){ _openSheet('Credits', _creditsBody(credits)); }));
+    _syncGo();
+  }
+
+  //Inside a <label>, a click on the link would also toggle the checkbox; stop that.
+  function _link(text, fn){
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'al-link';
+    b.textContent = text;
+    b.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); fn(); });
+    return b;
+  }
+
+  //Plain text, never markup: paragraphs split on blank lines, single newlines kept.
+  function _termsBody(text){
+    var frag = document.createDocumentFragment();
+    text.split(/\n\s*\n/).forEach(function(par){
+      var p = document.createElement('p');
+      p.textContent = par.trim();
+      frag.appendChild(p);
+    });
+    return frag;
+  }
+
+  function _creditsBody(credits){
+    var ul = document.createElement('ul');
+    credits.forEach(function(c){
+      var li = _el('li', '', ul);
+      var items = (c.items || []);
+      var what = _el('div', 'al-what', li);
+      //A hand-written line may name only a person ("Sam"): then the name IS the line.
+      var byLine = items.length > 0;
+      var names = _names(c);
+      what.textContent = !byLine ? names
+                       : items.length > 6 ? items.slice(0, 6).join(', ') + ' and ' + (items.length - 6) + ' more'
+                       : items.join(', ');
+      var who = _el('div', 'al-who', li);
+      var lic = (c.license || '');
+      var parts = [];
+      if(names && byLine) parts.push('by ' + names);
+      if(lic) parts.push(lic);
+      who.textContent = parts.join(' · ');
+      if(c.url && /^https?:\/\//i.test(c.url)){
+        if(parts.length) who.appendChild(document.createTextNode(' · '));
+        var a = _el('a', '', who);
+        a.href = c.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = 'source';
+      }
+    });
+    return ul;
+  }
+
+  //"Ana", "Ana & Ben", "Ana, Ben & Cy".
+  function _names(c){
+    var a = Array.isArray(c.authors) ? c.authors.filter(Boolean) : (c.author ? [c.author] : []);
+    return a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' & ' + a[a.length - 1];
+  }
+
+  function _openSheet(title, content){
+    _els.sheetTitle.textContent = title;
+    _els.sheetBody.textContent = '';
+    _els.sheetBody.appendChild(content);
+    _els.sheetBody.scrollTop = 0;
+    _els.sheet.classList.add('open');
+    _els.sheet.setAttribute('aria-label', title);
+    try { _els.close.focus({ preventScroll: true }); } catch(e){}
+  }
+
+  function _closeSheet(){
+    if(!_els.sheet.classList.contains('open')) return;
+    _els.sheet.classList.remove('open');
+    var back = (_legal && _legal.agree && !_agreed && _els.agree) ? _els.agree : _els.go;
+    try { back.focus({ preventScroll: true }); } catch(e){}
+  }
+
+  //Enter is live once the world is ready AND (when asked) the visitor has agreed.
+  function _syncGo(){
+    if(!_els) return;
+    var open = (_state === 'ready') && _canEnter();
+    _els.go.disabled = !open;
+    _root.classList.toggle('ready', _state === 'ready');
+    _root.classList.toggle('needs-agree', _state === 'ready' && !_canEnter());
   }
 
   function _items(){
@@ -191,6 +400,7 @@ window.ALand = window.ALand || {};
     if(!p) return;
     //The authored name wins over whatever the page guessed (a folder name, say).
     if(p.name) _els.title.textContent = p.name;
+    if(!_legal && (p.terms || p.credits)) _setLegal(p);
     if(p.loadingImage && !_opts.image){
       var base = String(src || '').replace(/[^\/]*(\?.*)?$/, '');
       _setImage(/^([a-z]+:|\/)/i.test(p.loadingImage) ? p.loadingImage : base + p.loadingImage);
@@ -245,15 +455,15 @@ window.ALand = window.ALand || {};
 
   function _ready(note){
     _state = 'ready';
-    _root.classList.add('ready');
-    _els.go.disabled = false;
+    _syncGo();
     _els.status.textContent = note || '';
-    try { _els.go.focus({ preventScroll: true }); } catch(e){}
+    var first = _canEnter() ? _els.go : (_els.agree || _els.go);
+    try { first.focus({ preventScroll: true }); } catch(e){}
     console.info('[a-land loader] ready in ' + Math.round(performance.now() - _t0) + ' ms');
   }
 
   function enter(){
-    if(_state !== 'ready') return;
+    if(_state !== 'ready' || !_canEnter()) return;
     _state = 'entered';
     window.removeEventListener('keydown', _onKey, true);
     if(_terrainComp && _terrainComp.setCurtain) _terrainComp.setCurtain(false);
@@ -279,6 +489,7 @@ window.ALand = window.ALand || {};
     mount: mount, waitFor: waitFor, hold: hold, fail: fail, enter: enter,
     setTitle: function(t){ if(_els) _els.title.textContent = t; },
     setImage: _setImage,
+    setLegal: function(o){ if(!_root) mount({}); _setLegal(o || {}); },
     state: function(){ return _state; }
   };
   window.ALand.loading = api;

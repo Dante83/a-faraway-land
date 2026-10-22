@@ -51,6 +51,12 @@
       "[[Shift]]-klik sebuah bit untuk mengeluarkannya dari kit."
     ] },
     { "t": "tip", "text": "Berubah pikiran? Pilih rutenya dan ganti **Jenis**-nya antara Jalan, Tangga dan Jembatan di panel rute. Tangga menampilkan **Naik Langkah** dan jembatan menampilkan **Jarak Pilar**. Kemiringan Maks, Potong ▸ Isi, serta tangga dan jembatan Otomatis hanya untuk Jalan. Lingkaran selalu berupa Jalan, jadi Jenis disembunyikan pada lingkaran." },
+    { "t": "h", "text": "Potongan di tanah tidak rata" },
+    { "t": "list", "items": [
+      "**Parit balas.** Di bawah rute yang digambar dengan kit mesh (misalnya rel kereta), tanah dipahat sedikit lebih dalam daripada kit, sehingga medan tidak bisa menyembul di antara bantalan rel. Ini otomatis: lebarnya diambil dari potongan kit terlebar, dan kedalamannya dari seberapa bergelombang material tanahnya.",
+      "**Campurkan Tepi.** Pilih rute dan nyalakan **Campurkan Tepi** di panel rute (hanya untuk Mesh atau Keduanya). Strip terluar setiap potongan kit turun perlahan ke tanah di sampingnya, sementara bagian tengahnya tetap di dasar yang halus, sehingga bahu balas menyatu ke lereng. **Peluruhan Tepi** menentukan seberapa lebar strip itu.",
+      "Jika rute kit dari proyek lama terlihat terkubur atau melayang, tekan **Pahat ulang jalan** (di dialog Kompilasi atau pemeriksaan jalan) lalu Simpan."
+    ] },
     { "t": "tip", "text": "Jika jalan terlihat melayang atau tenggelam setelah Anda mengubah medan di dekatnya, editor akan memberi peringatan saat Anda Kompilasi bahwa rute itu sudah usang. Simpan, lalu kompilasi lagi untuk memperbaikinya." },
     { "t": "banter", "text": "Semua jalan menuju suatu tempat. Jalan Anda menuju ke mana pun Anda mengklik." }
   ]

@@ -121,6 +121,7 @@ function ImportModal({ onClose, layerId }) {
   // {low,mid,high} (through ~1 m of the surface; bass leaks first). Consumed by the sound
   // probe bake + soundscape export.
   const [matSurface, setMatSurface] = useState("");        // "" = default
+  const [matCredit, setMatCredit] = useState(null);        // {author, url, license} | null
   const [matAcousticOn, setMatAcousticOn] = useState(false);
   const [matAbs, setMatAbs] = useState({ low: 30, mid: 30, high: 30 });
   const [matScatterAuto, setMatScatterAuto] = useState(true);   // derive from displacement at save
@@ -170,7 +171,7 @@ function ImportModal({ onClose, layerId }) {
   useEffect(() => {
     if (step !== "browse" || !B || !B.getMaterialThumb) return;
     const next = {};
-    materials.forEach(m => { const t = m.thumb || B.getMaterialThumb(m.index); if (t) next[m.index] = t; });
+    materials.forEach(m => { const t = m.thumb || B.getMaterialThumb(m.index); if (t) next[m.name] = t; });
     setThumbs(next);
   }, [step, version, materials.map(m => m.name).join("\n")]); // eslint-disable-line
 
@@ -249,7 +250,7 @@ function ImportModal({ onClose, layerId }) {
     setSlots({}); setMatName(""); setMatTilingStr("4"); setMatDispStr("0.15"); setMatHBStr(""); setMatEmisStr("");
     setNormalFlipY(false);
     setOrmRouting({ ao: "r", rough: "g", metal: "b" }); setMatFolder(null);
-    setMatSurface(""); setMatAcousticOn(false); setMatAbs({ low: 30, mid: 30, high: 30 });
+    setMatSurface(""); setMatCredit(null); setMatAcousticOn(false); setMatAbs({ low: 30, mid: 30, high: 30 });
     setMatScatterAuto(true); setMatScatter(null); setMatTransOn(false); setMatTrans({ low: 10, mid: 5, high: 2 });
     setMatMoveOn(false); setMatMove(null);
     setEditingIndex(null); setAttempted(false); setPreview(null);
@@ -281,6 +282,7 @@ function ImportModal({ onClose, layerId }) {
     setOrmRouting(m.ormRouting || { ao: "r", rough: "g", metal: "b" });
     setMatFolder(m.folder || null);
     setMatSurface(m.surfaceType || "");
+    setMatCredit(m.credit || null);
     //Seed from either acoustic shape: v2 nested { absorption, scattering, transmission,
     //scatterAuto } or the original flat { low, mid, high } (absorption-only override).
     const ac = m.acoustic || {};
@@ -365,9 +367,9 @@ function ImportModal({ onClose, layerId }) {
     deriveP.then((derivedS) => {
       const acoustic = buildAcoustic(derivedS);
       if (isEdit && B && B.updateMaterial) {
-        B.updateMaterial({ index: editingIndex, tiling, displacementScale, heightBlend, emissiveIntensity, clearEmissive, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
+        B.updateMaterial({ index: editingIndex, tiling, displacementScale, heightBlend, emissiveIntensity, clearEmissive, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, credit: matCredit, files }).then(done).catch(fail);
       } else if (B && B.importMaterial) {
-        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, heightBlend, emissiveIntensity, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
+        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, heightBlend, emissiveIntensity, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, credit: matCredit, files }).then(done).catch(fail);
       } else done(null);
     }).catch(fail);
   };
@@ -821,6 +823,11 @@ function ImportModal({ onClose, layerId }) {
             <div style={{ fontSize: 10.5, color: "var(--text-faint)", lineHeight: 1.45 }}>{t("How a body moves over this surface: grip sets the steepest restful slope, sliding starts beyond it; sink + drag slow you in mud and snow; squish × sink is the footprint that stays. Ice = low grip, mud = deep sink + suction. Where you paint this material, the navmesh bake and the avatar feel it — no separate painting pass.")}</div>
           </div>
           </>)}
+
+          {/* Credit last: who made it, not how it renders. */}
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border-soft)" }}>
+            <CreditFields credit={matCredit} onChange={setMatCredit} />
+          </div>
         </div>
       </div>
       <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }}
@@ -924,6 +931,122 @@ const selStyle = { background: "var(--bg-panel-2)", color: "var(--text)", border
 // Reference heights (metres) for the import-scale helper — pick one and the slider seeds a sane
 // real-world size, so a tree authored at 137 units imports at ~8 m instead of swallowing the map.
 const REF_SIZES = { box: 1, human: 1.8, tree: 8, house: 5 };
+// Who made an asset and where it came from — one block, shared by objects, sounds and the
+// material importer. `credit` is {authors[], url, license} or absent; empty fields are dropped so a
+// cleared credit leaves nothing behind.
+//
+// Authors are FREE TEXT with suggestions: everything already used anywhere in the project's
+// libraries is offered again, so a name typed once is a pick from then on. Licenses work the
+// same way but start from a BLANK list: none ship with the editor, working out which one
+// applies is the user's job, and only ones they have typed are offered again. Several
+// people can share one asset (a pack with no studio), hence a list.
+//
+// Older credits stored one `author` string; it reads through creditAuthors, and the next edit
+// rewrites it in the new shape.
+const creditAuthors = (c) => (c && Array.isArray(c.authors)) ? c.authors.filter(Boolean)
+  : (c && String(c.author || "").trim()) ? [String(c.author).trim()] : [];
+const creditLicense = (c) => (c && c.license) || "";
+const cleanCredit = (c) => {
+  const out = {};
+  const seen = new Set();
+  const authors = creditAuthors(c).map(a => String(a).trim()).filter(a => a && !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()));
+  if (authors.length) out.authors = authors;
+  if (c && String(c.url || "").trim()) out.url = String(c.url).trim();
+  // Not trimmed while editing — that would eat the space in "CC BY" as it's typed. Compile trims.
+  const lic = String(creditLicense(c));
+  if (lic.trim()) out.license = lic;
+  return Object.keys(out).length ? out : null;
+};
+// Every author and license already used in this project (objects, sounds, terrain materials),
+// for the suggestion lists. Sorted case-insensitively; read fresh each time a pane opens.
+function creditVocab() {
+  const B = window.ALandEditor || {};
+  const credits = [];
+  [B.objects, B.sounds, B.cookies].forEach(lib => {
+    ((lib && lib.getAssets) ? lib.getAssets() : []).forEach(a => { if (a && a.config && a.config.credit) credits.push(a.config.credit); });
+  });
+  (B.getMaterials ? B.getMaterials() : []).forEach(m => { if (m && m.credit) credits.push(m.credit); });
+  const authors = new Map(), licenses = new Map();
+  credits.forEach(c => {
+    creditAuthors(c).forEach(a => { if (!authors.has(a.toLowerCase())) authors.set(a.toLowerCase(), a); });
+    const l = creditLicense(c).trim();
+    if (l && !licenses.has(l.toLowerCase())) licenses.set(l.toLowerCase(), l);
+  });
+  const sorted = (m) => [...m.values()].sort((x, y) => x.localeCompare(y, undefined, { sensitivity: "base" }));
+  return { authors: sorted(authors), licenses: sorted(licenses) };
+}
+function CreditFields({ credit, onChange }) {
+  const { t } = useTranslation();
+  const c = credit || {};
+  const authors = creditAuthors(c);
+  const listId = React.useId();
+  const vocab = React.useMemo(creditVocab, []);
+  const [draft, setDraft] = useState("");
+  const set = (k, v) => onChange(cleanCredit({ ...c, authors, license: creditLicense(c), [k]: v }));
+  const addAuthor = (name) => {
+    const n = String(name || "").trim();
+    setDraft("");
+    if (n) set("authors", [...authors, n]);
+  };
+  const badUrl = !!c.url && !/^https?:\/\/\S+$/i.test(c.url.trim());
+  const offered = vocab.authors.filter(a => !authors.some(x => x.toLowerCase() === a.toLowerCase()));
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>
+        {t("Credit")}
+        <InfoTip>{t("Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.")}</InfoTip>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
+          <span>{tp("Author", "Authors", Math.max(1, authors.length))}</span>
+          {authors.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+              {authors.map((a, i) => (
+                <span key={a} style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 4px 2px 8px", borderRadius: 10,
+                                        background: "var(--bg-panel-2)", border: "1px solid var(--border)", color: "var(--text)", fontSize: 11, maxWidth: "100%" }}>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a}</span>
+                  <button type="button" title={t("Remove {name}", { name: a })} aria-label={t("Remove {name}", { name: a })}
+                          onClick={() => set("authors", authors.filter((_, j) => j !== i))}
+                          style={{ width: 14, height: 14, padding: 0, display: "grid", placeItems: "center", border: 0, borderRadius: "50%", background: "transparent", color: "var(--text-dim)", cursor: "pointer" }}><I.Close /></button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 4 }}>
+            <input type="text" list={listId + "-a"} style={{ ...selStyle, flex: 1, minWidth: 0 }} value={draft} maxLength={200}
+                   placeholder={authors.length ? t("Add another…") : t("Name")}
+                   onChange={(e) => {
+                     // Picking a suggestion (not typing) adds it straight away.
+                     const picked = e.nativeEvent && e.nativeEvent.inputType === "insertReplacementText";
+                     if (picked || (!e.nativeEvent.inputType && offered.includes(e.target.value))) addAuthor(e.target.value);
+                     else setDraft(e.target.value);
+                   }}
+                   onKeyDown={(e) => {
+                     if (e.key === "Enter" || e.key === ",") { e.preventDefault(); e.stopPropagation(); addAuthor(draft); }
+                     else if (e.key === "Backspace" && !draft && authors.length) set("authors", authors.slice(0, -1));
+                   }}
+                   onBlur={() => { if (draft.trim()) addAuthor(draft); }} />
+            <button type="button" className="btn sm" disabled={!draft.trim()} onClick={() => addAuthor(draft)}>{t("Add")}</button>
+          </div>
+          <datalist id={listId + "-a"}>{offered.map(a => <option key={a} value={a} />)}</datalist>
+        </div>
+        {aField(t("License"), (
+          <>
+            <input type="text" list={listId + "-l"} style={selStyle} value={creditLicense(c)} maxLength={200}
+                   onChange={(e) => set("license", e.target.value)} />
+            <datalist id={listId + "-l"}>{vocab.licenses.map(l => <option key={l} value={l} />)}</datalist>
+          </>
+        ))}
+      </div>
+      {aField(badUrl ? t("Source link — needs http:// or https:// to be shown") : t("Source link"), (
+        <input type="url" aria-invalid={badUrl ? true : undefined}
+               style={{ ...selStyle, fontFamily: "var(--font-mono)", fontSize: 11, ...(badUrl ? { borderColor: "var(--danger, #d65)" } : null) }} value={c.url || ""} maxLength={500}
+               placeholder="https://example.com/…" onChange={(e) => set("url", e.target.value)} />
+      ))}
+    </div>
+  );
+}
+
 // Collision rules (ObjectLibrary.collidesOf), as named on folders and in Configure.
 const COLLIDES_LABEL = { auto: tn("Auto"), solid: tn("Solid"), phantom: tn("Phantom") };
 
@@ -1276,7 +1399,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   // deliberately survives Back; alpha does not, because it is a look you were trying out.
   const cancelInspect = () => {
     flushAlpha();
-    if (sel && lib.setConfig && alphaOrig.current) lib.setConfig(sel.id, alphaOrig.current);
+    if (kind === "object" && sel && lib.setConfig && alphaOrig.current) lib.setConfig(sel.id, alphaOrig.current);
     setView("browse");
   };
   const doSplit = () => {
@@ -1515,8 +1638,8 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             {auditioning ? t("■ Stop") : t("▶ Play clip")}
           </button>
         )}
-        {(canInspect || kind === "sound") && sel &&
-          <button className="btn sm" style={{ margin: "8px 12px" }} onClick={() => openInspect()}><I.Cog /> {kind === "sound" ? t("Configure clip…") : t("Configure import…")}</button>}
+        {(canInspect || kind === "sound" || kind === "cookie") && sel &&
+          <button className="btn sm" style={{ margin: "8px 12px" }} onClick={() => openInspect()}><I.Cog /> {kind === "sound" ? t("Configure clip…") : kind === "cookie" ? t("Configure cookie…") : t("Configure import…")}</button>}
       </div>
     </div>
   );
@@ -2484,22 +2607,22 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               );
             })()}
 
-            {/* Hand-authored LOD meshes (capture now; swap-in at placement is deferred). */}
-            {lodMode === "custom" && (
-              <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)" }}>
-                {/* No .obj here: OBJ needs a companion .mtl paired by stem, which only the main
-                    import's grouping pre-pass does — an OBJ dropped here could only ever import
-                    untextured. Images ARE accepted: pick an impostor's billboard atlas alongside
-                    its mesh and it resolves from the same pool. */}
-                <input type="file" ref={lodFileRef} accept=".glb,.gltf,.fbx,.png,.jpg,.jpeg,.webp,.bmp,.tga,.gif" multiple style={{ display: "none" }} onChange={onLodFiles} />
-                <button className="btn sm" disabled={lodBusy} onClick={() => lodFileRef.current && lodFileRef.current.click()}>
-                  {lodBusy ? t("Loading…") : t("Attach LOD mesh…")}
-                </button>
-                <span>{tp("{count} level attached", "{count} levels attached", (draftCfg.customLods || []).length)}</span>
-                {(draftCfg.customLods || []).length > 0 &&
-                  <button className="btn sm" onClick={clearLods}>{t("Clear")}</button>}
-              </div>
-            )}
+            {/* Hand-authored LOD meshes. Always shown, not gated on lodMode === "custom": behind
+                the dropdown the button was effectively invisible. Attaching a level switches the
+                asset to Custom itself (loadLodMesh sets it), so the dropdown just follows. */}
+            <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)" }}>
+              {/* No .obj here: OBJ needs a companion .mtl paired by stem, which only the main
+                  import's grouping pre-pass does — an OBJ dropped here could only ever import
+                  untextured. Images ARE accepted: pick an impostor's billboard atlas alongside
+                  its mesh and it resolves from the same pool. */}
+              <input type="file" ref={lodFileRef} accept=".glb,.gltf,.fbx,.png,.jpg,.jpeg,.webp,.bmp,.tga,.gif" multiple style={{ display: "none" }} onChange={onLodFiles} />
+              <button className="btn sm" disabled={lodBusy} onClick={() => lodFileRef.current && lodFileRef.current.click()}>
+                {lodBusy ? t("Loading…") : t("Attach LOD mesh…")}
+              </button>
+              <span>{tp("{count} level attached", "{count} levels attached", (draftCfg.customLods || []).length)}</span>
+              {(draftCfg.customLods || []).length > 0 &&
+                <button className="btn sm" onClick={clearLods}>{t("Clear")}</button>}
+            </div>
 
             {/* Rig / animation summary */}
             {(a.skinned || (a.animations && a.animations.length > 0)) && (
@@ -2602,6 +2725,11 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 )}
               </div>
             )}
+
+            {/* Credit last on every asset's Configure: who made it, not how it behaves. */}
+            <div style={{ paddingTop: 12, borderTop: "1px solid var(--border-soft)" }}>
+              <CreditFields credit={draftCfg.credit} onChange={(v) => setCfg("credit", v)} />
+            </div>
             </>}
           </div>
         </div>
@@ -2696,13 +2824,40 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 <>{t("Ref distance is where the clip plays at full loudness; beyond it the distance model rolls it off, capped at Max distance. The viewport's ground ring around each emitter shows the resulting audible range (≈ where it drops below a quiet room). Placed emitters using this clip update on Save.")}</>
               )}
             </div>
+            <div style={{ paddingTop: 12, borderTop: "1px solid var(--border-soft)" }}>
+              <CreditFields credit={draftCfg.credit} onChange={(v) => setCfg("credit", v)} />
+            </div>
           </div>
         </div>
       </div>
     );
   };
 
-  const inspecting = view === "inspect" && (canInspect || kind === "sound") && sel;
+  // Cookie Configure — a cookie is just an image a spot light projects, so there is nothing to
+  // set up but who made it. Kept as its own pane so it reads like the others.
+  const inspectCookie = () => {
+    const a = sel || {};
+    return (
+      <div className="mbody" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
+        <div style={{ padding: 16, display: "grid", gridTemplateColumns: "240px minmax(0, 1fr)", gap: 16, overflowY: "auto", overflowX: "hidden" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ aspectRatio: "1 / 1", borderRadius: 6, border: "1px solid var(--border)", background: "#0e1014",
+                          display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+              {a.thumbnail
+                ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{a._failed ? t("decode failed") : t("decoding…")}</span>}
+            </div>
+            {aStat(t("Size"), a.width ? `${a.width}×${a.height}` : "—")}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <CreditFields credit={draftCfg.credit} onChange={(v) => setCfg("credit", v)} />
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const inspecting = view === "inspect" && (canInspect || kind === "sound" || kind === "cookie") && sel;
 
   return (
     <div className="scrim" onClick={onClose}>
@@ -2715,7 +2870,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
 
-        {inspecting ? (kind === "sound" ? inspectSound() : inspect()) : browseBody()}
+        {inspecting ? (kind === "sound" ? inspectSound() : kind === "cookie" ? inspectCookie() : inspect()) : browseBody()}
 
         <div className="mfoot">
           {inspecting ? (

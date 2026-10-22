@@ -24,8 +24,9 @@
       ["**Collisione**", "Una riga che dice cosa urta un personaggio che cammina. **Modifica in Collisione** apre la scheda Collisione (vedi Collisione e fisica)."],
       ["**Perno**", "Dove l'oggetto viene tenuto quando lo piazzi: Centro, Fondo (piedi a terra) od Origine (l'origine propria del modello)."],
       ["**Asse verticale**", "Y o Z. Cambialo se il modello giace sulla schiena. L'anteprima si aggiorna in tempo reale."],
-      ["**Livello di dettaglio**", "**LOD singolo** disegna la stessa mesh a ogni distanza. **Personalizzato** ti permette di allegare versioni ridotte che subentrano man mano che l'oggetto si rimpicciolisce sullo schermo, ciascuna con il proprio interruttore di dimensione. Generazione automatica non è ancora disponibile."],
-      ["**Cartella**", "La cartella della libreria in cui viene archiviato. Il valore predefinito di Collisione della cartella si applica quando Collide è impostato su Cartella."]
+      ["**Livello di dettaglio**", "LOD singolo disegna la stessa mesh a ogni distanza. Premi **Collega mesh LOD…** (sotto le opzioni di modellazione del terreno) per aggiungere versioni ridotte che subentrano man mano che l'oggetto si rimpicciolisce sullo schermo; collegarle passa questa opzione a Personalizzato, e ogni livello ottiene la propria dimensione di passaggio nella tabella LOD. **Cancella** le rimuove. La generazione automatica non è ancora disponibile."],
+      ["**Cartella**", "La cartella della libreria in cui viene archiviato. Il valore predefinito di Collisione della cartella si applica quando Collide è impostato su Cartella."],
+      ["**Crediti**", "Chi ha fatto il modello, la sua licenza e da dove viene, in fondo a Opzioni di importazione. Vedi Uscita: Crediti e termini d'uso."]
     ] },
     {"t": "h", "text": "Poggiato sul terreno"},
     { "t": "list", "items": [

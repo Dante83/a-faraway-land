@@ -24,8 +24,9 @@
       ["**Collision**", "Une ligne qui indique ce qu'un personnage qui marche heurte. **Modifier dans Collision** ouvre l'onglet Collision (voir Collision et physique)."],
       ["**Pivot**", "Le point par lequel l'objet est tenu lorsque vous le placez : Centre, Bas (pieds au sol) ou Origine (l'origine propre du modèle)."],
       ["**Axe vertical**", "Y ou Z. Changez-le si le modèle est couché sur le dos. L'aperçu se met à jour en direct."],
-      ["**Niveau de détail**", "Un seul LOD dessine le même maillage à toutes les distances. Personnalisé vous permet d'attacher des versions allégées qui prennent le relais à mesure que l'objet rétrécit à l'écran, chacune avec sa propre taille de bascule. Génération automatique : pas encore disponible."],
-      ["**Dossier**", "Le dossier de la bibliothèque où il est rangé. La valeur par défaut du dossier s'applique lorsque Collisionne est réglé sur Dossier."]
+      ["**Niveau de détail**", "LOD unique affiche le même maillage à toutes les distances. Appuyez sur **Attacher un maillage LOD…** (sous les options de modelage du sol) pour ajouter des versions réduites qui prennent le relais quand l'objet rétrécit à l'écran ; l'attachement passe ceci en Personnalisé, et chaque niveau reçoit sa propre taille de bascule dans le tableau LOD. **Effacer** les retire. La génération automatique n'est pas encore disponible."],
+      ["**Dossier**", "Le dossier de la bibliothèque où il est rangé. La valeur par défaut du dossier s'applique lorsque Collisionne est réglé sur Dossier."],
+      ["**Crédit**", "Qui a fait le modèle, sa licence et d'où il vient, tout en bas des Options d'import. Voir Crédits et conditions d'utilisation dans le chapitre Compiler le terrain."]
     ] },
     {"t": "h", "text": "Poser sur le sol"},
     { "t": "list", "items": [

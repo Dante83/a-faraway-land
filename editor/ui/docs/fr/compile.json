@@ -63,12 +63,13 @@
         "Il affiche votre **image de chargement** remplissant la fenêtre, avec le nom du projet et une fine barre de progression par-dessus. Sans image, il est noir, avec le nom au milieu.",
         "Sous la barre, il indique ce qu'il attend : **Terrain**, **Objets et routes** ou **Éclairage**.",
         "Une fois que tout est stabilisé, la barre devient un bouton **Entrée**. Cliquez dessus ou appuyez sur [[Enter]].",
+        "Si le projet a des **Conditions d'utilisation**, une ligne sous le bouton Entrer y renvoie, et elle peut demander au visiteur de cocher **J'accepte** avant que Entrer ne s'active. Un lien **Crédits** liste qui a fait quoi. Voir Crédits et conditions d'utilisation.",
         "Entrer lance aussi le son. Les navigateurs gardent une page silencieuse tant que vous ne cliquez pas sur quelque chose, et Entrée est ce clic."
       ]
     },
     {
       "t": "p",
-      "text": "Choisissez l'image dans **Fichier ▸ Propriétés du projet…**, sous **Écran de chargement**. JPEG, PNG ou WebP. Elle est recadrée pour remplir la forme de la fenêtre, donc gardez la partie intéressante près du centre."
+      "text": "Choisissez l'image dans **Fichier ▸ Propriétés du projet…**, onglet **Écran de chargement**. JPEG, PNG ou WebP. Elle est recadrée pour remplir la forme de la fenêtre, donc gardez la partie intéressante près du centre."
     },
     {
       "t": "tip",

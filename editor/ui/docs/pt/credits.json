@@ -1,0 +1,35 @@
+{
+  "id": "credits",
+  "group": "output",
+  "order": 22,
+  "title": "Créditos e termos de uso",
+  "blurb": "Agradeça às pessoas cujo trabalho está no seu mundo, e diga aos visitantes as regras da casa.",
+  "blocks": [
+    { "t": "p", "text": "A maioria dos mundos é feita em parte com o trabalho de outras pessoas: um pacote de árvores, um conjunto de texturas de rocha, a gravação de um riacho. Cada asset pode ter um **crédito**, e um mundo compilado pode listar todos eles na tela de carregamento, ao lado dos seus **Termos de uso**." },
+    { "t": "h", "text": "Dando crédito a um asset" },
+    { "t": "p", "text": "As configurações de cada asset terminam com uma seção **Crédito**:" },
+    { "t": "list", "items": [
+      "**Objetos**: no fim de **Opções de importação** em Configurar importação.",
+      "**Sons**: no fim de Configurar clipe.",
+      "**Cookies de luz**: selecione um na Biblioteca de cookies e pressione **Configurar cookie…**.",
+      "**Materiais de terreno**: no fim do formulário de material, ao adicionar ou editar um."
+    ] },
+    { "t": "table", "head": ["Campo", "Como funciona"], "rows": [
+      ["**Autores**", "Digite um nome e pressione [[Enter]] (ou **Adicionar**). Adicione quantos precisar: cada um vira uma pequena tag com um ✕ para remover. [[Backspace]] na caixa vazia remove o último. Nomes que você já usou em qualquer lugar do projeto são sugeridos enquanto você digita, então um nome digitado uma vez passa a ser uma escolha a partir de então."],
+      ["**Licença**", "Texto livre. A lista de sugestões começa vazia e se preenche com as licenças que você digita nos seus assets."],
+      ["**Link de origem**", "De onde o asset veio, como a página dele na loja. Só links que começam com `http://` ou `https://` são mostrados aos visitantes."]
+    ] },
+    { "t": "tip", "text": "Assets com os mesmos autores, licença e link ficam em uma só linha nos créditos, então um pacote de quarenta árvores aparece como uma linha que cita as árvores. Um modelo que você dividiu mantém o crédito em cada peça." },
+    { "t": "h", "text": "Mostrando os créditos" },
+    { "t": "p", "text": "Abra **Arquivo ▸ Propriedades do projeto…**, vá à aba **Tela de carregamento** e ative **Mostrar créditos**. Ao lado, você vê quantas linhas suas bibliotecas geram. Um mundo compilado então mostra um link **Créditos** abaixo do botão Entrar. A lista cobre tudo o que o build envia, que é sua biblioteca inteira, posicionada ou não, e deixa de fora assets sem autor e sem link." },
+    { "t": "p", "text": "Algumas pessoas não estão em nenhuma biblioteca: um amigo que testou o mundo, quem fez a música de uma transmissão, você. Com Mostrar créditos ativado, pressione **+ Adicionar linha** e preencha **Para** (Música, Testes…), **Nome** e um **Link** opcional. Essas linhas vêm depois dos créditos dos assets, na ordem em que você as adicionou." },
+    { "t": "h", "text": "Termos de uso" },
+    { "t": "p", "text": "Digite seus termos na caixa **Termos de uso** na mesma aba. É texto simples, e uma linha em branco começa um novo parágrafo. Deixe vazio para não ter termos. Depois escolha o que acontece **Antes de Entrar**:" },
+    { "t": "list", "items": [
+      "**Só aviso**: a tela de carregamento diz “Ao entrar, você concorda com os Termos de uso”, com um link para lê-los.",
+      "**Deve marcar “Concordo”**: Entrar fica fechado até o visitante marcar a caixa."
+    ] },
+    { "t": "tip", "text": "Marcar **Concordo** é lembrado pelo navegador do visitante num pequeno cookie que guarda apenas uma impressão digital (um hash SHA-256) dos seus termos: sem nome, sem id, sem hora. Não é perguntado de novo numa revisita ou em outra página do mesmo site, mas se você mudar os termos, todos são perguntados mais uma vez. Um mundo aberto diretamente de um arquivo no disco não consegue manter cookies, então pergunta a cada vez. Verifique o que a licença de cada asset exige de você: se ela pede que os visitantes não levem os assets para fora do seu mundo, os termos são o lugar para dizer isso." },
+    { "t": "banter", "text": "O ganso pediu para ser creditado como “Produtor executivo”. O ganso não produziu nada. O ganso foi creditado."}
+  ]
+}

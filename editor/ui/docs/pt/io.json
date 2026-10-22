@@ -50,15 +50,21 @@
         ],
         [
           "{{Sound}}**Sons**",
-          "**Importar…** na Biblioteca de sons",
+          "**Arquivo ▸ Importar ▸ Sons…**, ou **Importar…** na Biblioteca de sons",
           "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
           "Mundo: Som e ambiente"
         ],
         [
+          "{{Sound}}**Playlists de ambiência**",
+          "**Arquivo ▸ Importar ▸ Playlists de ambiência…**",
+          "Nenhuma: criada a partir de sons já na biblioteca",
+          "Som e ambiência do mundo"
+        ],
+        [
           "{{Lighting}}**Cookies de luz**",
-          "A biblioteca de cookies",
+          "**Arquivo ▸ Importar ▸ Cookies de luz…**, ou a Biblioteca de cookies nas opções de uma luz Spot",
           "PNG, JPG, WebP, GIF",
-          "Mundo: Iluminação e céu"
+          "Iluminação e céu do mundo"
         ],
         [
           "{{Road}}**Kits de estrada**",

@@ -50,13 +50,19 @@
         ],
         [
           "{{Sound}}**Suoni**",
-          "**Importa…** nella Libreria suoni",
+          "**File ▸ Importa ▸ Suoni…**, oppure **Importa…** nella Libreria suoni",
           "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
           "Mondo: Suono e ambiente"
         ],
         [
+          "{{Sound}}**Playlist ambiente**",
+          "**File ▸ Importa ▸ Playlist ambiente…**",
+          "Nessuna: si costruisce dai suoni già nella libreria",
+          "Mondo: Suono e ambiente"
+        ],
+        [
           "{{Lighting}}**Cookie di luce**",
-          "La libreria dei cookie",
+          "**File ▸ Importa ▸ Cookie di luce…**, oppure la Libreria cookie nelle opzioni di una luce Spot",
           "PNG, JPG, WebP, GIF",
           "Mondo: Illuminazione e cielo"
         ],

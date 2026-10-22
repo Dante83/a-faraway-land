@@ -50,15 +50,21 @@
         ],
         [
           "{{Sound}}**Dźwięki**",
-          "**Importuj…** w Bibliotece dźwięków",
+          "**Plik ▸ Import ▸ Dźwięki…** albo **Importuj…** w Bibliotece dźwięków",
           "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
           "Świat: Dźwięk i otoczenie"
         ],
         [
+          "{{Sound}}**Playlisty otoczenia**",
+          "**Plik ▸ Import ▸ Playlisty otoczenia…**",
+          "Brak: budowane z dźwięków, które już są w bibliotece",
+          "Dźwięk i otoczenie Świata"
+        ],
+        [
           "{{Lighting}}**Maski światła**",
-          "Biblioteka masek światła",
+          "**Plik ▸ Import ▸ Maski światła…** albo Biblioteka masek światła w opcjach reflektora punktowego",
           "PNG, JPG, WebP, GIF",
-          "Świat: Oświetlenie i niebo"
+          "Oświetlenie i niebo Świata"
         ],
         [
           "{{Road}}**Zestawy dróg**",

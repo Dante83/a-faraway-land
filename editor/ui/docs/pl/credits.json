@@ -1,0 +1,35 @@
+{
+  "id": "credits",
+  "group": "output",
+  "order": 22,
+  "title": "Podziękowania i warunki korzystania",
+  "blurb": "Podziękuj ludziom, których praca jest w Twoim świecie, i powiedz odwiedzającym, jakie są zasady domu.",
+  "blocks": [
+    { "t": "p", "text": "Większość światów jest po części zbudowana z cudzej pracy: paczki drzew, zestaw tekstur skał, nagranie strumyka. Każdy zasób może mieć **podziękowanie**, a skompilowany świat może wypisać je wszystkie na swoim ekranie ładowania, obok **Warunków korzystania**." },
+    { "t": "h", "text": "Dodawanie podziękowania zasobowi" },
+    { "t": "p", "text": "Ustawienia każdego zasobu kończą się sekcją **Podziękowanie**:" },
+    { "t": "list", "items": [
+      "**Obiekty**: na samym dole **Opcji importu** w Konfiguracji importu.",
+      "**Dźwięki**: na samym dole Konfiguracji klipu.",
+      "**Maski światła**: wybierz jedną w Bibliotece masek światła i naciśnij **Konfiguruj maskę…**.",
+      "**Materiały terenu**: na samym dole formularza materiału, gdy go dodajesz albo edytujesz."
+    ] },
+    { "t": "table", "head": ["Pole", "Jak to działa"], "rows": [
+      ["**Autorzy**", "Wpisz nazwisko i naciśnij [[Enter]] (albo **Dodaj**). Dodawaj tyle, ile potrzebujesz: każde staje się małą etykietką z ✕, którą można usunąć. [[Backspace]] w pustym polu usuwa ostatnią. Nazwiska użyte gdziekolwiek w projekcie podpowiadają się podczas pisania, więc raz wpisane nazwisko jest potem do wyboru."],
+      ["**Licencja**", "Wolny tekst. Lista podpowiedzi zaczyna się pusta i zapełnia licencjami, które wpisujesz przy swoich zasobach."],
+      ["**Link do źródła**", "Skąd pochodzi zasób, na przykład jego strona w sklepie. Odwiedzającym pokazywane są tylko linki zaczynające się od `http://` albo `https://`."]
+    ] },
+    { "t": "tip", "text": "Zasoby z tymi samymi autorami, licencją i linkiem dzielą jeden wiersz w podziękowaniach, więc paczka czterdziestu drzew czyta się jako jeden wiersz wymieniający drzewa. Model, który podzielisz, zachowuje podziękowanie w każdym kawałku." },
+    { "t": "h", "text": "Pokazywanie podziękowań" },
+    { "t": "p", "text": "Otwórz **Plik ▸ Właściwości projektu…**, przejdź na kartę **Ekran ładowania** i włącz **Pokaż podziękowania**. Obok widać, ile wierszy tworzą Twoje biblioteki. Skompilowany świat pokaże wtedy odnośnik **Podziękowania** pod przyciskiem Wejdź. Lista obejmuje wszystko, co zawiera build, czyli całą Twoją bibliotekę, umieszczoną lub nie, i pomija zasoby bez autora i bez linku." },
+    { "t": "p", "text": "Niektórzy ludzie nie są w żadnej bibliotece: przyjaciel, który testował świat, ktoś, kto nagrał muzykę w strumieniu, ty. Gdy Pokaż podziękowania jest włączone, naciśnij **+ Dodaj wiersz** i wypełnij **Dla** (Muzyka, Testy…), **Nazwa** i opcjonalny **Link**. Te wiersze idą po podziękowaniach za zasoby, w kolejności dodania." },
+    { "t": "h", "text": "Warunki korzystania" },
+    { "t": "p", "text": "Wpisz swoje warunki w polu **Warunki korzystania** na tej samej karcie. To zwykły tekst, a pusta linia zaczyna nowy akapit. Zostaw pole puste, jeśli nie ma warunków. Potem wybierz, co się dzieje **Przed wejściem**:" },
+    { "t": "list", "items": [
+      "**Tylko informacja**: ekran ładowania mówi „Wchodząc, zgadzasz się z Warunkami korzystania”, z odnośnikiem, żeby je przeczytać.",
+      "**Trzeba zaznaczyć „Zgadzam się”**: Wejście pozostaje zamknięte, dopóki odwiedzający nie zaznaczy pola."
+    ] },
+    { "t": "tip", "text": "Zaznaczenie **Zgadzam się** jest zapamiętywane przez przeglądarkę odwiedzającego w jednym małym pliku cookie, który zawiera tylko odcisk (skrót SHA-256) Twoich warunków: bez imienia, identyfikatora i czasu. Przy ponownej wizycie lub na innej stronie tej samej witryny nie pyta się ponownie, ale po zmianie warunków wszyscy zostaną zapytani jeszcze raz. Świat otwarty bezpośrednio z pliku na dysku nie może przechowywać cookies, więc pyta za każdym razem. Sprawdź, czego wymaga licencja każdego zasobu: jeśli chce, by odwiedzający nie wynosili zasobów ze świata, warunki są miejscem, żeby to napisać." },
+    { "t": "banter", "text": "Gęś poprosiła, by wpisać ją jako „Producent wykonawczy”. Gęś nic nie wyprodukowała. Gęś została wpisana."}
+  ]
+}

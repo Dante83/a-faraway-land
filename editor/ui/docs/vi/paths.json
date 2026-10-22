@@ -51,6 +51,12 @@
       "[[Shift]] + nhấn một mảnh để gỡ nó khỏi bộ tài nguyên."
     ] },
     { "t": "tip", "text": "Đổi ý rồi? Chọn tuyến và đổi **Loại** của nó giữa Đường, Cầu thang và Cầu trong bảng tuyến. Cầu thang hiển thị **Độ cao bậc** và cầu hiển thị **Khoảng cách trụ**. Độ dốc tối đa, Cắt ▸ Tô và các tùy chọn Tự động cho cầu thang và cầu chỉ có ở Đường. Vòng lặp luôn là Đường, nên Loại bị ẩn trên các vòng lặp." },
+    { "t": "h", "text": "Bộ lưới trên nền gồ ghề" },
+    { "t": "list", "items": [
+      "**Rãnh đá balát.** Dưới một tuyến vẽ bằng bộ lưới (chẳng hạn đường sắt), mặt đất được đào sâu hơn bộ lưới một chút, để địa hình không nhô lên giữa các tà vẹt. Việc này tự động: chiều rộng lấy từ chi tiết rộng nhất của bộ, và chiều sâu lấy từ độ gồ ghề của vật liệu mặt đất.",
+      "**Pha trộn cạnh.** Chọn tuyến và bật **Pha trộn cạnh** trong bảng tuyến (chỉ với Lưới hoặc Cả hai bề mặt). Dải ngoài của mỗi chi tiết sẽ hạ dần xuống mặt đất bên cạnh, trong khi phần giữa vẫn nằm trên nền phẳng, nên vai đá balát lún vào sườn dốc. **Độ suy giảm cạnh** đặt dải đó rộng bao nhiêu.",
+      "Nếu tuyến bộ lưới từ dự án cũ trông bị chôn hoặc lơ lửng, nhấn **Đào lại đường** (trong hộp thoại Biên dịch hoặc kiểm tra đường) rồi Lưu."
+    ] },
     { "t": "tip", "text": "Nếu một con đường trông như đang lơ lửng hoặc bị lún sau khi bạn thay đổi địa hình gần đó, trình chỉnh sửa sẽ cảnh báo khi bạn Biên dịch rằng tuyến đã lỗi thời. Lưu, rồi biên dịch lại để sửa." },
     { "t": "banter", "text": "Mọi con đường đều dẫn đến một nơi nào đó. Của bạn dẫn đến bất cứ nơi nào bạn nhấn." }
   ]

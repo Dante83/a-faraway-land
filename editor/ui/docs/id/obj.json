@@ -24,8 +24,9 @@
       ["**Tabrakan**", "Satu baris yang menjelaskan apa yang ditabrak karakter yang berjalan. **Sunting di Tabrakan** membuka tab Tabrakan (lihat Tabrakan dan fisika)."],
       ["**Poros**", "Tempat objek dipegang saat ditempatkan: Tengah, Bawah (kaki di atas tanah), atau Asal (titik asal model itu sendiri)."],
       ["**Sumbu atas**", "Y atau Z. Ganti jika model berbaring telentang. Pratinjau diperbarui langsung."],
-      ["**Tingkat detail**", "LOD tunggal menggambar mesh yang sama pada setiap jarak. Kustom memungkinkan Anda melampirkan versi yang lebih sederhana yang mengambil alih saat objek mengecil di layar, masing-masing dengan ukuran pindahnya sendiri. Pembuatan otomatis belum tersedia."],
-      ["**Folder**", "Folder pustaka tempat objek ini disimpan. Default Tabrakan folder berlaku jika Bertabrakan diatur ke Folder."]
+      ["**Tingkat detail**", "Single LOD menggambar mesh yang sama di setiap jarak. Tekan **Pasang mesh LOD…** (di bawah opsi pembentukan tanah) untuk menambahkan versi yang lebih sederhana, yang mengambil alih saat objek mengecil di layar. Memasangnya mengubah ini menjadi Kustom, dan setiap level mendapat ukuran peralihannya sendiri di tabel LOD. **Kosongkan** menghapusnya. Pembuatan otomatis belum tersedia."],
+      ["**Folder**", "Folder pustaka tempat objek ini disimpan. Default Tabrakan folder berlaku jika Bertabrakan diatur ke Folder."],
+      ["**Kredit**", "Siapa yang membuat modelnya, lisensinya, dan dari mana asalnya, ada di bagian paling bawah Opsi impor. Lihat Kredit dan syarat penggunaan."]
     ] },
     {"t": "h", "text": "Duduk di atas tanah"},
     { "t": "list", "items": [

@@ -1,0 +1,35 @@
+{
+  "id": "credits",
+  "group": "output",
+  "order": 22,
+  "title": "Credits and terms of use",
+  "blurb": "Thank the people whose work is in your world, and tell visitors the house rules.",
+  "blocks": [
+    { "t": "p", "text": "Most worlds are built partly from other people's work: a tree pack, a set of rock textures, a recording of a creek. Each asset can carry a **credit**, and a compiled world can list them all on its loading screen, next to your **Terms of use**." },
+    { "t": "h", "text": "Giving an asset a credit" },
+    { "t": "p", "text": "Every asset's settings end with a **Credit** section:" },
+    { "t": "list", "items": [
+      "**Objects**: at the bottom of **Import options** in Configure import.",
+      "**Sounds**: at the bottom of Configure clip.",
+      "**Light cookies**: select one in the Cookie Library and press **Configure cookie…**.",
+      "**Terrain materials**: at the bottom of the material form, when you add or edit one."
+    ] },
+    { "t": "table", "head": ["Field", "How it works"], "rows": [
+      ["**Authors**", "Type a name and press [[Enter]] (or **Add**). Add as many as you need: each one becomes a small tag with an ✕ to remove it. [[Backspace]] in the empty box removes the last one. Names you have used anywhere in the project are offered as you type, so a name typed once is a pick from then on."],
+      ["**License**", "Free text. The list of suggestions starts empty and fills with the licenses you type on your assets."],
+      ["**Source link**", "Where the asset came from, such as its store page. Only links starting with `http://` or `https://` are shown to visitors."]
+    ] },
+    { "t": "tip", "text": "Assets with the same authors, license and link share one line in the credits, so a pack of forty trees reads as one line naming the trees. A model you split keeps its credit in every piece." },
+    { "t": "h", "text": "Showing the credits" },
+    { "t": "p", "text": "Open **File ▸ Project Properties…**, go to the **Loading screen** tab and switch on **Show credits**. Beside it you see how many lines your libraries make. A compiled world then shows a **Credits** link under its Enter button. The list covers everything the build ships, which is your whole library, placed or not, and leaves out assets with no author and no link." },
+    { "t": "p", "text": "Some people are in no library: a friend who tested the world, whoever made the music in a stream, you. With Show credits on, press **+ Add line** and fill in **For** (Music, Testing…), **Name** and an optional **Link**. These lines come after the asset credits, in the order you added them." },
+    { "t": "h", "text": "Terms of use" },
+    { "t": "p", "text": "Type your terms in the **Terms of use** box on the same tab. It is plain text, and an empty line starts a new paragraph. Leave it empty for no terms. Then choose what happens **Before Enter**:" },
+    { "t": "list", "items": [
+      "**Notice only**: the loading screen says “By entering you agree to the Terms of use”, with a link to read them.",
+      "**Must tick “I agree”**: Enter stays shut until the visitor ticks the box."
+    ] },
+    { "t": "tip", "text": "Ticking **I agree** is remembered by the visitor's browser in one small cookie that holds only a fingerprint (a SHA-256 hash) of your terms: no name, no id, no time. They are not asked again on a revisit or on another page of the same site, but change the terms and everyone is asked once more. A world opened straight from a file on disk cannot keep cookies, so it asks every time. Check what each asset's license asks of you: if it wants visitors told not to take the assets out of your world, the terms are where to say it." },
+    { "t": "banter", "text": "The goose has asked to be credited as “Executive Producer”. The goose produced nothing. The goose has been credited."}
+  ]
+}

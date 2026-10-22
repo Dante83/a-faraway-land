@@ -51,6 +51,12 @@
       "[[Umschalt]]-Klick auf ein Teil, um es aus dem Kit zu nehmen."
     ] },
     { "t": "tip", "text": "Doch anders überlegt? Wähle die Route aus und wechsle ihre **Art** zwischen Straße, Treppe und Brücke im Routen-Panel. Treppen zeigen **Stufenanstieg**, Brücken zeigen **Pfeilerabstand**. Max. Steigung, Abtrag ▸ Auftrag sowie die automatischen Treppen und Brücken gibt es nur für Straßen. Eine Schleife ist immer eine Straße, daher ist die Art bei Schleifen ausgeblendet." },
+    { "t": "h", "text": "Kits auf unebenem Boden" },
+    { "t": "list", "items": [
+      "**Die Schotterrinne.** Unter einer Route, die mit einem Mesh-Kit gezeichnet wird (etwa eine Bahnstrecke), wird der Boden etwas tiefer geschnitten als das Kit, damit das Gelände nicht zwischen den Schwellen herausragen kann. Das geschieht automatisch: Die Breite kommt vom breitesten Kit-Teil, die Tiefe davon, wie uneben das Bodenmaterial ist.",
+      "**Kanten mischen.** Wähle die Route und schalte **Kanten mischen** im Routenpanel ein (nur bei Mesh oder Beide Oberflächen). Der äußere Streifen jedes Kit-Teils senkt sich neben ihm auf den Boden, während die Mitte auf dem glatten Bett bleibt, sodass sich eine Schotterschulter in den Hang einfügt. **Kantenabfall** legt fest, wie breit dieser Streifen ist.",
+      "Wirkt eine Kit-Route aus einem älteren Projekt eingegraben oder schwebend, drücke **Straßen neu schneiden** (im Dialog Kompilieren oder in der Straßenprüfung) und speichere."
+    ] },
     { "t": "tip", "text": "Wenn eine Straße zu schweben oder zu versinken scheint, nachdem du das Gelände daneben geändert hast, warnt dich der Editor beim Kompilieren, dass die Route veraltet ist. Speichere, dann kompiliere erneut, um es zu beheben." },
     { "t": "banter", "text": "Alle Straßen führen irgendwohin. Deine führen dorthin, wo du geklickt hast." }
   ]

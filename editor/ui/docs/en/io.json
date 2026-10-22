@@ -50,13 +50,19 @@
         ],
         [
           "{{Sound}}**Sounds**",
-          "**Import…** in the Sound Library",
+          "**File ▸ Import ▸ Sounds…**, or **Import…** in the Sound Library",
           "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
           "World's Sound and ambience"
         ],
         [
+          "{{Sound}}**Ambience playlists**",
+          "**File ▸ Import ▸ Ambience Playlists…**",
+          "None: built from sounds already in the library",
+          "World's Sound and ambience"
+        ],
+        [
           "{{Lighting}}**Light cookies**",
-          "The cookie library",
+          "**File ▸ Import ▸ Light Cookies…**, or the Cookie Library in a Spot light's options",
           "PNG, JPG, WebP, GIF",
           "World's Lighting and sky"
         ],

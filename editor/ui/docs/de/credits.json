@@ -1,0 +1,35 @@
+{
+  "id": "credits",
+  "group": "output",
+  "order": 22,
+  "title": "Mitwirkende und Nutzungsbedingungen",
+  "blurb": "Danke den Menschen, deren Arbeit in deiner Welt steckt, und sag den Besuchern die Hausregeln.",
+  "blocks": [
+    { "t": "p", "text": "Die meisten Welten entstehen zum Teil aus der Arbeit anderer: ein Baumpaket, ein Satz Felstexturen, die Aufnahme eines Bachs. Jedes Asset kann eine **Nennung** tragen, und eine kompilierte Welt kann sie alle auf ihrem Ladebildschirm auflisten, neben deinen **Nutzungsbedingungen**." },
+    { "t": "h", "text": "Ein Asset mit einer Nennung versehen" },
+    { "t": "p", "text": "Die Einstellungen jedes Assets enden mit einem Abschnitt **Nennung**:" },
+    { "t": "list", "items": [
+      "**Objekte**: ganz unten unter **Importoptionen** im Fenster Import konfigurieren.",
+      "**Klänge**: ganz unten bei Clip konfigurieren.",
+      "**Lichtcookies**: wähle einen in der Cookie-Bibliothek aus und drücke **Cookie konfigurieren…**.",
+      "**Geländematerialien**: ganz unten im Materialformular, wenn du eines hinzufügst oder bearbeitest."
+    ] },
+    { "t": "table", "head": ["Feld", "So funktioniert es"], "rows": [
+      ["**Autoren**", "Tippe einen Namen und drücke [[Enter]] (oder **Hinzufügen**). Füge so viele hinzu, wie du brauchst: Jeder wird zu einer kleinen Marke mit einem ✕ zum Entfernen. [[Backspace]] im leeren Feld entfernt den letzten. Namen, die du irgendwo im Projekt verwendet hast, werden beim Tippen vorgeschlagen, sodass ein einmal getippter Name von da an eine Auswahl ist."],
+      ["**Lizenz**", "Freier Text. Die Vorschlagsliste beginnt leer und füllt sich mit den Lizenzen, die du bei deinen Assets eingibst."],
+      ["**Quelllink**", "Woher das Asset stammt, etwa seine Store-Seite. Nur Links, die mit `http://` oder `https://` beginnen, werden Besuchern angezeigt."]
+    ] },
+    { "t": "tip", "text": "Assets mit denselben Autoren, derselben Lizenz und demselben Link teilen sich eine Zeile bei den Mitwirkenden, sodass ein Paket mit vierzig Bäumen als eine Zeile erscheint, die die Bäume nennt. Ein Modell, das du aufteilst, behält seine Nennung in jedem Teil." },
+    { "t": "h", "text": "Mitwirkende anzeigen" },
+    { "t": "p", "text": "Öffne **Datei ▸ Projekteigenschaften…**, wechsle zum Tab **Ladebildschirm** und schalte **Mitwirkende anzeigen** ein. Daneben siehst du, wie viele Zeilen deine Bibliotheken ergeben. Eine kompilierte Welt zeigt dann einen Link **Mitwirkende** unter ihrem Enter-Knopf. Die Liste umfasst alles, was der Build mitliefert, also deine ganze Bibliothek, ob platziert oder nicht, und lässt Assets ohne Autor und ohne Link weg." },
+    { "t": "p", "text": "Manche Menschen stehen in keiner Bibliothek: eine Freundin, die die Welt getestet hat, wer die Musik in einem Stream gemacht hat, du selbst. Mit eingeschaltetem Mitwirkende anzeigen drückst du **+ Zeile hinzufügen** und füllst **Für** (Musik, Test…), **Name** und optional **Link** aus. Diese Zeilen kommen nach den Asset-Nennungen, in der Reihenfolge, in der du sie hinzugefügt hast." },
+    { "t": "h", "text": "Nutzungsbedingungen" },
+    { "t": "p", "text": "Trage deine Bedingungen in das Feld **Nutzungsbedingungen** auf demselben Tab ein. Es ist reiner Text, und eine leere Zeile beginnt einen neuen Absatz. Lass es leer für keine Bedingungen. Wähle dann, was **Vor Enter** passiert:" },
+    { "t": "list", "items": [
+      "**Nur Hinweis**: Der Ladebildschirm sagt „Mit dem Betreten stimmst du den Nutzungsbedingungen zu“, mit einem Link zum Lesen.",
+      "**Muss „Ich stimme zu“ anhaken**: Enter bleibt geschlossen, bis der Besucher das Kästchen anhakt."
+    ] },
+    { "t": "tip", "text": "Das Anhaken von **Ich stimme zu** merkt sich der Browser des Besuchers in einem kleinen Cookie, das nur einen Fingerabdruck (einen SHA-256-Hash) deiner Bedingungen enthält: kein Name, keine ID, keine Uhrzeit. Bei einem erneuten Besuch oder auf einer anderen Seite derselben Website wird nicht erneut gefragt; ändern sich die Bedingungen, wird aber alle einmal erneut gefragt. Eine Welt, die direkt aus einer Datei auf der Festplatte geöffnet wird, kann keine Cookies speichern und fragt deshalb jedes Mal. Prüfe, was die Lizenz jedes Assets von dir verlangt: Wenn sie verlangt, dass Besucher davon abgehalten werden, die Assets aus deiner Welt mitzunehmen, gehört das in die Nutzungsbedingungen." },
+    { "t": "banter", "text": "Die Gans hat darum gebeten, als „Executive Producer“ genannt zu werden. Die Gans hat nichts produziert. Die Gans wurde genannt."}
+  ]
+}

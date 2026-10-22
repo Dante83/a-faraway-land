@@ -63,12 +63,13 @@
         "It shows your **loading image** filling the window, with the project name and a thin progress bar over it. With no image it is black, with the name in the middle.",
         "Under the bar it says what it is waiting for: **Terrain**, **Objects & roads** or **Lighting**.",
         "When everything has settled, the bar becomes an **Enter** button. Click it or press [[Enter]].",
+        "If the project has **Terms of use**, a line under Enter links to them, and it can ask the visitor to tick **I agree** before Enter opens. A **Credits** link lists who made what. See Credits and terms of use.",
         "Entering also starts the sound. Browsers keep a page quiet until you click something, and Enter is that click."
       ]
     },
     {
       "t": "p",
-      "text": "Pick the image in **File ▸ Project Properties…**, under **Loading screen**. JPEG, PNG or WebP. It is cropped to fill whatever shape the window is, so keep the interesting part near the middle."
+      "text": "Pick the image in **File ▸ Project Properties…**, on the **Loading screen** tab. JPEG, PNG or WebP. It is cropped to fill whatever shape the window is, so keep the interesting part near the middle."
     },
     {
       "t": "tip",

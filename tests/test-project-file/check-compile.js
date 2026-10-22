@@ -321,6 +321,61 @@ function syntheticMap(){
     'the last band clears the world diagonal (' + bands[bands.length - 1] + ' vs 5793)');
 }
 
+//--- 6b: terms + credits reach the loading screen -----------------------------------------------
+//Credits are grouped by who + where (a split pack is ONE line), drop assets with nothing to
+//credit, and refuse links a visitor can't follow. Terms/agree/credits ride presentation AND the
+//index.html mount, and an `agree` without terms is meaningless so it never ships.
+{
+  const side = {
+    objects: {assets: [
+      {name: 'Oak A', config: {credit: {author: 'Leafy', url: 'https://fab.com/x', license: 'fab'}}},
+      {name: 'Oak B', config: {credit: {author: 'Leafy', url: 'https://fab.com/x', license: 'fab'}}},
+      {name: 'Crate', config: {credit: {license: 'own'}}},          //nothing to credit
+      {name: 'Rock',  config: {credit: {author: 'Stony', url: 'javascript:alert(1)'}}},
+      {name: 'Bare',  config: {}}
+    ]},
+    sounds: {assets: [{name: 'Birds', config: {credit: {author: 'Leafy', url: 'https://fab.com/x', license: 'fab'}}}]}
+  };
+  const map = {materials: [{name: 'Moss', credit: {author: 'Polyhaven', license: 'cc0'}},
+                           {name: 'Bark', credit: {authors: ['Ana', ' Ben '], license: ' CC BY 4.0 '}},
+                           {name: 'Twig', credit: {authors: ['Ana', 'Ben'], license: 'CC BY 4.0'}}]};
+  const c = B.creditsFor(side, map);
+  assert(c.length === 4 && JSON.stringify(c[3].items) === '["Bark","Twig"]' && c[3].authors.join() === 'Ana,Ben' &&
+    c[3].license === 'CC BY 4.0', 'several authors group as one line; names and licence trimmed');
+  c.pop();
+  assert(c.length === 3, 'three credit lines (got ' + JSON.stringify(c) + ')');
+  assert(JSON.stringify(c[0].items) === '["Oak A","Oak B","Birds"]' && c[0].kinds.join() === 'objects,sounds',
+    'one author + source + licence is ONE line, across kinds');
+  assert(c[1].authors[0] === 'Stony' && c[1].url === undefined, 'a non-http link is dropped, the author kept');
+  assert(c[2].items[0] === 'Moss' && c[2].license === 'cc0', 'terrain materials are credited too');
+
+  const saved = B.legal;
+  B.legal = () => ({terms: 'Be kind.\n\nDo not rip.', agree: true, credits: true});
+  let d = B.distMapJson(syntheticMap(), 'b1', c);
+  assert(d.presentation.terms === 'Be kind.\n\nDo not rip.' && d.presentation.agree === true, 'terms + agree ship in presentation');
+  assert(d.presentation.credits && d.presentation.credits.length === 3, 'credits ship in presentation');
+  assert(ALand.core.validateMap(d).errors.length === 0, 'the map still validates with them');
+  const html = B._distIndexHtml('W', {}, syntheticMap(), 'b1', c);
+  const args = JSON.parse(html.match(/ALand\.loading\.mount\((.*)\);<\/script>/)[1]);
+  assert(args.terms === 'Be kind.\n\nDo not rip.' && args.agree === true && args.credits.length === 3,
+    'index.html mounts the loader with terms, agree and credits');
+
+  B.legal = () => ({terms: '', agree: false, credits: true,
+                    extra: [{what: 'Music', author: 'Sam', url: 'https://sam.example'}, {what: '', author: 'Alex', url: 'ftp://x'}]});
+  d = B.distMapJson(syntheticMap(), 'b1', c);
+  const ex = d.presentation.credits.slice(3);
+  assert(d.presentation.credits.length === 5 && ex[0].items[0] === 'Music' && ex[0].url === 'https://sam.example',
+    'hand-written lines follow the asset credits');
+  assert(ex[1].author === 'Alex' && ex[1].items.length === 0 && ex[1].url === undefined,
+    'a name-only line ships, its non-http link does not');
+
+  B.legal = () => ({terms: '', agree: true, credits: false, extra: [{what: 'Music', author: 'Sam'}]});
+  d = B.distMapJson(syntheticMap(), 'b1', c);
+  assert(!('agree' in d.presentation) && !('terms' in d.presentation) && !('credits' in d.presentation),
+    'no terms → no agree gate; credits off → no credits');
+  B.legal = saved;
+}
+
 //--- 7. THE JOB POOL RUNS EVERY JOB EXACTLY ONCE --------------------------------------------
 //A regression test for a bug that shipped silently: `var job` inside the dispatch while-loop
 //is function-scoped, so the whole first batch of CONCURRENCY jobs closed over the SAME

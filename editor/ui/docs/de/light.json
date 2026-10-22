@@ -83,7 +83,7 @@
         ],
         [
           "**Condition**",
-          "Tageszeit, Wetter, Wasser- und Windbedingungen. Wird mit dem Licht gespeichert, aber noch nicht durchgesetzt. Siehe unten."
+          "Tageszeit-, Wasser- und Windbedingungen. Werden mit dem Licht gespeichert, aber noch nicht erzwungen. Siehe unten."
         ]
       ]
     },
@@ -249,7 +249,7 @@
     },
     {
       "t": "p",
-      "text": "**Condition** erlaubt, ein Licht auf eine Tageszeit, eine Wetterart, eine Wasserzone oder eine Windstärke zu beschränken. Diese Bedingungen werden mit dem Licht gespeichert, aber noch liest sie nichts aus: Das Licht bleibt an, was auch immer das Wetter tut, und das Einbacken ignoriert jedes Licht, das eine Bedingung hat. Lass die Felder leer für ein Licht, das immer an ist."
+      "text": "**Bedingung** lässt ein Licht auf eine Tageszeit, eine Wasserzone oder eine Windgeschwindigkeit beschränken. Sie werden mit dem Licht gespeichert, aber noch liest nichts sie: Das Licht bleibt zu jeder Zeit an, und das Einbacken ignoriert jedes Licht, bei dem eine Bedingung gesetzt ist. Lass die Felder leer für ein Licht, das immer an ist."
     },
     {
       "t": "h",
@@ -287,7 +287,7 @@
     },
     {
       "t": "p",
-      "text": "Cookies haben eine eigene Bibliothek. Öffne sie mit **Cookie-Bibliothek** in den Optionen des Spot-Lichts und **importiere** eigene als **PNG**, **JPG**, **WebP** oder **GIF**. Ein animiertes GIF zeigt nur sein erstes Bild. Löschst du ein Cookie aus der Bibliothek, fällt jeder Spot, der es verwendet, auf einfaches Licht zurück."
+      "text": "Cookies liegen in ihrer eigenen Bibliothek. Öffne sie über **Cookie-Bibliothek** in den Optionen eines Spotlichts oder über **Datei ▸ Importieren ▸ Lichtcookies…**, und **Importieren…** deine eigenen als **PNG**, **JPG**, **WebP** oder **GIF**. Ein animiertes GIF zeigt nur sein erstes Bild. Wähle einen Cookie und drücke **Cookie konfigurieren…**, um ihm eine Nennung zu geben. Entfernst du einen Cookie aus der Bibliothek, wird jeder Spot, der ihn verwendet, wieder zu einfachem Licht."
     },
     {
       "t": "h",

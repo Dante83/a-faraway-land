@@ -83,7 +83,7 @@
         ],
         [
           "**Điều kiện**",
-          "Cổng theo giờ trong ngày, thời tiết, nước và gió. Được lưu cùng đèn, nhưng chưa được áp dụng. Xem bên dưới."
+          "Giờ trong ngày, cổng nước và gió. Được lưu cùng đèn, nhưng chưa được áp dụng. Xem bên dưới."
         ]
       ]
     },
@@ -249,7 +249,7 @@
     },
     {
       "t": "p",
-      "text": "**Điều kiện** cho phép giới hạn một đèn theo giờ trong ngày, loại thời tiết, vùng nước hoặc tốc độ gió. Chúng được lưu cùng đèn, nhưng chưa có gì đọc chúng: đèn vẫn bật theo bất cứ thời tiết nào đang diễn ra, và bake bỏ qua mọi đèn có điều kiện. Để trống các ô nếu đèn luôn bật."
+      "text": "**Điều kiện** cho phép giới hạn một đèn vào giờ trong ngày, vùng nước hoặc tốc độ gió. Chúng được lưu cùng đèn, nhưng hiện chưa có gì đọc chúng: đèn vẫn bật ở mọi thời điểm, và bake bỏ qua mọi đèn có đặt điều kiện. Để trống các ô nếu muốn đèn luôn bật."
     },
     {
       "t": "h",
@@ -287,7 +287,7 @@
     },
     {
       "t": "p",
-      "text": "Cookie nằm trong thư viện riêng. Mở bằng **Thư viện Cookie** trong tùy chọn của đèn Rọi, rồi **Nhập…** ảnh của bạn ở dạng **PNG**, **JPG**, **WebP** hoặc **GIF**. Một GIF động chỉ hiện khung đầu tiên. Xóa một cookie khỏi thư viện thì mọi đèn rọi đang dùng nó sẽ quay về ánh sáng thường."
+      "text": "Cookie nằm trong thư viện riêng. Mở bằng **Thư viện Cookie** trong tùy chọn của đèn rọi hoặc **Tệp ▸ Nhập ▸ Cookie ánh sáng…**, và **Nhập…** cookie của riêng bạn dưới dạng **PNG**, **JPG**, **WebP** hoặc **GIF**. GIF động chỉ hiển thị khung đầu tiên. Chọn một cookie và nhấn **Cấu hình cookie…** để ghi công cho nó. Xóa cookie khỏi thư viện thì mọi đèn rọi đang dùng nó sẽ trở về đèn thường."
     },
     {
       "t": "h",

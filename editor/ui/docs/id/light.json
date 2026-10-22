@@ -83,7 +83,7 @@
         ],
         [
           "**Kondisi**",
-          "Gerbang waktu siang, cuaca, air, dan angin. Disimpan bersama lampu, tetapi belum diberlakukan. Lihat di bawah."
+          "Gerbang waktu dalam sehari, air, dan angin. Disimpan bersama lampu, tetapi belum diberlakukan. Lihat di bawah."
         ]
       ]
     },
@@ -249,7 +249,7 @@
     },
     {
       "t": "p",
-      "text": "**Kondisi** memungkinkan sebuah lampu dibatasi pada waktu siang, jenis cuaca, zona air, atau kecepatan angin tertentu. Kondisi disimpan bersama lampu, tetapi belum ada yang membacanya: lampu tetap menyala apa pun yang dilakukan cuaca, dan bake mengabaikan cahaya mana pun yang punya kondisi. Biarkan kotak kosong untuk lampu yang selalu menyala."
+      "text": "**Kondisi** membatasi lampu pada waktu dalam sehari, zona air, atau kecepatan angin. Kondisi disimpan bersama lampu, tetapi belum ada yang membacanya: lampu tetap menyala pada waktu kapan pun, dan bake mengabaikan lampu mana pun yang punya kondisi. Biarkan kotak kosong untuk lampu yang selalu menyala."
     },
     {
       "t": "h",
@@ -287,7 +287,7 @@
     },
     {
       "t": "p",
-      "text": "Cookie punya pustakanya sendiri. Bukalah dengan **Pustaka Cookie** di opsi lampu Spot dan **Impor…** milik Anda sendiri sebagai **PNG**, **JPG**, **WebP**, atau **GIF**. GIF animasi hanya menampilkan bingkai pertamanya. Hapus sebuah cookie dari pustaka dan setiap spot yang memakainya kembali menjadi cahaya biasa."
+      "text": "Cookie tinggal di pustakanya sendiri. Bukalah dengan **Pustaka Cookie** di opsi lampu Spot atau **Berkas ▸ Impor ▸ Cookie Cahaya…**, lalu **Impor…** milik Anda sendiri sebagai **PNG**, **JPG**, **WebP**, atau **GIF**. GIF animasi hanya menampilkan bingkai pertamanya. Pilih cookie dan tekan **Atur cookie…** untuk memberinya kredit. Hapus cookie dari pustaka dan setiap spot yang memakainya kembali ke cahaya polos."
     },
     {
       "t": "h",

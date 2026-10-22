@@ -99,7 +99,8 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //coarse grid, so a build can hear what the wind blows over without decoding its splat.
   //
   //`presentation` — what a page shows while the world loads, written by Compile into the
-  //SHIPPED map.json only: { name, loadingImage? } (image path relative to map.json). Read by
+  //SHIPPED map.json only: { name, loadingImage?, terms?, agree?, credits? } (image path
+  //relative to map.json; credits = [{items[], kinds[], authors[]?|author?, url?, license?}]). Read by
   //runtime/components/aland-loader.js when the host page did not pass its own.
   'lighting', 'simulation', 'physics', 'sun', 'sound', 'presentation'
 ];

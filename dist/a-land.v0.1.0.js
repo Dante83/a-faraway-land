@@ -14898,6 +14898,41 @@ ALand.runtime = ALand.runtime || {};
       return out;
     },
 
+    //⚠ UNVERIFIED — MIGHT HELP, MIGHT NOT. KNOWN FIREFOX-ONLY ISSUE, NOT FIXED. Chrome never shows
+    //it. On Firefox (seen on a 4090) the grass atlas cards sometimes draw banded — each card
+    //sampling the wrong rows of its atlas — in the editor's rotating preview and in baked worlds,
+    //and a console `t.needsUpdate = true` healed it. This second upload is an attempt at doing that
+    //automatically; it did NOT cure the editor preview, and nobody has confirmed it on a baked
+    //page. It is cheap (once per texture per renderer, only for textures with our chain), so it
+    //stays until Firefox is fixed or someone proves it does nothing. If you need to rule it out,
+    //delete the two ensureCleanUpload call sites (ObjectInstancer._drainWarm, ObjectPreview.setObject).
+    //
+    //UPLOAD A HAND-BUILT-CHAIN TEXTURE TWICE ON EACH RENDERER, so the copy that gets sampled is the
+    //second one. Measured on Firefox + a 4090: the FIRST upload of a texture carrying our
+    //mipmaps on a given WebGL context comes out wrong — the grass atlas cards sample the wrong
+    //rows of themselves, in the editor's rotating preview and in a baked world, intermittently —
+    //and ANY later upload of the same texture on that context is right. `t.needsUpdate = true` in
+    //the console healed it; changing the mip upload type (canvases vs ImageData) did not; neither
+    //did capping anisotropy (an earlier theory — it only looked that way because that test also
+    //re-uploaded). The cause is below three.js, so this works around it instead of explaining it:
+    //initTexture() uploads now, needsUpdate marks it dirty, the second initTexture() re-uploads
+    //through the update path. Once per (texture, renderer), and only for textures we built a chain
+    //for, so ordinary textures never pay it. Other renderers that already hold the texture simply
+    //see a newer version and refresh themselves on their next draw.
+    ensureCleanUpload: function(renderer, tex){
+      if(!renderer || !renderer.initTexture || !tex || !tex.isTexture) return;
+      var ud = tex.userData;
+      if(!ud || !ud._alandCoverageMips) return;
+      var seen = ud._alandCleanOn || (ud._alandCleanOn = []);
+      if(seen.indexOf(renderer) >= 0) return;
+      seen.push(renderer);
+      try {
+        renderer.initTexture(tex);
+        tex.needsUpdate = true;
+        renderer.initTexture(tex);
+      } catch(e){ /* it uploads on first draw instead */ }
+    },
+
     //The impure wrapper: read the decoded image once, build the chain, hand it to three as an
     //explicit mipmap array. Latched ON THE TEXTURE (imports share one texture across several
     //materials) and safe to call at any point — it simply answers false when there is nothing
@@ -28206,6 +28241,27 @@ ALand.runtime.ObjectLibrary.shapeOf = function(cfg){
   };
 };
 
+//How far from its origin an asset's footprint reaches on the ground, in metres at instance scale 1:
+//the half-DIAGONAL of its horizontal bounds (after the up-axis correction), so the circle covers
+//the footprint at any yaw. A pad with no explicit Flat centre levels exactly this much — without
+//it the pad is only level at the single point under the origin, and every corner of a house on a
+//slope floats or buries by however far the ground still falls away there.
+//Measured about the ORIGIN, not the bounds' centre: the circle has to reach the far corner of an
+//asset whose pivot is not in the middle.
+ALand.runtime.ObjectLibrary.footprintRadiusOf = function(asset){
+  if(typeof THREE === 'undefined' || !asset || !asset.scene) return 0;
+  asset.scene.updateMatrixWorld(true);
+  var box = new THREE.Box3().setFromObject(asset.scene);
+  if(box.isEmpty()) return 0;
+  var zUp = asset.config && asset.config.upAxis === 'z';
+  //Z-up: the ground plane is XY. The correction is a pure rotation about X, so ground-Z is -Y.
+  var x0 = box.min.x, x1 = box.max.x;
+  var z0 = zUp ? -box.max.y : box.min.z, z1 = zUp ? -box.min.y : box.max.z;
+  var ex = Math.max(Math.abs(x0), Math.abs(x1)), ez = Math.max(Math.abs(z0), Math.abs(z1));
+  var sc = (asset.config && +asset.config.scale > 0) ? +asset.config.scale : 1;
+  return Math.sqrt(ex * ex + ez * ez) * sc;
+};
+
 //A geometry that SHARES its source's vertex buffers but owns its own attribute list, so a caller
 //can hang extra attributes on it (the instancer's per-entry conform quads) or give it a different
 //index (explodeMultiMaterial below) without touching the asset's geometry — which the ghost
@@ -29693,7 +29749,12 @@ ALand.runtime.ObjectInstancer = function(director){
       if(_corner.z < zlo) zlo = _corner.z;
       if(_corner.z > zhi) zhi = _corner.z;
     }
-    var span = Math.max(xhi - xlo, zhi - zlo);
+    //The quad is CENTRED ON THE ORIGIN (see _writeConformCache), so its width is twice the reach
+    //of the farthest vertex from the origin, not the width of the bounds. They are the same for
+    //a mesh whose pivot is in the middle and very different for one whose pivot is at a corner or
+    //the foot of one side — there the far half of the mesh used to fall outside the quad, clamp
+    //to its edge, and stop following the ground.
+    var span = 2 * Math.max(Math.abs(xlo), Math.abs(xhi), Math.abs(zlo), Math.abs(zhi));
     var hi = -Infinity;
     for(i = 0; i < 8; i++){
       _corner.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z);
@@ -30141,6 +30202,7 @@ ALand.runtime.ObjectInstancer = function(director){
 
     var minY = 0, spanXZ = 0, spanY = 0;
     if(asset && asset.scene){
+      asset.scene.updateMatrixWorld(true);   //bounds are WORLD bounds: never read them off stale matrices
       var box = new THREE.Box3().setFromObject(asset.scene);
       if(!box.isEmpty()){
         var b = _correctedBounds(box, correction);
@@ -30389,7 +30451,12 @@ ALand.runtime.ObjectInstancer = function(director){
     var n = this.director._curtain ? 6 : 1;
     while(n-- > 0 && q.length){
       var tex = q.shift();
-      try { renderer.initTexture(tex); } catch(e){ /* it uploads on first draw instead */ }
+      try {
+        renderer.initTexture(tex);
+        //A cutout's hand-built mip chain must be uploaded twice on a renderer or it samples wrong
+        //(see ObjectMaterial.ensureCleanUpload). Costs nothing for any other texture.
+        if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.ensureCleanUpload(renderer, tex);
+      } catch(e){ /* it uploads on first draw instead */ }
     }
   };
 
@@ -30840,7 +30907,19 @@ ALand.runtime.ObjectInstancer = function(director){
       if(entry._held && entry._held[i]) continue;      //floating: its height is the sea's, not the ground's
       var live = d.getHeightAt(inst.x, inst.z, NaN);
       if(live !== live) continue;                       //still no ground: that is the other fix
-      if(Math.abs(live - _placedGroundY(entry, i, inst)) <= REDROP_EPS_M) continue;
+      var placed = _placedGroundY(entry, i, inst);
+      var stale = Math.abs(live - placed) > REDROP_EPS_M;
+      //A CONFORMING instance also cached four corner heights, and a finer tile arriving sharpens
+      //the corners without necessarily moving the centre — a tuft on a ridge keeps its origin
+      //height and gains a slope. Two opposite corners are enough to notice (a plane through the
+      //other pair differs only if the surface is twisted, which a tuft cannot show).
+      if(!stale && entry.conform.on && entry.cq && entry.cq[i * 8 + 4] === 1){
+        var cq = entry.cq, co = i * 8, hh = cq[co + 5] * 0.5;
+        var a = d.getHeightAt(inst.x - hh, inst.z - hh, NaN), b = d.getHeightAt(inst.x + hh, inst.z + hh, NaN);
+        if(a === a && Math.abs((a - placed) - cq[co]) > REDROP_EPS_M) stale = true;
+        else if(b === b && Math.abs((b - placed) - cq[co + 3]) > REDROP_EPS_M) stale = true;
+      }
+      if(!stale) continue;
       src[i] = null;                                    //"the record changed" — the refresh re-drops it
       hit++;
     }

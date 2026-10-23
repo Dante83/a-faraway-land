@@ -72,7 +72,12 @@ ALand.runtime.ObjectInstancer = function(director){
       if(_corner.z < zlo) zlo = _corner.z;
       if(_corner.z > zhi) zhi = _corner.z;
     }
-    var span = Math.max(xhi - xlo, zhi - zlo);
+    //The quad is CENTRED ON THE ORIGIN (see _writeConformCache), so its width is twice the reach
+    //of the farthest vertex from the origin, not the width of the bounds. They are the same for
+    //a mesh whose pivot is in the middle and very different for one whose pivot is at a corner or
+    //the foot of one side — there the far half of the mesh used to fall outside the quad, clamp
+    //to its edge, and stop following the ground.
+    var span = 2 * Math.max(Math.abs(xlo), Math.abs(xhi), Math.abs(zlo), Math.abs(zhi));
     var hi = -Infinity;
     for(i = 0; i < 8; i++){
       _corner.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z);
@@ -520,6 +525,7 @@ ALand.runtime.ObjectInstancer = function(director){
 
     var minY = 0, spanXZ = 0, spanY = 0;
     if(asset && asset.scene){
+      asset.scene.updateMatrixWorld(true);   //bounds are WORLD bounds: never read them off stale matrices
       var box = new THREE.Box3().setFromObject(asset.scene);
       if(!box.isEmpty()){
         var b = _correctedBounds(box, correction);
@@ -768,7 +774,12 @@ ALand.runtime.ObjectInstancer = function(director){
     var n = this.director._curtain ? 6 : 1;
     while(n-- > 0 && q.length){
       var tex = q.shift();
-      try { renderer.initTexture(tex); } catch(e){ /* it uploads on first draw instead */ }
+      try {
+        renderer.initTexture(tex);
+        //A cutout's hand-built mip chain must be uploaded twice on a renderer or it samples wrong
+        //(see ObjectMaterial.ensureCleanUpload). Costs nothing for any other texture.
+        if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.ensureCleanUpload(renderer, tex);
+      } catch(e){ /* it uploads on first draw instead */ }
     }
   };
 
@@ -1219,7 +1230,19 @@ ALand.runtime.ObjectInstancer = function(director){
       if(entry._held && entry._held[i]) continue;      //floating: its height is the sea's, not the ground's
       var live = d.getHeightAt(inst.x, inst.z, NaN);
       if(live !== live) continue;                       //still no ground: that is the other fix
-      if(Math.abs(live - _placedGroundY(entry, i, inst)) <= REDROP_EPS_M) continue;
+      var placed = _placedGroundY(entry, i, inst);
+      var stale = Math.abs(live - placed) > REDROP_EPS_M;
+      //A CONFORMING instance also cached four corner heights, and a finer tile arriving sharpens
+      //the corners without necessarily moving the centre — a tuft on a ridge keeps its origin
+      //height and gains a slope. Two opposite corners are enough to notice (a plane through the
+      //other pair differs only if the surface is twisted, which a tuft cannot show).
+      if(!stale && entry.conform.on && entry.cq && entry.cq[i * 8 + 4] === 1){
+        var cq = entry.cq, co = i * 8, hh = cq[co + 5] * 0.5;
+        var a = d.getHeightAt(inst.x - hh, inst.z - hh, NaN), b = d.getHeightAt(inst.x + hh, inst.z + hh, NaN);
+        if(a === a && Math.abs((a - placed) - cq[co]) > REDROP_EPS_M) stale = true;
+        else if(b === b && Math.abs((b - placed) - cq[co + 3]) > REDROP_EPS_M) stale = true;
+      }
+      if(!stale) continue;
       src[i] = null;                                    //"the record changed" — the refresh re-drops it
       hit++;
     }

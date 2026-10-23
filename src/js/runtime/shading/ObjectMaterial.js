@@ -1990,6 +1990,41 @@ ALand.runtime = ALand.runtime || {};
       return out;
     },
 
+    //⚠ UNVERIFIED — MIGHT HELP, MIGHT NOT. KNOWN FIREFOX-ONLY ISSUE, NOT FIXED. Chrome never shows
+    //it. On Firefox (seen on a 4090) the grass atlas cards sometimes draw banded — each card
+    //sampling the wrong rows of its atlas — in the editor's rotating preview and in baked worlds,
+    //and a console `t.needsUpdate = true` healed it. This second upload is an attempt at doing that
+    //automatically; it did NOT cure the editor preview, and nobody has confirmed it on a baked
+    //page. It is cheap (once per texture per renderer, only for textures with our chain), so it
+    //stays until Firefox is fixed or someone proves it does nothing. If you need to rule it out,
+    //delete the two ensureCleanUpload call sites (ObjectInstancer._drainWarm, ObjectPreview.setObject).
+    //
+    //UPLOAD A HAND-BUILT-CHAIN TEXTURE TWICE ON EACH RENDERER, so the copy that gets sampled is the
+    //second one. Measured on Firefox + a 4090: the FIRST upload of a texture carrying our
+    //mipmaps on a given WebGL context comes out wrong — the grass atlas cards sample the wrong
+    //rows of themselves, in the editor's rotating preview and in a baked world, intermittently —
+    //and ANY later upload of the same texture on that context is right. `t.needsUpdate = true` in
+    //the console healed it; changing the mip upload type (canvases vs ImageData) did not; neither
+    //did capping anisotropy (an earlier theory — it only looked that way because that test also
+    //re-uploaded). The cause is below three.js, so this works around it instead of explaining it:
+    //initTexture() uploads now, needsUpdate marks it dirty, the second initTexture() re-uploads
+    //through the update path. Once per (texture, renderer), and only for textures we built a chain
+    //for, so ordinary textures never pay it. Other renderers that already hold the texture simply
+    //see a newer version and refresh themselves on their next draw.
+    ensureCleanUpload: function(renderer, tex){
+      if(!renderer || !renderer.initTexture || !tex || !tex.isTexture) return;
+      var ud = tex.userData;
+      if(!ud || !ud._alandCoverageMips) return;
+      var seen = ud._alandCleanOn || (ud._alandCleanOn = []);
+      if(seen.indexOf(renderer) >= 0) return;
+      seen.push(renderer);
+      try {
+        renderer.initTexture(tex);
+        tex.needsUpdate = true;
+        renderer.initTexture(tex);
+      } catch(e){ /* it uploads on first draw instead */ }
+    },
+
     //The impure wrapper: read the decoded image once, build the chain, hand it to three as an
     //explicit mipmap array. Latched ON THE TEXTURE (imports share one texture across several
     //materials) and safe to call at any point — it simply answers false when there is nothing

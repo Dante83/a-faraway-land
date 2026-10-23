@@ -186,6 +186,20 @@ ALand.runtime.ObjectPreview.prototype.setObject = function(asset){
   this.camera.far = maxDim * 80;
   this.camera.updateProjectionMatrix();
 
+  //The cutout textures' hand-built mip chains must be uploaded twice on THIS renderer or the
+  //preview samples them wrong until something re-uploads (ObjectMaterial.ensureCleanUpload).
+  //Done now, before the first draw, so the user never sees the bad copy.
+  var OM = ALand.runtime.ObjectMaterial, self = this;
+  if(OM && OM.ensureCleanUpload){
+    asset.scene.traverse(function(o){
+      if(!o.isMesh || !o.material) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+        if(!m) return;
+        for(var k in m){ var t = m[k]; if(t && t.isTexture) OM.ensureCleanUpload(self.renderer, t); }
+      });
+    });
+  }
+
   //Prime a mixer if the asset carries live clips (asset._clips, set by ObjectLibrary).
   var clips = asset._clips;
   if(clips && clips.length){

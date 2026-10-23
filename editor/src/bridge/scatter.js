@@ -127,7 +127,9 @@ window.ALandEditor = window.ALandEditor || {};
     //Line/Path carry a Scale slider (objScale); treat it as a master multiplier over a palette
     //entry's own variance range. Scatter has no objScale field → base 1 (palette scale is absolute).
     var base = (typeof tv.objScale === 'number') ? tv.objScale / 100 : 1;
-    if(entry && entry.scaleMin != null && entry.scaleMax != null) return base * g * (entry.scaleMin + Math.random() * (entry.scaleMax - entry.scaleMin));
+    //A palette entry's own range (the 0.85–1.15 it is born with, not editable anywhere) only
+    //applies while the tool has no Scale Var of its own; once the slider has been set it rules.
+    if(entry && entry.scaleMin != null && entry.scaleMax != null && typeof tv.scaleVar !== 'number') return base * g * (entry.scaleMin + Math.random() * (entry.scaleMax - entry.scaleMin));
     return g * P._sampleScale(tv);   //_sampleScale already folds in objScale ± scaleVar
   }
   //Build a per-point mask gate for the active objects layer, or null when no mask is set. The
@@ -252,7 +254,8 @@ window.ALandEditor = window.ALandEditor || {};
     //Place/Line/Path all carry an objScale — preview at that size, not full size.
     var scale = (typeof tv.objScale === 'number') ? tv.objScale / 100 : 1;
     if(scale < 0.01) scale = 0.01;
-    var inst = P._newInstance(assetId, hit.worldX, hit.worldZ, scale, 0, B.ui.toolId === 'place' && tv.alignNorm === 'Normal');
+    //Place shows its Rotation; Line/Path show it too (their per-run path yaw is added on drop).
+    var inst = P._newInstance(assetId, hit.worldX, hit.worldZ, scale, P._placeYaw(tv, false), B.ui.toolId === 'place' && tv.alignNorm === 'Normal');
     if(B._previewObjects) B._previewObjects([inst]);
   }
   //Object placement tools that want a hover ghost (Erase/Scale Marker don't).

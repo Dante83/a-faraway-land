@@ -134,6 +134,10 @@ window.ALandEditor = window.ALandEditor || {};
     var cv = document.createElement('canvas'); cv.width = cv.height = FILL_TEX;
     B._cursorFillCanvas = cv;
     B._cursorFillTex = new THREE.CanvasTexture(cv);
+    //Canvas row 0 is brush z = -1 and the grid's first row of vertices is z = -r, so the texture
+    //must NOT be flipped (CanvasTexture defaults flipY = true, which mirrored every imported tip
+    //top-to-bottom in the preview while the stamp itself was right).
+    B._cursorFillTex.flipY = false;
     B._cursorFillKey = null;
     //Geometry: a (GRID+1)² square grid spanning the brush's [-1,1] footprint. UVs are
     //static (vertex grid maps straight onto the weight texture); positions rebuilt each

@@ -120,7 +120,15 @@ AFRAME.registerComponent('land-terrain', {
     //
     //⚠ A HOLD-OVER. `the-cloud-factory` will supply real weather through WindField's `state`
     //seam, and this whole layer disappears when it does.
-    windVariability: {type: 'number', default: 0.4}
+    windVariability: {type: 'number', default: 0.4},
+    //HOW OFTEN A SWAYING TREE'S SHADOW IS REDRAWN, in updates per second. The sun's shadow
+    //cascades are still pictures: they re-render when the sun turns, an object changes or the
+    //camera drifts, and the wind is none of those, so without this a palm's shadow holds one
+    //pose until the camera moves. Each update re-renders the object cascades, so this is a
+    //GPU cost dial: 10 reads as continuous sway, 4-5 as a gentle flutter, 0 leaves shadows
+    //still (what the editor uses, where nothing needs to sway). Only costs anything while
+    //something wind-enabled is casting. Live.
+    windShadowRate: {type: 'number', default: 10}
   },
 
   //The weather half of the schema, as WindField wants it. One function so the create call and
@@ -158,6 +166,9 @@ AFRAME.registerComponent('land-terrain', {
   //read once at init or streamed. Widening it means auditing every other attribute for what
   //"changed" ought to mean, which is a separate job.
   update: function(oldData){
+    if(oldData && this.director && oldData.windShadowRate !== this.data.windShadowRate){
+      this.director.setWindShadowRate(this.data.windShadowRate);
+    }
     if(!this._wind || !oldData) return;
     var d = this.data;
     var keys = ['windSpeed', 'windGust', 'windDir', 'windTimeScale', 'windVariability'], i;
@@ -254,6 +265,7 @@ AFRAME.registerComponent('land-terrain', {
       //Everything the map has to say about the SCENE rather than the terrain — the sun and
       //the live half of the placed lights — lands here. Assigned synchronously after the
       //constructor, which only kicks the fetch off, so the hook can never be missed.
+      self.director.setWindShadowRate(self.data.windShadowRate);
       self.director.onMapReady = function(mapJson){ self._onMapReady(mapJson); };
       if(self.director.isReady() && self.director.mapJson) self._onMapReady(self.director.mapJson);
 

@@ -93,6 +93,18 @@
     },
     {
       "t": "h",
+      "text": "Kołyszące się cienie"
+    },
+    {
+      "t": "p",
+      "text": "Drzewa i trawa, które się kołyszą, rzucają cienie, które kołyszą się razem z nimi. Cień to osobny obraz od rośliny, więc rusza się tylko wtedy, gdy zostanie narysowany na nowo. `wind-shadow-rate` na `<a-land-terrain>` to liczba takich odświeżeń na sekundę. Domyślnie jest to `10`, co wygląda jak ciągłe kołysanie. Spróbuj `4` lub `5` dla łagodnego trzepotania na słabszej karcie graficznej albo `0`, żeby wstrzymać cienie w miejscu. Kosztuje to tylko wtedy, gdy coś, co się kołysze, rzuca cień, a zmienić można to nawet w trakcie działania świata. Edytor ustawia `0`, bo podczas budowania nic nie musi się kołysać."
+    },
+    {
+      "t": "code",
+      "text": "<a-land-terrain src=\"./map.json\" lod-bands=\"...\" wind-shadow-rate=\"5\"></a-land-terrain>"
+    },
+    {
+      "t": "h",
       "text": "Wypróbowanie"
     },
     {

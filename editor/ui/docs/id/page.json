@@ -93,6 +93,18 @@
     },
     {
       "t": "h",
+      "text": "Bayangan yang bergoyang"
+    },
+    {
+      "t": "p",
+      "text": "Pohon dan rumput yang bergoyang juga melemparkan bayangan yang ikut bergoyang. Bayangan adalah gambar terpisah dari tanaman, jadi ia hanya bergerak saat digambar ulang. `wind-shadow-rate` pada `<a-land-terrain>` adalah berapa kali per detik itu terjadi. Nilai bawaannya `10`, yang terasa seperti goyangan terus-menerus. Coba `4` atau `5` untuk getaran lembut pada kartu grafis yang lebih lemah, atau `0` untuk membuat bayangan diam. Ini hanya memakan biaya saat ada sesuatu yang bergoyang dan memancarkan bayangan, dan Anda bisa mengubahnya saat dunia sedang berjalan. Editor mengaturnya ke `0`, karena saat membangun tidak ada yang perlu bergoyang."
+    },
+    {
+      "t": "code",
+      "text": "<a-land-terrain src=\"./map.json\" lod-bands=\"...\" wind-shadow-rate=\"5\"></a-land-terrain>"
+    },
+    {
+      "t": "h",
       "text": "Mencobanya"
     },
     {

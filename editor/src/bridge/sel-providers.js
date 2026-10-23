@@ -52,7 +52,15 @@ window.ALandEditor = window.ALandEditor || {};
         for(var i = 0; i < insts.length; i++) if((insts[i].tiltSpace || 'object') !== 'object') return 'world';
         return 'object';
       },
-      pick: function(n, hit){ var id = P._pickObjectId(n, hit); return id ? { items: [id] } : null; },
+      //A piece of a Line/Path run selects the whole run (Detach, in the Transform panel, frees them).
+      pick: function(n, hit){
+        var id = P._pickObjectId(n, hit); if(!id) return null;
+        //Instances live on one objects layer and selection acts on the TARGET layer only, so a
+        //click on an object from another layer makes that layer the active one first —
+        //otherwise the pick succeeds and the selection quietly resolves to nothing.
+        var home = B._objectLayerOf ? B._objectLayerOf(id) : null;
+        if(home != null && home !== (B._targetObjectLayer ? B._targetObjectLayer() : home) && B.layers.select) B.layers.select(home);
+        var run = B._pathRunIds ? B._pathRunIds(id) : null; return { items: run || [id] }; },
       marquee: function(desc){ return B._objectIdsInSelection(desc); },
       preview: function(session){ B.previewObjectTransform(session.ids, session.payload); P._updateObjSelOverlay(); },
       endPreview: function(){ if(B._endObjectTransformPreview) B._endObjectTransformPreview(); },
@@ -204,7 +212,7 @@ window.ALandEditor = window.ALandEditor || {};
   function _entryScaleRng(entry, tv, rng){
     var base = (typeof tv.objScale === 'number') ? tv.objScale / 100 : 1;
     var g = (typeof tv.groupScale === 'number') ? tv.groupScale / 100 : 1;
-    if(entry && entry.scaleMin != null && entry.scaleMax != null) return base * g * (entry.scaleMin + rng() * (entry.scaleMax - entry.scaleMin));
+    if(entry && entry.scaleMin != null && entry.scaleMax != null && typeof tv.scaleVar !== 'number') return base * g * (entry.scaleMin + rng() * (entry.scaleMax - entry.scaleMin));
     var sv = (typeof tv.scaleVar === 'number') ? tv.scaleVar / 100 : 0;
     var s = base * (1 + (rng() * 2 - 1) * sv * 0.5) * g;
     return s < 0.01 ? 0.01 : s;
@@ -225,6 +233,73 @@ window.ALandEditor = window.ALandEditor || {};
   //`opts` switches between LIVE drawing (default: Math.random, live palette, live tool values, random
   //instance ids) and DETERMINISTIC re-bake of a saved path (opts.rng seeded, opts.palette snapshot,
   //opts.params snapshot, opts.idPrefix → stable `pathId:i` ids tagged with opts.pathId).
+  //A wall piece's LENGTH is its longer horizontal side (times its import scale and the
+  //instance scale), and `turn` is the yaw that lays that side along the run: 0 when the long
+  //side is the model's Z, a quarter turn when it is X. Rotation then only trims from there.
+  function _wallFit(assetId, scale){
+    var a = B.objects.getAsset(assetId);
+    if(!a || !a.size) return { length: scale, turn: 0 };
+    var s = ((a.config && a.config.scale) || 1) * scale, sx = a.size.x || 0, sz = a.size.z || 0;
+    return sx > sz ? { length: sx * s, turn: -Math.PI / 2 } : { length: sz * s, turn: 0 };
+  }
+  //End to end (walls, fences). Pieces are laid by ARC LENGTH along the whole polyline, each one
+  //spanning two points of the path whose straight distance is exactly its own length, so the
+  //next piece starts where this one ends and a bend turns the wall instead of kinking it. A
+  //piece faces along its chord. One size for the run: the Scale slider (× group scale), never
+  //Scale Var or a palette entry's range. Pivot is taken as the piece's centre.
+  function _wallRun(points, o){
+    var tv = o.tv, rng = o.rng, snap = o.snap, out = [], seq = 0, CAP = 4000, i;
+    var cum = [0];
+    for(i = 1; i < points.length; i++) cum.push(cum[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z));
+    var total = cum[cum.length - 1];
+    function at(d){
+      if(d <= 0) return points[0];
+      if(d >= total) return points[points.length - 1];
+      var k = 1; while(cum[k] < d) k++;
+      var f = (d - cum[k - 1]) / ((cum[k] - cum[k - 1]) || 1);
+      return { x: points[k - 1].x + (points[k].x - points[k - 1].x) * f, z: points[k - 1].z + (points[k].z - points[k - 1].z) * f };
+    }
+    var sc = ((typeof tv.objScale === 'number') ? tv.objScale / 100 : 1) * ((typeof tv.groupScale === 'number') ? tv.groupScale / 100 : 1);
+    if(sc < 0.01) sc = 0.01;
+    var d = 0;
+    while(d < total - 1e-3 && out.length < CAP){
+      var entry = snap ? _pickSnapshotEntry(snap, rng) : (P._resolveEntryAsset(P._pickScatterEntry()) || { assetId: o.fallback });
+      if(!entry || !entry.assetId) break;
+      var fit = _wallFit(entry.assetId, sc), len = Math.max(0.05, fit.length), p0 = at(d), d2;
+      if(Math.hypot(at(total).x - p0.x, at(total).z - p0.z) < len){
+        //What is left is shorter than a piece: place it only if at least half fits.
+        if(Math.hypot(at(total).x - p0.x, at(total).z - p0.z) < len * 0.5) break;
+        d2 = total;
+      } else {
+        var lo = d, hi = Math.min(total, d + len * 2);
+        for(i = 0; i < 16; i++){
+          var mid = (lo + hi) / 2, pm = at(mid);
+          if(Math.hypot(pm.x - p0.x, pm.z - p0.z) < len) lo = mid; else hi = mid;
+        }
+        d2 = (lo + hi) / 2;
+      }
+      var p1 = at(d2), cx = (p0.x + p1.x) / 2, cz = (p0.z + p1.z) / 2;
+      d = d2 > d ? d2 : d + len;
+      if(o.mask){ var mw = o.mask(cx, cz); if(mw <= 0 || rng() >= mw) continue; }
+      var yaw = (o.alignPath ? Math.atan2(p1.x - p0.x, p1.z - p0.z) + fit.turn : 0) + o.rot0 + (o.rv > 0 ? (rng() * 2 - 1) * o.rv : 0);
+      var ti = snap ? _tiltRng(tv, rng) : P._sampleTilt(tv);
+      //Ground: Follow. Pitch each piece to the slope of the chord it spans. The piece's own axes are
+      //turned by psi from the path, so the run direction in ITS frame is (-sin psi, cos psi); a
+      //tilt about X lifts the +Z end (negative angle), about Z lifts the +X end (positive).
+      if(o.follow && o.alignPath && !(o.rv > 0) && B.director && B.director.getHeightAt){
+        var h0 = B.director.getHeightAt(p0.x, p0.z, NaN), h1 = B.director.getHeightAt(p1.x, p1.z, NaN);
+        var run = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+        if(h0 === h0 && h1 === h1 && run > 1e-3){
+          var alpha = Math.atan2(h1 - h0, run), psi = fit.turn + o.rot0;
+          ti = [ti[0] - alpha * Math.cos(psi), ti[1] - alpha * Math.sin(psi)];
+        }
+      }
+      out.push(o.prefix
+        ? { id: o.prefix + (seq++), assetId: entry.assetId, x: cx, z: cz, scale: sc, rotationY: yaw, alignNormal: false, tiltX: ti[0], tiltZ: ti[1], pathId: o.pathId }
+        : P._newInstance(entry.assetId, cx, cz, sc, yaw, false, ti[0], ti[1]));
+    }
+    return out;
+  }
   function _lineInstances(points, opts){
     opts = opts || {};
     var tv = opts.params || B.ui.toolValues || {};
@@ -240,7 +315,12 @@ window.ALandEditor = window.ALandEditor || {};
     //is unset keep the old feel: aligned = exact, free = fully random.
     var rvDeg = (typeof tv.rotVar === 'number') ? tv.rotVar : (alignPath ? 0 : 180);
     var rv = rvDeg * Math.PI / 180;
+    //Fixed yaw added to every instance (the tool's Rotation slider): turns a model whose long
+    //side is not its +Z onto the path, or sets a standing orientation for free placement.
+    var rot0 = ((typeof tv.rotation === 'number') ? tv.rotation : 0) * Math.PI / 180;
     var mask = P._objectMaskSampler();                 //gate placement by the surface mask, if any
+    if(tv.endToEnd) return _wallRun(points, { tv: tv, rng: rng, snap: snap, fallback: fallback, rot0: rot0, rv: rv,
+      alignPath: alignPath, follow: !!tv.wallFollow, mask: mask, prefix: opts.idPrefix || null, pathId: opts.pathId });
     var prefix = opts.idPrefix || null, seq = 0;
     var carry = 0, CAP = 4000;
     for(var i = 0; i < points.length - 1 && out.length < CAP; i++){
@@ -250,26 +330,31 @@ window.ALandEditor = window.ALandEditor || {};
       var ux = dx / segLen, uz = dz / segLen;          //along
       var px2 = -uz, pz2 = ux;                          //perpendicular
       var pathYaw = Math.atan2(ux, uz);                 //face along the path
-      for(var t = carry; t <= segLen + 1e-6 && out.length < CAP; t += spacing){
-        var x = a.x + ux * t, z = a.z + uz * t;
+      var t = carry;
+      while(t <= segLen + 1e-6 && out.length < CAP){
+        //Draw ORDER matters: a saved path re-bakes from its seed, so the
+        //jitter → mask → entry → yaw → tilt → scale sequence must stay exactly as it was.
+        var step = spacing, tAt = t, entry = null, sc = 0;
+        var x = a.x + ux * tAt, z = a.z + uz * tAt;
         if(jit > 0){
           var off = (rng() * 2 - 1) * jit * spacing * 0.5;
           var alo = (rng() * 2 - 1) * jit * spacing * 0.3;
           x += px2 * off + ux * alo; z += pz2 * off + uz * alo;
         }
-        if(mask){ var mw = mask(x, z); if(mw <= 0 || rng() >= mw) continue; }   //surface mask gate
+        if(mask){ var mw = mask(x, z); if(mw <= 0 || rng() >= mw){ t += step; continue; } }   //surface mask gate
         //Groups: a non-empty palette mixes species (group entries resolve to a random member per
         //instance); otherwise the single picked asset. Snapshot palette → deterministic.
-        var entry = snap ? _pickSnapshotEntry(snap, rng) : (P._resolveEntryAsset(P._pickScatterEntry()) || { assetId: fallback });
-        if(!entry || !entry.assetId) continue;
-        var base = alignPath ? pathYaw : 0;
+        entry = snap ? _pickSnapshotEntry(snap, rng) : (P._resolveEntryAsset(P._pickScatterEntry()) || { assetId: fallback });
+        if(!entry || !entry.assetId){ t += step; continue; }
+        var base = (alignPath ? pathYaw : 0) + rot0;
         var yaw = base + (rv > 0 ? (rng() * 2 - 1) * rv : 0);
         var ti = snap ? _tiltRng(tv, rng) : P._sampleTilt(tv);
-        var sc = snap ? _entryScaleRng(entry, tv, rng) : P._scatterScale(entry, tv);
+        sc = snap ? _entryScaleRng(entry, tv, rng) : P._scatterScale(entry, tv);
         var inst = prefix
           ? { id: prefix + (seq++), assetId: entry.assetId, x: x, z: z, scale: sc, rotationY: yaw, alignNormal: false, tiltX: ti[0], tiltZ: ti[1], pathId: opts.pathId }
           : P._newInstance(entry.assetId, x, z, sc, yaw, false, ti[0], ti[1]);
         out.push(inst);
+        t += step;
       }
       carry = t - segLen;                              //leftover distance into the next segment
     }
@@ -315,7 +400,7 @@ window.ALandEditor = window.ALandEditor || {};
   function _snapshotPathParams(){
     var tv = B.ui.toolValues || {};
     return { spacing: tv.spacing, jitter: tv.jitter, alignPath: tv.alignPath, rotVar: tv.rotVar,
-             tilt: tv.tilt, objScale: tv.objScale, scaleVar: tv.scaleVar, groupScale: tv.groupScale };
+             rotation: tv.rotation, endToEnd: tv.endToEnd, wallFollow: tv.wallFollow, tilt: tv.tilt, objScale: tv.objScale, scaleVar: tv.scaleVar, groupScale: tv.groupScale };
   }
   //Deterministically (re)bake a path's instances from its def. `curve:'curve'` densifies via
   //Catmull-Rom; `'line'` keeps the raw (straight) control points. Instances are tagged + stable-id'd.

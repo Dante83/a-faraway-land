@@ -201,6 +201,7 @@ ALand.runtime.ObjectLibrary.folderRule = null;
 
 ALand.runtime.ObjectLibrary.walkableOf = function(cfg){
   var c = cfg || {};
+  if(c.walkOn === false) return 'none';   //Collision tab's Walkable switch: off beats the navmesh mode
   if(c.walkable === 'top' || c.walkable === 'collider') return c.walkable;
   return 'none';
 };

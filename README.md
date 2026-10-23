@@ -157,6 +157,7 @@ wind field to decide what the wind sounds like, so changing `wind-speed` or `win
 | `wind-style` | `physical` | `physical` for irregular, real-plant motion; `stylised` for a regular, familiar sway. |
 | `wind-style-amp` | `0.30` | How strongly `stylised` sway modulates the motion. Has no effect on `physical`. |
 | `wind-time-scale` | `1` | World seconds per real second. Speeds up the day without speeding up the wind. |
+| `wind-shadow-rate` | `10` | How many times a second the shadows of swaying trees and grass are redrawn. `10` reads as continuous sway, `4`–`5` as a gentle flutter, `0` leaves shadows still. Each update re-renders the sun's object shadow cascades, so this trades GPU time for smoothness, and it only costs anything while something that sways is casting. Can be changed live. The editor sets it to `0`. |
 | `wind-hour` | `14` | Hour of day the world clock starts. The wind is calmest before dawn. |
 | `wind-resolution` | `512` | Wind-field texels per band edge. `1024` reaches farther at 4× the memory. |
 
@@ -169,6 +170,13 @@ A stormy evening from the west-south-west, with the wind picking up and the day 
                 wind-gust="1.5"
                 wind-hour="18"
                 wind-time-scale="8"></a-land-terrain>
+```
+
+Shadows are a separate picture from the plants, so a swaying palm's shadow only moves when it is
+redrawn. `wind-shadow-rate` sets how often. Turn it down on a weaker GPU:
+
+```html
+<a-land-terrain src="./map.json" wind-shadow-rate="5"></a-land-terrain>
 ```
 
 The weather attributes can also be changed from a script while the world runs:

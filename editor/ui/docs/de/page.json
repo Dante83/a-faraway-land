@@ -93,6 +93,18 @@
     },
     {
       "t": "h",
+      "text": "Schwankende Schatten"
+    },
+    {
+      "t": "p",
+      "text": "Bäume und Gras, die sich wiegen, werfen Schatten, die mit ihnen schwanken. Ein Schatten ist ein eigenes Bild, getrennt von der Pflanze, also bewegt er sich nur, wenn er neu gezeichnet wird. `wind-shadow-rate` auf `<a-land-terrain>` gibt an, wie oft das pro Sekunde passiert. Der Standardwert ist `10`, was wie ein durchgehendes Wiegen wirkt. Probier `4` oder `5` für ein sanftes Flattern auf einer schwächeren Grafikkarte, oder `0`, um die Schatten ruhig zu halten. Das kostet nur etwas, solange etwas Schwankendes Schatten wirft, und du kannst es ändern, während die Welt läuft. Der Editor setzt es auf `0`, weil beim Bauen nichts schwanken muss."
+    },
+    {
+      "t": "code",
+      "text": "<a-land-terrain src=\"./map.json\" lod-bands=\"...\" wind-shadow-rate=\"5\"></a-land-terrain>"
+    },
+    {
+      "t": "h",
       "text": "Ausprobieren"
     },
     {

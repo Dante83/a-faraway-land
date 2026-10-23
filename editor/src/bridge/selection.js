@@ -211,12 +211,12 @@ window.ALandEditor = window.ALandEditor || {};
   //Pick the object id under the pointer. Prefers a true RAYCAST against the rendered mesh
   //geometry (click anywhere on the model, not just its ground root); falls back to the nearest
   //instance root near the terrain hit (so clicking the base on bare ground still works). Skips
-  //path-owned instances — those are edited via their path, not selected individually.
+  //nothing here skips path-owned pieces any more: the provider turns a hit on one into its whole run.
   function _pickObjectId(n, hit){
     var rc = P._objRay(n);
     var pick = (rc && B.director && B.director._objectInstancer && B.director._objectInstancer.pickInstance)
       ? B.director._objectInstancer.pickInstance(rc) : null;
-    if(pick && pick.instance && !pick.instance.pathId){
+    if(pick && pick.instance){
       //Reject a mesh hit that the terrain occludes (you clicked a hill with the object behind it):
       //a real hit sits at or in front of where the same ray meets the ground (+slop for an object
       //resting on it). No terrain hit (clicked the sky past an object) ⇒ always accept.
@@ -303,8 +303,15 @@ window.ALandEditor = window.ALandEditor || {};
       var cx = 0, cz = 0, i, copies = [];
       for(i = 0; i < insts.length; i++){ cx += insts[i].x; cz += insts[i].z; }
       cx /= insts.length; cz /= insts.length;
-      for(i = 0; i < insts.length; i++) copies.push(_cloneInst(insts[i]));
-      B._clipboard = { kind: 'objects', cx: cx, cz: cz, instances: copies };
+      //Pieces of a run copied IN FULL keep their pathId (and the run's def rides along in `paths`),
+      //so pasting files a run again; anything else is stripped to a loose object.
+      var runDefs = B._runDefsFor ? B._runDefsFor(insts) : {};
+      for(i = 0; i < insts.length; i++){
+        var cp = _cloneInst(insts[i]);
+        if(insts[i].pathId && runDefs[insts[i].pathId]) cp.pathId = insts[i].pathId;
+        copies.push(cp);
+      }
+      B._clipboard = { kind: 'objects', cx: cx, cz: cz, instances: copies, paths: runDefs };
       return true;
     }
     //Pixels (geom = height, paint = coverage).
@@ -382,14 +389,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(clip.kind === 'objects'){
       if(B.ui.mode !== 'objects') return false;
       var dx = (tx == null) ? 4 : (tx - clip.cx), dz = (tz == null) ? 4 : (tz - clip.cz);
-      var clones = [], newIds = [], i;
-      for(i = 0; i < clip.instances.length; i++){
-        var c = _cloneInst(clip.instances[i]);
-        c.id = 'inst-' + (B._instSeq = (B._instSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0);
-        c.x += dx; c.z += dz;
-        clones.push(c); newIds.push(c.id);
-      }
-      if(B._placeObjects) B._placeObjects(clones, 'paste');
+      var newIds = B._placeCopies ? B._placeCopies(clip.instances, clip.paths, dx, dz, 'paste') : [];
       if(B._setObjSelection) B._setObjSelection(newIds, null);
       return true;
     }

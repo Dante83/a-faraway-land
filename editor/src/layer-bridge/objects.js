@@ -17,26 +17,25 @@
   //--- object selection + transform -------------------------------------------
   //Ids of the target objects layer's instances whose centre falls inside a SELECTION
   //descriptor (marquee/lasso) — the object analogue of _objectIdsInRegion, using the
-  //shared SelectionMask weight. Vector-path instances are skipped (edit the path, not these).
+  //shared SelectionMask weight. Pieces of a Line/Path run count too (selecting some is fine).
   B._objectIdsInSelection = function(desc){
     var id = LBP._targetObjectLayerId(), layer = id ? B.layers._stack.find(id) : null;
     if(!layer || !desc) return [];
     var SM = ALand.runtime.tools.SelectionMask;
     var insts = L.ObjectCompositor.fold(layer), ids = [];
     for(var i = 0; i < insts.length; i++){
-      if(insts[i].pathId) continue;
       if(SM.weightAt(desc, insts[i].x, insts[i].z) > 0.001) ids.push(insts[i].id);
     }
     return ids;
   };
 
-  //Nearest non-path instance to a world point within maxDist metres (click-pick). id|null.
+  //Nearest instance (run pieces included) to a world point within maxDist metres: the
+  //click-pick's fallback when the ray misses every mesh. id|null.
   B._objectIdAt = function(wx, wz, maxDist){
     var id = LBP._targetObjectLayerId(), layer = id ? B.layers._stack.find(id) : null;
     if(!layer) return null;
     var insts = L.ObjectCompositor.fold(layer), best = null, md = (maxDist || 4), bestD = md * md;
     for(var i = 0; i < insts.length; i++){
-      if(insts[i].pathId) continue;
       var dx = insts[i].x - wx, dz = insts[i].z - wz, d = dx * dx + dz * dz;
       if(d < bestD){ bestD = d; best = insts[i].id; }
     }
@@ -57,6 +56,65 @@
       }
     }
     return best;
+  };
+
+  B._targetObjectLayer = function(){ return LBP._targetObjectLayerId(); };
+
+  //The objects layer an instance id lives on (any visible-or-not objects layer), or null.
+  //Selection and transforms only ever act on the TARGET layer, so a click that lands on an
+  //object from another layer has to make that layer the active one first (see SEL.objects.pick).
+  B._objectLayerOf = function(id){
+    var ls = B.layers._stack.layers;
+    for(var li = 0; li < ls.length; li++){
+      if(ls[li].kind !== 'objects') continue;
+      var insts = L.ObjectCompositor.fold(ls[li]);
+      for(var i = 0; i < insts.length; i++) if(insts[i].id === id) return ls[li].id;
+    }
+    return null;
+  };
+
+  //Every id in the Line/Path run that instance `id` belongs to (target objects layer), or null
+  //when it is a loose object. Clicking one wall piece selects the whole wall through this.
+  B._pathRunIds = function(id){
+    var lid = LBP._targetObjectLayerId(), layer = lid ? B.layers._stack.find(lid) : null;
+    if(!layer || id == null) return null;
+    var insts = L.ObjectCompositor.fold(layer), pid = null, out = [], i;
+    for(i = 0; i < insts.length; i++) if(insts[i].id === id){ pid = insts[i].pathId; break; }
+    if(pid == null) return null;
+    for(i = 0; i < insts.length; i++) if(insts[i].pathId === pid) out.push(insts[i].id);
+    return out;
+  };
+
+  //True when EVERY id is a piece of a Line/Path run (the rotate gizmo turns such a selection rigidly).
+  B._allRunPieces = function(ids){
+    var insts = B.objectInstancesByIds(ids);
+    if(!insts.length || insts.length < ids.length) return false;
+    for(var i = 0; i < insts.length; i++) if(!insts[i].pathId) return false;
+    return true;
+  };
+
+  //Detach: end the path ownership of every run the given ids belong to. The pieces stay put
+  //(and keep any move/rotate/scale they have had) but become loose objects you can pick one at
+  //a time. One 'path' op per run, so each is one undo step. Returns the number of runs freed.
+  B._detachRuns = function(ids){
+    var layerId = LBP._targetObjectLayerId();
+    if(layerId == null || !ids || !ids.length) return 0;
+    var layer = B.layers._stack.find(layerId), insts = L.ObjectCompositor.fold(layer), set = {}, runs = {}, n = 0, i;
+    for(i = 0; i < ids.length; i++) set[ids[i]] = 1;
+    for(i = 0; i < insts.length; i++) if(set[insts[i].id] && insts[i].pathId) runs[insts[i].pathId] = 1;
+    LBP._flushObjectShaping();
+    for(var pid in runs){
+      if(!runs.hasOwnProperty(pid)) continue;
+      B.layers.recordStroke(layerId, L.Operation({ layerId: layerId, kind: 'path', toolId: 'detach', payload: { pathId: pid, detach: true } }));
+      n++;
+    }
+    if(n){
+      L.ObjectCompositor.fold(layer);
+      if(B.layers._bump) B.layers._bump();
+      LBP._scheduleObjectRecompute();
+      if(B.onChange) B.onChange();
+    }
+    return n;
   };
 
   //Folded instance objects for a set of ids (from the target objects layer), in id order.
@@ -98,7 +156,7 @@
       if(plan[p].layerId !== targetId) continue;
       var src = plan[p].instances, out = new Array(src.length);
       for(var j = 0; j < src.length; j++){
-        out[j] = (set[src[j].id] && !src[j].pathId) ? L.ObjectCompositor.applyXform(src[j], payload) : src[j];
+        out[j] = set[src[j].id] ? L.ObjectCompositor.applyXform(src[j], payload) : src[j];
       }
       plan[p] = { layerId: plan[p].layerId, instances: out };
     }
@@ -111,17 +169,60 @@
   B._duplicateObjects = function(ids, dx, dz){
     var src = B.objectInstancesByIds(ids);
     if(!src.length) return [];
-    var clones = [], newIds = [];
-    for(var i = 0; i < src.length; i++){
-      var c = {}; for(var k in src[i]) if(src[i].hasOwnProperty(k)) c[k] = src[i][k];
-      delete c.pathId;                                  //a duplicate is a standalone instance
-      c.id = 'inst-' + (B._instSeq = (B._instSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0);
-      c.x += (dx || 0); c.z += (dz || 0);
-      clones.push(c); newIds.push(c.id);
-    }
-    B._placeObjects(clones, 'duplicate');
-    return newIds;
+    return B._placeCopies(src, B._runDefsFor(src), dx, dz, 'duplicate');
   };
+
+  //Snapshot the vector def of every Line/Path run that `insts` contains IN FULL (all of its
+  //pieces). A run you copy whole stays a run; a handful of its pieces is just loose objects.
+  //→ { pathId: {points, curve, seed, params, palette} }
+  B._runDefsFor = function(insts){
+    var lid = LBP._targetObjectLayerId(), layer = lid ? B.layers._stack.find(lid) : null, out = {};
+    if(!layer || !insts || !insts.length) return out;
+    var all = L.ObjectCompositor.fold(layer), total = {}, have = {}, defs = B._objectPaths(), i;
+    for(i = 0; i < all.length; i++) if(all[i].pathId) total[all[i].pathId] = (total[all[i].pathId] || 0) + 1;
+    for(i = 0; i < insts.length; i++) if(insts[i].pathId) have[insts[i].pathId] = (have[insts[i].pathId] || 0) + 1;
+    for(var pid in have){
+      if(!have.hasOwnProperty(pid) || have[pid] !== total[pid] || !defs[pid]) continue;
+      var d = defs[pid];
+      out[pid] = { points: (d.points || []).map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }),
+                   curve: d.curve, seed: d.seed, params: d.params, palette: d.palette };
+    }
+    return out;
+  };
+
+  //File copies of instance records, offset by (dx,dz), as NEW things with fresh ids. A run
+  //whose def is in `paths` (see _runDefsFor) is filed again as a RUN — a new pathId, its own
+  //control points moved with it, every piece keeping the transform it has now — so a pasted
+  //wall is still one wall. Everything else lands as loose objects. Returns the new ids.
+  B._placeCopies = function(copies, paths, dx, dz, toolId){
+    var runs = {}, loose = [], ids = [], i, k;
+    function rec(src){ var c = {}; for(k in src) if(src.hasOwnProperty(k)) c[k] = src[k]; c.x += (dx || 0); c.z += (dz || 0); return c; }
+    for(i = 0; i < copies.length; i++){
+      var pid = copies[i].pathId;
+      if(pid && paths && paths[pid]) (runs[pid] = runs[pid] || []).push(copies[i]); else loose.push(copies[i]);
+    }
+    for(var rp in runs){
+      if(!runs.hasOwnProperty(rp)) continue;
+      var d = paths[rp], npid = 'path-' + (B._pathSeq = (B._pathSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0), insts = [];
+      for(i = 0; i < runs[rp].length; i++){
+        var c = rec(runs[rp][i]); c.id = npid + ':' + i; c.pathId = npid;
+        insts.push(c); ids.push(c.id);
+      }
+      B._placePath({ pathId: npid, curve: d.curve, seed: d.seed, params: d.params, palette: d.palette, instances: insts,
+        points: d.points.map(function(p){ return { x: p.x + (dx || 0), y: p.y || 0, z: p.z + (dz || 0) }; }) }, toolId);
+    }
+    if(loose.length){
+      var made = [];
+      for(i = 0; i < loose.length; i++){
+        var l = rec(loose[i]); delete l.pathId;
+        l.id = 'inst-' + (B._instSeq = (B._instSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0);
+        made.push(l); ids.push(l.id);
+      }
+      B._placeObjects(made, toolId);
+    }
+    return ids;
+  };
+
 
   //Re-place the given instances with per-instance property edits applied — for changes that
   //aren't a uniform affine DELTA (switching Y mode or tilt space, where each instance needs its

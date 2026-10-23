@@ -342,6 +342,86 @@
 
   //--- planning ------------------------------------------------------------------------------
   //Build the complete file list WITHOUT touching the disk. Everything here is derivable from
+  //--- what a build actually USES ---------------------------------------------------------------
+  //The libraries hold everything ever imported; the world references a fraction. Shipping the
+  //rest bloats the upload and lists credits for work nobody will meet. So the build ships only
+  //what something points at:
+  //  objects  placed instances and road kits (objectScene.assets — already filtered by use)
+  //  sounds   every `assetId` in the frozen soundscape.json (emitters, ecotope pools, bed
+  //           playlists). Its `textures[]` are descriptors OF clips, not uses of them.
+  //  cookies  every `cookieId` in lights.json (a spot light's projected pattern)
+  //Terrain materials are not pruned: which of them a splat tile uses is a per-texel question.
+  function collectKey(node, key, out, skip){
+    if(!node || typeof node !== 'object') return out;
+    if(Array.isArray(node)){ for(var i = 0; i < node.length; i++) collectKey(node[i], key, out, skip); return out; }
+    for(var k in node){
+      if(!Object.prototype.hasOwnProperty.call(node, k) || k === skip) continue;
+      if(k === key && node[k] != null) out[node[k]] = 1;
+      else collectKey(node[k], key, out, skip);
+    }
+    return out;
+  }
+
+  //The sidecars a build SHIPS: the same shapes with unused library entries dropped, plus a
+  //report of what was kept and left out (recorded in dist.json and shown after the compile).
+  function shippedSidecars(sidecars, objectScene, lights){
+    var useObj = {}, report = {};
+    ((objectScene && objectScene.assets) || []).forEach(function(a){ useObj[a.id] = 1; });
+    var useSnd = collectKey(sidecars.soundscape, 'assetId', {}, 'textures');
+    var useCk = collectKey(lights, 'cookieId', {});
+    var uses = {objects: useObj, sounds: useSnd, cookies: useCk};
+    var out = {soundscape: sidecars.soundscape};
+    ['objects', 'sounds', 'cookies'].forEach(function(k){
+      var src = sidecars[k], inc = [], exc = [];
+      if(!src){ out[k] = src; report[k] = {included: inc, excluded: exc}; return; }
+      var kept = (src.assets || []).filter(function(a){
+        if(!a) return false;
+        var yes = !!uses[k][a.id];
+        (yes ? inc : exc).push(a.name || a.id);
+        return yes;
+      });
+      out[k] = Object.assign({}, src, {assets: kept});
+      report[k] = {included: inc, excluded: exc};
+    });
+    //The shipped soundscape.json lists only the clips something plays, and only their descriptors.
+    var ss = sidecars.soundscape;
+    if(ss){
+      out.soundscape = Object.assign({}, ss);
+      if(Array.isArray(ss.assets)) out.soundscape.assets = ss.assets.filter(function(a){ return a && useSnd[a.id]; });
+      if(Array.isArray(ss.textures)) out.soundscape.textures = ss.textures.filter(function(t){ return t && useSnd[t.assetId]; });
+    }
+    out.report = report;
+    return out;
+  }
+
+  //Remove, from the dist asset folders, whatever this build does not ship (dev server only; an
+  //older server without the endpoint just leaves the leftovers, and says so).
+  function pruneDist(shipped){
+    var top = function(rel){ return String(rel).split('/')[0]; };
+    var jobs = [
+      ['objects', (shipped.objects && shipped.objects.assets || []).map(function(a){ return a.id; })],
+      ['sounds', (shipped.sounds && shipped.sounds.assets || []).filter(function(a){ return a.file; }).map(function(a){ return top(a.file); })],
+      ['cookies', (shipped.cookies && shipped.cookies.assets || []).filter(function(a){ return a.file; }).map(function(a){ return top(a.file); })],
+      ['soundscape-textures', ((shipped.soundscape && shipped.soundscape.textures) || []).filter(function(t){ return t.url; })
+        .map(function(t){ return String(t.url).split('/').pop(); })]
+    ];
+    var removed = {};
+    return jobs.reduce(function(chain, j){
+      return chain.then(function(){
+        return fetch('/editor-api/prune-dist', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({root: B.projectWriteRoot || 'projects', path: distPath(j[0]), keep: j[1]})
+        }).then(function(r){
+          if(!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        }).then(function(d){ if(d.removed && d.removed.length) removed[j[0]] = d.removed.length; },
+        function(err){
+          console.warn('[a-faraway-land compile] could not tidy dist/' + j[0] + ' (restart the dev server to enable it): ' + err.message);
+        });
+      });
+    }, Promise.resolve()).then(function(){ return removed; });
+  }
+
   //map.json and the sidecar manifests the editor already has, which is the whole point: a
   //planning phase that probed for files would be slower than the copy and would burn 404s.
   function planFiles(mapJson, sidecars){
@@ -390,22 +470,28 @@
     //Assets named by the sidecar manifests. Objects move to the folder-per-asset layout that
     //the LOD slice will need (dist only — authoring keeps the flat objects/<id>.glb), so
     //`lods[0]` becomes real data instead of the dead one-entry stub it is today.
-    var objs = [], remap = {};
+    var objs = [], remap = {}, optim = {};
     ((sidecars.objects && sidecars.objects.assets) || []).forEach(function(a){
       if(!a || !a.file) return;
       var from = 'objects/' + a.file, to = 'objects/' + a.id + '/lod0.glb';
-      objs.push(from); remap[from] = to;
+      objs.push(from); remap[from] = to; optim[from] = 'glb';
       //The uploaded collision mesh rides beside it: the runtime's colliders read it.
       var cf = a.config && a.config.collider === 'mesh' && a.config.colliderFile;
       if(cf){ objs.push('objects/' + cf); remap['objects/' + cf] = 'objects/' + a.id + '/collider.glb'; }
     });
-    if(objs.length) phases.push({name: 'objects', files: objs, remap: remap, dense: true});
+    if(objs.length) phases.push({name: 'objects', files: objs, remap: remap, optimize: optim, dense: true});
 
-    var snds = [];
+    //Lossless clips (WAV/FLAC) ship as Ogg Opus: same name, new extension. The remap is read
+    //back after the copy (soundscape.json's urls follow it), and an optimize that is not
+    //available falls back to copying the original under its OWN name — see the copy loop.
+    var snds = [], sremap = {}, soptim = {};
     ((sidecars.sounds && sidecars.sounds.assets) || []).forEach(function(a){
-      if(a && a.file) snds.push('sounds/' + a.file);
+      if(!a || !a.file) return;
+      var rel = 'sounds/' + a.file;
+      snds.push(rel); soptim[rel] = 'sound';
+      if(/\.(wav|flac|aiff?)$/i.test(rel)) sremap[rel] = rel.replace(/\.[^./]+$/, '.ogg');
     });
-    if(snds.length) phases.push({name: 'sounds', files: snds, dense: true});
+    if(snds.length) phases.push({name: 'sounds', files: snds, remap: sremap, optimize: soptim, keepNameOnFallback: true, dense: true});
 
     //The loading screen's preview image (Project Properties ▸ Loading image). Same path in dist/.
     var cover = loadingImage();
@@ -456,7 +542,7 @@
     //horizon.png sitting in it; nothing reads it.
     //wind-env.bin is the baked wind environment (⌘B); wind-recipes.json is a world's OWN
     //tuned recipes from the wind-breaker bench, merged over echo's defaults. Both optional.
-    var loose = ['soundscape.json', 'soundscape-probes.bin', 'navmesh.json',
+    var loose = ['soundscape-probes.bin', 'navmesh.json',
                  'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json',
                  'wind-env.bin', 'wind-recipes.json', 'water-env.bin'];
     phases.push({name: 'sidecars', files: loose, optional: true, dense: false});
@@ -931,7 +1017,10 @@
     var name = (B._manifest && B._manifest.name) || B.projectId || 'world';
     var mapJson = director.mapJson;
     var ledger = null, phases = null, bakeReport = null, objectScene = null, routesStale = 'unchecked';
-    var credits = null;
+    var credits = null, shipped = null;
+    optStats = {}; optBroken = false;
+    var optSettings = (opts.optimize === false || B.distOptimize === false) ? null
+                    : Object.assign({}, OPTIMIZE_DEFAULTS, B.distOptimize || {}, opts.optimize || {});
 
     //Sidecars name the assets to copy; navmesh.json carries its own tile index.
     return _bakePrelude(director, opts).then(function(rep){
@@ -979,14 +1068,16 @@
       return Promise.all([
         loadJson('objects.json'), loadJson('sounds.json'),
         loadJson('cookies.json'), loadJson('navmesh.json'),
-        loadJson('soundscape.json')
+        loadJson('soundscape.json'), loadJson('lights.json')
       ]);
     }).then(function(side){
       var sidecars = {objects: side[0], sounds: side[1], cookies: side[2], soundscape: side[4]};
       B._distNavIndex = (side[3] && side[3].tiles && side[3].tiles.wrote) || null;
       objectScene = objectSceneJson(sidecars);
-      phases = planFiles(mapJson, sidecars);
-      credits = B.creditsFor(sidecars, mapJson);
+      //Everything below plans from what the world USES, not from the whole library.
+      shipped = shippedSidecars(sidecars, objectScene, side[5]);
+      phases = planFiles(mapJson, shipped);
+      credits = B.creditsFor(shipped, mapJson);
 
       var total = phases.reduce(function(n, p){ return n + p.files.length; }, 0);
       ledger = {
@@ -1022,6 +1113,9 @@
         },
         //Census, so "where did my trees go" is answerable from dist.json alone.
         objects: objectScene ? objectScene.counts : null,
+        //What the libraries held versus what this build ships (names), so a missing or surprising
+        //asset is answerable from dist.json: `excluded` = nothing in the world uses it.
+        assets: shipped.report,
         //Registered material extensions, replayed by the runtime before the first
         //ObjectMaterial.adopt() — a standalone build otherwise patches nothing, because the
         //hooks are registered by editor code that does not ship.
@@ -1050,6 +1144,13 @@
           return pool(ph.files, CONCURRENCY, function(rel){
             if(ph.runtime) return copyRuntime(rel);
             var dest = (ph.remap && ph.remap[rel]) || rel;
+            if(optSettings && ph.optimize && ph.optimize[rel]){
+              return optimizeOne(rel, dest, ph.optimize[rel], optSettings).then(function(ok){
+                if(ok) return true;
+                if(ph.keepNameOnFallback && ph.remap) delete ph.remap[rel];   //originals keep their names
+                return copyOne(rel, ph.keepNameOnFallback ? rel : dest, ph.optional);
+              });
+            }
             return copyOne(rel, dest, ph.optional);
           }, function(d){
             done++;
@@ -1075,13 +1176,49 @@
       });
       return chain;
     }).then(function(){
+      //soundscape.json is written AFTER the copy: a clip re-encoded to .ogg changes its url, and
+      //only now do we know which clips actually were.
+      var snd = phases.filter(function(p){ return p.name === 'sounds'; })[0];
+      var ss = shipped.soundscape;
+      if(ss && Array.isArray(ss.assets) && snd && snd.remap){
+        ss = Object.assign({}, ss, {assets: ss.assets.map(function(a){
+          var to = a && snd.remap[a.url];
+          return to ? Object.assign({}, a, {url: to}) : a;
+        })});
+        shipped.soundscape = ss;
+      }
+      return ss ? B._postFile(distPath('soundscape.json'), B._jsonToBase64(ss)) : null;
+    }).then(function(){
+      //Names AFTER the size pass (a .wav that became .ogg keeps its place in the build).
+      var snd = phases.filter(function(p){ return p.name === 'sounds'; })[0];
+      if(snd && snd.remap){
+        shipped.sounds = Object.assign({}, shipped.sounds, {assets: shipped.sounds.assets.map(function(a){
+          var to = snd.remap['sounds/' + a.file];
+          return to ? Object.assign({}, a, {file: to.replace(/^sounds\//, '')}) : a;
+        })});
+      }
+      return pruneDist(shipped).then(function(removed){ ledger.pruned = removed; });
+    }).then(function(){
       ledger.cursor = null;
+      ledger.optimized = optSettings ? {settings: optSettings, broken: optBroken, stats: optStats} : null;
       ledger.ms = Date.now() - t0;
       return B._postFile(distPath('dist.json'), B._jsonToBase64(ledger)).then(function(){
         var bad = ledger.missing.length;
         console.log('[a-faraway-land compile] ' + name + ' → dist/ · ' + ledger.total + ' files · ' +
                     (ledger.ms / 1000).toFixed(1) + 's · build ' + buildId +
                     (bad ? ' · ' + bad + ' MISSING (see dist.json)' : ''));
+        Object.keys(optStats).forEach(function(k){
+          var o = optStats[k];
+          console.log('[a-faraway-land compile] size pass · ' + k + ': ' + o.optimized + ' of ' + o.files +
+                      ' re-encoded · ' + (o.bytesIn / 1e6).toFixed(0) + ' MB → ' + (o.bytesOut / 1e6).toFixed(0) + ' MB');
+        });
+        ['objects', 'sounds', 'cookies'].forEach(function(k){
+          var r = ledger.assets[k];
+          if(!r || (!r.included.length && !r.excluded.length)) return;
+          console.log('[a-faraway-land compile] ' + k + ': shipping ' + r.included.length + ' of ' +
+                      (r.included.length + r.excluded.length) +
+                      (r.excluded.length ? ' · left out (unused): ' + r.excluded.join(', ') : ''));
+        });
         if(ledger.bake && ledger.bake.status !== 'skipped'){
           console.log('[a-faraway-land compile] bake prelude: ' + ledger.bake.status + ' · ' +
                       (ledger.bake.tiles | 0) + ' tiles · ' +
@@ -1107,6 +1244,32 @@
       });
     });
   };
+
+  //--- the size pass --------------------------------------------------------------------------
+  //WAV/FLAC → Opus and GLB textures → resized WebP, done by the dev server on the way into dist/
+  //(editor/optimize-dist.mjs). The project's files are only read. Turn it off with
+  //`ALandEditor.distOptimize = false` or `B.compile(dir, {optimize: false})`.
+  var OPTIMIZE_DEFAULTS = {soundKbps: 96, maxTex: 2048, webpQuality: 82};
+  var optStats = null, optBroken = false;
+  function optimizeOne(rel, dest, kind, settings){
+    if(optBroken) return Promise.resolve(false);
+    return fetch('/editor-api/optimize-asset', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({project: B.projectId, kind: kind, src: rel, dest: dest, opts: settings})
+    }).then(function(r){
+      if(!r.ok) return r.text().then(function(t){ throw new Error('HTTP ' + r.status + ' ' + t); });
+      return r.json();
+    }).then(function(d){
+      var st = optStats[kind] || (optStats[kind] = {files: 0, optimized: 0, bytesIn: 0, bytesOut: 0});
+      st.files++; if(d.optimized) st.optimized++; st.bytesIn += d.bytesIn; st.bytesOut += d.bytesOut;
+      return true;
+    }, function(err){
+      if(!optBroken) console.warn('[a-faraway-land compile] size pass unavailable — shipping originals ' +
+                                  '(restart the dev server, and check ffmpeg is installed): ' + err.message);
+      optBroken = true;
+      return false;
+    });
+  }
 
   //Copy with an optional destination rename (objects/<id>.glb → objects/<id>/lod0.glb).
   function copyOne(rel, dest, optional){

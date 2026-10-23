@@ -93,6 +93,18 @@
     },
     {
       "t": "h",
+      "text": "Sombras que balançam"
+    },
+    {
+      "t": "p",
+      "text": "Árvores e grama que balançam projetam sombras que balançam junto com elas. Uma sombra é uma imagem separada da planta, então ela só se move quando é redesenhada. `wind-shadow-rate` em `<a-land-terrain>` é quantas vezes por segundo isso acontece. O padrão é `10`, que parece um balanço contínuo. Experimente `4` ou `5` para um leve tremor em uma placa de vídeo mais fraca, ou `0` para deixar as sombras paradas. Só custa algo enquanto algo que balança estiver projetando sombra, e você pode mudar isso enquanto o mundo está rodando. O editor o define como `0`, porque nada precisa balançar enquanto você constrói."
+    },
+    {
+      "t": "code",
+      "text": "<a-land-terrain src=\"./map.json\" lod-bands=\"...\" wind-shadow-rate=\"5\"></a-land-terrain>"
+    },
+    {
+      "t": "h",
       "text": "Testando"
     },
     {

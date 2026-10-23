@@ -1080,7 +1080,6 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const [splitCols, setSplitCols] = useState(2);
   const [clipIdx, setClipIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [lodMode, setLodMode] = useState("none");  // "none" | "auto" | "custom"
   const [lodBusy, setLodBusy] = useState(false);   // an attach is parsing
   const [cfgTab, setCfgTab] = useState("setup");   // Configure pane: "setup" | "materials" | "buoyancy" | "collision"
   const [collDesc, setCollDesc] = useState(null);  // Collision tab: what ObjectPhysics would build (describeAsset)
@@ -1224,7 +1223,6 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     // Seed from what the asset actually has. Defaulting to "auto" (as this used to) hid the
     // upload control behind a dropdown change for every asset ever imported, since the upload
     // row only renders in "custom".
-    setLodMode(c.lodMode || ((c.customLods && c.customLods.length) ? "custom" : "none"));
     setLodBusy(false);
     setCfgTab("setup"); setMatBusy(false); setMatLevel(0); matPick.current = null;
     setBuoyWind(false);
@@ -1255,7 +1253,6 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
       // The library owns the ranking (by triangle count) and the default switch thresholds, so
       // pull its result back into the draft rather than re-deriving it here.
       if (c && c.config) setDraftCfg(p => ({ ...p, customLods: (c.config.customLods || []).slice() }));
-      setLodMode("custom");
     });
   };
   const clearLods = () => {
@@ -1384,6 +1381,8 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   // so sizing an asset and then hitting Split gave every child the PRE-EDIT scale and discarded
   // the edit on the parent too. The visible symptom is the children springing back to their
   // original size, one resize per child to undo.
+  // No picker: an asset is Single LOD until a mesh is attached, then Custom (clearing goes back).
+  const lodMode = (draftCfg.customLods && draftCfg.customLods.length) ? "custom" : "none";
   const commitDraft = () => {
     if (!sel || !lib.setConfig) return;
     flushAlpha();   //draftCfg already carries the alpha keys; a queued commit would only repeat it
@@ -1827,6 +1826,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                             part && part.size ? Math.ceil(Math.max(part.size[0], part.size[1], part.size[2])) : 0);
     const radius = draftCfg.colliderRadiusM ?? (d && d.kind === "trunk" ? d.r * scale : 0.3);
     const slope = draftCfg.walkSlopeDeg > 0 ? draftCfg.walkSlopeDeg : 50;
+    const walkOn = draftCfg.walkOn !== false;
     const stats = (d && (d.kind === "hulls" || d.kind === "compound") && prev && prev.collisionStats) ? prev.collisionStats() : null;
     const f2 = (v) => (+v).toFixed(2);
     const line = !d ? (rule === "phantom" ? t("Nothing — walked straight through.")
@@ -1972,9 +1972,23 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
           </div>
 
           <div style={{ ...sect, opacity: rule === "phantom" ? 0.45 : 1, pointerEvents: rule === "phantom" ? "none" : undefined }}>
-            {head(t("Walking"), <>{t("Faces flatter than this carry you; steeper ones stop you. 50° matches the ground.")}</>)}
-            <Slider label="Walk slope" value={slope} min={10} max={89} step={1} unit="°"
-                    onChange={(v) => setCfg("walkSlopeDeg", +v === 50 ? undefined : +v)} />
+            {head(t("Walking"), <>{t("Walk on it decides whether anything here carries you. Off, every face blocks (all red) for you and for the navmesh. On, faces flatter than the slope carry you; steeper ones stop you. 50° matches the ground.")}</>)}
+            <div className="seg">
+              {[[true, t("Walk on it"), t("Gentle faces carry you")], [false, t("Obstacle"), t("Every face blocks: you can never stand on it")]].map(([v, l, tip]) => (
+                <div key={String(v)} className={`opt ${walkOn === v ? "active" : ""}`} title={tip}
+                     onClick={() => setCfg("walkOn", v ? undefined : false)}>{l}</div>
+              ))}
+            </div>
+            {walkOn && <>
+              <Slider label="Walk slope" value={slope} min={10} max={89} step={1} unit="°"
+                      onChange={(v) => setCfg("walkSlopeDeg", +v === 50 ? undefined : +v)} />
+              {head(t("Navmesh"), <>{t("What the navmesh bake lets an avatar stand on. None = a wall/prop (blocks, never carries). Box top = the flat top of the bounding box (platforms, flat roofs). Collision mesh = the uploaded hull's upward faces (pitched roofs, stairs) — needs a collision mesh.")}</>)}
+              <select className="dd" value={draftCfg.walkable || "none"} onChange={(e) => setCfg("walkable", e.target.value)}>
+                <option value="none">{t("No — just an obstacle")}</option>
+                <option value="top">{t("Box top — stand on the flat top")}</option>
+                <option value="collider">{t("Collision mesh — walk its surfaces")}</option>
+              </select>
+            </>}
           </div>
 
         </div>
@@ -2287,17 +2301,6 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   ))}
                 </div>
               ))}
-              {aField(t("Level of detail"), (
-                <select className="dd" value={lodMode} onChange={(e) => setLodMode(e.target.value)}
-                        title={t("Single LOD renders the imported mesh at every distance. Custom lets you attach your own reduced meshes and set the screen size each one takes over at.")}>
-                  <option value="none">{t("Single LOD")}</option>
-                  {/* No decimator exists, so offering this would promise something that never
-                      happens. Kept visible (and disabled) so an asset saved with lodMode:'auto'
-                      still shows a truthful selection instead of a blank select. */}
-                  <option value="auto" disabled>{t("Auto-generate — not available yet")}</option>
-                  <option value="custom">{t("Custom (attach meshes)…")}</option>
-                </select>
-              ))}
               {aField(t("Folder"), (
                 <select className="dd" value={draftFolder || ""} onChange={(e) => setDraftFolder(e.target.value || null)}>
                   <option value="">{t("Unfiled")}</option>
@@ -2364,7 +2367,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 const row = AC && AC.TABLE[cur === "" || cur === "none" ? "foliage" : cur];
                 const peak = (row && row.wind && row.wind.rustle <= 0.75)
                   ? Math.round(200 * 8 / row.wind.dMm) : null;
-                return aField(t("Sounds like"), (
+                return aField(t("Wind sounds like"), (
                   <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                     <select className="dd" value={cur}
                             onChange={(e) => setCfg("windVoice", e.target.value || undefined)}
@@ -2412,26 +2415,13 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   <option value="none">{t("None — invisible to light")}</option>
                 </select>
               ))}
-              {/* Whether an avatar can stand ON this asset (the navmesh bake extracts a
-                  walkable surface). Collision-mesh walking uses the uploaded hull's
-                  upward faces — real roof pitches, not just the box top. */}
-              {aField(t("Walk on it"), (
-                <select className="dd"
-                        value={draftCfg.walkable || "none"}
-                        onChange={(e) => setCfg("walkable", e.target.value)}
-                        title={t("What the navmesh bake lets an avatar stand on. None = a wall/prop (blocks, never carries). Box top = the flat top of the bounding box (platforms, flat roofs). Collision mesh = the uploaded hull's upward faces (pitched roofs, stairs) — needs a collision mesh.")}>
-                  <option value="none">{t("No — just an obstacle")}</option>
-                  <option value="top">{t("Box top — stand on the flat top")}</option>
-                  <option value="collider">{t("Collision mesh — walk its surfaces")}</option>
-                </select>
-              ))}
               {/* HOW IT SOUNDS. The acoustic probe bake voxelizes this asset's box and reads
                   the surface off these fields; until now nothing wrote them, so every object
                   in every project baked as the neutral 'default' row — a stone wall and a
                   hedge sounded the same. Transparent is the honest answer for small foliage:
                   a fern is geometry you walk through, and it should block sound no more than
                   it blocks a breeze. */}
-              {aField(t("Sounds like"), (
+              {aField(t("Echoes like"), (
                 <select className="dd"
                         value={draftCfg.acousticMode === "none" ? "none" : (draftCfg.surfaceType || "")}
                         onChange={(e) => {
@@ -2607,9 +2597,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               );
             })()}
 
-            {/* Hand-authored LOD meshes. Always shown, not gated on lodMode === "custom": behind
-                the dropdown the button was effectively invisible. Attaching a level switches the
-                asset to Custom itself (loadLodMesh sets it), so the dropdown just follows. */}
+            {/* Hand-authored LOD meshes. Always shown, derived from the attached levels, no mode picker. */}
             <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)" }}>
               {/* No .obj here: OBJ needs a companion .mtl paired by stem, which only the main
                   import's grouping pre-pass does — an OBJ dropped here could only ever import
@@ -3061,6 +3049,12 @@ function CompilePopover({ onClose }) {
                     {tp("Baked with {count} failed subsystem:", "Baked with {count} failed subsystems:", bake.failed)}{" "}
                     {(bake.steps || []).filter((s) => s.status === "failed").map((s) => s.name).join(", ")}
                   </span>
+                </div>
+              )}
+              {/* Only the failure is shown: the savings are in the console and dist.json. */}
+              {done && result.optimized && result.optimized.broken && (
+                <div className="row" style={{ marginTop: 6, color: "var(--warn, #f5a524)" }}>
+                  <span>{t("Size pass unavailable — the originals were shipped. Restart the dev server and check ffmpeg is installed.")}</span>
                 </div>
               )}
               {done && Array.isArray(result.routesStale) && result.routesStale.length > 0 && (

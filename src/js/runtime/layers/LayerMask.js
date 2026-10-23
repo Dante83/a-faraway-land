@@ -150,16 +150,31 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var winE = 0, winN = 1;
       if(isWind){ var W = (spec.azimuth || 0) * RAD; winE = Math.sin(W); winN = Math.cos(W); }
 
+      //geom.nbr = { l, r, u, d } neighbour tiles' surfaces (same size, edge-aligned), each optional.
+      //l/r = tile x-1/x+1, u/d = tile z-1/z+1 (u is row 0's side).
+      var nb = geom.nbr || null;
       for(var y = 0; y < h; y++){
         for(var x = 0; x < w; x++){
           var idx = y * w + x;
-          var xl = x > 0 ? idx - 1 : idx, xr = x < w - 1 ? idx + 1 : idx;
-          var yu = y > 0 ? idx - w : idx, yd = y < h - 1 ? idx + w : idx;
-          var cellsX = (x > 0 && x < w - 1) ? 2 : 1;
-          var cellsY = (y > 0 && y < h - 1) ? 2 : 1;
+          //The four taps. Inside the tile they are the neighbouring texels; on its border they
+          //come from the ADJACENT TILE (geom.nbr, edge-aligned: our texel w-1 IS its texel 0, so
+          //one step past it is its texel 1) when it is resident, which makes both tiles take the
+          //same central difference at the shared texel. Without a neighbour the tap clamps to
+          //this texel and the slope is one-sided (cellsX 1), which is what each side used to do
+          //on its own, so a slope-gated mask flipped at every tile seam.
+          var sl = surf[idx], sr = sl, su = sl, sd = sl, cellsX = 1, cellsY = 1;
+          if(x > 0){ sl = surf[idx - 1]; cellsX++; }
+          else if(nb && nb.l){ sl = nb.l[y * w + w - 2]; cellsX++; }
+          if(x < w - 1){ sr = surf[idx + 1]; cellsX++; }
+          else if(nb && nb.r){ sr = nb.r[y * w + 1]; cellsX++; }
+          if(y > 0){ su = surf[idx - w]; cellsY++; }
+          else if(nb && nb.u){ su = nb.u[(h - 2) * w + x]; cellsY++; }
+          if(y < h - 1){ sd = surf[idx + w]; cellsY++; }
+          else if(nb && nb.d){ sd = nb.d[w + x]; cellsY++; }
+          cellsX = cellsX > 1 ? cellsX - 1 : 1; cellsY = cellsY > 1 ? cellsY - 1 : 1;   //2 with both sides, 1 with one
           //rise/run: world height delta over world horizontal distance.
-          var dzdx = ((surf[xr] - surf[xl]) * vs) / (sp * cellsX);
-          var dzdy = ((surf[yd] - surf[yu]) * vs) / (sp * cellsY);
+          var dzdx = ((sr - sl) * vs) / (sp * cellsX);
+          var dzdy = ((sd - su) * vs) / (sp * cellsY);
           var m;
 
           if(isSlope){
@@ -188,7 +203,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
             if(inv) m = 1 - m;
 
           } else if(isCurv){ //curvature: Laplacian (concave −, convex +), normalised to −1..1.
-            var lap = ((surf[xl] + surf[xr] + surf[yu] + surf[yd]) - 4 * surf[idx]) * vs / (sp * sp);
+            var lap = ((sl + sr + su + sd) - 4 * surf[idx]) * vs / (sp * sp);
             var c = lap * CURV_GAIN; c = c < -1 ? -1 : (c > 1 ? 1 : c);
             m = _band(c, mn, mx, f);
             if(inv) m = 1 - m;
@@ -203,7 +218,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
             var g = Math.sqrt(dzdx * dzdx + dzdy * dzdy);
             var sf = g / Math.sqrt(1 + g * g);                       //0 flat → ~1 steep
             var fac = g > 1e-6 ? (-dzdx * winE - dzdy * winN) / g : 0; //−1 lee → +1 windward
-            var lapw = ((surf[xl] + surf[xr] + surf[yu] + surf[yd]) - 4 * surf[idx]) * vs / (sp * sp);
+            var lapw = ((sl + sr + su + sd) - 4 * surf[idx]) * vs / (sp * sp);
             var cw = lapw * CURV_GAIN; cw = cw < -1 ? -1 : (cw > 1 ? 1 : cw);
             var ex = 0.5 + 0.5 * (0.7 * fac * sf + 0.3 * cw); ex = ex < 0 ? 0 : (ex > 1 ? 1 : ex);
             m = _band(ex, mn, mx, f);

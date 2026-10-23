@@ -93,6 +93,18 @@
     },
     {
       "t": "h",
+      "text": "Swaying shadows"
+    },
+    {
+      "t": "p",
+      "text": "Trees and grass that sway cast shadows that sway with them. A shadow is a separate picture from the plant, so it only moves when it is redrawn. `wind-shadow-rate` on `<a-land-terrain>` is how many times a second that happens. The default is `10`, which reads as continuous sway. Try `4` or `5` for a gentle flutter on a weaker graphics card, or `0` to hold shadows still. It only costs anything while something that sways is casting, and you can change it while the world runs. The editor sets it to `0`, because nothing needs to sway while you build."
+    },
+    {
+      "t": "code",
+      "text": "<a-land-terrain src=\"./map.json\" lod-bands=\"...\" wind-shadow-rate=\"5\"></a-land-terrain>"
+    },
+    {
+      "t": "h",
       "text": "Trying it"
     },
     {

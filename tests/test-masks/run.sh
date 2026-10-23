@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 fail=0
-for f in check-raster.js check-library-fold.js check-groups.js; do
+for f in check-raster.js check-library-fold.js check-groups.js check-seam-slope.js; do
   [ -f "$f" ] || continue
   echo "=== $f ==="
   node "$f" || fail=1

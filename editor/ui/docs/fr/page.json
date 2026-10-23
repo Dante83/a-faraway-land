@@ -93,6 +93,18 @@
     },
     {
       "t": "h",
+      "text": "Ombres qui oscillent"
+    },
+    {
+      "t": "p",
+      "text": "Les arbres et l'herbe qui se balancent projettent des ombres qui oscillent avec eux. Une ombre est une image séparée de la plante, elle ne bouge donc que lorsqu'elle est redessinée. `wind-shadow-rate` sur `<a-land-terrain>` indique combien de fois par seconde cela se produit. La valeur par défaut est `10`, ce qui donne un balancement continu. Essayez `4` ou `5` pour un léger frémissement sur une carte graphique moins puissante, ou `0` pour figer les ombres. Cela ne coûte rien tant que quelque chose qui oscille projette une ombre, et vous pouvez le changer pendant que le monde tourne. L'éditeur le règle sur `0`, car rien n'a besoin de bouger pendant la construction."
+    },
+    {
+      "t": "code",
+      "text": "<a-land-terrain src=\"./map.json\" lod-bands=\"...\" wind-shadow-rate=\"5\"></a-land-terrain>"
+    },
+    {
+      "t": "h",
       "text": "Essayer"
     },
     {

@@ -58,6 +58,19 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           //op-log stays append-only, and undoing the delete brings the path straight back).
           var p = op.payload || {}, pid = p.pathId;
           if(pid != null){
+            //payload.detach ends the path's OWNERSHIP, not its pieces: each instance stays exactly
+            //as it stands now (transforms included) but loses its pathId, so it is an ordinary
+            //loose object from here on, individually selectable. The vector def goes.
+            if(p.detach){
+              if(pathIds[pid]){
+                for(j = 0; j < pathIds[pid].length; j++){
+                  var di = pathIds[pid][j], dinst = out[di]; if(!dinst) continue;
+                  var loose = {}; for(var dk in dinst) if(dinst.hasOwnProperty(dk) && dk !== 'pathId') loose[dk] = dinst[dk];
+                  out[di] = loose;
+                }
+              }
+              pathIds[pid] = []; delete paths[pid]; continue;
+            }
             if(pathIds[pid]){ for(j = 0; j < pathIds[pid].length; j++){ var oi = pathIds[pid][j]; if(out[oi]) out[oi] = null; } }
             if(p.removed){ pathIds[pid] = []; delete paths[pid]; continue; }
             var pinsts = p.instances || [], owned = [];
@@ -86,6 +99,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           }
         }
       }
+      //An objects layer's run whose pieces have ALL been erased has nothing left to edit: drop its
+      //vector so no ghost control points linger. (Only objects layers — a route with no kit
+      //pieces is still a road, and its def must stay.)
+      if(layer.kind === 'objects'){
+        for(var rk in pathIds){
+          if(!pathIds.hasOwnProperty(rk) || !pathIds[rk].length) continue;
+          var alive = false;
+          for(j = 0; j < pathIds[rk].length; j++) if(out[pathIds[rk][j]]){ alive = true; break; }
+          if(!alive) delete paths[rk];
+        }
+      }
       var compact = [];
       for(i = 0; i < out.length; i++) if(out[i]) compact.push(out[i]);
       //Cache on the layer's placement payload: `objects` for object layers, the kind-named
@@ -109,6 +133,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //otherwise its ground-relative lift (yOffset).
     applyXform: function(inst, xp){
       var ca = Math.cos(xp.dAngle || 0), sa = Math.sin(xp.dAngle || 0);
+      //`rigid`: the group turns as ONE BODY (a wall). The orbit below spins positions the opposite
+      //way round Y from rotationY (three.js turns +Y with x' = x cos + z sin, this has the sign
+      //flipped), so with orbit AND self-turn the pieces swing out of line. Rigid flips the orbit
+      //to the yaw's sense, so every piece keeps its place along the line AND its facing.
+      if(xp.rigid) sa = -sa;
       var sc = (xp.dScale != null ? xp.dScale : 1), pvx = xp.pivotX || 0, pvz = xp.pivotZ || 0;
       //In-place scale grows each object about its OWN centre (position unchanged); group scale
       //(default off) spreads positions about the pivot. Rotation always orbits about the pivot.

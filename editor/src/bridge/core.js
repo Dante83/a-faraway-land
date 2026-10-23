@@ -782,7 +782,7 @@ window.ALandEditor = window.ALandEditor || {};
         'renderer="antialias: true; toneMapping: ACESFilmic; exposure: 1" ' +
         'shadow="type: pcfsoft" ' +
         'fog="type: exponential; color: #87ceeb; density: 0.0005">' +
-        '<a-land-terrain src="' + B.projectUrl('map.json') + '"></a-land-terrain>' +
+        '<a-land-terrain src="' + B.projectUrl('map.json') + '" wind-shadow-rate="0"></a-land-terrain>' +
         //The sun is OURS now. A-Frame injects a default directional+ambient pair into any
         //scene that declares no light, and drops them the instant one IS declared — so
         //these two take the sun off autopilot and put it on the Lighting panel's slider

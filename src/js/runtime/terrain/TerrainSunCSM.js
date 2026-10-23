@@ -348,7 +348,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this.cfg = {};
     var d = C.DEFAULTS, k;
     for(k in d) if(d.hasOwnProperty(k)) this.cfg[k] = d[k];
-    for(k in opts) if(opts.hasOwnProperty(k) && this.cfg.hasOwnProperty(k)) this.cfg[k] = opts[k];
+    for(k in opts) if(opts.hasOwnProperty(k) && opts[k] !== undefined && this.cfg.hasOwnProperty(k)) this.cfg[k] = opts[k];
     //A page can pick the storage before a-land builds its CSM (it is fixed at allocation).
     if(typeof window !== 'undefined' && window.ALAND_CSM_STORAGE) this.cfg.storage = window.ALAND_CSM_STORAGE;
     var momentType = (this.cfg.storage === 'half') ? THREE.HalfFloatType : THREE.FloatType;
@@ -1457,6 +1457,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       this._latticeSun = {x: this._sunDir.x, y: this._sunDir.y, z: this._sunDir.z};
     }
 
+    this._windRefresh();
+
     if(this._tickFrame == null) this._tickFrame = 0;
     var fits = [], stale = [], sunStale = false, i;
     for(i = 0; i < this.cascades.length; i++){
@@ -1633,6 +1635,38 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     for(i = 0; i < todo.length; i++) this.cascades[todo[i]].forced = false;
     this._on = true;
     return true;
+  };
+
+  //Wind is time-driven in the caster shader, so a cascade holding a swaying tree goes stale
+  //without anything the staleness tests can see. Mark the object cascades dirty on a timer while
+  //a wind-enabled caster exists; render()'s objOld test spreads the actual re-renders out.
+  SunCSM.prototype._windReport = function(){
+    var windy = 0, on = null;
+    for(var i = 0; i < this._casters.length; i++){
+      var u = this._casters[i].mat && this._casters[i].mat.uniforms;
+      if(u && u.u_alandWindOn) on = u.u_alandWindOn.value;
+      if(u && u.u_alandWindOn && u.u_alandWindOn.value > 0.5 &&
+         u.u_alandWindPlant && u.u_alandWindPlant.value.w > 0.5) windy++;
+    }
+    return {refreshMs: this.cfg.windRefreshMs, casters: this._casters.length, windy: windy,
+            windOn: on, fires: this._windFires || 0};
+  };
+
+  SunCSM.prototype._windRefresh = function(){
+    var ms = this.cfg.windRefreshMs;
+    if(!(ms > 0)) return;
+    var now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+    if(this._windAt != null && now - this._windAt < ms) return;
+    this._windAt = now;
+    for(var i = 0; i < this._casters.length; i++){
+      var u = this._casters[i].mat && this._casters[i].mat.uniforms;
+      if(u && u.u_alandWindOn && u.u_alandWindOn.value > 0.5 &&
+         u.u_alandWindPlant && u.u_alandWindPlant.value.w > 0.5){
+        this._windFires = (this._windFires || 0) + 1;
+        this.invalidateObjects();
+        return;
+      }
+    }
   };
 
   SunCSM.prototype._renderCascades = function(renderer, indices, fits){
@@ -2244,6 +2278,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //`driftNow` is where it stands against `eps` right now. driftNow pinned near eps while
       //standing still would mean the gate is not firing; sensPerM 0 means nothing on screen can
       //morph at all, so there is nothing here to be stale.
+      //WIND REFRESH (cfg.windRefreshMs). `casters` is how many casters exist, `windy` how many
+      //of those are wind-enabled right now, `windOn` the shared bus flag, `fires` how many times
+      //the timer marked the cascades dirty. windy 0 with trees swaying means the test in
+      //_windRefresh is reading the wrong flag; fires stuck at 0 with windy > 0 means it is not
+      //being reached; fires climbing but no re-render means the objOld rate limit is eating it.
+      wind: csm._windReport(),
       terrainMorph: (director.shadowMorphEps == null) ? 'gate absent (older director)' : {
         eps: director.shadowMorphEps,
         sensPerM: +(director._shadowMorphSens || 0).toFixed(4),

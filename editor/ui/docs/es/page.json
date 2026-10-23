@@ -93,6 +93,18 @@
     },
     {
       "t": "h",
+      "text": "Sombras que se mecen"
+    },
+    {
+      "t": "p",
+      "text": "Los árboles y la hierba que se mecen proyectan sombras que se mecen con ellos. Una sombra es una imagen aparte de la planta, así que solo se mueve cuando se vuelve a dibujar. `wind-shadow-rate` en `<a-land-terrain>` indica cuántas veces por segundo ocurre eso. El valor por defecto es `10`, que se ve como un vaivén continuo. Prueba `4` o `5` para un suave aleteo en una tarjeta gráfica más débil, o `0` para dejar las sombras quietas. Solo tiene coste mientras algo que se mece proyecta sombra, y puedes cambiarlo mientras el mundo se ejecuta. El editor lo pone en `0`, porque mientras construyes no hace falta que nada se mueva."
+    },
+    {
+      "t": "code",
+      "text": "<a-land-terrain src=\"./map.json\" lod-bands=\"...\" wind-shadow-rate=\"5\"></a-land-terrain>"
+    },
+    {
+      "t": "h",
       "text": "Probarlo"
     },
     {

@@ -1377,6 +1377,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         });
       }
       var geom = { heightTex: (heightTile && heightTile.texture) ? heightTile.texture : null, spacing: spacing, vScale: vScale, seaLevelN: director._seaLevelN };
+      //The four edge neighbours' height textures (same lod), so the fold's slope/curvature at a
+      //border texel is the same central difference the neighbour computes. See SplatGPU's FRAG.
+      var tidT = ALand.core.tileMath.tileId, nlod = splat.lod || 0, nx = (id >> 12) & 0xfff, ny = id & 0xfff;
+      geom.nbrHeight = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(function(d){
+        var gx = nx + d[0], gy = ny + d[1];
+        if(gx < 0 || gy < 0) return null;
+        var t = director.heightCache.get(tidT(nlod, gx, gy));
+        return (t && t.texture) ? t.texture : null;
+      });
       //Baked insolation field present → hand the GPU fold the whole-map texture plus this
       //tile's field-UV rect. The rect maps the fold's vUv (fragment centres at (i+0.5)/w)
       //onto the field's world-normalized UV, edge-aligned to the height texels so cast

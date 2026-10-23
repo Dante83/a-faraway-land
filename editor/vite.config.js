@@ -5,6 +5,7 @@ import os from 'node:os';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { optimizeAsset } from './optimize-dist.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(here, '..');
@@ -229,6 +230,70 @@ function editorApiPlugin() {
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ok: true, path: rel}));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(String(err && err.message || err));
+        }
+      });
+
+      //Compile Land's size pass: write ONE asset into dist/ re-encoded (lossless audio → Opus,
+      //GLB textures → resized WebP). The project's own file is only read. See optimize-dist.mjs.
+      server.middlewares.use('/editor-api/optimize-asset', async (req, res, next) => {
+        if (req.method !== 'POST') return next();
+        try {
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (!PROJECT_ID_RE.test(String(body.project)) || (body.kind !== 'sound' && body.kind !== 'glb')) {
+            res.statusCode = 400; res.end('expected { project, kind: sound|glb, src, dest }'); return;
+          }
+          const base = await projectDir(body.project);
+          const src = resolveWithin(base, String(body.src));
+          const dist = path.join(base, 'dist');
+          const dest = resolveWithin(dist, String(body.dest));
+          if (!src || !dest || src.startsWith(dist + path.sep)) { res.statusCode = 403; res.end('path traversal blocked'); return; }
+          const out = await optimizeAsset({kind: body.kind, src, dest, cacheDir: path.join(base, '.dist-cache'), opts: body.opts});
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(Object.assign({ok: true}, out)));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(String(err && err.message || err));
+        }
+      });
+
+      //Compile Land's tidy-up: delete what a build no longer ships. dist/ is written file by
+      //file and nothing ever removed a file, so a sound or model that was in an earlier build
+      //(or is simply no longer placed) kept riding along in the folder that gets uploaded.
+      //Deliberately narrow: only the direct children of dist/<one of the asset folders>, and
+      //only the names NOT listed in `keep` (the build's own plan). Same roots and traversal
+      //guard as the writes above.
+      server.middlewares.use('/editor-api/prune-dist', async (req, res, next) => {
+        if (req.method !== 'POST') return next();
+        try {
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          const w = await resolveWrite(body.root, body.path);
+          if (!w.target) { res.statusCode = w.status; res.end(w.error); return; }
+          const dir = w.target;
+          if (path.basename(path.dirname(dir)) !== 'dist' ||
+              !['objects', 'sounds', 'cookies', 'soundscape-textures'].includes(path.basename(dir)) ||
+              !Array.isArray(body.keep)) {
+            res.statusCode = 403; res.end('not a prunable dist folder'); return;
+          }
+          const keep = new Set(body.keep.map(String));
+          let names = [];
+          try { names = await fs.readdir(dir); } catch (e) { names = []; }
+          const removed = [];
+          for (const n of names) {
+            if (keep.has(n)) continue;
+            await fs.rm(path.join(dir, n), {recursive: true, force: true});
+            removed.push(n);
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ok: true, removed}));
         } catch (err) {
           res.statusCode = 500;
           res.end(String(err && err.message || err));

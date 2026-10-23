@@ -839,6 +839,15 @@ ALand.runtime.director.TerrainDirector.prototype._findSun = function(){
   return found;
 };
 
+//Updates per second for the shadows of wind-swayed casters (the a-land-terrain `wind-shadow-rate`
+//attribute). 0 = still shadows. Safe before the sun CSM exists and live after it.
+ALand.runtime.director.TerrainDirector.prototype.setWindShadowRate = function(hz){
+  hz = +hz;
+  if(!isFinite(hz) || hz < 0) hz = 0;
+  this._windRefreshMs = hz > 0 ? 1000 / hz : 0;
+  if(this.sunCSM) this.sunCSM.cfg.windRefreshMs = this._windRefreshMs;
+};
+
 ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
   var renderer = this.sceneEl && this.sceneEl.renderer;
   var CSM = ALand.runtime.terrain && ALand.runtime.terrain.TerrainSunCSM;
@@ -853,6 +862,9 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
       //The editor's toggle can be flipped before the first tick ever runs, i.e. before this
       //object exists — so the preference lives on the director and is read at birth.
       enabled: this._sunCsmEnabled !== false,
+      //Wind-bent casters' shadow refresh. The preference lives on the director (like `enabled`)
+      //so it can be set before this object exists; undefined keeps the CSM's own default.
+      windRefreshMs: this._windRefreshMs,
       //THE GROUND-FILL BASELINE, DURABLY. `ALand.debug.csmTune({groundFill: 0})` is live but
       //dies with the page; this is the same switch for a world that wants it off for good.
       //⚠ IT IS NOT FREE TO TURN OFF — it is the entire penumbra. With the far-plane baseline a

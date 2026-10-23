@@ -635,8 +635,13 @@ window.ALandEditor = window.ALandEditor || {};
     if(axis === 'y'){
       p.dAngle = da;
       //Multi-select = orbit the group around the hotspot without self-spinning each object
-      //(turntable); a single object spins in place.
-      if(session.ids.length > 1) p.keepFacing = true;
+      //(turntable); a single object spins in place. Pieces of a Line/Path run are the exception:
+      //a wall turns AS ONE RIGID LINE, each piece swinging round the hotspot and turning with it,
+      //or the pieces would stay parallel and lose their end-to-end joints.
+      if(session.ids.length > 1){
+        if(session.prov.kind === 'objects' && B._allRunPieces && B._allRunPieces(session.ids)) p.rigid = true;
+        else p.keepFacing = true;
+      }
     } else {
       var rk = session.prov.rotKeys || { X: 'dTiltX', Z: 'dTiltZ' };
       p[rk[axis === 'x' ? 'X' : 'Z']] = da;

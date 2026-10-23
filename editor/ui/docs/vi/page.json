@@ -93,6 +93,18 @@
     },
     {
       "t": "h",
+      "text": "Bóng đổ đung đưa"
+    },
+    {
+      "t": "p",
+      "text": "Cây và cỏ đung đưa sẽ đổ bóng cũng đung đưa theo. Bóng là một hình ảnh tách biệt với cây, nên nó chỉ di chuyển khi được vẽ lại. `wind-shadow-rate` trên `<a-land-terrain>` là số lần mỗi giây việc đó xảy ra. Mặc định là `10`, trông như đung đưa liên tục. Hãy thử `4` hoặc `5` để có chuyển động nhẹ trên card đồ họa yếu hơn, hoặc `0` để giữ bóng đứng yên. Nó chỉ tốn tài nguyên khi có vật đung đưa đang đổ bóng, và bạn có thể thay đổi khi thế giới đang chạy. Trình chỉnh sửa đặt nó là `0`, vì khi xây dựng không cần gì phải đung đưa."
+    },
+    {
+      "t": "code",
+      "text": "<a-land-terrain src=\"./map.json\" lod-bands=\"...\" wind-shadow-rate=\"5\"></a-land-terrain>"
+    },
+    {
+      "t": "h",
       "text": "Thử nghiệm"
     },
     {

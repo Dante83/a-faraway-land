@@ -93,6 +93,18 @@
     },
     {
       "t": "h",
+      "text": "Ombre che ondeggiano"
+    },
+    {
+      "t": "p",
+      "text": "Alberi ed erba che ondeggiano proiettano ombre che ondeggiano con loro. Un'ombra è un'immagine separata dalla pianta, quindi si muove solo quando viene ridisegnata. `wind-shadow-rate` su `<a-land-terrain>` indica quante volte al secondo accade. Il valore predefinito è `10`, che sembra un'oscillazione continua. Prova `4` o `5` per un leggero tremolio su una scheda grafica meno potente, oppure `0` per tenere ferme le ombre. Costa qualcosa solo mentre c'è qualcosa che ondeggia e proietta ombra, e puoi cambiarlo mentre il mondo è in esecuzione. L'editor lo imposta a `0`, perché durante la costruzione non serve che nulla ondeggi."
+    },
+    {
+      "t": "code",
+      "text": "<a-land-terrain src=\"./map.json\" lod-bands=\"...\" wind-shadow-rate=\"5\"></a-land-terrain>"
+    },
+    {
+      "t": "h",
       "text": "Provarlo"
     },
     {

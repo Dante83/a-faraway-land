@@ -60,11 +60,13 @@ ALand.runtime.ObjectPhysics = (function(){
   var live = 0, tick = 0;
   var cosWalkDefault = Math.cos(WALK_SLOPE_DEG * Math.PI / 180);
 
-  //Where the vendored engine lives, relative to this script (editor: /src/js/…; dist: ./lib/…).
+  //Where the vendored engine lives, relative to this script (editor: /src/js/…; dist: ./lib/…; a bundle: vendor/ beside it).
   var ENGINE_URL = (function(){
     try {
       var s = typeof document !== 'undefined' && document.currentScript && document.currentScript.src;
-      if(s) return s.replace(/runtime\/objects\/ObjectPhysics\.js(\?.*)?$/, 'vendor/rapier3d-compat.mjs');
+      if(s && /runtime\/objects\/ObjectPhysics\.js(\?.*)?$/.test(s)) return s.replace(/runtime\/objects\/ObjectPhysics\.js(\?.*)?$/, 'vendor/rapier3d-compat.mjs');
+      //A single-file bundle (dist/a-land.vX.min.js): the engine sits in vendor/ beside it.
+      if(s) return new URL('vendor/rapier3d-compat.mjs', s).href;
     } catch(e){}
     return null;
   })();
@@ -203,7 +205,9 @@ ALand.runtime.ObjectPhysics = (function(){
   function describe(entry, cfgOverride){
     var OC = ALand.runtime.ObjectColliders;
     var asset = entry.assetRef, cfg = cfgOverride || (asset && asset.config) || {};
-    var cosWalk = cfg.walkSlopeDeg > 0 ? Math.cos(cfg.walkSlopeDeg * Math.PI / 180) : cosWalkDefault;
+    //walkOn:false is the Collision tab's Walkable switch off: no face carries (n.y never reaches 2).
+    var cosWalk = cfg.walkOn === false ? 2
+                : cfg.walkSlopeDeg > 0 ? Math.cos(cfg.walkSlopeDeg * Math.PI / 180) : cosWalkDefault;
     var rule = OC ? OC.ruleOf(asset, cfg) : 'auto';
     if(rule === 'phantom') return null;
     if(cfg.collider === 'mesh' && asset && asset._colliderScene){
@@ -391,7 +395,7 @@ ALand.runtime.ObjectPhysics = (function(){
   function _prepare(entry){
     var asset = entry.assetRef, cfg = (asset && asset.config) || {};
     var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '',
-               cfg.upAxis || 'y', cfg.walkSlopeDeg || 0, entry.baseScale || 1,
+               cfg.upAxis || 'y', cfg.walkSlopeDeg || 0, cfg.walkOn === false ? 0 : 1, entry.baseScale || 1,
                ALand.runtime.ObjectColliders ? ALand.runtime.ObjectColliders.ruleOf(asset, cfg) : '',
                ALand.runtime.ObjectColliders ? ALand.runtime.ObjectColliders.partsSig(cfg) : ''].join('|');
     var P = entry._phys;

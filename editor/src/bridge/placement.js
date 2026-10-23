@@ -122,13 +122,23 @@ window.ALandEditor = window.ALandEditor || {};
     return [(Math.random() * 2 - 1) * r, (Math.random() * 2 - 1) * r];
   }
 
+  //Place's yaw: the Rotation slider (a standing default, degrees) ± Rotation Var. Var defaults to
+  //a full turn, which is what Place always did; drag it to 0 and every drop faces `rotation`.
+  //The hover ghost passes jitter=false so it shows the base orientation.
+  function _placeYaw(tv, jitter){
+    var base = ((typeof tv.rotation === 'number') ? tv.rotation : 0) * Math.PI / 180;
+    var rv = ((typeof tv.rotVar === 'number') ? tv.rotVar : 360) * Math.PI / 180;
+    return base + (jitter && rv > 0 ? (Math.random() * 2 - 1) * rv : 0);
+  }
+  P._placeYaw = _placeYaw;
+
   //Build one placement instance from a terrain hit + the Place tool's options (asset, scale,
   //scale var, tilt, align-to-normal). Files it through layer-bridge (B._placeObject).
   function _placeObjectAt(hit){
     var tv = B.ui.toolValues || {}, assetId = _activeAssetId();
     if(!assetId){ B.hint('Import an object first (Object Library).'); return; }
     var ti = _sampleTilt(tv);
-    if(B._placeObject) B._placeObject(_newInstance(assetId, hit.worldX, hit.worldZ, _sampleScale(tv), Math.random() * Math.PI * 2, tv.alignNorm === 'Normal', ti[0], ti[1]));
+    if(B._placeObject) B._placeObject(_newInstance(assetId, hit.worldX, hit.worldZ, _sampleScale(tv), _placeYaw(tv, true), tv.alignNorm === 'Normal', ti[0], ti[1]));
   }
 
   //--- sound emitters (emitter = object with a position) ----------------------

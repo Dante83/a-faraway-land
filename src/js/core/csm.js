@@ -307,6 +307,15 @@ ALand.core = ALand.core || {};
     //never trips, so the idle cost is still zero; a slow game-time sun (a-starry-sky) just
     //re-renders a little more often, which the amortization absorbs.
     sunEpsDeg: 0.1,
+    //How often, in ms, the cascades are re-rendered so WIND-BENT casters' shadows keep swaying.
+    //A cascade is otherwise a still picture: it re-renders when the sun turns, an object changes
+    //or the camera drifts, and the caster shader's wind is a function of TIME, which is none of
+    //those. Without this a palm's shadow holds one sway pose until the camera moves far enough
+    //to re-render, which reads as shadows that only move while you do. Only fires while a caster
+    //is actually wind-enabled (u_alandWindOn and the plant flag), so a windless world pays
+    //nothing. The per-cascade rate limit in render() (OBJECT_REFRESH_FRAMES) still applies on
+    //top. 0 turns it off.
+    windRefreshMs: 100,
     //Slack in the depth slab, metres, on top of the terrain relief the caller declares — the
     //room a caster has to stick UP out of the terrain before it falls out of the frustum and
     //stops casting (a tree whose shadow vanished). This 64 is only the FALLBACK: a caller that

@@ -134,6 +134,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //  row 3: kind (0 layer, 1 folder BEGIN = its bottom, 2 folder END = its top), -, -, -
     'uniform sampler2D u_spec;',
     'uniform sampler2D u_height;',    //RedFormat height tile (same grid as the splat)
+    //The four edge-adjacent height tiles (-x, +x, -z, +z), same lod. u_hasNbr.xyzw = 1 when bound.
+    'uniform sampler2D u_hNbrL;',
+    'uniform sampler2D u_hNbrR;',
+    'uniform sampler2D u_hNbrD;',
+    'uniform sampler2D u_hNbrU;',
+    'uniform vec4  u_hasNbr;',
     'uniform vec2  u_texel;',         //1/width, 1/height — neighbour step
     'uniform float u_spacingWorld;',  //world units between adjacent texels
     'uniform float u_vScale;',        //world height for a normalized 0..1 height
@@ -179,10 +185,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     '  float hR = texture(u_height, vUv + vec2(u_texel.x, 0.0)).r;',
     '  float hD = texture(u_height, vUv - vec2(0.0, u_texel.y)).r;',
     '  float hU = texture(u_height, vUv + vec2(0.0, u_texel.y)).r;',
-    '  if(vUv.x < u_texel.x)        hL = 2.0*h0 - hR;',   //left edge: mirror the right neighbour
-    '  else if(vUv.x > 1.0 - u_texel.x) hR = 2.0*h0 - hL;',  //right edge: mirror the left neighbour
-    '  if(vUv.y < u_texel.y)        hD = 2.0*h0 - hU;',   //bottom edge
-    '  else if(vUv.y > 1.0 - u_texel.y) hU = 2.0*h0 - hD;',  //top edge
+    //Better than the mirror when the neighbour tile is resident: read ITS texel one step past
+    //the shared edge, so both tiles take the SAME central difference at the shared texel and
+    //agree on slope/curvature there. Tiles are edge-aligned (texel N-1 here IS texel 0 there),
+    //so one step past our texel 0 is the left tile's texel N-2, and past N-1 is the right
+    //tile's texel 1. Without it each side computed a one-sided slope and the two tiles'
+    //splats disagreed along every seam, which the vertex displacement turned into a height step.
+    '  if(vUv.x < u_texel.x)        hL = u_hasNbr.x > 0.5 ? texture(u_hNbrL, vec2(1.0 - 1.5*u_texel.x, vUv.y)).r : 2.0*h0 - hR;',
+    '  else if(vUv.x > 1.0 - u_texel.x) hR = u_hasNbr.y > 0.5 ? texture(u_hNbrR, vec2(1.5*u_texel.x, vUv.y)).r : 2.0*h0 - hL;',
+    '  if(vUv.y < u_texel.y)        hD = u_hasNbr.z > 0.5 ? texture(u_hNbrD, vec2(vUv.x, 1.0 - 1.5*u_texel.y)).r : 2.0*h0 - hU;',
+    '  else if(vUv.y > 1.0 - u_texel.y) hU = u_hasNbr.w > 0.5 ? texture(u_hNbrU, vec2(vUv.x, 1.5*u_texel.y)).r : 2.0*h0 - hD;',
     '  float dzdx = (hR - hL) * u_vScale / (2.0 * u_spacingWorld);',
     '  float dzdy = (hU - hD) * u_vScale / (2.0 * u_spacingWorld);',
     '  float slopeDeg = atan(sqrt(dzdx*dzdx + dzdy*dzdy)) * DEG;',
@@ -368,6 +380,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       uniforms: {
         u_cov:  { value: null }, u_spec: { value: null },
         u_height: { value: null }, u_texel: { value: [1/256, 1/256] },
+        u_hNbrL: { value: null }, u_hNbrR: { value: null }, u_hNbrD: { value: null }, u_hNbrU: { value: null },
+        u_hasNbr: { value: [0, 0, 0, 0] },
         u_spacingWorld: { value: 1 }, u_vScale: { value: 1 },
         nLayers:   { value: 0 },
         u_insolation: { value: null }, u_insolUV: { value: [0, 0, 1, 1] }, u_hasInsol: { value: 0 },
@@ -629,6 +643,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     u.u_cov.value = this._cov; u.u_spec.value = this._spec;
     u.u_height.value = (geom && geom.heightTex) ? geom.heightTex : this._ensureDummyHeight();
     u.u_texel.value[0] = 1 / w; u.u_texel.value[1] = 1 / h;
+    //geom.nbrHeight = [L, R, D, U] textures, null where that neighbour is not resident. An
+    //unbound slot gets the dummy so the sampler is always valid; u_hasNbr says which are real.
+    var nb = (geom && geom.nbrHeight) || [null, null, null, null];
+    var nbU = ['u_hNbrL', 'u_hNbrR', 'u_hNbrD', 'u_hNbrU'];
+    for(var ni = 0; ni < 4; ni++){
+      u[nbU[ni]].value = nb[ni] || this._ensureDummyHeight();
+      u.u_hasNbr.value[ni] = nb[ni] ? 1 : 0;
+    }
     u.u_spacingWorld.value = (geom && geom.spacing) ? geom.spacing : 1;
     u.u_vScale.value = (geom && geom.vScale) ? geom.vScale : 1;
     u.nLayers.value = nLayers;

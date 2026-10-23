@@ -1,99 +1,93 @@
-import os, re
+import os, re, shutil, subprocess
 
-#Concatenate a-land's runtime + core source files into a single dist bundle
-#consumable via <script src="dist/a-land.vX.Y.Z.js"></script>.
-#Adapted from A-Starry-Sky/src/python/make-combined.py; terser/minification
-#stripped for v0.1 — re-add in Phase F (polish).
+#Builds the page bundle of a-land's RUNTIME: what a compiled world loads, as one file.
+#
+#  dist/a-land.v0.1.0.js         readable concatenation
+#  dist/a-land.v0.1.0.min.js     the same, minified with terser (npm i -g terser)
+#  dist/horizon-worker.js        the sun-shadow worker (minified when terser is present), with
+#                                HorizonBake.js folded in. It must sit
+#                                BESIDE the bundle: HorizonRuntime resolves './horizon-worker.js'
+#                                against the bundle's own URL.
+#  dist/vendor/rapier3d-compat.*  the physics engine, an ES module ObjectPhysics import()s from
+#                                'vendor/' beside the bundle (and a build's third-party notices).
+#
+#THE FILE LIST IS NOT KEPT HERE. It is the shipped runtime set that Compile Land already
+#maintains (editor/src/compile.js: RUNTIME_JS in load order, RUNTIME_COPY for workers/vendor),
+#and this script reads it from there, so the bundle cannot drift from a compiled world's own
+#<script> list the way the hand-kept list that used to live in this file did (31 files against
+#69). It deliberately leaves out the authoring stack (tools/, layers/, every *Bake/*Solve).
+#
+#Path-anchored: runs from anywhere. Without terser the readable bundle still builds.
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
+JS_DIR = os.path.join(ROOT, 'src', 'js')
+OUT_DIR = os.path.join(ROOT, 'dist')
+NAME = 'a-land.v0.1.0'
+COMPILE_JS = os.path.join(ROOT, 'editor', 'src', 'compile.js')
+
+def list_from_compile(var):
+    src = open(COMPILE_JS, encoding='utf-8').read()
+    i = src.index('var ' + var + ' =')
+    block = src[i:src.index('];', i)]
+    #Line comments carry quoted names too; drop them before reading the quoted paths.
+    block = re.sub(r'//[^\n]*', '', block)
+    return re.findall(r"'([^']+\.(?:js|mjs|LICENSE|md))'", block)
+
+def read(rel):
+    with open(os.path.join(JS_DIR, rel), encoding='utf-8') as f:
+        return f.read()
 
 def main():
-    output_dir = '../../dist/'
-    output_filename = 'a-land.v0.1.0.js'
-    relative_dir = output_dir + output_filename
-    file_dir = os.path.abspath(relative_dir)
+    scripts = list_from_compile('RUNTIME_JS')
+    extras = list_from_compile('RUNTIME_COPY')
+    os.makedirs(os.path.join(OUT_DIR, 'vendor'), exist_ok=True)
 
-    #Files to concatenate, in load order.
-    #ALand.js MUST be first — it defines window.ALand that the rest attaches to.
-    #A-Frame registrations (components, primitives) come after.
-    js_dir = '../js/'
-    #Order matters: ALand.js defines the namespace; core/* attach utilities to
-    #ALand.core; runtime/* registers A-Frame components/primitives that may
-    #reference ALand.core symbols at construct time. Dependency order within
-    #core: version → schema (schema imports parseVersion/compareVersions).
-    #
-    #IMPORTANT: when adding/reordering files here, also update the matching
-    #<script> tag list in examples/hello-world/index.html (dev-mode includes).
-    #Dist consumers (`<script src="dist/a-land.v0.1.0.js">`) automatically pick
-    #up changes after rebuild; dev-mode consumers don't.
-    js_fil_names = [
-        'ALand.js',
-        'core/version.js',
-        'core/schema.js',
-        'core/tile-math.js',
-        'core/mip-generator.js',
-        'core/history.js',
-        'core/world-authority.js',
-        'core/material-extensions.js',
-        'core/acoustics.js',
-        'core/lights.js',
-        'core/csm.js',
-        #Phase C runtime: shaders → material → patch → streaming → director → A-Frame glue.
-        #Phase D adds: MaterialLibrary, SplatmapDecoder.
-        'runtime/shading/shaders.js',
-        'runtime/shading/TerrainMaterial.js',
-        'runtime/shading/MaterialLibrary.js',
-        'runtime/shading/ObjectMaterial.js',
-        'runtime/geometry/CDLODPatch.js',
-        'runtime/streaming/HeightmapDecoder.js',
-        'runtime/streaming/SplatmapDecoder.js',
-        'runtime/streaming/TileTextureArray.js',
-        'runtime/streaming/TileCache.js',
-        'runtime/streaming/TileStreamer.js',
-        'runtime/terrain/TerrainSunCSM.js',
-        'runtime/director/TerrainDirector.js',
-        #Editor brush layer. registry → engine → field adapters MUST precede the
-        #per-tool kernels (kernels self-register at load). The individual tool
-        #files are globbed below so a new tool is just a dropped-in file — no edit
-        #here, no edit to the editor's <script> list beyond its own pre-wired tag.
-        'runtime/tools/registry.js',
-        'runtime/tools/BrushEngine.js',
-        'runtime/tools/BrushTip.js',
-        'runtime/tools/HeightField.js',
-        'runtime/tools/SplatField.js',
-        'runtime/components/land-terrain.js',
-        'runtime/primitives/a-land-terrain.js',
-    ]
+    combined = '\n;\n'.join(read(rel) for rel in scripts) + '\n'
+    out = os.path.join(OUT_DIR, NAME + '.js')
+    with open(out, 'w', encoding='utf-8') as w:
+        w.write(combined)
+    print('Combined %d files -> %s (%d KB)' % (len(scripts), out, len(combined) // 1024))
 
-    #Glob the tool kernels (alphabetical, deterministic) and splice them in right
-    #after the field adapters. Order among tool files is irrelevant — each only
-    #calls registry.register — so a sorted glob keeps the swarm contention-free.
-    tools_dir = os.path.abspath(js_dir + 'runtime/tools/')
-    explicit_tools = {'registry.js', 'BrushEngine.js', 'BrushTip.js', 'HeightField.js', 'SplatField.js'}
-    kernel_files = sorted(
-        f for f in os.listdir(tools_dir)
-        if f.endswith('.js') and f not in explicit_tools
-    )
-    insert_at = js_fil_names.index('runtime/components/land-terrain.js')
-    for k in kernel_files:
-        js_fil_names.insert(insert_at, 'runtime/tools/' + k)
-        insert_at += 1
+    #The worker: its importScripts line is replaced, in place, by HorizonBake's own text (the
+    #line before it creates self.ALand, which HorizonBake attaches to).
+    worker = read('runtime/terrain/horizon-worker.js')
+    bake = read('runtime/terrain/HorizonBake.js')
+    folded = re.sub(r"importScripts\('\./HorizonBake\.js'\);", lambda m: bake + '\n;', worker)
+    assert folded != worker, 'horizon-worker.js no longer imports HorizonBake.js the way this expects'
+    with open(os.path.join(OUT_DIR, 'horizon-worker.js'), 'w', encoding='utf-8') as w:
+        w.write(folded)
+    print('Wrote horizon-worker.js')
 
-    os.makedirs(os.path.abspath(output_dir), exist_ok=True)
+    for rel in extras:
+        if rel.startswith('vendor/'):
+            shutil.copyfile(os.path.join(JS_DIR, rel), os.path.join(OUT_DIR, rel))
+    print('Copied vendor files: ' + ', '.join(r for r in extras if r.startswith('vendor/')))
 
-    #Strip any Node-specific export blocks (legacy pattern from sibling projects)
-    #then concatenate.
-    regex = re.compile(r"(if\(typeof\sexports\s.*?\})", re.DOTALL)
-    code_blocks = []
-    for js_fil_name in js_fil_names:
-        fil_path = os.path.abspath(js_dir + js_fil_name)
-        with open(fil_path, 'r') as f:
-            code_block = f.read()
-            out_code = re.sub(regex, '', code_block)
-            code_blocks.append(out_code)
+    if shutil.which('terser') is None:
+        print('terser not found (npm i -g terser) - skipped the minified bundles')
+        return
+    def terse(text):
+        #Top-level names are NOT mangled (no --toplevel): the bundle is classic scripts that share
+        #one global scope with the page, A-Frame and each other.
+        r = subprocess.run(['terser', '--compress', '--mangle', '--comments', 'false'],
+                           input=text.encode('utf-8'), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if r.returncode != 0:
+            print('terser failed: ' + r.stderr.decode()[-400:])
+            raise SystemExit(1)
+        return r.stdout
 
-    combined_code = '\n'.join(code_blocks)
-    with open(file_dir, 'w') as w:
-        w.write(combined_code)
-        print("Combined file written: " + file_dir)
+    mini = terse(combined)
+    with open(os.path.join(OUT_DIR, NAME + '.min.js'), 'wb') as w:
+        w.write(mini)
+    print('Minified %s.min.js (%d KB)' % (NAME, len(mini) // 1024))
+    #The worker ships minified under its own name (the bundle asks for ./horizon-worker.js).
+    wp = os.path.join(OUT_DIR, 'horizon-worker.js')
+    with open(wp, encoding='utf-8') as f:
+        worker_min = terse(f.read())
+    with open(wp, 'wb') as w:
+        w.write(worker_min)
+    print('Minified horizon-worker.js')
 
 if __name__ == '__main__':
     main()

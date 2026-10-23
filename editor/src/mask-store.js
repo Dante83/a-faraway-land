@@ -667,6 +667,17 @@ window.ALandEditor = window.ALandEditor || {};
         var enc = _enc();
         geom = { width: tile.width, height: tile.height, spacingWorld: ext / (tile.width > 1 ? tile.width - 1 : 1),
                  vScale: (enc[1] - enc[0]) || 1, seaLevelN: B.director._seaLevelN };
+        //The four edge-adjacent tiles' surfaces, so slope/curvature at a border texel is the same
+        //central difference the neighbour takes (see LayerMask.compute). Each is optional: one
+        //that is not resident leaves that side one-sided, as before.
+        var hc = B.director.heightCache, tid = ALand.core.tileMath.tileId, nbr = {}, any = false;
+        [['l', -1, 0], ['r', 1, 0], ['u', 0, -1], ['d', 0, 1]].forEach(function(d){
+          var gx = tile.x + d[1], gy = tile.y + d[2];
+          if(!hc || gx < 0 || gy < 0) return;
+          var nt = hc.get(tid(tile.lod, gx, gy));
+          if(nt && nt.data && nt.data.length === surf.length){ nbr[d[0]] = nt.data; any = true; }
+        });
+        if(any) geom.nbr = nbr;
       }
       return this.refTile(ref, tile.x * ext, tile.y * ext, ext, ext, tile.width, tile.height, surf, geom);
     },

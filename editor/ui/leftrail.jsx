@@ -295,10 +295,10 @@ const TOOL_OPTS = {
   eraser:  { title: tn("Eraser"),  sub: "PAINT·03", fields: ["size","strength","flow","brush"] },
   smudge:  { title: tn("Blur"),    sub: "PAINT·04", fields: ["size","strength","brush"] },
 
-  place:    { title: tn("Place Object"), sub: "OBJ·01", fields: ["asset","objScale","scaleVar","tilt","alignNorm"] },
+  place:    { title: tn("Place Object"), sub: "OBJ·01", fields: ["asset","objScale","scaleVar","rotation","rotVar","tilt","alignNorm"], info: tn("Rotation is the facing every drop starts from; Rotation Var turns each one by up to that much either way. Set Var to 0 and every object faces exactly Rotation.") },
   scatter:  { title: tn("Scatter"),      sub: "OBJ·02", fields: ["palette","size","brush","fillMode","density","spacingCm","avoid","scaleVar","rotVar","groupScale"], info: tn("Drag to scatter inside the brush, or hold still and Fill packs the patch. Spacing overrides Density, in metres. Avoid: Existing fills gaps instead of stacking. An empty palette uses the picked asset.") },
-  line:     { title: tn("Line"),         sub: "OBJ·03", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], info: tn("Drag a straight run; objects are laid along it at Spacing. Add palette members to mix species. Scale multiplies the whole palette.") },
-  path:     { title: tn("Path"),         sub: "OBJ·04", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], info: tn("Click to drop points; double-click or Enter finishes, Esc cancels. Add palette members to mix species.") },
+  line:     { title: tn("Line"),         sub: "OBJ·03", fields: ["palette","objScale","scaleVar","endToEnd","wallFollow","spacing","jitter","tilt","rotation","rotVar","alignPath"], info: tn("Drag a straight run; objects are laid along it at Spacing. End to end ignores Spacing and Scale Var and sets each piece against the last, for walls and fences. It lays each model's long side along the run itself; Rotation is only a trim on top of that. Ground: Follow pitches each piece to the slope under it, so walls climb hills. Add palette members to mix species. Scale multiplies the whole palette.") },
+  path:     { title: tn("Path"),         sub: "OBJ·04", fields: ["palette","objScale","scaleVar","endToEnd","wallFollow","spacing","jitter","tilt","rotation","rotVar","alignPath"], info: tn("Click to drop points; double-click or Enter finishes, Esc cancels. End to end sets each piece against the last, for walls and fences; Rotation is a trim on top of the path direction. Add palette members to mix species.") },
   scaleref: { title: tn("Scale Marker"), sub: "OBJ·05", fields: ["refShape","height","width","depth","showLabel","clearRefs"], info: tn("Click to leave a size reference. Markers aren't placed objects; they stay across layers until you Clear markers.") },
   erase:    { title: tn("Erase Objects"),sub: "OBJ·06", fields: ["size","brush"], info: tn("Drag to delete every object under the brush.") },
 
@@ -1111,10 +1111,11 @@ function SoundClipPicker({ v, set }) {
         <span>{t("Sound Clip")}</span>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
       </div>
-      <div data-pickgrid tabIndex={0} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div data-pickgrid tabIndex={0} style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 280, overflowY: "auto", paddingRight: 2 }}>
         {assets.map(a => (
           <div key={a.id} data-pick={a.id === activeId ? "on" : "off"} title={a.name} onClick={() => set("clip", a.id)}
                style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, padding: 5,
+                        flex: "0 0 auto",   // the list scrolls; rows must not shrink to fit it
                         borderRadius: 5, cursor: "pointer", background: "#0e1014", overflow: "hidden",
                         border: `1px solid ${a.id === activeId ? "var(--accent, #6b8aff)" : "var(--border)"}` }}>
             <button type="button" title={playingId === a.id ? t("Stop") : t("Play")}
@@ -1690,10 +1691,26 @@ function ToolOptions({ toolId, state, setState }) {
       // Existing = respect instances already on the ground, so repainting fills gaps instead of
       // stacking. Stroke only = the old behaviour, for deliberately interleaving two species.
       case "avoid":     return <Seg key={f} label="Avoid" options={["Existing", "Stroke only"]} value={v.avoid ?? "Existing"} onChange={(x) => set("avoid", x)} />;
-      case "scaleVar":  return <Slider key={f} label="Scale Var" value={v.scaleVar  ?? 30}  onChange={(x) => set("scaleVar", x)} unit="%" />;
-      case "rotVar":    return <Slider key={f} label="Rotation Var" value={v.rotVar ?? 90}  min={0} max={360} onChange={(x) => set("rotVar", x)} unit="°" />;
-      case "jitter":    return <Slider key={f} label="Jitter"     value={v.jitter    ?? 20}  onChange={(x) => set("jitter", x)} unit="%" />;
-      case "spacing":   return <Slider key={f} label="Spacing"    value={v.spacing   ?? 8}   min={1} max={200} onChange={(x) => set("spacing", x)} unit="m" />;
+      // End to end lays pieces at one size, against each other: Scale Var, Spacing and Jitter have
+      // nothing to act on there, so they are not shown (the run reads its Scale slider only).
+      case "scaleVar":  if (v.endToEnd && (toolId === "line" || toolId === "path")) return null;
+                        return <Slider key={f} label="Scale Var" value={v.scaleVar  ?? 30}  onChange={(x) => set("scaleVar", x)} unit="%" />;
+      // The shown default is the one the code uses: Place/Scatter spin freely; Line/Path hold the
+      // path direction (or spin freely once Align is World).
+      case "rotVar":    { const dflt = (toolId === "line" || toolId === "path") ? ((v.alignPath ?? "Path") === "Path" ? 0 : 180) : 360;
+                          return <Slider key={f} label="Rotation Var" value={v.rotVar ?? dflt} min={0} max={360} onChange={(x) => set("rotVar", x)} unit="°" />; }
+      case "endToEnd":  return <Seg key={f} label="Spacing" options={["Fixed", "End to end"]} value={v.endToEnd ? "End to end" : "Fixed"} onChange={(x) => {
+        const on = x === "End to end";
+        set("endToEnd", on);
+        // Walls want straight, even pieces: zero the two variations that still apply, once, on switching.
+        if (on) { set("tilt", 0); set("rotVar", 0); }
+      }} />;
+      case "jitter":    if (v.endToEnd) return null;
+                        return <Slider key={f} label="Jitter"     value={v.jitter    ?? 20}  onChange={(x) => set("jitter", x)} unit="%" />;
+      case "wallFollow": if (!v.endToEnd) return null;
+                        return <Seg key={f} label="Ground" options={["Level", "Follow"]} value={v.wallFollow ? "Follow" : "Level"} onChange={(x) => set("wallFollow", x === "Follow")} />;
+      case "spacing":   if (v.endToEnd) return null;
+                        return <Slider key={f} label="Spacing"    value={v.spacing   ?? 8}   min={1} max={200} onChange={(x) => set("spacing", x)} unit="m" />;
       case "groupScale":return <Slider key={f} label="Group Scale" value={v.groupScale ?? 100} min={10} max={400} onChange={(x) => set("groupScale", x)} unit="%" />;
       case "alignNorm": return <Seg key={f} label="Align" options={["World", "Normal"]} value={v.alignNorm ?? "Normal"} onChange={(x) => set("alignNorm", x)} />;
       case "alignPath": return <Seg key={f} label="Align" options={["Path", "World"]} value={v.alignPath ?? "Path"} onChange={(x) => set("alignPath", x)} />;
@@ -1973,7 +1990,9 @@ function TransformInspector({ tool }) {
   // Shortest-path delta (radians) from a current angle to a target, both in degrees — so
   // dragging a rotation slider past 360°/0° turns the short way instead of spinning backward.
   const degDelta = (target, cur) => { let d = deg(target - cur); if (d > 180) d -= 360; return d * Math.PI / 180; };
-  const multi = n > 1;
+  // A selection made only of Line/Path run pieces turns as one rigid line (see gizmo _gzApplyRot).
+  const runOnly = n > 1 && !!(B._allRunPieces && B._allRunPieces(ids));
+  const multi = n > 1 && !runOnly;
   const yMode = nAbs > 0 ? "Absolute" : "Relative";
   const tiltSpace = (insts[0] && insts[0].tiltSpace === "world") ? "World" : "Object";
 
@@ -2019,8 +2038,8 @@ function TransformInspector({ tool }) {
       <Slider label="Rotation X" value={Math.round(deg(mtx))} min={0} max={360} unit="°"
               onChange={(x) => preview({ dTiltX: degDelta(x, mtx) })} onCommit={(x) => file({ dTiltX: degDelta(x, mtx) })} />
       <Slider label={multi ? "Rotation Y (orbit)" : "Rotation Y"} value={Math.round(deg(mrot))} min={0} max={360} unit="°"
-              onChange={(x) => preview({ dAngle: degDelta(x, mrot), keepFacing: multi })}
-              onCommit={(x) => file({ dAngle: degDelta(x, mrot), keepFacing: multi })} />
+              onChange={(x) => preview({ dAngle: degDelta(x, mrot), keepFacing: multi, rigid: runOnly })}
+              onCommit={(x) => file({ dAngle: degDelta(x, mrot), keepFacing: multi, rigid: runOnly })} />
       <Slider label="Rotation Z" value={Math.round(deg(mtz))} min={0} max={360} unit="°"
               onChange={(x) => preview({ dTiltZ: degDelta(x, mtz) })} onCommit={(x) => file({ dTiltZ: degDelta(x, mtz) })} />
       <Seg label="Space" options={["Object", "World"]} value={tiltSpace}
@@ -2077,6 +2096,13 @@ function TransformInspector({ tool }) {
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{t("{count} selected", { count: n })}</span>
       </div>
       {body}
+      {insts.some((it) => it.pathId) && (
+        <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+                title={t("Turn the pieces of a Line/Path run into ordinary objects you can select one at a time. They stay where they are; the run's path is dropped.")}
+                onClick={() => { if (B._detachRuns) B._detachRuns(ids); force(); }}>
+          {t("Detach from run")}
+        </button>
+      )}
     </div>
   );
 }

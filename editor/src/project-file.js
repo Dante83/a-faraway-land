@@ -276,7 +276,10 @@ window.ALandEditor = window.ALandEditor || {};
   //editing the terms asks every visitor again.
   B.legal = function(){
     var s = B.projectSettings('legal');
-    return {terms: s.terms || '', agree: !!s.agree, credits: !!s.credits,
+    //Credits default to ON: attribution is an obligation, and a world whose assets carry credit
+    //data should not ship without them just because nobody found the switch. Only an explicit
+    //off (stored as `credits: false`) hides them.
+    return {terms: s.terms || '', agree: !!s.agree, credits: s.credits !== false,
             extra: Array.isArray(s.extra) ? s.extra.slice() : []};
   };
   B.setLegal = function(v){
@@ -285,7 +288,7 @@ window.ALandEditor = window.ALandEditor || {};
     var out = {};
     if(terms) out.terms = terms;
     if(terms && v.agree) out.agree = true;
-    if(v.credits) out.credits = true;
+    if(!v.credits) out.credits = false;   //on is the default; only an explicit off is stored
     //Hand-written credit lines ({what, author, url}); empty rows are dropped. Kept even while
     //credits are hidden, so switching them off and on again loses nothing.
     var clip = function(x, n){ return String(x || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n); };

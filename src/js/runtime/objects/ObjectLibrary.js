@@ -251,6 +251,27 @@ ALand.runtime.ObjectLibrary.shapeOf = function(cfg){
   };
 };
 
+//How far from its origin an asset's footprint reaches on the ground, in metres at instance scale 1:
+//the half-DIAGONAL of its horizontal bounds (after the up-axis correction), so the circle covers
+//the footprint at any yaw. A pad with no explicit Flat centre levels exactly this much — without
+//it the pad is only level at the single point under the origin, and every corner of a house on a
+//slope floats or buries by however far the ground still falls away there.
+//Measured about the ORIGIN, not the bounds' centre: the circle has to reach the far corner of an
+//asset whose pivot is not in the middle.
+ALand.runtime.ObjectLibrary.footprintRadiusOf = function(asset){
+  if(typeof THREE === 'undefined' || !asset || !asset.scene) return 0;
+  asset.scene.updateMatrixWorld(true);
+  var box = new THREE.Box3().setFromObject(asset.scene);
+  if(box.isEmpty()) return 0;
+  var zUp = asset.config && asset.config.upAxis === 'z';
+  //Z-up: the ground plane is XY. The correction is a pure rotation about X, so ground-Z is -Y.
+  var x0 = box.min.x, x1 = box.max.x;
+  var z0 = zUp ? -box.max.y : box.min.z, z1 = zUp ? -box.min.y : box.max.z;
+  var ex = Math.max(Math.abs(x0), Math.abs(x1)), ez = Math.max(Math.abs(z0), Math.abs(z1));
+  var sc = (asset.config && +asset.config.scale > 0) ? +asset.config.scale : 1;
+  return Math.sqrt(ex * ex + ez * ez) * sc;
+};
+
 //A geometry that SHARES its source's vertex buffers but owns its own attribute list, so a caller
 //can hang extra attributes on it (the instancer's per-entry conform quads) or give it a different
 //index (explodeMultiMaterial below) without touching the asset's geometry — which the ghost

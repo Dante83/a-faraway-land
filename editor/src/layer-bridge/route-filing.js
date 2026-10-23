@@ -295,7 +295,7 @@
   function _objectShapeItems(layer){
     var out = [];
     var insts = (layer && layer.objects && layer.objects.instances) || [];
-    var cache = {};
+    var cache = {}, fpCache = {};
     for(var i = 0; i < insts.length; i++){
       var it = insts[i];
       if(!it || !it.assetId) continue;
@@ -311,8 +311,20 @@
       //axis; heightM stays put (see the sapling/oak note above).
       var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(it);
       var s = Math.max(sA[0], sA[2]);
-      out.push({ x: it.x, z: it.z, kind: sh.kind, radiusM: sh.radiusM * s,
-                 heightM: sh.heightM, innerM: sh.innerM * s });
+      var radiusM = sh.radiusM * s, innerM = sh.innerM * s;
+      //A pad with no Flat centre set levels the object's FOOTPRINT, not a point: with inner 0 the
+      //ground is only fully level under the origin and the smoothstep is already half-way back to
+      //the slope by the walls, so one side of a house on a hill hangs in the air. An explicit
+      //Flat centre is the artist's call and is honoured exactly. The reach grows to keep a
+      //blend skirt outside the flat zone.
+      if(sh.kind === 'pad' && !(sh.innerM > 0)){
+        var fp = fpCache[it.assetId];
+        if(fp === undefined) fp = fpCache[it.assetId] = ALand.runtime.ObjectLibrary.footprintRadiusOf(B.objects.getAsset(it.assetId));
+        innerM = fp * s;
+        if(radiusM < innerM + 1) radiusM = innerM + 1;
+      }
+      out.push({ x: it.x, z: it.z, kind: sh.kind, radiusM: radiusM,
+                 heightM: sh.heightM, innerM: innerM });
     }
     return out;
   }

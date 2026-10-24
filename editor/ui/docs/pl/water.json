@@ -16,6 +16,15 @@
       ["{{Eraser}}**Strefa sucha**", "Maluj miejsca, gdzie stojąca woda nie ma prawa stać: zarówno ocean, jak i jeziora. Użyj jej, by ukryć morze w dolinach leżących poniżej poziomu morza (patrz niżej) albo by osuszyć zatokę pasem w poprzek jej ujścia. Rzeki nadal przez nią płyną. **Ukryj wodę** maluje, **Przywróć** (albo [[Shift]] + przeciągnięcie) przywraca wodę. **Rozwiąż wodę** ją stosuje, a morze aktualizuje się na żywo."]
     ] },
     {"t": "tip", "text": "Nie ma narzędzia do rzek i nie jest ci potrzebne. Rzeki biorą się ze **Źródeł wody** i z **jezior**, które się przelewają. Rozwiąż wodę puszcza je w dół samo z siebie."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "Strefa sucha: dolina pod morzem"},
     {"t": "p", "text": "Morze ma jeden poziom wszędzie. Więc dolina, która schodzi poniżej tego poziomu, nawet daleko w głębi lądu, napełnia się oceanem, jakby morze wdrapało się na wzgórze. To jest poprawne, ale nie tego chciałeś. Namaluj **Strefę suchą** nad niskim gruntem, a stojąca tam woda zostanie ukryta."},
     {"t": "fig", "id": "dry-zone", "caption": "Po lewej: dno doliny leży pod poziomem morza, więc się zalewa. Po prawej: Strefa sucha nad nim ukrywa wodę; sam grunt jest nietknięty.", "labels": {"alt": "Dolina poniżej poziomu morza zalana po lewej i osuszona strefą suchą po prawej", "without": "Bez strefy suchej", "with": "Ze strefą suchą", "sea": "poziom morza", "valley": "dno doliny poniżej poziomu morza", "zone": "Strefa sucha"}},

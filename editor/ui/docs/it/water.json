@@ -16,6 +16,15 @@
       ["{{Eraser}}**Zona secca**", "Dipingi dove l'acqua ferma non può stare: sia il mare sia i laghi. Usala per nascondere il mare nelle valli che scendono sotto il livello del mare (vedi sotto), o per prosciugare una baia con una striscia alla sua imboccatura. I fiumi scorrono ancora attraverso di essa. **Nascondi acqua** dipinge, **Ripristina** (o [[Maiusc]]-trascina) rimette l'acqua. **Risolvi acqua** la applica, e il mare si aggiorna in tempo reale."]
     ] },
     {"t": "tip", "text": "Non esiste uno strumento per i fiumi, e non ti serve. I fiumi nascono dalle **Sorgenti d'acqua** e dai **Laghi** che traboccano. Risolvi acqua li fa scorrere a valle da soli."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "Zona secca: la valle sotto il mare"},
     {"t": "p", "text": "Il mare sta a un unico livello ovunque. Quindi una valle che scende sotto quel livello, anche una lontana nell'entroterra, si riempie d'oceano come se il mare fosse salito su per la collina. È corretto, ma non è ciò che volevi. Dipingi una **Zona secca** sul terreno basso e l'acqua ferma lì viene nascosta."},
     {"t": "fig", "id": "dry-zone", "caption": "A sinistra: il fondo della valle è sotto il livello del mare, quindi si allaga. A destra: una Zona secca sopra la nasconde; il terreno è intatto.", "labels": {"alt": "Una valle sotto il livello del mare allagata a sinistra, e prosciugata da una zona secca a destra", "without": "Senza Zona secca", "with": "Con una Zona secca", "sea": "livello del mare", "valley": "fondo della valle sotto il livello del mare", "zone": "Zona secca"}},

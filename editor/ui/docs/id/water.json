@@ -16,6 +16,15 @@
       ["{{Eraser}}**Zona Kering**", "Lukis tempat air diam tidak boleh tergenang: laut maupun danau. Gunakan untuk menyembunyikan laut di lembah yang turun di bawah permukaan laut (lihat di bawah), atau untuk mengeringkan teluk dengan sebuah jalur melintang di mulutnya. Sungai tetap mengalir melintasinya. **Sembunyikan air** melukis, **Pulihkan** (atau [[Shift]]-seret) mengembalikan air. **Selesaikan Air** menerapkannya, dan laut ikut diperbarui secara langsung."]
     ] },
     {"t": "tip", "text": "Tidak ada alat sungai, dan Anda tidak membutuhkannya. Sungai berasal dari **Sumber Air** dan dari **Danau** yang meluap. Selesaikan Air menjalankannya menuruni bukit dengan sendirinya."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "Zona Kering: lembah di bawah laut"},
     {"t": "p", "text": "Laut berada pada satu level di semua tempat. Jadi lembah yang turun di bawah level itu, bahkan yang jauh di pedalaman, akan terisi samudra seolah-olah laut berjalan naik ke bukit. Itu benar, tetapi bukan yang Anda inginkan. Lukis **Zona Kering** di atas tanah rendah itu, dan air diam di sana akan tersembunyi."},
     {"t": "fig", "id": "dry-zone", "caption": "Kiri: dasar lembah berada di bawah permukaan laut, jadi ia banjir. Kanan: Zona Kering di atasnya menyembunyikan air; daratannya tidak tersentuh.", "labels": {"alt": "Lembah di bawah permukaan laut yang banjir di kiri, dan dikeringkan oleh zona kering di kanan", "without": "Tanpa Zona Kering", "with": "Dengan Zona Kering", "sea": "permukaan laut", "valley": "dasar lembah di bawah permukaan laut", "zone": "Zona Kering"}},

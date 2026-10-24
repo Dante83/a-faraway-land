@@ -16,6 +16,15 @@
       ["{{Eraser}}**Dry Zone**", "Paint where still water is not allowed to stand: the ocean and lakes alike. Use it to hide the sea in valleys that dip below sea level (see below), or to drain a bay with a strip across its mouth. Rivers still flow across it. **Hide water** paints, **Restore** (or [[Shift]]-drag) puts the water back. **Solve Water** applies it, and the sea updates live."]
     ] },
     {"t": "tip", "text": "There is no river tool, and you do not need one. Rivers come from **Water Sources** and from **Lakes** that overflow. Solve Water runs them downhill on its own."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "Dry Zone: the valley below the sea"},
     {"t": "p", "text": "The sea sits at one level everywhere. So a valley that dips below that level, even one far inland, fills with ocean as though the sea had walked up the hill. That is correct and not what you wanted. Paint a **Dry Zone** over the low ground and the still water there is hidden."},
     {"t": "fig", "id": "dry-zone", "caption": "Left: the valley floor is under sea level, so it floods. Right: a Dry Zone over it hides the water; the land is untouched.", "labels": {"alt": "A valley below sea level flooded on the left, and drained by a dry zone on the right", "without": "No Dry Zone", "with": "With a Dry Zone", "sea": "sea level", "valley": "valley floor below sea level", "zone": "Dry Zone"}},

@@ -140,6 +140,14 @@ const MODES = [
         { id: "waterSource", icon: "Spring",    label: tn("Water Source") },
         { id: "dryZone",     icon: "Eraser",    label: tn("Dry Zone") },
       ]},
+      // Same gesture engine as Sound/Light ▸ Selection (SEL.water provider in the bridge). No
+      // Rotate/Scale: a marker is a point. Level / flow / absorb live in the Water inspector.
+      { id: "xf", label: tn("Selection"), tools: [
+        { id: "select",    icon: "Select",    label: tn("Pick Water") },
+        { id: "marquee",   icon: "Marquee",   label: tn("Marquee") },
+        { id: "move",      icon: "Move",      label: tn("Move") },
+        { id: "duplicate", icon: "Duplicate", label: tn("Duplicate") },
+      ]},
     ],
   },
   // ── Paths ── roads/trails/stairs/bridges with a blendable mesh. Walls deferred.
@@ -1457,7 +1465,7 @@ function ObjectAxisField({ value, onChange }) {
 // shared TOOL_OPTS entries are tuned for PIXEL selection (geom/paint). Instances are discrete,
 // so: no feather, snap is Off/Grid only, scale is In-place/Group (not per-axis), and the dead
 // pivot Seg / lasso are gone.
-const INST_SEL_MODES = { objects: 1, sound: 1, lighting: 1 };
+const INST_SEL_MODES = { objects: 1, sound: 1, lighting: 1, water: 1 };
 const INST_SEL_OPTS = {
   select:    { title: tn("Pick"),    fields: ["mode"] },
   marquee:   { title: tn("Marquee"), fields: ["mode"] },
@@ -1473,6 +1481,15 @@ const INST_SEL_OPTS = {
 const LGT_SEL_OPTS = Object.assign({}, INST_SEL_OPTS, {
   scale: { title: tn("Scale"), fields: [], info: tn("Drag out from the light to resize it: spot → cone angle, area & GI panel → width/height, GI sphere → radius, point → range.") },
 });
+
+// Water markers are ground points: no vertical axis (a lake's height is its level, set in the
+// inspector) and no local frame.
+const WTR_SEL_OPTS = {
+  select:    INST_SEL_OPTS.select,
+  marquee:   INST_SEL_OPTS.marquee,
+  move:      { title: tn("Move"), fields: ["snap", "gridSize", "gridOffset"], info: INST_SEL_OPTS.move.info },
+  duplicate: { title: tn("Duplicate"), fields: ["snap", "gridSize", "gridOffset"], info: tn("Drag the selection to stamp copies; the originals stay put.") },
+};
 
 // Selection combine mode (New/Add/Sub/Intersect). The button reflects a held modifier LIVE —
 // Shift shows Add, Ctrl shows Sub — matching what the next action will do; clicking sets the
@@ -1584,7 +1601,7 @@ function ToolOptions({ toolId, state, setState }) {
   const hk = useHotkeys();
   const toolKey = hk ? hk.label("tool." + state.mode + "." + toolId) : "";
   const instMode = !!INST_SEL_MODES[state.mode];
-  const selOpts = state.mode === "lighting" ? LGT_SEL_OPTS : INST_SEL_OPTS;
+  const selOpts = state.mode === "lighting" ? LGT_SEL_OPTS : state.mode === "water" ? WTR_SEL_OPTS : INST_SEL_OPTS;
   const def = (state.workspace === "world" && WORLD_TOOL_OPTS[toolId]) || (instMode && selOpts[toolId])
               || (state.mode === "mask" && MASK_TOOL_OPTS[toolId]) || TOOL_OPTS[toolId];
   if (!def) return <div className="tool-opts"><div className="title"><span>—</span></div></div>;
@@ -2244,6 +2261,71 @@ function SoundInspector({ tool }) {
   );
 }
 
+// Water selection inspector — lakes, sources and sinks picked with the Water ▸ Selection tools.
+// Position through the shared xform payload (the gizmo files the same op); level / flow /
+// absorb are per-instance retunes (B.patchWaterItems = one undo step per layer). A mixed
+// selection shows each kind's control for the markers of that kind only.
+const WTR_XF_TOOLS = { select: 1, marquee: 1, move: 1, duplicate: 1 };
+function WaterInspector() {
+  const { t } = useTranslation();
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
+  const sel = B && B.waterSelection;
+  if (!B || !sel || !sel.items || !sel.items.length || !B.waterItemsByLayer) return null;
+  const items = sel.items;
+  const insts = [];
+  for (const g of B.waterItemsByLayer(items)) for (const it of B.waterInstancesByIds(g.layerId, g.ids)) insts.push(it);
+  if (!insts.length) return null;
+  const n = insts.length;
+  let sx = 0, sz = 0;
+  for (const it of insts) { sx += it.x; sz += it.z; }
+  const mx = sx / n, mz = sz / n;
+  const piv = sel.pivot || { x: mx, z: mz };
+  const size = (B.getWorldSize && B.getWorldSize()) || [1024, 1024];
+  const full = (patch) => Object.assign({ ids: items.map((i) => i.id), dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1,
+                                          pivotX: piv.x, pivotZ: piv.z, pivotY: piv.y || 0 }, patch);
+  const preview = (patch) => B.previewWaterTransform && B.previewWaterTransform(items, full(patch));
+  const file = (patch) => { if (B.endWaterTransformPreview) B.endWaterTransformPreview(); if (B.fileWaterTransformItems) B.fileWaterTransformItems(items, full(patch)); };
+  const ofKind = (k) => insts.filter((i) => i.waterKind === k);
+  const lakes = ofKind("lake"), srcs = ofKind("source"), sinks = ofKind("sink");
+  const itemsOf = (list) => { const ids = {}; for (const i of list) ids[i.id] = 1; return items.filter((it) => ids[it.id]); };
+  const vr = B.getHeightEncoding ? B.getHeightEncoding() : null;
+  const lo = vr ? Math.floor(vr[0]) : -50, hi = vr ? Math.ceil(vr[1]) : 200;
+  const KIND = { lake: t("Lake"), source: t("Water source"), sink: t("Drain") };
+  const title = n === 1 ? KIND[insts[0].waterKind] || t("Water") : t("Water markers");
+  const lakeLv = lakes.length ? (lakes[0].levelM != null ? lakes[0].levelM : Math.round(B.waterMarkerY(lakes[0]))) : 0;
+  return (
+    <div className="tool-opts" style={{ marginTop: 8 }}>
+      <div className="title">
+        <span>{title}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{t("{count} selected", { count: n })}</span>
+      </div>
+      <Slider label="Position X" value={mx} min={0} max={Math.round(size[0])} unit="m" step={0.01}
+              onChange={(x) => preview({ dx: x - mx })} onCommit={(x) => file({ dx: x - mx })} />
+      <Slider label="Position Z" value={mz} min={0} max={Math.round(size[1])} unit="m" step={0.01}
+              onChange={(x) => preview({ dz: x - mz })} onCommit={(x) => file({ dz: x - mz })} />
+      {lakes.length > 0 && (
+        <Slider label={lakes.length > 1 ? "Water Level (all lakes)" : "Water Level"} value={lakeLv} min={lo} max={hi} unit="m" step={0.1}
+                onCommit={(x) => B.patchWaterItems(itemsOf(lakes), (c) => { c.levelM = x; })} />
+      )}
+      {srcs.length > 0 && (
+        <Slider label="Flow Volume" value={srcs[0].flowVolume != null ? srcs[0].flowVolume : 50} unit="%"
+                onCommit={(x) => B.patchWaterItems(itemsOf(srcs), (c) => { c.flowVolume = x; })} />
+      )}
+      {sinks.length > 0 && (
+        <Slider label="Absorb Rate" value={sinks[0].absorbRate != null ? sinks[0].absorbRate : 50} unit="%"
+                onCommit={(x) => B.patchWaterItems(itemsOf(sinks), (c) => { c.absorbRate = x; })} />
+      )}
+      <button type="button" className="btn sm" style={{ marginTop: 8, width: "100%", justifyContent: "center" }}
+              title={t("Delete the selected water markers (one undoable erase per layer) — same as Delete/Backspace")}
+              onClick={() => { if (B.deleteWaterItems) B.deleteWaterItems(items); if (B.clearWaterSelection) B.clearWaterSelection(); }}>
+        {n > 1 ? t("Delete {count} markers", { count: n }) : t("Delete marker")}
+      </button>
+    </div>
+  );
+}
+
 // Route selection inspector — the Paths sibling of SoundInspector. Every edit RETARGETS
 // the selected routes ("make this path this texture / mesh set instead"): a change merges
 // into each route's stored params and re-files the whole spine (path op + grouped carve +
@@ -2724,6 +2806,7 @@ function LeftRail({ state, setState }) {
         {state.mode === "objects" && OBJ_XF_TOOLS[state.tool] && <TransformInspector tool={state.tool} />}
         {state.mode === "sound" && SND_XF_TOOLS[state.tool] && <SoundInspector tool={state.tool} />}
         {state.mode === "lighting" && LGT_XF_TOOLS[state.tool] && <LightInspector tool={state.tool} />}
+        {state.mode === "water" && WTR_XF_TOOLS[state.tool] && <WaterInspector />}
         {state.mode === "paths" && PTH_XF_TOOLS[state.tool] && <RouteInspector />}
         </>}
       </div>

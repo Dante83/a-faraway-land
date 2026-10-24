@@ -16,6 +16,15 @@
       ["{{Eraser}}**โซนแห้ง**", "ทาตรงที่ไม่อนุญาตให้น้ำนิ่งอยู่: ทั้งทะเลและทะเลสาบ ใช้เพื่อซ่อนทะเลในหุบเขาที่ต่ำกว่าระดับน้ำทะเล (ดูด้านล่าง) หรือระบายอ่าวด้วยแถบที่ปากอ่าว แม่น้ำยังคงไหลผ่านมัน **ซ่อนน้ำ** ทา **คืนค่า** (หรือ [[Shift]] + ลาก) เพื่อคืนน้ำ **คำนวณน้ำ** จะนำไปใช้ และทะเลจะอัปเดตแบบสด"]
     ] },
     {"t": "tip", "text": "ไม่มีเครื่องมือแม่น้ำ และคุณก็ไม่ต้องการมัน แม่น้ำมาจาก **ต้นน้ำ** และจาก **ทะเลสาบ** ที่ล้น คำนวณน้ำจะให้มันไหลลงเนินด้วยตัวเอง"},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "โซนแห้ง: หุบเขาใต้ทะเล"},
     {"t": "p", "text": "ทะเลอยู่ที่ระดับเดียวทุกที่ ดังนั้นหุบเขาที่ต่ำกว่าระดับนั้น แม้จะอยู่ไกลเข้าไปในแผ่นดิน ก็จะเต็มไปด้วยมหาสมุทรราวกับว่าทะเลเดินขึ้นเนินมา นั่นถูกต้องแล้ว แต่ไม่ใช่สิ่งที่คุณต้องการ ทาพื้นที่ **โซนแห้ง** ทับพื้นต่ำนั้น แล้วน้ำนิ่งตรงนั้นจะถูกซ่อน"},
     {"t": "fig", "id": "dry-zone", "caption": "ซ้าย: พื้นหุบเขาอยู่ใต้ระดับน้ำทะเล มันจึงท่วม ขวา: โซนแห้งที่ทับอยู่จะซ่อนน้ำ ส่วนแผ่นดินไม่ถูกแตะต้อง", "labels": {"alt": "หุบเขาที่ต่ำกว่าระดับน้ำทะเลถูกท่วมทางซ้าย และถูกระบายด้วยโซนแห้งทางขวา", "without": "ไม่มีโซนแห้ง", "with": "มีโซนแห้ง", "sea": "ระดับทะเล", "valley": "พื้นหุบเขาต่ำกว่าระดับทะเล", "zone": "โซนแห้ง"}},

@@ -16,6 +16,15 @@
       ["{{Eraser}}**सूखा क्षेत्र**", "वह जगह पेंट करें जहाँ ठहरा पानी खड़ा होने नहीं दिया जाएगा: समुद्र और झीलें दोनों। इसका उपयोग समुद्र को उन घाटियों में छिपाने के लिए करें जो समुद्र-स्तर के नीचे धँसती हैं (नीचे देखें), या किसी खाड़ी के मुहाने पर पट्टी खींचकर उसे सुखाने के लिए। नदियाँ अब भी उसके पार बहती हैं। **पानी छिपाएँ** पेंट करता है, **पुनर्स्थापित करें** (या [[Shift]]-खींचना) पानी वापस लाता है। **पानी हल करें** इसे लागू करता है, और समुद्र लाइव अपडेट होता है।"]
     ] },
     {"t": "tip", "text": "कोई नदी का टूल नहीं है, और आपको उसकी ज़रूरत भी नहीं। नदियाँ **जल स्रोतों** से और ओवरफ़्लो करने वाली **झीलों** से आती हैं। पानी हल करें उन्हें अपने आप ढलान से नीचे चलाता है।"},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "सूखा क्षेत्र: समुद्र के नीचे की घाटी"},
     {"t": "p", "text": "समुद्र एक ही स्तर पर हर जगह बैठता है। तो कोई घाटी जो उस स्तर से नीचे धँसती है, भले ही वह भीतर दूर हो, समुद्र के पहाड़ी पर चढ़ आने की तरह समुद्र से भर जाती है। यह सही है, पर वह नहीं जो आप चाहते थे। नीची ज़मीन पर **सूखा क्षेत्र** पेंट करें और वहाँ का ठहरा पानी छिप जाएगा।"},
     {"t": "fig", "id": "dry-zone", "caption": "बाएँ: घाटी का तल समुद्र-स्तर के नीचे है, इसलिए वह डूबता है। दाएँ: उसके ऊपर का सूखा क्षेत्र पानी छिपाता है; ज़मीन अछूती रहती है।", "labels": {"alt": "बाईं ओर समुद्र-स्तर से नीचे की घाटी में बाढ़, दाईं ओर सूखे क्षेत्र से निकासी", "without": "कोई सूखा क्षेत्र नहीं", "with": "सूखे क्षेत्र के साथ", "sea": "समुद्र-स्तर", "valley": "समुद्र-स्तर से नीचे घाटी का तल", "zone": "सूखा क्षेत्र"}},

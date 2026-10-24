@@ -16,6 +16,15 @@
       ["{{Eraser}}**Сухая зона**", "Рисуйте там, где стоячей воде стоять нельзя: и в океане, и в озёрах. Используйте её, чтобы спрятать море в долинах, которые опускаются ниже уровня моря (см. ниже), или чтобы осушить залив полосой поперёк его устья. **Скрыть воду** рисует, **Восстановить** (или [[Shift]]-протягивание) возвращает воду. **Solve Water** применяет зону, и море обновляется в реальном времени."]
     ] },
     {"t": "tip", "text": "Инструмента для рек нет, и он вам не нужен. Реки берутся из **источников воды** и из **озёр**, которые переливаются. Solve Water пускает их вниз по склону сам."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "Сухая зона: долина под морем"},
     {"t": "p", "text": "Море стоит на одном уровне повсюду. Поэтому долина, которая опускается ниже этого уровня, даже далеко вглубь суши, заполняется океаном, как будто море взобралось на холм. Это правильно, но не то, чего вы хотели. Нарисуйте **Сухую зону** над низиной, и стоячая вода там будет скрыта."},
     {"t": "fig", "id": "dry-zone", "caption": "Слева: дно долины ниже уровня моря, поэтому оно затоплено. Справа: Сухая зона над ним прячет воду; суша не тронута.", "labels": {"alt": "Долина ниже уровня моря: слева затоплена, справа осушена сухой зоной", "without": "Без сухой зоны", "with": "С сухой зоной", "sea": "уровень моря", "valley": "дно долины ниже уровня моря", "zone": "Сухая зона"}},

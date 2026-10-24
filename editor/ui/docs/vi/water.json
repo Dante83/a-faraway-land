@@ -16,6 +16,15 @@
       ["{{Eraser}}**Vùng khô**", "Vẽ những chỗ nước đứng yên không được phép nằm: biển và cả hồ. Dùng nó để ẩn biển trong các thung lũng thấp hơn mực biển (xem bên dưới), hoặc để tháo cạn một vịnh bằng một dải ngang cửa vịnh. **Ẩn nước** để vẽ, **Khôi phục** (hoặc [[Shift]]-kéo) đưa nước trở lại. **Giải nước** áp dụng nó, và biển cập nhật ngay lập tức."]
     ] },
     {"t": "tip", "text": "Không có công cụ sông, và bạn không cần nó. Sông đến từ **Nguồn nước** và từ các **Hồ** bị tràn. Giải nước sẽ tự chạy chúng xuống dốc."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "Vùng khô: thung lũng dưới mực biển"},
     {"t": "p", "text": "Biển nằm ở một mực duy nhất trên khắp nơi. Nên một thung lũng hạ thấp dưới mực đó, ngay cả một thung lũng xa trong đất liền, sẽ bị đại dương lấp đầy như thể biển đã leo lên đồi. Điều đó đúng nhưng không phải điều bạn muốn. Vẽ một **Vùng khô** lên vùng đất thấp và nước đứng yên ở đó sẽ bị ẩn."},
     {"t": "fig", "id": "dry-zone", "caption": "Bên trái: đáy thung lũng nằm dưới mực biển, nên nó bị ngập. Bên phải: một Vùng khô phủ lên nó sẽ ẩn nước; đất không bị ảnh hưởng.", "labels": {"alt": "Một thung lũng dưới mực biển bị ngập bên trái, và được tháo cạn bởi một vùng khô bên phải", "without": "Không có Vùng khô", "with": "Có Vùng khô", "sea": "mực biển", "valley": "đáy thung lũng dưới mực biển", "zone": "Vùng khô"}},

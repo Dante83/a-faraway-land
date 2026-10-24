@@ -16,6 +16,15 @@
       ["{{Eraser}}**منطقة جافة**", "ارسم الأماكن التي لا يُسمح للماء الراكد بالوقوف فيها: المحيط والبحيرات معاً. استخدمها لإخفاء البحر في الأودية التي تنخفض دون مستوى سطح البحر (انظر أدناه)، أو لتصريف خليج بشريط عبر فمه. الأنهار تبقى تجري عبرها. **إخفاء الماء** يرسم، و**استعادة** (أو [[Shift]] + سحب) يعيد الماء. **حل الماء** يطبّقها، ويتحدّث البحر مباشرة."]
     ] },
     {"t": "tip", "text": "ليست هناك أداة نهر، ولا تحتاجها. الأنهار تأتي من **منابع الماء** ومن **البحيرات** التي تفيض. حل الماء يجريها نحو الأسفل بمفرده."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "منطقة جافة: الوادي تحت البحر"},
     {"t": "p", "text": "البحر يقف عند مستوى واحد في كل مكان. لذلك فإن الوادي الذي ينخفض تحت ذلك المستوى، ولو كان بعيداً في الداخل، يمتلئ بالمحيط كأن البحر صعد التل سيراً على الأقدام. هذا صحيح، لكنه ليس ما أردته. ارسم **منطقة جافة** فوق الأرض المنخفضة فيُخفى الماء الراكد هناك."},
     {"t": "fig", "id": "dry-zone", "caption": "يسار: قاع الوادي تحت مستوى البحر، فيغمره الماء. يمين: منطقة جافة فوقه تخفي الماء؛ والأرض لم تُمس.", "labels": {"alt": "وادٍ تحت مستوى البحر مغمور على اليسار، ومصرّف بمنطقة جافة على اليمين", "without": "بلا منطقة جافة", "with": "مع منطقة جافة", "sea": "مستوى البحر", "valley": "قاع الوادي تحت مستوى البحر", "zone": "منطقة جافة"}},

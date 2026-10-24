@@ -154,6 +154,39 @@ window.ALandEditor = window.ALandEditor || {};
       },
       refresh: function(){ P._updateSelGizmo(); }
     },
+    water: {
+      kind: 'water',
+      tools: P.WTR_SELECT_TOOLS,
+      hasScale: false,
+      active: function(){ return P._waterItems().length > 0; },
+      selIds: function(){ return P._waterSelectionIds(); },
+      setSel: function(items, op){ P._setWaterSelection(items, op); },        //items = {layerId,id}
+      clear: function(){ B.clearWaterSelection(); },
+      pivot: function(){ return B.waterSelection && B.waterSelection.pivot; },
+      setPivot: function(p){ if(B.waterSelection) B.waterSelection.pivot = p; },
+      recenter: function(){ P._recenterWaterPivot(); },
+      verticalOK: function(){ return false; },       //a lake's height IS its level — the inspector sets it
+      //The drawn markers first (a lake floats at its level, away from the ground the terrain ray
+      //hits), then the nearest intent to the ground point.
+      pick: function(n, hit){
+        var w = B._waterMarkerPick ? B._waterMarkerPick(P._objRay(n)) : null;
+        if(!w && hit && B._waterIntentAt){
+          var near = B._waterIntentAt(hit.worldX, hit.worldZ, 6);
+          if(near) w = { layerId: near.layerId, id: near.id };
+        }
+        return w ? { items: [w] } : null;
+      },
+      marquee: function(desc){ return B._waterItemsInSelection ? B._waterItemsInSelection(desc) : []; },
+      preview: function(session){ if(B.previewWaterTransform) B.previewWaterTransform(P._waterItems(), session.payload); },
+      endPreview: function(){ if(B.endWaterTransformPreview) B.endWaterTransformPreview(); },
+      commit: function(session){ if(B.fileWaterTransformItems) B.fileWaterTransformItems(P._waterItems(), session.payload); },
+      duplicate: function(session){
+        if(!B._duplicateWaterItems) return;
+        var nit = B._duplicateWaterItems(P._waterItems(), session.payload.dx, session.payload.dz);
+        if(nit && nit.length) P._setWaterSelection(nit, null);
+      },
+      refresh: function(){ P._updateSelGizmo(); }
+    },
     paths: {
       kind: 'paths',
       tools: P.PATH_SELECT_TOOLS,

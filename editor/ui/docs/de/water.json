@@ -16,6 +16,15 @@
       ["{{Eraser}}**Trockenzone**", "Male Stellen, an denen stehendes Wasser nicht stehen darf: für das Meer und Seen gleichermaßen. Verwende sie, um das Meer in Tälern zu verbergen, die unter den Meeresspiegel fallen (siehe unten), oder um eine Bucht zu entwässern, indem du einen Streifen über ihre Einfahrt legst. Fließende Flüsse queren sie weiterhin. **Wasser ausblenden** malt, **Wiederherstellen** (oder [[Shift]]-Ziehen) bringt das Wasser zurück. **Wasser berechnen** wendet sie an, und das Meer aktualisiert sich live."]
     ] },
     {"t": "tip", "text": "Es gibt kein Flusswerkzeug, und du brauchst keines. Flüsse entstehen aus **Wasserquellen** und aus **Seen**, die überlaufen. Wasser berechnen lässt sie von selbst bergab laufen."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "Trockenzone: das Tal unter dem Meer"},
     {"t": "p", "text": "Das Meer liegt überall auf einer einzigen Höhe. Ein Tal, das unter diese Höhe fällt, selbst eines weit im Landesinneren, füllt sich deshalb mit Ozean, als wäre das Meer den Hügel hinaufgewandert. Das ist korrekt und nicht das, was du wolltest. Male eine **Trockenzone** über das tiefe Land, und das stehende Wasser dort wird verborgen."},
     {"t": "fig", "id": "dry-zone", "caption": "Links: Der Talboden liegt unter dem Meeresspiegel, also wird er überflutet. Rechts: Eine Trockenzone darüber verbirgt das Wasser; das Land bleibt unverändert.", "labels": {"alt": "Ein Tal unter dem Meeresspiegel, links überflutet und rechts durch eine Trockenzone entwässert", "without": "Ohne Trockenzone", "with": "Mit Trockenzone", "sea": "Meeresspiegel", "valley": "Talboden unter dem Meeresspiegel", "zone": "Trockenzone"}},

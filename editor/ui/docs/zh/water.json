@@ -16,6 +16,15 @@
       ["{{Eraser}}**干燥区**", "绘制静水不允许停留的区域：海洋和湖泊都适用。可用它来隐藏那些低于海平面的山谷中的海水（见下文），或者在海湾的入口处拉一条带子，把海湾排干。河流仍然可以穿过它。**隐藏水体**用来绘制，**还原**（或按住 [[Shift]] 拖动）会把水放回。**求解水体**会应用它，而海洋会实时更新。"]
     ] },
     {"t": "tip", "text": "没有河流工具，你也不需要它。河流来自**水源**，以及溢出的**湖泊**。求解水体会自行让它们顺坡流下。"},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "干燥区：海平面以下的山谷"},
     {"t": "p", "text": "海洋处于同一个水平面上。因此，凡是低于这个水平面的山谷，哪怕远在内陆，也会像海洋爬上了山坡一样被淹没。这是正确的，但不是你想要的。在低洼地上绘制一个**干燥区**，那里的静水就会被隐藏。"},
     {"t": "fig", "id": "dry-zone", "caption": "左：山谷底部在海平面以下，所以被淹没。右：在其上方的干燥区隐藏了水；陆地本身毫发无损。", "labels": {"alt": "左边是低于海平面而被淹没的山谷，右边是被干燥区排干的山谷", "without": "没有干燥区", "with": "有干燥区", "sea": "海平面", "valley": "低于海平面的山谷底部", "zone": "干燥区"}},

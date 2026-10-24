@@ -120,6 +120,122 @@
     return true;
   };
 
+  //--- water selection plumbing (the SEL.water provider; mirrors the sound family) ----------
+  //Items are [{layerId,id}] across visible water layers; every edit files ONE op per layer.
+  function _byLayer(items){
+    var out = [], map = {}, i;
+    for(i = 0; i < (items || []).length; i++){
+      var k = String(items[i].layerId);
+      if(!map[k]){ map[k] = { layerId: items[i].layerId, ids: [] }; out.push(map[k]); }
+      map[k].ids.push(items[i].id);
+    }
+    return out;
+  }
+  B.waterItemsByLayer = _byLayer;
+  B.waterInstancesByIds = function(layerId, ids){
+    var l = B.layers._stack.find(layerId); if(!l) return [];
+    var want = {}, out = [], i; for(i = 0; i < (ids || []).length; i++) want[ids[i]] = 1;
+    var insts = (l.water && l.water.instances) || _foldWaterLayer(l) || [];
+    for(i = 0; i < insts.length; i++) if(insts[i] && want[insts[i].id]) out.push(insts[i]);
+    return out;
+  };
+  //Where a marker is DRAWN (its pick/gizmo height): a lake floats at its level.
+  B.waterMarkerY = function(inst){
+    var d = B.director; if(!d || !inst) return 0;
+    if(inst.waterKind === 'lake') return (inst.levelM != null) ? inst.levelM : d.getHeightAt(inst.x, inst.z) + 2;
+    return d.getHeightAt(inst.x, inst.z) + (inst.waterKind === 'source' ? 2.1 : 0.6);
+  };
+  B._waterItemsInSelection = function(desc){
+    if(!desc) return [];
+    var SM = ALand.runtime.tools.SelectionMask, plan = _buildWaterPlan(), out = [];
+    for(var p = 0; p < plan.length; p++){
+      var insts = plan[p].instances || [];
+      for(var i = 0; i < insts.length; i++){
+        var inst = insts[i];
+        if(inst && inst.waterKind && SM.weightAt(desc, inst.x, inst.z) > 0.001) out.push({ layerId: plan[p].layerId, id: inst.id });
+      }
+    }
+    return out;
+  };
+  //Ray pick against the drawn markers (a lake marker floats at its LEVEL, often far above the
+  //ground the terrain ray hits). rc = THREE.Raycaster. → {layerId,id} | null.
+  B._waterMarkerPick = function(rc){
+    if(!rc || !_waterMarkerGroup) return null;
+    var ms = [];
+    _waterMarkerGroup.children.forEach(function(m){ if(m.userData && m.userData.water) ms.push(m); });
+    var hits = ms.length ? rc.intersectObjects(ms, false) : [];
+    return hits.length ? hits[0].object.userData.water : null;
+  };
+  //Live transform preview: markers draw provisionally moved; nothing is filed.
+  B.previewWaterTransform = function(items, xform){
+    var ids = {}; for(var i = 0; i < (items || []).length; i++) ids[items[i].id] = 1;
+    B._waterXfPreview = { ids: ids, xform: xform };
+    _scheduleWaterRecompute();
+  };
+  B.endWaterTransformPreview = function(){ B._waterXfPreview = null; _scheduleWaterRecompute(); };
+  function _afterWaterEdit(layerIds){
+    for(var i = 0; i < layerIds.length; i++) _foldWaterLayer(B.layers._stack.find(layerIds[i]));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleWaterRecompute();
+    if(B.onChange) B.onChange();
+  }
+  //One 'xform' op per layer (ObjectCompositor.applyXform, the sound/light convention).
+  B.fileWaterTransformItems = function(items, payload){
+    var groups = _byLayer(items), done = [];
+    for(var i = 0; i < groups.length; i++){
+      var pl = {}; for(var k in payload) if(payload.hasOwnProperty(k)) pl[k] = payload[k];
+      pl.ids = groups[i].ids;
+      B.layers.recordStroke(groups[i].layerId, L.Operation({ layerId: groups[i].layerId, kind: 'xform', toolId: 'transform', payload: pl }));
+      done.push(groups[i].layerId);
+    }
+    _afterWaterEdit(done);
+    return done.length;
+  };
+  //Per-instance edits (level, flow…): re-place patched clones under the SAME ids.
+  B.patchWaterItems = function(items, fn){
+    var groups = _byLayer(items), done = [];
+    for(var i = 0; i < groups.length; i++){
+      var src = B.waterInstancesByIds(groups[i].layerId, groups[i].ids), out = [];
+      for(var j = 0; j < src.length; j++){
+        var c = {}; for(var k in src[j]) if(src[j].hasOwnProperty(k)) c[k] = src[j][k];
+        fn(c); out.push(c);
+        if(c.waterKind === 'lake'){ B._lastLakeIntent = c.id; B._lakeLiveLevel = null; }
+      }
+      if(!out.length) continue;
+      B.layers.recordStroke(groups[i].layerId, L.Operation({ layerId: groups[i].layerId, kind: 'place', toolId: 'retune', payload: { instances: out } }));
+      done.push(groups[i].layerId);
+    }
+    _afterWaterEdit(done);
+    return done.length;
+  };
+  B.deleteWaterItems = function(items){
+    var groups = _byLayer(items), done = [];
+    for(var i = 0; i < groups.length; i++){
+      B.layers.recordStroke(groups[i].layerId, L.Operation({ layerId: groups[i].layerId, kind: 'erase', toolId: 'delete', payload: { removedIds: groups[i].ids } }));
+      done.push(groups[i].layerId);
+    }
+    _afterWaterEdit(done);
+    return done.length;
+  };
+  //Clones with fresh wtr- ids, offset by (dx,dz), one 'place' op per layer. → new items.
+  B._duplicateWaterItems = function(items, dx, dz){
+    var groups = _byLayer(items), done = [], fresh = [];
+    for(var i = 0; i < groups.length; i++){
+      var src = B.waterInstancesByIds(groups[i].layerId, groups[i].ids), out = [];
+      for(var j = 0; j < src.length; j++){
+        var c = {}; for(var k in src[j]) if(src[j].hasOwnProperty(k)) c[k] = src[j][k];
+        c.id = 'wtr-' + (B._wtrSeq = (B._wtrSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0);
+        c.x = B.snapWorld(c.x + (dx || 0)); c.z = B.snapWorld(c.z + (dz || 0));
+        out.push(c); fresh.push({ layerId: groups[i].layerId, id: c.id });
+      }
+      if(!out.length) continue;
+      B.layers.recordStroke(groups[i].layerId, L.Operation({ layerId: groups[i].layerId, kind: 'place', toolId: 'duplicate', payload: { instances: out } }));
+      done.push(groups[i].layerId);
+    }
+    _afterWaterEdit(done);
+    return fresh;
+  };
+
   //--- Dry Zone paint: "no ocean here, even below sea level" ------------------------------
   //Strokes file as 'paint' ops on the water layer (ObjectCompositor skips unknown op
   //kinds, so masks and markers share one op log — undo/history/save for free). The
@@ -426,14 +542,18 @@
     var mats = {
       lake:   new THREE.MeshBasicMaterial({ color: 0x3f8fe8, transparent: true, opacity: 0.9 }),
       source: new THREE.MeshBasicMaterial({ color: 0x4fd8d0, transparent: true, opacity: 0.95 }),
-      sink:   new THREE.MeshBasicMaterial({ color: 0x1c3550, transparent: true, opacity: 0.9 })
+      sink:   new THREE.MeshBasicMaterial({ color: 0x1c3550, transparent: true, opacity: 0.9 }),
+      sel:    new THREE.MeshBasicMaterial({ color: 0xffd84a, transparent: true, opacity: 0.95, depthTest: false })
     };
+    var selIds = (B.waterSelection && B.waterSelection.ids) || null;
+    var xfp = B._waterXfPreview, OC = ALand.runtime.layers.ObjectCompositor;
     for(var p = 0; p < plan.length; p++){
       var insts = plan[p].instances || [];
       var planLayer = B.layers._stack.find(plan[p].layerId);
       for(var i = 0; i < insts.length; i++){
         var inst = insts[i];
         if(!inst || !inst.waterKind) continue;
+        if(xfp && xfp.ids[inst.id]) inst = OC.applyXform(inst, xfp.xform);   //selection drag preview
         //Mid-drag ghost: the grabbed marker (and its lake fill) previews at the cursor;
         //the retune op files on release (bridge waterDragSession).
         var drag = (B._waterDragPreview && B._waterDragPreview.id === inst.id) ? B._waterDragPreview : null;
@@ -481,7 +601,16 @@
           m.position.set(ix, d.getHeightAt(ix, iz) + 0.6, iz);
         }
         m.renderOrder = 996;
+        m.userData.water = { layerId: plan[p].layerId, id: inst.id };
         _waterMarkerGroup.add(m);
+        if(selIds && selIds[inst.id]){
+          //Selected: a halo drawn over everything, so a marker inside a hill still reads.
+          var halo = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.28, 8, 28), mats.sel);
+          halo.rotation.x = Math.PI / 2;
+          halo.position.copy(m.position);
+          halo.renderOrder = 999;
+          _waterMarkerGroup.add(halo);
+        }
       }
     }
     //Paint drapes (round 11: "I need a texture on the ground"): while a water brush is

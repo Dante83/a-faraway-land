@@ -16,6 +16,15 @@
       ["{{Eraser}}**শুষ্ক অঞ্চল**", "যেখানে স্থির পানি দাঁড়াতে দেওয়া হবে না তা আঁকো: সমুদ্র ও হ্রদ দুটোই। নিচু উপত্যকায় সমুদ্র লুকাতে (নিচে দেখো), অথবা উপসাগরের মুখে একটি ফিতা টেনে খালি করতে ব্যবহার করো। **পানি লুকাও** আঁকে, **পুনরুদ্ধার** (বা [[Shift]]-টেনে) পানি ফিরিয়ে আনে। **পানি সমাধান করুন** এটি প্রয়োগ করে, আর সমুদ্র লাইভ আপডেট হয়।"]
     ] },
     {"t": "tip", "text": "নদীর কোনো আলাদা টুল নেই, আর তোমার তা লাগবেও না। নদী আসে **পানির উৎস** থেকে আর উপচে-পড়া **হ্রদ** থেকে। পানি সমাধান করুন সেগুলো নিজে থেকেই ঢালের নিচে চালায়।"},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "শুষ্ক অঞ্চল: নিচু উপত্যকায় সমুদ্র"},
     {"t": "p", "text": "সমুদ্র সর্বত্র একই স্তরে থাকে। তাই যে উপত্যকা ওই স্তরের নিচে নামে, এমনকি বহু দূরের ভেতরে হলেও, তা সমুদ্রের জলে ভরে যায়, যেন সমুদ্র পাহাড়ে হেঁটে উঠেছে। এটা ঠিক, কিন্তু তুমি যা চেয়েছিলে তা নয়। নিচু জমির ওপর একটি **শুষ্ক অঞ্চল** আঁকো, সেখানকার স্থির পানি লুকিয়ে যাবে।"},
     {"t": "fig", "id": "dry-zone", "caption": "বাঁয়ে: উপত্যকার তল সমুদ্রপৃষ্ঠের নিচে, তাই প্লাবিত। ডানে: তার ওপর একটি শুষ্ক অঞ্চল পানি লুকায়; জমি অক্ষত থাকে।", "labels": {"alt": "বাঁয়ে সমুদ্রপৃষ্ঠের নিচের উপত্যকা প্লাবিত, ডানে একটি শুষ্ক অঞ্চল দিয়ে নিষ্কাশিত", "without": "শুষ্ক অঞ্চল ছাড়া", "with": "শুষ্ক অঞ্চল সহ", "sea": "সমুদ্রপৃষ্ঠ", "valley": "সমুদ্রপৃষ্ঠের নিচের উপত্যকার তল", "zone": "শুষ্ক অঞ্চল"}},

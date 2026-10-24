@@ -1022,6 +1022,8 @@ window.ALandEditor = window.ALandEditor || {};
       if(e.button === 0 && B.director && P._isPathsTool()){ e.preventDefault(); pathsDown(e); return; }
       //Paths-mode selection + transform tools: shared gesture engine, paths provider.
       if(e.button === 0 && B.director && P._isPathSelectTool()){ e.preventDefault(); selDown(P.SEL.paths, e); return; }
+      //Water-mode selection + transform tools: shared gesture engine, water provider.
+      if(e.button === 0 && B.director && P._isWaterSelectTool()){ e.preventDefault(); selDown(P.SEL.water, e); return; }
       //Sound-mode selection + transform tools: shared gesture engine, sound provider.
       if(e.button === 0 && B.director && P._isSoundSelectTool()){ e.preventDefault(); selDown(P.SEL.sound, e); return; }
       //Light-mode selection + transform tools: shared gesture engine, lighting provider.
@@ -1616,6 +1618,16 @@ window.ALandEditor = window.ALandEditor || {};
         e.preventDefault();
         if(B._deleteLightItems) B._deleteLightItems(B.lightSelection.items);
         B._clearLightSelection();
+        return;
+      }
+      //…and the selected water intents (one undoable 'erase' op per layer).
+      if(e.key === 'Escape' && B.waterSelection){
+        e.preventDefault(); B.clearWaterSelection(); return;
+      }
+      if((e.key === 'Delete' || e.key === 'Backspace') && B.waterSelection){
+        e.preventDefault();
+        if(B.deleteWaterItems) B.deleteWaterItems(B.waterSelection.items);
+        B.clearWaterSelection();
         return;
       }
       //…and the selected routes (Delete removes vector + carve + ribbon per route,

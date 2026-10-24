@@ -27,3 +27,7 @@ node check-export.js
 echo
 echo "=== check-lake-preview ==="
 node check-lake-preview.js
+
+echo
+echo "=== check-water-selection-ops ==="
+node check-water-selection-ops.js

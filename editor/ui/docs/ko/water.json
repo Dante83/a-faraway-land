@@ -16,6 +16,15 @@
       ["{{Eraser}}**건조 지대**", "정지한 물이 설 수 없는 곳을 칠해요. 바다와 호수 모두요. 해수면 아래로 내려가는 골짜기의 바다를 숨기는 데 쓰거나(아래를 보세요), 입구를 가로지르는 띠로 만의 물을 빼는 데 쓸 수 있어요. 강은 여전히 그 위를 흘러요. **물 숨기기**는 칠하고, **복원**(또는 [[Shift]] + 드래그)은 물을 되돌려요. **물 계산**이 이를 적용하고, 바다는 실시간으로 갱신돼요."]
     ] },
     {"t": "tip", "text": "강 도구는 없고, 필요하지도 않아요. 강은 **물 원천**과 넘치는 **호수**에서 와요. 물 계산이 알아서 아래로 흘려보내요."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "건조 지대: 해수면 아래의 골짜기"},
     {"t": "p", "text": "바다는 어디서나 한 높이에 있어요. 그래서 그 높이보다 낮게 꺼진 골짜기는, 내륙 깊숙이 있어도 바다가 언덕을 기어 올라온 것처럼 물에 잠겨요. 그건 맞는 동작이지만, 원했던 건 아니죠. 낮은 땅 위에 **건조 지대**를 칠하면 그 안의 정지한 물이 숨겨져요."},
     {"t": "fig", "id": "dry-zone", "caption": "왼쪽: 골짜기 바닥이 해수면 아래라 잠겨요. 오른쪽: 그 위의 건조 지대가 물을 숨겨요. 땅은 그대로예요.", "labels": {"alt": "왼쪽은 해수면 아래 골짜기가 잠긴 모습, 오른쪽은 건조 지대가 물을 빼낸 모습", "without": "건조 지대 없음", "with": "건조 지대 있음", "sea": "해수면", "valley": "해수면 아래의 골짜기 바닥", "zone": "건조 지대"}},

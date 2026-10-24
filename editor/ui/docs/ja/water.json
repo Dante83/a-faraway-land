@@ -16,6 +16,15 @@
       ["{{Eraser}}**乾燥ゾーン**", "静水が立ってはいけない場所を描きます。海も湖も対象です。海面より低い谷に入り込んだ海を隠すのに使ったり、湾の入り口に帯を描いて湾を排水したりできます。**水を非表示**で描き、**復元**（または [[Shift]] + ドラッグ）で水を戻します。**水をソルブ**で適用され、海はリアルタイムで更新されます。"]
     ] },
     {"t": "tip", "text": "川のツールはありません。そして必要もありません。川は**水源**から生まれ、溢れた**湖**からも生まれます。水をソルブすると、それらを自動で下り坂へ流します。"},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "乾燥ゾーン: 海より低い谷"},
     {"t": "p", "text": "海は、どこでも同じ高さにあります。そのため、その高さより低い谷は、たとえ内陸の奥にあっても、海が丘を登ってきたかのように海水で満たされます。それは正しい動作ですが、あなたの望みではないかもしれません。低い場所の上に**乾燥ゾーン**を描けば、そこの静水は隠れます。"},
     {"t": "fig", "id": "dry-zone", "caption": "左: 谷の底が海面より下にあるため、浸水しています。右: その上の乾燥ゾーンが水を隠し、地形はそのままです。", "labels": {"alt": "左は海面より低い谷が浸水している様子、右は乾燥ゾーンで排水された同じ谷", "without": "乾燥ゾーンなし", "with": "乾燥ゾーンあり", "sea": "海面", "valley": "海面より低い谷の底", "zone": "乾燥ゾーン"}},

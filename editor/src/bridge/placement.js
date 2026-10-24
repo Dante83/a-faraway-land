@@ -26,6 +26,11 @@ window.ALandEditor = window.ALandEditor || {};
   P._isSoundSelectTool = _isSoundSelectTool;
   P._isSoundTool = _isSoundTool;
   P._isWaterTool = _isWaterTool;
+  P._isWaterSelectTool = _isWaterSelectTool;
+  P._waterItems = _waterItems;
+  P._waterSelectionIds = _waterSelectionIds;
+  P._recenterWaterPivot = _recenterWaterPivot;
+  P._setWaterSelection = _setWaterSelection;
   P._lightItems = _lightItems;
   P._lightItemsByLayer = _lightItemsByLayer;
   P._lightSelectionIds = _lightSelectionIds;
@@ -87,6 +92,10 @@ window.ALandEditor = window.ALandEditor || {};
   function _isBedTool(){ return B.ui.mode === 'ambience' && !!BED_TOOLS[B.ui.toolId]; }
   function _isPathsTool(){ return B.ui.mode === 'paths' && !!PATHS_TOOLS[B.ui.toolId]; }
   function _isWaterTool(){ return B.ui.mode === 'water' && !!WATER_TOOLS[B.ui.toolId]; }
+  //Water-mode selection tools: pick / marquee / move / duplicate. Markers are points with no
+  //facing or size, so no Rotate/Scale (a group "rotates" by moving it).
+  var WTR_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, duplicate: 1 }; P.WTR_SELECT_TOOLS = WTR_SELECT_TOOLS;
+  function _isWaterSelectTool(){ return B.ui.mode === 'water' && !!WTR_SELECT_TOOLS[B.ui.toolId]; }
   var NAV_TOOLS = { walkPaint: 1, blockPaint: 1, sinkPaint: 1, spawn: 1 };
   function _isNavTool(){ return B.ui.mode === 'navmesh' && !!NAV_TOOLS[B.ui.toolId]; }
   function _isLightTool(){ return B.ui.mode === 'lighting' && !!LIGHT_TOOLS[B.ui.toolId]; }
@@ -399,6 +408,46 @@ window.ALandEditor = window.ALandEditor || {};
   function _commitSoundTransform(payload){
     if(B.fileSoundTransformItems) B.fileSoundTransformItems(_soundItems(), payload);
   }
+
+  //--- water selection (a SET of water intents — lakes, sources, sinks — across water layers) --
+  //Same shape + folds as B.soundSelection; intent ids are globally unique ('wtr-N-rand').
+  B.waterSelection = B.waterSelection || null;
+  function _waterItems(){ return (B.waterSelection && B.waterSelection.items) || []; }
+  function _waterSelectionIds(){ var it = _waterItems(), out = [], i; for(i = 0; i < it.length; i++) out.push(it[i].id); return out; }
+  //Pivot = centroid of the markers where they are DRAWN (a lake at its level).
+  function _recenterWaterPivot(){
+    if(!B.waterSelection) return;
+    var groups = B.waterItemsByLayer ? B.waterItemsByLayer(_waterItems()) : [], sx = 0, sz = 0, sy = 0, n = 0;
+    for(var g = 0; g < groups.length; g++){
+      var insts = B.waterInstancesByIds(groups[g].layerId, groups[g].ids);
+      for(var i = 0; i < insts.length; i++){ sx += insts[i].x; sz += insts[i].z; sy += B.waterMarkerY(insts[i]); n++; }
+    }
+    B.waterSelection.pivot = n ? { x: sx / n, z: sz / n, y: sy / n } : null;
+  }
+  function _setWaterSelection(items, op){
+    var cur = _waterItems(), map = {}, order = [], i, k;
+    function put(it){ if(!map[it.id]){ map[it.id] = it; order.push(it.id); } else map[it.id] = it; }
+    items = items || [];
+    if(op === 'add'){ for(i = 0; i < cur.length; i++) put(cur[i]); for(i = 0; i < items.length; i++) put(items[i]); }
+    else if(op === 'sub'){
+      for(i = 0; i < cur.length; i++) put(cur[i]);
+      for(i = 0; i < items.length; i++){ if(map[items[i].id]){ delete map[items[i].id]; order.splice(order.indexOf(items[i].id), 1); } }
+    }
+    else if(op === 'int'){
+      var nw = {}; for(i = 0; i < items.length; i++) nw[items[i].id] = 1;
+      for(i = 0; i < cur.length; i++) if(nw[cur[i].id]) put(cur[i]);
+    }
+    else { for(i = 0; i < items.length; i++) put(items[i]); }
+    var out = [], ids = {};
+    for(i = 0; i < order.length; i++){ k = order[i]; if(map[k]){ out.push(map[k]); ids[k] = 1; } }
+    B.waterSelection = out.length ? { items: out, ids: ids, pivot: null } : null;
+    if(B.waterSelection) _recenterWaterPivot();
+    if(B._scheduleWaterRecompute) B._scheduleWaterRecompute();   //redraw the selection halos
+    P._updateSelGizmo();
+    if(B.onChange) B.onChange();
+  }
+  B._setWaterSelection = _setWaterSelection;
+  B.clearWaterSelection = function(){ if(B.waterSelection) _setWaterSelection([], null); };
 
   //--- light selection (a SET of lights, possibly spanning lighting layers) ----
   //Same shape + folds as B.soundSelection; light ids are globally unique ('light-N-rand').

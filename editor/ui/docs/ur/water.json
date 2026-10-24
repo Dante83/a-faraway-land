@@ -16,6 +16,15 @@
       ["{{Eraser}}**خشک علاقہ**", "وہ جگہ رنگیں جہاں ٹھہرے ہوئے پانی کو کھڑے ہونے کی اجازت نہیں: سمندر اور جھیلیں دونوں۔ اسے ان وادیوں میں سمندر چھپانے کے لیے استعمال کریں جو سطحِ سمندر سے نیچے گرتی ہیں (نیچے دیکھیں)، یا کسی کھاڑی کو اس کے منہ پر پٹی ڈال کر خشک کرنے کے لیے۔ دریا اب بھی اس سے بہتے ہیں۔ **پانی چھپائیں** رنگتا ہے، **بحال کریں** (یا [[Shift]]-گھسیٹیں) پانی واپس لاتا ہے۔ **پانی حل کریں** اسے لاگو کرتا ہے، اور سمندر براہ راست اپ ڈیٹ ہوتا ہے۔"]
     ] },
     {"t": "tip", "text": "دریا کا کوئی ٹول نہیں، اور آپ کو اس کی ضرورت نہیں۔ دریا **پانی کے ماخذوں** اور اوور فلو ہونے والی **جھیلوں** سے آتے ہیں۔ پانی حل کریں انہیں خود نشیب کی طرف چلاتا ہے۔"},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "خشک علاقہ: سطحِ سمندر سے نیچے کی وادی"},
     {"t": "p", "text": "سمندر پوری دنیا میں ایک ہی سطح پر رہتا ہے۔ تو وہ وادی جو اس سطح سے نیچے گرتی ہے، دور اندرون ملک بھی ہو، سمندر سے بھر جاتی ہے گویا سمندر پہاڑی پر چڑھ آیا ہو۔ یہ درست ہے مگر وہ نہیں جو آپ چاہتے تھے۔ نیچی زمین پر **خشک علاقہ** رنگیں تو وہاں ٹھہرا ہوا پانی چھپ جاتا ہے۔"},
     {"t": "fig", "id": "dry-zone", "caption": "بائیں: وادی کی تہہ سطحِ سمندر سے نیچے ہے، تو وہ ڈوب جاتی ہے۔ دائیں: اس پر خشک علاقہ پانی چھپاتا ہے؛ زمین جوں کی توں ہے۔", "labels": {"alt": "بائیں ایک وادی جو سطحِ سمندر سے نیچے ہونے کی وجہ سے ڈوبی ہوئی ہے، دائیں خشک علاقے سے نکاسی کی گئی", "without": "کوئی خشک علاقہ نہیں", "with": "خشک علاقے کے ساتھ", "sea": "سمندر کی سطح", "valley": "سطحِ سمندر سے نیچے وادی کی تہہ", "zone": "خشک علاقہ"}},

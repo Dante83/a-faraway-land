@@ -16,6 +16,15 @@
       ["{{Eraser}}**Zona seca**", "Pinta donde el agua quieta no puede quedarse: el océano y los lagos por igual. Úsala para ocultar el mar en los valles que caen por debajo del nivel del mar (ver abajo), o para drenar una bahía con una franja en su boca. Los ríos siguen fluyendo a través de ella. **Ocultar agua** pinta, **Restaurar** (o [[Mayús]] + arrastre) devuelve el agua. **Calcular agua** la aplica, y el mar se actualiza en vivo."]
     ] },
     {"t": "tip", "text": "No hay herramienta de río, y no la necesitas. Los ríos vienen de las **Fuentes de agua** y de los **Lagos** que desbordan. Calcular agua los hace bajar cuesta abajo por sí solo."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "Zona seca: el valle bajo el mar"},
     {"t": "p", "text": "El mar está a un único nivel en todas partes. Así que un valle que cae por debajo de ese nivel, incluso uno muy al interior, se llena de océano como si el mar hubiera subido por la colina. Eso es correcto y no es lo que querías. Pinta una **Zona seca** sobre el terreno bajo y el agua quieta de allí se oculta."},
     {"t": "fig", "id": "dry-zone", "caption": "A la izquierda: el fondo del valle está bajo el nivel del mar, así que se inunda. A la derecha: una Zona seca sobre él oculta el agua; el terreno no cambia.", "labels": {"alt": "Un valle bajo el nivel del mar inundado a la izquierda, y drenado por una zona seca a la derecha", "without": "Sin zona seca", "with": "Con zona seca", "sea": "nivel del mar", "valley": "fondo del valle bajo el nivel del mar", "zone": "Zona seca"}},

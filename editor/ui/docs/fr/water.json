@@ -16,6 +16,15 @@
       ["{{Eraser}}**Zone sèche**", "Peignez les endroits où l'eau stagnante n'a pas le droit de rester : l'océan comme les lacs. Servez-vous-en pour cacher la mer dans les vallées qui descendent sous le niveau de la mer (voir plus bas), ou pour assécher une baie avec une bande en travers de son embouchure. **Masquer l'eau** peint, **Restaurer** (ou [[Shift]]-glisser) rend l'eau. **Calculer l'eau** l'applique, et la mer se met à jour en direct."]
     ] },
     {"t": "tip", "text": "Il n'y a pas d'outil rivière, et vous n'en avez pas besoin. Les rivières viennent des **Sources d'eau** et des **Lacs** qui débordent. Calculer l'eau les fait descendre la pente toute seule."},
+    {"t": "h", "text": "Editing what you placed"},
+    {"t": "p", "text": "The **Selection** tools pick lakes, sources and drains you placed earlier, without changing them on the way. **Pick Water** clicks one, [[Shift]]-click adds more, **Marquee** drags a box around several. The picked markers get a yellow ring, and the tool panel shows what they are: their position, plus the **Water Level** of a lake, the **Flow Volume** of a source or the **Absorb Rate** of a drain. Change a value there and only the picked markers change."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Select}}**Pick Water**", "Click a marker to select it. A lake's marker floats at its water level; click the marker itself, or the ground near it."],
+      ["{{Marquee}}**Marquee**", "Drag a box to select every marker inside it."],
+      ["{{Move}}**Move**", "Drag the selection to a new spot. Snap uses the grid, as for objects."],
+      ["{{Duplicate}}**Duplicate**", "Drag to stamp copies of the selection. The originals stay put."]
+    ]},
+    {"t": "tip", "text": "[[Delete]] removes the selected markers and [[Esc]] lets go of them. Each edit is one undo step."},
     {"t": "h", "text": "Zone sèche : la vallée sous la mer"},
     {"t": "p", "text": "La mer se tient à un seul niveau partout. Donc une vallée qui descend sous ce niveau, même loin dans les terres, se remplit d'océan comme si la mer avait grimpé la colline. C'est logique, mais ce n'est pas ce que vous vouliez. Peignez une **Zone sèche** sur le sol bas, et l'eau stagnante y est masquée."},
     {"t": "fig", "id": "dry-zone", "caption": "À gauche : le fond de la vallée est sous le niveau de la mer, donc il s'inonde. À droite : une Zone sèche par-dessus masque l'eau ; le terrain n'est pas touché.", "labels": {"alt": "Une vallée sous le niveau de la mer, inondée à gauche et asséchée par une zone sèche à droite", "without": "Sans Zone sèche", "with": "Avec une Zone sèche", "sea": "niveau de la mer", "valley": "fond de vallée sous le niveau de la mer", "zone": "Zone sèche"}},

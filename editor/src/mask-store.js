@@ -126,7 +126,7 @@ window.ALandEditor = window.ALandEditor || {};
     B.layers._stack.layers.forEach(function(l){
       if(l.kind !== 'terrain' || !l.visible) return;
       var ops = l.opLog ? l.opLog.ops : [];
-      s += l.id + ':' + ops.length + ':' + (ops.length ? ops[ops.length - 1].action : 0) + ':' + l.opacity + ':' + l.blend + '|';
+      s += l.id + ':' + ops.length + ':' + (ops.length ? ops[ops.length - 1].action : 0) + ':' + l.opacity + ':' + l.blend + ':' + l.aboveWater + ':' + l.belowWater + '|';
     });
     return s;
   }

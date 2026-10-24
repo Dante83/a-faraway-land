@@ -79,6 +79,10 @@ window.ALandEditor = window.ALandEditor || {};
     //Active pixel-region selection (marquee/lasso) clips this stroke to its feathered
     //weight. Null when nothing is selected → BrushEngine treats it as fully open.
     if(ALand.runtime.tools.SelectionMask.isActive(B.selection)) opts.selection = B.selection;
+    //A terrain layer that folds with an absolute blend: level tools (flatten to a height) set
+    //the level instead of pulling toward it — see flatten.js. 'pull' = the live preview form.
+    var al = B.layers && B.layers.getActiveLayer ? B.layers.getActiveLayer() : null;
+    if(al && al.kind === 'terrain' && al.blend && al.blend !== 'add') opts.absolute = 'pull';
     //Paint Bucket: the fill's own record (TextureCompositor._bucketFill). Its presence is what
     //tells the replay this op's amount + erase are meant — legacy bucket ops lack it and
     //always flood to full. Shift-click empties instead of filling.

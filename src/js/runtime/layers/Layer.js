@@ -29,6 +29,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   L.BLEND_OPS = ['add', 'replace', 'raise', 'lower'];
   //Unknown/legacy blend tags (normal, subtract, multiply, divide, max, min) fold as 'add'.
   L.normalizeBlend = function(b){ return L.BLEND_OPS.indexOf(b) >= 0 ? b : 'add'; };
+  //A terrain layer's above/below-water strength: 0..1, default 1 (as painted).
+  L.normalizeWaterStrength = function(v){ return (typeof v === 'number' && isFinite(v)) ? Math.max(0, Math.min(1, v)) : 1; };
 
   //Texture-layer blend modes (how a layer's coverage stacks on what's below):
   //  normal — plain over-composite (the layer's coverage wins where it paints).
@@ -285,6 +287,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       layer.compose = L.normalizeCompose(spec.compose);
     } else if(kind === 'terrain'){
       layer.isBase = !!spec.isBase;            //the immovable floor (identity delta)
+      //Waterline strengths: how much of this layer's change ABOVE / BELOW sea level lands
+      //(TerrainCompositor splits each texel's change at the waterline). 1/1 = as painted.
+      layer.aboveWater = L.normalizeWaterStrength(spec.aboveWater);
+      layer.belowWater = L.normalizeWaterStrength(spec.belowWater);
     } else if(kind === 'texture'){
       //RIGHT model: one PBR material per layer with its own tiling.
       //Coverage (where the material shows) is painted into the op log and folded by
@@ -342,7 +348,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     };
     if(layer.maskRef) out.maskRef = layer.maskRef;
     if(layer.kind === 'group') out.compose = layer.compose;
-    if(layer.kind === 'terrain') out.isBase = layer.isBase;
+    if(layer.kind === 'terrain'){
+      out.isBase = layer.isBase;
+      //Only when moved off the default, so untouched projects save byte-identical.
+      if(layer.aboveWater !== 1 || layer.belowWater !== 1){ out.aboveWater = layer.aboveWater; out.belowWater = layer.belowWater; }
+    }
     if(layer.kind === 'texture'){ out.isBase = layer.isBase; out.texture = layer.texture; }
     if(layer.kind === 'objects') out.objects = layer.objects;
     if(L.PLACEMENT_KINDS.indexOf(layer.kind) >= 0) out[layer.kind] = layer[layer.kind];

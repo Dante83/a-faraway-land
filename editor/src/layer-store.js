@@ -70,6 +70,12 @@ window.ALandEditor = window.ALandEditor || {};
     setVisible: function(id, v){ var l = this._stack.find(id); if(l){ l.visible = !!v; this._bump(); this._recompose(l); } },
     toggleVisible: function(id){ var l = this._stack.find(id); if(l) this.setVisible(id, !l.visible); },
     setOpacity: function(id, o){ var l = this._stack.find(id); if(l){ l.opacity = Math.max(0, Math.min(1, o)); this._bump(); this._recompose(l); } },
+    //Terrain layer waterline strengths (0..1): `side` 'above' | 'below' sea level.
+    setWaterStrength: function(id, side, v){
+      var l = this._stack.find(id); if(!l || l.kind !== 'terrain') return;
+      l[side === 'below' ? 'belowWater' : 'aboveWater'] = NS.normalizeWaterStrength(v);
+      this._bump(); this._recompose(l);
+    },
     setBlend: function(id, op){ var l = this._stack.find(id); if(l){ l.blend = op; this._bump(); this._recompose(l); } },
     //Link (or patch, or with null unlink) a saved library mask on a layer or folder. A
     //presentation property like opacity — not op-logged. `patch` = {id?, invert?, amount?,

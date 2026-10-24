@@ -126,7 +126,8 @@
       for(var j = 0; j < eff.length; j++) ops.push({ op: eff[j] });
       var fc = _foldCtx(stack, l), gt = _gateOf(l.maskRef);
       plan.push({ layerId: l.id, blend: L.normalizeBlend(l.blend), opacity: fc.opacity, mask: gt.mask,
-                  maskRef: gt.maskRef, gpath: fc.gpath, ops: ops });
+                  maskRef: gt.maskRef, gpath: fc.gpath, ops: ops,
+                  aboveWater: L.normalizeWaterStrength(l.aboveWater), belowWater: L.normalizeWaterStrength(l.belowWater) });
     }
     plan.reverse();                          //display is top-to-bottom; fold bottom-to-top
     return _planGroups(stack, plan);
@@ -279,7 +280,8 @@
   //you painted incrementally already EQUAL the fold (base + ΣdeltaA + ΣdeltaB), so re-folding
   //(replaying every layer's whole stroke history through the BrushEngine) is pure wasted work
   //and was the multi-second hitch with 2+ layers. Only a genuine non-linearity — a non-add
-  //blend, opacity<1, or an active mask — makes live diverge from the fold and needs one.
+  //blend, opacity<1, an active mask, or a waterline strength — makes live diverge from the
+  //fold and needs one.
   //(Non-paint changes — visibility/opacity/blend/mask/delete/undo — recompute via onRecompose,
   //not here. Cross-layer smooth/flatten on add layers stays as the live composite result,
   //consistent with the deferred fork: keep what the user painted; don't snap to isolated replay.)
@@ -290,6 +292,7 @@
       if(plan[i].opacity < 0.999) nonAdditive = true;
       if(L.maskActive(plan[i].mask)) nonAdditive = true;
       if(plan[i].maskRef) nonAdditive = true;
+      if(plan[i].aboveWater !== 1 || plan[i].belowWater !== 1) nonAdditive = true;   //split at the waterline
     }
     //An isolating folder that actually changes anything (a mask, or opacity < 1) makes the
     //live add-only fast path wrong: its result is gated as a whole.
@@ -357,7 +360,8 @@
       worker.onerror = function(err){ worker.terminate(); reject(err); };
       worker.postMessage({
         cmd: 'replay', tileSize: d.heightSource.tileSize, maxLod: d.heightSource.maxLod,
-        verticalRange: vr, tiles: tiles, ops: ops, tips: tips, bakes: bakes, boundary: !!job.boundary
+        verticalRange: vr, tiles: tiles, ops: ops, tips: tips, bakes: bakes, boundary: !!job.boundary,
+        absolute: !!(job.spec ? job.spec.absolute : job.absolute)
       }, xfer);
     });
   }

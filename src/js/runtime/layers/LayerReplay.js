@@ -38,6 +38,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //folding either into `strength` would slide the position along the curve instead.
       opacity: (p.flow != null ? p.flow : 1) * (opacity != null ? opacity : 1),
       dabGain: p.dabGain || 1,
+      //The layer folds with an absolute blend (ctx.absolute, per layer — TerrainCompositor):
+      //level tools set the level in this isolated replay. See flatten.js.
+      absolute: ctx.absolute ? 'set' : undefined,
       snapLod: (p.snapLod != null) ? p.snapLod : undefined,
       //Nobody undoes a replayed dab — the op log is the history. Without this every replayed
       //dab built before/after tile copies and a per-tile journal patch, and replay() held them
@@ -233,7 +236,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //stream-in, so every lod's tiles agree with their re-streamed twins. Coverage is
   //written into director._coverageAccum only when set (replay); texels outside the
   //region are left untouched (no edge smear).
-  function applyBakeAssetToTile(director, t, id, asset, opacity){
+  //`isolated` (a layer's own replay over base: _applyBakeDelta, the compositor's grid derive)
+  //writes UNCLAMPED. That result is never shown — the fold takes (result − base) and clamps the
+  //composite — and clamping it there lost every lowering grid op wherever the pristine ground
+  //sits on the encoding floor: a world built up from a flat −50 m seabed replayed a Height
+  //Curve, a Lower, an erosion cut onto 0 and kept nothing. Everything else (stream-in onto the
+  //composite, live apply) still clamps: those tiles ARE the ground.
+  function applyBakeAssetToTile(director, t, id, asset, opacity, isolated){
     if(!t || !t.data || !asset || !asset.delta) return;
     var op = (opacity != null ? opacity : 1); if(op <= 0) return;
     var tileSize = director.heightSource ? director.heightSource.tileSize : 256;
@@ -267,7 +276,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         var dv = _sampleGridArea(dg, gw, gh, (wx - rox) / rsx * gw - 0.5, fy, gr) * op;
         if(dv > -1e-7 && dv < 1e-7) continue;
         var i = rowBase + px;
-        var nv = data[i] + dv; if(nv < 0) nv = 0; else if(nv > 1) nv = 1;
+        var nv = data[i] + dv;
+        if(!isolated){ if(nv < 0) nv = 0; else if(nv > 1) nv = 1; }
         data[i] = nv;
         if(cb) cb[i] = 1;
         touched = true;
@@ -343,7 +353,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   function _applyBakeDelta(director, asset){
     var cache = director.heightCache; if(!cache || !cache.map) return;
     cache.map.forEach(function(e, id){
-      if(e.tile) applyBakeAssetToTile(director, e.tile, id, asset, 1);
+      if(e.tile) applyBakeAssetToTile(director, e.tile, id, asset, 1, true);
     });
   }
 

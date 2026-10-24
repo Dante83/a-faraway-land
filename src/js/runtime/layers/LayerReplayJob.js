@@ -139,7 +139,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         //shipment keys them by the op's action number — stable within one job, and it
         //spares the worker any NoiseField/fieldId dependency. Missing = no-op, matching
         //an unresolvable bake.
-        resolveNoise: function(op){ return (spec.bakes && op) ? (spec.bakes['noise:' + op.action] || null) : null; }
+        resolveNoise: function(op){ return (spec.bakes && op) ? (spec.bakes['noise:' + op.action] || null) : null; },
+        absolute: !!spec.absolute            //the layer folds with an absolute blend (flatten.js)
       };
 
       //--- replay with dab-weighted progress -------------------------------------------

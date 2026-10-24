@@ -1588,6 +1588,147 @@ function LayerOffsetPopover({ anchor, onClose }) {
   );
 }
 
+// Height Curve popover (from the ⋯ menu): remaps the whole visible terrain through a curve pinned
+// at sea level (B.beginHeightCurve samples it once). Height scales everything above water;
+// Ceiling eases the tallest ground down so the highest point lands there, leaving everything
+// under the Knee alone; Depth scales below water. Files ONE "Height curve" layer; live while
+// dragging. Click away keeps it, Escape / Cancel takes it back.
+function HeightCurvePopover({ anchor, onClose }) {
+  const { t } = useTranslation();
+  const B = window.ALandEditor;
+  const [info, setInfo] = useState(null);
+  const [prog, setProg] = useState(0);
+  const [p, setP] = useState(null);
+  const [peakOut, setPeakOut] = useState(null);
+  const done = useRef(false);
+  useEffect(() => {
+    if (!B || !B.beginHeightCurve) { setInfo({ error: tn("the editor isn't ready") }); return; }
+    B.beginHeightCurve((f) => setProg(f)).then((r) => {
+      if (done.current) return;
+      setInfo(r);
+      if (r.ok) {
+        const peak = Math.max(1, Math.ceil(r.peakM));
+        setP({ scaleAbove: 1, scaleBelow: 1, ceilingM: peak, kneeM: Math.round(peak * 0.4) });
+        setPeakOut(r.peakM);
+      }
+    });
+  }, []);
+  const raf = useRef({ id: 0, fn: null });
+  const flushRaf = () => { if (raf.current.id) { cancelAnimationFrame(raf.current.id); raf.current.id = 0; } };
+  const later = (fn) => {
+    raf.current.fn = fn;
+    if (!raf.current.id) raf.current.id = requestAnimationFrame(() => {
+      raf.current.id = 0;
+      if (!done.current && raf.current.fn) raf.current.fn();
+    });
+  };
+  const set = (key, phase) => (v) => {
+    const next = { ...p, [key]: v };
+    setP(next);
+    const run = () => { const o = B.setHeightCurve(next, phase); if (o != null) setPeakOut(o); };
+    if (phase === "drag") later(run); else { flushRaf(); run(); }
+  };
+  const finish = (keep) => {
+    if (done.current) return;
+    done.current = true;
+    if (raf.current.id) { flushRaf(); if (keep && raf.current.fn) raf.current.fn(); }
+    if (B && B.endHeightCurve) B.endHeightCurve(keep);
+    onClose();
+  };
+  const cbs = useRef(finish); cbs.current = finish;
+  const ref = useRef(null);
+  useEffect(() => {
+    const off = (e) => { const a = anchor.current || ref.current; if (a && !a.contains(e.target)) cbs.current(true); };
+    const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); cbs.current(false); } };
+    window.addEventListener("mousedown", off);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      window.removeEventListener("mousedown", off); window.removeEventListener("keydown", esc, true);
+      cbs.current(true);
+    };
+  }, []);
+  const ok = info && info.ok && p;
+  const peak = ok ? Math.max(1, Math.ceil(info.peakM)) : 1;
+  const ceilOff = ok && p.ceilingM >= info.peakM * p.scaleAbove - 1e-6;
+  // The curve, input 0..peak above sea → output, against the diagonal.
+  let path = "";
+  if (ok && B.heightCurveFn) {
+    const f = B.heightCurveFn(p, info.peakM), W = 214, H = 64;
+    for (let i = 0; i <= 48; i++) {
+      const x = info.peakM * i / 48, y = f(x);
+      path += (i ? "L" : "M") + (W * i / 48).toFixed(1) + " " + (H - H * y / Math.max(1, info.peakM)).toFixed(1);
+    }
+  }
+  return (
+    <div className="dropdown" ref={ref} style={{ right: 0, left: "auto", minWidth: 230, padding: 8 }}
+         onMouseDown={(e) => e.stopPropagation()}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+        <span style={{ fontSize: 11, fontWeight: 600 }}>{t("Height Curve")}</span>
+        <span style={{ flex: 1 }} />
+        <InfoTip>
+          {t("Tames a world painted too tall, without moving any coastline: sea level stays put. Height: scales everything above water. Ceiling: the highest point is eased down to this, and nothing under the Knee changes. Depth: scales everything below water. Adds a \"Height curve\" layer over what is there now; what you paint afterwards isn't curved. Click away to keep, Esc to cancel.")}
+        </InfoTip>
+      </div>
+      {!info ? (
+        <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("Reading the terrain… {pct}%", { pct: Math.round(prog * 100) })}</div>
+      ) : !ok ? (
+        <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{t("Can't curve heights: {reason}.", { reason: t(info.error) })}</div>
+      ) : <>
+        <svg width="214" height="64" style={{ display: "block", margin: "0 0 6px" }}>
+          <line x1="0" y1="64" x2="214" y2="0" stroke="var(--border)" strokeDasharray="3 3" />
+          <path d={path} fill="none" stroke="var(--accent)" strokeWidth="1.5" />
+        </svg>
+        <div style={{ fontSize: 10, color: "var(--text-dim)", margin: "0 1px 6px" }}>
+          {t("Highest point {a} m → {b} m above sea", { a: Math.round(info.peakM), b: Math.round(peakOut != null ? peakOut : info.peakM) })}
+          {!info.seaSet && <> · {t("no sea level set, pinned at 0 m")}</>}
+        </div>
+        <Slider label="Height" value={Math.round(p.scaleAbove * 100)} min={0} max={100} unit="%"
+                onChange={(v) => set("scaleAbove", "drag")(v / 100)} onCommit={(v) => set("scaleAbove", "commit")(v / 100)} />
+        <Slider label="Ceiling" value={p.ceilingM} min={1} max={peak} step={1} unit=" m"
+                fmt={(v) => ceilOff ? t("off") : v + " m"}
+                onChange={set("ceilingM", "drag")} onCommit={set("ceilingM", "commit")} />
+        <Slider label="Knee" value={p.kneeM} min={0} max={peak} step={1} unit=" m"
+                onChange={set("kneeM", "drag")} onCommit={set("kneeM", "commit")} />
+        {info.deepM > 0.5 && (
+          <Slider label="Depth" value={Math.round(p.scaleBelow * 100)} min={0} max={100} unit="%"
+                  onChange={(v) => set("scaleBelow", "drag")(v / 100)} onCommit={(v) => set("scaleBelow", "commit")(v / 100)} />
+        )}
+        <div style={{ height: 8 }} />
+        <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+          <button className="btn" onClick={() => finish(false)}>{t("Cancel")}</button>
+          <button className="btn primary" onClick={() => finish(true)}>{t("Done")}</button>
+        </div>
+      </>}
+    </div>
+  );
+}
+
+// A terrain layer's waterline strengths: how much of what it changes lands above / below sea
+// level. Unlike Opacity it never moves a coastline — ground this layer brought to sea level stays
+// there. Live, like opacity (a presentation property, not an op).
+function WaterlineRow({ layer }) {
+  const { t } = useTranslation();
+  const B = window.ALandEditor;
+  const A = (B && B.layers) || {};
+  const sea = B && B.getSeaLevel ? B.getSeaLevel() : null;
+  const pct = (v) => Math.round((v != null ? v : 1) * 100);
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 8px" }}>
+        <span style={{ fontSize: 9.5, color: "var(--text-faint)" }}>
+          {sea != null ? t("Sea level {m} m", { m: +sea.toFixed(2) }) : t("No sea level set: splits at 0 m")}
+        </span>
+        <span style={{ flex: 1 }} />
+        <InfoTip>{t("How much of this layer's change lands above and below sea level. Turn Above water down to make what you painted lower without the coast sinking: unlike Opacity, ground this layer raised to sea level stays there. Below water does the same for what it dug out.")}</InfoTip>
+      </div>
+      <Slider label="Above water" value={pct(layer.aboveWater)} min={0} max={100} unit="%"
+              onChange={(v) => A.setWaterStrength && A.setWaterStrength(layer.id, "above", v / 100)} />
+      <Slider label="Below water" value={pct(layer.belowWater)} min={0} max={100} unit="%"
+              onChange={(v) => A.setWaterStrength && A.setWaterStrength(layer.id, "below", v / 100)} />
+    </div>
+  );
+}
+
 // The layer panel's "⋯" operations menu. Groups the per-layer terrain ops under one
 // dropdown: Smooth/Raise-Lower/Clear MODIFY the active layer (disabled unless a content layer
 // is selected); Erosion bake (below the divider) GENERATES a new layer. Terrain chunk only.
@@ -1597,6 +1738,7 @@ function LayerOpsMenu({ isContent, onAction }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(false);
+  const [curve, setCurve] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
     if (!open) return;
@@ -1607,6 +1749,7 @@ function LayerOpsMenu({ isContent, onAction }) {
   const pick = (id) => {
     setOpen(false);
     if (id === "openOffset") setOffset(true);
+    else if (id === "openCurve") setCurve(true);
     else onAction && onAction(id);
   };
   const Row = ({ id, label, enabled = true, soon }) => (
@@ -1618,9 +1761,10 @@ function LayerOpsMenu({ isContent, onAction }) {
   );
   return (
     <div className="layer-ops" ref={ref} style={{ position: "relative" }}>
-      <button className={`iconbtn ${open || offset ? "active" : ""}`} title={t("Layer operations…")}
-              onClick={() => { if (offset) setOffset(false); else setOpen(o => !o); }}><I.More /></button>
+      <button className={`iconbtn ${open || offset || curve ? "active" : ""}`} title={t("Layer operations…")}
+              onClick={() => { if (offset) setOffset(false); else if (curve) setCurve(false); else setOpen(o => !o); }}><I.More /></button>
       {offset && <LayerOffsetPopover anchor={ref} onClose={() => setOffset(false)} />}
+      {curve && <HeightCurvePopover anchor={ref} onClose={() => setCurve(false)} />}
       {open && (
         <div className="dropdown" style={{ right: 0, left: "auto", minWidth: 180 }}
              onMouseDown={(e) => e.stopPropagation()}>
@@ -1629,6 +1773,7 @@ function LayerOpsMenu({ isContent, onAction }) {
           <Row id="clearLayer" label={tn("Clear")} enabled={isContent} />
           <div className="sep" />
           <Row id="openErosion" label={tn("Erosion bake…")} />
+          <Row id="openCurve" label={tn("Height Curve…")} />
           <Row id="addNoise" label={tn("Noise layer")} />
           <Row id="openShore" label={tn("Shore bake…")} />
         </div>
@@ -1864,6 +2009,8 @@ function RightPanel({ state, setState, onAction }) {
   }
   // ONE mask concept: a layer or folder links a mask from the Masks section. (The old per-layer
   // height/slope rule is now a live step inside a mask — mask-store migrateLayerRules.)
+  if (activeChunk === "terrain" && isContent && !active.isBase)
+    props.push(["waterline", tn("Waterline"), <WaterlineRow layer={active} />]);
   if (showMask || isMaskFolder) props.push(["maskRef", tn("Mask"), <MaskSlot layer={active} />]);
   // A bed's playlist is a property of the LAYER (the region), not of the brush painting it.
   if (active && active.kind === "bed") props.push(["bed", tn("Plays"), <BedInspector />]);

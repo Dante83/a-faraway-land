@@ -62,7 +62,7 @@ self.onmessage = function(e){
     var lastPost = 0;
     var res = self.ALand.runtime.layers.LayerReplayJob.run({
       tileSize: d.tileSize, maxLod: d.maxLod, verticalRange: d.verticalRange,
-      tiles: d.tiles, ops: d.ops, tips: d.tips, bakes: d.bakes, boundary: d.boundary,
+      tiles: d.tiles, ops: d.ops, tips: d.tips, bakes: d.bakes, boundary: d.boundary, absolute: !!d.absolute,
       onProgress: function(done, total){
         var now = Date.now();
         if(now - lastPost < 80 && done < total) return;   //~12 updates/s is plenty

@@ -97,10 +97,20 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
       //1. Resolve every layer's absolute-height result (cached or replayed) and collect the
       //   union of touched tiles. Empty-op layers contribute nothing.
-      var results = [], touched = {}, anyGrid = false;
+      //   ABSOLUTE layers (replace/raise/lower) are the exception: they sculpt over the ground
+      //   BELOW them, which only exists once the fold reaches them (step 3). Here they only
+      //   claim their tiles — footprint ∪ last result's coverage — so acc has rows for them.
+      var results = [], touched = {}, anyGrid = false, absFoot = {};
       for(var k = 0; k < plan.length; k++){
         var layer = plan[k];
         if(!layer.ops || !layer.ops.length){ results.push(null); continue; }
+        if(_isAbs(layer)){
+          results.push(null);
+          var ft = absFoot[k] = _footTiles(director, layer, tileSize);
+          for(var fk in ft){ if(ft.hasOwnProperty(fk)) touched[fk] = true; }
+          if(_hasGridOps(layer)) anyGrid = true;
+          continue;
+        }
         var res = _layerResult(this, director, layer, ctx, tileSize);
         results.push(res);
         if(res.grid) anyGrid = true;
@@ -166,14 +176,24 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           continue;
         }
         var k2 = ins.k;
-        var res2 = results[k2]; if(!res2) continue;
         var layer2 = plan[k2];
+        if(absFoot[k2]){
+          //Sculpt over the ground below: replay this layer over acc as it stands right now.
+          results[k2] = _absResult(this, director, layer2, ctx, tileSize, acc, base, absFoot[k2]);
+        }
+        var res2 = results[k2]; if(!res2) continue;
         var blend = L.normalizeBlend(layer2.blend), op = (layer2.opacity != null ? layer2.opacity : 1);
         var mspec = L.normalizeMask(layer2.mask), masked = L.maskActive(mspec);
         //A linked library mask (layer.maskRef): per-tile weights from the editor (ctx.maskTile,
         //invert/amount already folded in), multiplied with the procedural gate. Its live terrain
         //steps read `a` (the surface below), so it is passed along.
         var rref = (layer2.maskRef && L.maskRefActive && L.maskRefActive(layer2.maskRef) && ctx && ctx.maskTile) ? layer2.maskRef : null;
+        //Waterline strengths (layer.aboveWater/belowWater): each texel's change from the ground
+        //below is split at sea level and each part scaled. Applied to the change as blended, so
+        //it composes with every blend mode, opacity and mask. No sea → the 0 m line.
+        var kA = (layer2.aboveWater != null ? layer2.aboveWater : 1), kB = (layer2.belowWater != null ? layer2.belowWater : 1);
+        var split = kA !== 1 || kB !== 1;
+        var seaN = (director._seaLevelN != null) ? director._seaLevelN : (vScale ? -vr[0] / vScale : 0);
         var lvTiles = res2.tiles, covTiles = res2.cov;
         for(var tid2 in acc){
           if(!acc.hasOwnProperty(tid2)) continue;
@@ -184,7 +204,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           //hundreds of metres from this one tile while its neighbours keep them. Derive it
           //instead, through the same applyBakeAssetToTile every other path uses, so the
           //result is byte-identical to a cold replay rather than merely close.
-          if(!lv && res2.grid) lv = _deriveGridTile(director, layer2, ctx, tid2, base[tid2]);
+          if(!lv && res2.grid) lv = _deriveGridTile(director, layer2, ctx, tid2, absFoot[k2] ? acc[tid2] : base[tid2]);
           if(!lv) continue;
           var a = acc[tid2], b = base[tid2]; if(lv.length !== a.length) continue;
           var cb = covTiles[tid2];
@@ -206,24 +226,27 @@ ALand.runtime.layers = ALand.runtime.layers || {};
             var mw = msk ? msk[i] : 1;
             if(rmk) mw *= rmk[i];
             if(mw <= 0) continue;
+            var nv;
             if(blend === 'add'){
               //Add: offset relief. The brush already feathered the delta, so no extra
               //coverage masking — just scale by opacity (and the procedural mask).
               var d = lv[i] - b[i];
-              if(d !== 0){ var na = a[i] + d * op * mw; a[i] = na < 0 ? 0 : (na > 1 ? 1 : na); }
-              continue;
+              if(d === 0) continue;
+              nv = a[i] + d * op * mw;
+            } else {
+              //Absolute modes (replace/raise/lower) blend toward the layer's height by the
+              //SOFT coverage mask × opacity × procedural mask, so edges feather instead of
+              //cliffing. Where the layer didn't paint, coverage is 0 → transparent.
+              var c = (cb ? cb[i] : (lv[i] !== b[i] ? 1 : 0)) * op * mw;
+              if(c <= 0) continue;
+              var v;
+              if(blend === 'replace')    v = lv[i];
+              else if(blend === 'raise') v = lv[i] > a[i] ? lv[i] : a[i];   //union: never sink below
+              else if(blend === 'lower') v = lv[i] < a[i] ? lv[i] : a[i];   //clamp: never raise above
+              else                       v = lv[i];
+              nv = a[i] + (v - a[i]) * c;
             }
-            //Absolute modes (replace/raise/lower) blend toward the layer's height by the
-            //SOFT coverage mask × opacity × procedural mask, so edges feather instead of
-            //cliffing. Where the layer didn't paint, coverage is 0 → transparent.
-            var c = (cb ? cb[i] : (lv[i] !== b[i] ? 1 : 0)) * op * mw;
-            if(c <= 0) continue;
-            var v;
-            if(blend === 'replace')    v = lv[i];
-            else if(blend === 'raise') v = lv[i] > a[i] ? lv[i] : a[i];   //union: never sink below
-            else if(blend === 'lower') v = lv[i] < a[i] ? lv[i] : a[i];   //clamp: never raise above
-            else                       v = lv[i];
-            var nv = a[i] + (v - a[i]) * c;
+            if(split) nv = L.waterlineSplit(a[i], nv, seaN, kA, kB);
             a[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
           }
         }
@@ -339,7 +362,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         var jobs = [];
         for(var k = 0; k < p.length; k++){
           var layer = p[k], ops = layer.ops || [];
-          if(!ops.length) continue;
+          if(!ops.length || _isAbs(layer)) continue;     //absolute layers replay over the ground below, in the fold
           var sig = _layerSig(layer);
           var entry = lc[layer.layerId];
           //Same resolve ladder _layerResult walks, including the scoped repairs — a layer
@@ -377,13 +400,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
             return ctx.replayAsync({
               layerId: job.layer.layerId,
               ops: plainOps,
+              absolute: _absFlat(job.layer),
               boundary: plainOps.length > 1,
               onProgress: function(done, total){
                 if(opts.onProgress) opts.onProgress(doneBase + (total ? done / total : 1) * job.cost, totalCost);
               }
             }).then(function(res){
               doneBase += job.cost;
-              _installEntry(director, job.layer.layerId, plainOps, res);
+              _installEntry(director, job.layer.layerId, plainOps, res, _absFlat(job.layer));
             });
           });
         });
@@ -401,6 +425,19 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         return attempt(opts.getPlan ? opts.getPlan() : plan, 4);
       });
     }
+  };
+
+  //Scale a change from `from` to `to` separately on each side of the waterline `sea`: the part
+  //of the move that lies above sea level by kAbove, the part below by kBelow. Continuous, and
+  //it pins the coastline — ground a full-strength layer brought exactly to sea level stays
+  //there (its above part is zero), which is what plain opacity can't do: opacity shrinks the
+  //whole lift, so every coast the layer raised out of the water sinks back under it.
+  L.waterlineSplit = function(from, to, sea, kAbove, kBelow){
+    if(to === from) return to;
+    var lo = to < from ? to : from, hi = to < from ? from : to;
+    var above = hi - (lo > sea ? lo : sea); if(above < 0) above = 0;
+    var moved = above * kAbove + ((hi - lo) - above) * kBelow;
+    return to > from ? from + moved : from - moved;
   };
 
   //Close an isolated folder on every touched tile: the folder's composited result G (acc)
@@ -436,7 +473,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
   //Install a worker replay result as this layer's cache entry + ckpt ring entries.
   //`res` = { final, boundary|null, loaded? } from LayerReplayJob.run (journal flattened).
-  function _installEntry(director, layerId, plainOps, res){
+  function _installEntry(director, layerId, plainOps, res, absFlat){
     if(!res || !res.final) return;
     //A replay that couldn't resolve one of its grid assets produced base + nothing, not
     //this layer. Installing it would make it a permanent cache hit (the signature and the
@@ -454,7 +491,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       director.heightCache.map.forEach(function(e, id){ loaded[id] = true; });
     }
     function toEntry(snap, count){
-      var head = { ops: [] };
+      var head = { ops: [], absFlat: !!absFlat };
       for(var i = 0; i < count; i++) head.ops.push({ op: plainOps[i] });
       return { sig: _layerSig(head), tiles: snap.tiles, cov: snap.cov, foot: _layerFootprint(head), grid: _hasGridOps(head),
                loadedAtReplay: loaded, opCount: count, journal: _unflattenJournal(snap.journal) };
@@ -478,10 +515,87 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //Build a stable signature of a layer's replay inputs. The replay (base + ops) is a pure
   //function of the ordered op-action list — blend/opacity/mask/visibility/order don't enter
   //it — so this string fully determines the cached result.
+  //ONE exception: a layer on an absolute blend whose ops include a level tool replays those
+  //differently (flatten sets the level — see flatten.js), so its signature is prefixed 'A|'.
+  //A PREFIX, so the tail-append test (old sig a prefix of the new) still holds within a blend,
+  //and flipping the blend across add ↔ absolute is a miss → one re-replay. Layers without a
+  //level tool keep a blend-free signature: their blend changes stay a pure re-fold.
   function _layerSig(layer){
     var ops = layer.ops || [], s = '';
     for(var i = 0; i < ops.length; i++){ var o = ops[i].op; s += (o && o.action != null ? o.action : '?') + '.'; }
-    return s;
+    if(layer.belowSig) s = 'B' + layer.belowSig + '|' + s;
+    return (layer.absFlat != null ? layer.absFlat : _absFlat(layer)) ? 'A|' + s : s;
+  }
+  //Absolute blends (replace/raise/lower) sculpt over the ground below the layer. NOT a layer
+  //holding a terrain IMPORT (a region 'bake'): its delta is `imported − pristine`, an absolute
+  //height by construction, so it must keep replaying over pristine — over the ground below,
+  //two overlapping imports would stack instead of the top one winning.
+  function _isAbs(layer){
+    if(!layer || !layer.blend || L.normalizeBlend(layer.blend) === 'add') return false;
+    var ops = layer.ops || [];
+    for(var i = 0; i < ops.length; i++){ var o = ops[i].op; if(o && o.kind === 'bake' && o.payload && o.payload.region) return false; }
+    return true;
+  }
+
+  //Resident tiles an absolute layer can reach: its footprint (every lod), its last result's
+  //coverage, and — for whole-world grid ops (no footprint) — everything. → { tileId: true }.
+  function _footTiles(director, layer, tileSize){
+    var out = {}, foot = _layerFootprint(layer), whole = !foot && _hasGridOps(layer), TM = ALand.core.tileMath;
+    director.heightCache.map.forEach(function(e, id){
+      var t = e.tile; if(!t || !t.data) return;
+      if(whole){ out[id] = true; return; }
+      if(!foot) return;
+      var b = TM.tileBounds(t.x, t.y, t.lod || 0, tileSize);
+      if(b.maxX >= foot.minX && b.minX <= foot.maxX && b.maxZ >= foot.minZ && b.minZ <= foot.maxZ) out[id] = true;
+    });
+    var prev = director._layerCache && director._layerCache[layer.layerId];
+    if(prev && prev.cov) for(var c in prev.cov){ if(prev.cov.hasOwnProperty(c) && director.heightCache.map.has(Number(c))) out[c] = true; }
+    return out;
+  }
+
+  //An absolute layer's result over the ground below it (acc, mid-fold). Cached like any layer,
+  //but keyed on that ground too (belowSig: a checksum of acc over the layer's tiles), so an edit
+  //beneath it re-replays it and a stroke on it is still a cheap tail-append. Tiles its replay
+  //reached that no layer below touched join acc here as pristine — which is what is below them.
+  function _absResult(self, director, layer, ctx, tileSize, acc, base, foot){
+    var below = {}, sig = '';
+    var ids = Object.keys(foot).filter(function(id){ return acc.hasOwnProperty(id); }).sort();
+    for(var i = 0; i < ids.length; i++){ below[ids[i]] = acc[ids[i]]; sig += ids[i] + ':' + _tileChecksum(acc[ids[i]]) + ','; }
+    var view = Object.create(layer); view.belowSig = _hashStr(sig);
+    var res = _layerResult(self, director, view, ctx, tileSize, below);
+    var compBase = director._compBase || {};
+    for(var cid in res.cov){
+      if(!res.cov.hasOwnProperty(cid) || acc.hasOwnProperty(cid) || !compBase[cid]) continue;
+      base[cid] = compBase[cid]; acc[cid] = compBase[cid].slice();
+    }
+    return res;
+  }
+  //Short stable hash of a long signature string (FNV-1a, two lanes) — keeps cache keys small.
+  function _hashStr(str){
+    var h1 = 0x811c9dc5, h2 = 0x01000193;
+    for(var i = 0; i < str.length; i++){
+      var c = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = Math.imul(h2 + c, 2246822519) >>> 0;
+    }
+    return h1.toString(36) + h2.toString(36) + str.length.toString(36);
+  }
+  //Does this plan layer's replay depend on its blend? Absolute blend + a flatten stroke with an
+  //absolute target (Height, or the legacy stored `level`).
+  function _absFlat(layer){
+    if(!layer || !layer.blend || L.normalizeBlend(layer.blend) === 'add') return false;
+    var ops = layer.ops || [];
+    for(var i = 0; i < ops.length; i++){
+      var o = ops[i].op, p = o && o.params;
+      if(o && o.kind === 'stroke' && o.toolId === 'flatten' && p &&
+         ((p.mode === 'height' && typeof p.levelM === 'number') || typeof p.level === 'number')) return true;
+    }
+    return false;
+  }
+  L.TerrainCompositor._absFlat = _absFlat;
+  //The replay ctx for one layer: the shared ctx, plus `absolute` when its blend matters.
+  function _layerCtx(layer, ctx){
+    if(!ctx || !_absFlat(layer)) return ctx;
+    var c = Object.create(ctx); c.absolute = true; return c;
   }
 
   //Union AABB (source ∪ forward-mapped source, padded) of a parametric transform payload —
@@ -914,9 +1028,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   }
 
   //The replay spec a plan turns into — shared by the sync path and ctx.replayAsync.
-  function _repairSpec(director, plan, ctx, tileSize){
+  function _repairSpec(director, plan, ctx, tileSize, layer){
     var assets = L.LayerReplayJob.collectAssets(plan.plain, ctx);
     return {
+      absolute: _absFlat(layer),
       tileSize: tileSize,
       maxLod: director.heightSource ? director.heightSource.maxLod : 0,
       verticalRange: ALand.core.heightEncoding(director.mapJson),
@@ -981,7 +1096,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     if(!ctx || !ctx.replayAsync) return Promise.resolve(false);
     var chain = Promise.resolve(), any = false;
     plan.forEach(function(layer){
-      if(!layer.ops || !layer.ops.length) return;
+      if(!layer.ops || !layer.ops.length || _isAbs(layer)) return;
       chain = chain.then(function(){
         var sig = _layerSig(layer);
         var cand = _repairCandidate(director, layer, sig);
@@ -992,7 +1107,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         _lastBail = null;
         var p = _planRepair(director, layer, cand, ctx, tileSize, missing);
         if(!p){ _bail(director, _lastBail || 'plan-failed'); return; }
-        var t0 = _now(), spec = _repairSpec(director, p, ctx, tileSize);
+        var t0 = _now(), spec = _repairSpec(director, p, ctx, tileSize, layer);
         return ctx.replayAsync({ layerId: layer.layerId, spec: spec }).then(function(res){
           if(!res || !res.final || res.unresolved){ _bail(director, 'unresolved-grid-asset'); return; }
           _planCtx = ctx;
@@ -1015,7 +1130,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     _lastBail = null;
     var plan = _planRepair(director, layer, entry, ctx, tileSize, missing);
     if(!plan) return _bail(director, _lastBail || 'plan-failed');
-    var res = JOB.run(_repairSpec(director, plan, ctx, tileSize));
+    var res = JOB.run(_repairSpec(director, plan, ctx, tileSize, layer));
     //Same rule as _installEntry: a replay that couldn't resolve a grid asset is base + nothing,
     //not this layer, and must never be written into a cache entry.
     if(!res || !res.final || res.unresolved) return _bail(director, 'unresolved-grid-asset');
@@ -1323,7 +1438,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         asset = ctx.resolveBake ? ctx.resolveBake(p.deltaId) : null;
       }
       if(!asset || !asset.delta) continue;
-      L.LayerReplay.applyBakeAssetToTile(director, scratch, Number(tid), asset, 1);
+      L.LayerReplay.applyBakeAssetToTile(director, scratch, Number(tid), asset, 1, true);
       applied++;
     }
     return applied ? scratch.data : null;
@@ -1394,13 +1509,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //    turns each new stroke from O(history) back to O(1).
   //  • full replay         — anything else (delete-op, undo, edit in the middle, new footprint
   //    tile, cold) → reset to base + replay the whole log.
-  function _layerResult(self, director, layer, ctx, tileSize){
+  function _layerResult(self, director, layer, ctx, tileSize, below){
     var lc = director._layerCache, sig = _layerSig(layer), ops = layer.ops || [];
+    //Over a ground below (absolute layers), a cached result is only as good as the tiles it was
+    //replayed over: no scoped repair or derive — both rebuild from PRISTINE.
+    var cover = below ? function(e){ return (e && !_missingForEntry(director, e, tileSize).length) ? e : null; }
+                      : function(e){ return _covering(director, layer, e, ctx, tileSize); };
     var prof = director._compProf;
     var entry = lc[layer.layerId];
     //Cache hit — possibly only AFTER a scoped repair of the tiles that streamed in since the
     //replay. `hit === entry` means it already covered them.
-    var hit = (entry && entry.sig === sig) ? _covering(director, layer, entry, ctx, tileSize) : null;
+    var hit = (entry && entry.sig === sig) ? cover(entry) : null;
     if(hit){ lc[layer.layerId] = hit; if(prof) prof.paths.push(hit === entry ? 'hit' : 'repaired'); return hit; }
 
     //Undo (or redo back to an already-seen state) rewinds the signature — not an append, so it
@@ -1412,7 +1531,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //repair, re-testing the same object just repeats the work and fails again.
     var ck = _findCkpt(director, layer.layerId, sig);
     if(ck && ck !== entry){
-      var ckFixed = _covering(director, layer, ck, ctx, tileSize);
+      var ckFixed = cover(ck);
       if(ckFixed){ lc[layer.layerId] = ckFixed; if(prof) prof.paths.push(ckFixed === ck ? 'ckpt' : 'ckpt+repaired'); return ckFixed; }
     }
 
@@ -1422,7 +1541,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //replay. `entry` is rebound to the repaired object: the seeding below reads its rows.
     var append = false;
     if(entry && entry.sig && sig.length > entry.sig.length && sig.lastIndexOf(entry.sig, 0) === 0){
-      var base = _covering(director, layer, entry, ctx, tileSize);
+      var base = cover(entry);
       if(base){ entry = lc[layer.layerId] = base; append = true; }
     }
     if(prof){
@@ -1435,6 +1554,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
     self.resetHeightToBase(director);                  //live tiles = base, journal cleared
     director._coverageAccum = {};
+    ctx = _layerCtx(layer, ctx);                       //absolute blend: level tools set the level
+    if(below){
+      //The replay's starting surface is the ground below this layer, not pristine.
+      for(var bid in below){
+        if(!below.hasOwnProperty(bid)) continue;
+        var bt = director.heightCache.map.get(Number(bid));
+        if(bt && bt.tile && bt.tile.data && bt.tile.data.length === below[bid].length) bt.tile.data.set(below[bid]);
+      }
+    }
     L.LayerReplay.beginReplayScope();
     if(append){
       //Restore the cached layer result (base + old ops) into live, seed its coverage AND
@@ -1494,7 +1622,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //Coverage is CLONED (the continuing replay keeps mutating the live accumulator arrays
   //in place); tiles/journal snapshots already copy.
   function _snapshotEntry(director, layer, ops, count){
-    var head = { ops: ops.slice(0, count) };
+    var head = { ops: ops.slice(0, count), absFlat: _absFlat(layer), belowSig: layer.belowSig };
     var covLive = director._coverageAccum || {}, cov = {};
     for(var c in covLive){ if(covLive.hasOwnProperty(c)) cov[c] = covLive[c].slice(); }
     var snap = _snapshotTouched(director, cov);

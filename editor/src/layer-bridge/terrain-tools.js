@@ -266,6 +266,136 @@
     LBP._afterDeltaCommit();
   };
 
+  //--- height curve (the layer ⋯ menu's "Height Curve…" popover) ----------------------------
+  //Remap the WHOLE visible terrain's heights through a curve pinned at sea level: the cleanup
+  //for a world painted too tall. Above water: scale every height, then a soft ceiling that
+  //leaves everything below the knee alone and eases the tallest ground down so the highest
+  //point lands on the ceiling. Below water: scale depths. Sea level itself never moves, so
+  //neither does any coastline.
+  //
+  //Filed like Raise / Lower — an ordinary frozen 'bake' grid op (toolId 'curve'), so replay,
+  //stream-in, save and compile need nothing new — but on a NEW 'add' layer of its own
+  //("Height curve"), the way Shore bake files: the delta is curve(h) − h of the composite at
+  //the moment the popover opened, sampled once (sampleHeightGridUniform), and every drag
+  //re-files the same op from that sample. So it is a bake: what you paint afterwards is not
+  //curved (open it again for that), and hiding or deleting the layer takes it back.
+  var _curveSess = null;
+
+  //The curve over height ABOVE sea level x (metres; negative = depth) → new height above sea.
+  //p = { scaleAbove, scaleBelow, ceilingM, kneeM }; peakM = the sample's highest point above
+  //sea. The ceiling squeezes [knee, peak·scaleAbove] onto [knee, ceiling] with an exponential
+  //ease-out: slope 1 at the knee (no crease), monotone, and it hits the ceiling exactly at the
+  //peak. A ceiling at or above the scaled peak is no squeeze at all, so the default is identity.
+  B.heightCurveFn = function(p, peakM){
+    var sA = p.scaleAbove != null ? +p.scaleAbove : 1, sB = p.scaleBelow != null ? +p.scaleBelow : 1;
+    var P = Math.max(0, peakM) * sA, C = p.ceilingM != null ? +p.ceilingM : Infinity;
+    var Ke = Math.min(p.kneeM != null ? +p.kneeM : 0, C), mode = 'none', k = 0;
+    if(C < P - 1e-6 && P > Ke){
+      var r = (C - Ke) / (P - Ke);
+      if(r < 1e-4) mode = 'clip';
+      else {
+        //(1 − e^−k)/k = r, decreasing in k: bisect.
+        var lo = 0, hi = 1e4;
+        for(var it = 0; it < 64; it++){ var mid = (lo + hi) / 2; if((1 - Math.exp(-mid)) / mid > r) lo = mid; else hi = mid; }
+        k = (lo + hi) / 2; mode = 'ease';
+      }
+    }
+    var span = P - Ke;
+    return function(x){
+      if(x < 0) return x * sB;
+      var y = x * sA;
+      if(mode === 'none' || y <= Ke) return y;
+      if(mode === 'clip') return Ke;
+      return Ke + span * (1 - Math.exp(-k * (y - Ke) / span)) / k;
+    };
+  };
+
+  function _curveIdentity(S){
+    var p = S.params;
+    return (p.scaleAbove == null || +p.scaleAbove === 1) && (p.scaleBelow == null || +p.scaleBelow === 1) &&
+           !(p.ceilingM != null && +p.ceilingM < S.peakM * (p.scaleAbove != null ? +p.scaleAbove : 1) - 1e-6);
+  }
+
+  function _fileCurve(S, phase){
+    var p = S.params, f = B.heightCurveFn(p, S.peakM);
+    var l = S.layerId ? B.layers._stack.find(S.layerId) : null;
+    var gi = (l && S.action != null) ? l.opLog.indexOfAction(S.action) : -1;
+    var op = gi >= 0 ? l.opLog.ops[gi] : null;
+    if(!op && _curveIdentity(S)) return;
+    var g = S.grid, n = S.n, delta = new Float32Array(n * n), inv = 1 / S.span, maxOut = -Infinity;
+    for(var i = 0; i < g.length; i++){
+      var hM = S.vr0 + g[i] * S.span, x = hM - S.seaM, y = f(x);
+      delta[i] = (y - x) * inv;
+      if(y > maxOut) maxOut = y;
+    }
+    S.peakOutM = maxOut;
+    var size = B.getWorldSize();
+    var bakeId = LBP._storeBakeAsset(delta, n, size);
+    if(B._bakeAssets && B._bakeAssets[bakeId]) B._bakeAssets[bakeId]._uid = bakeId;   //tell drag frames apart (_bakeSig)
+    if(S.bakeId && B._bakeAssets) delete B._bakeAssets[S.bakeId];
+    S.bakeId = bakeId;
+    var params = { scaleAbove: p.scaleAbove, scaleBelow: p.scaleBelow, ceilingM: p.ceilingM, kneeM: p.kneeM,
+                   seaLevelM: S.seaM, peakM: S.peakM };
+    var payload = { bakeId: bakeId, resolution: n, worldX: size[0], worldZ: size[1] };
+    if(!op){
+      S.layerId = B.layers.addContentLayerWithOp('Height curve', function(lid){
+        return L.Operation({ layerId: lid, kind: 'bake', toolId: 'curve', params: params, payload: payload });
+      });
+      l = B.layers._stack.find(S.layerId);
+      op = l.opLog.ops[l.opLog.ops.length - 1];
+    } else {
+      op.params = params;
+      op.payload = payload;
+      op.action = L.nextActionNumber();      //fresh layer signature → the compositor re-replays
+    }
+    S.action = op.action;
+    if(phase === 'drag') LBP._scheduleRecompute();
+    else LBP._afterDeltaCommit();
+    B.layers._bump();
+  }
+
+  //Open a session: sample the visible terrain once. → Promise<{ ok, seaM, seaSet, peakM, deepM,
+  //n } | { error }>.
+  B.beginHeightCurve = function(onProgress){
+    if(_curveSess) B.endHeightCurve(true);
+    var d = B.director, size = B.getWorldSize();
+    if(!d || !size || !B.heightReady || !B.heightReady()) return Promise.resolve({ error: 'the terrain is still loading' });
+    var enc = ALand.core.heightEncoding(d.mapJson), span = (enc[1] - enc[0]) || 1;
+    var seaSet = B._seaLevelM() != null, seaM = seaSet ? B._seaLevelM() : 0;
+    var n = Math.min(2048, B.nativeBakeResolution());
+    var token = {};
+    _curveSess = token;
+    return B.sampleHeightGridUniform(n, onProgress).then(function(grid){
+      if(_curveSess !== token) return { error: 'closed' };
+      if(!grid){ _curveSess = null; return { error: 'could not read the terrain' }; }
+      var hi = -Infinity, lo = Infinity;
+      for(var i = 0; i < grid.length; i++){ var v = grid[i]; if(v > hi) hi = v; if(v < lo) lo = v; }
+      var peakM = enc[0] + hi * span - seaM, deepM = seaM - (enc[0] + lo * span);
+      _curveSess = { grid: grid, n: n, span: span, vr0: enc[0], seaM: seaM, peakM: Math.max(0, peakM),
+                     params: {}, layerId: null, action: null, bakeId: null, peakOutM: Math.max(0, peakM) };
+      return { ok: true, seaM: seaM, seaSet: seaSet, peakM: Math.max(0, peakM), deepM: Math.max(0, deepM), n: n };
+    });
+  };
+
+  //p = { scaleAbove, scaleBelow, ceilingM, kneeM }, phase 'drag' | 'commit'. → the highest
+  //point above sea after the curve (metres, over the sample).
+  B.setHeightCurve = function(p, phase){
+    var S = _curveSess; if(!S || !S.grid) return null;
+    S.params = Object.assign({}, p);
+    _fileCurve(S, phase);
+    return S.peakOutM;
+  };
+
+  //Close. keep=false (Escape / Cancel), or a curve left at identity, removes the layer it made.
+  B.endHeightCurve = function(keep){
+    var S = _curveSess; _curveSess = null;
+    if(!S || !S.grid || !S.layerId) return;
+    if(keep && !_curveIdentity(S)) return;
+    B.layers.deleteLayer(S.layerId);
+    if(S.bakeId && B._bakeAssets) delete B._bakeAssets[S.bakeId];
+    LBP._afterDeltaCommit();
+  };
+
   //--- shore bake: sculpt beaches + offshore shelf from the ACTUAL waterline ---
   //Erosion-pattern one-shot (shores depend on the current terrain, so this can't
   //be a live noise op): uniform LOD-0 sample → ShoreBake (signed chamfer distance

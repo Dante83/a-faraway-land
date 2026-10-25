@@ -140,27 +140,47 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return { label: label, list: out.filter(function(c){ return c.cells >= minCells; }) };
   }
 
-  //Lake bodies inside a box, so the deep ones can be held at their level. D8's `body` array
-  //does not survive the worker message, so they are relabelled here from the lake type.
-  function lakeBodies(type, depth, bedM, w, h, box){
-    var seen = {}, bodiesOut = [], stack = [];
+  //Lake bodies inside a box, so the deep ones can be held at their level. Read from D8's
+  //ORIGINAL depth/type (ctx.d8), never the live arrays: a domain grown and solved again starts
+  //from its first attempt's write-back, where drained lake cells had lost their lake type and
+  //came back simulated as river. With D8's per-cell `body` the cells group by body id, so one
+  //body is one level however its cells touch; without it, 8-connected (as WaterSolve claims
+  //them: 4-connected split a lake joined only at corners into a held part and a simulated part
+  //with its own surface). `user` marks a hand-placed lake, held whatever its depth: a lake ends
+  //the rivers that reach it, and simulated it would fill with them and spill.
+  function lakeBodies(d8, w, h, box){
+    var type = d8.type, depth = d8.depth, bedM = d8.bedM, body = d8.body, meta = d8.bodies;
+    var seen = new Uint8Array(w * h), bodiesOut = [], byId = {}, stack = [];
     for(var y = box.y0; y <= box.y1; y++) for(var x = box.x0; x <= box.x1; x++){
       var s = y * w + x;
       if(seen[s] || type[s] !== T_LAKE || !(depth[s] > 0)) continue;
-      var cells = [], maxD = 0, lvl = 0;
+      var id = body ? body[s] : -1, b;
+      if(id >= 0){
+        b = byId[id];
+        if(!b){
+          b = byId[id] = { cells: [], maxDepth: 0, level: 0, user: !!(meta && meta[id] && meta[id].kind === 'lake' && !meta[id].auto) };
+          bodiesOut.push(b);
+        }
+        seen[s] = 1; b.cells.push(s);
+        if(depth[s] > b.maxDepth){ b.maxDepth = depth[s]; b.level = bedM[s] + depth[s]; }
+        continue;
+      }
+      b = { cells: [], maxDepth: 0, level: 0, user: false };
       stack.length = 0; stack.push(s); seen[s] = 1;
       while(stack.length){
-        var i = stack.pop(); cells.push(i);
-        if(depth[i] > maxD){ maxD = depth[i]; lvl = bedM[i] + depth[i]; }
+        var i = stack.pop(); b.cells.push(i);
+        if(depth[i] > b.maxDepth){ b.maxDepth = depth[i]; b.level = bedM[i] + depth[i]; }
         var ix = i % w, iy = (i / w) | 0;
-        var nb = [ix > 0 ? i - 1 : -1, ix < w - 1 ? i + 1 : -1, iy > 0 ? i - w : -1, iy < h - 1 ? i + w : -1];
-        for(var k = 0; k < 4; k++){
-          var j = nb[k];
-          if(j < 0 || seen[j] || type[j] !== T_LAKE || !(depth[j] > 0)) continue;
+        for(var dy = -1; dy <= 1; dy++) for(var dx = -1; dx <= 1; dx++){
+          if(!dx && !dy) continue;
+          var nx = ix + dx, ny = iy + dy;
+          if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          var j = ny * w + nx;
+          if(seen[j] || type[j] !== T_LAKE || !(depth[j] > 0) || (body && body[j] >= 0)) continue;
           seen[j] = 1; stack.push(j);
         }
       }
-      bodiesOut.push({ cells: cells, maxDepth: maxD, level: lvl });
+      bodiesOut.push(b);
     }
     return bodiesOut;
   }
@@ -207,8 +227,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //  - and its surface stands above the sea (seaLevelM, when there is one): water the solver
   //    ran down the seabed past a coast is under the sea, not falling;
   //  - candidates connect 8-way into one fall each, so a face is one plunge (D8's rule too);
-  //  - the lip and the foot are the highest and lowest bed on the fall's centre line, the foot
-  //    one more cell down the flow; a drop under fallMinDropM (D8's waterfallMinDropM) is rapids;
+  //  - the lip is the highest bed on the fall's centre line, the foot the lowest on the lip's
+  //    flow line, one more cell down the flow; the mean flow is its normal; a drop under fallMinDropM (D8's waterfallMinDropM) is rapids;
   //  - discharge is the fall's total h|u| over its length along the flow, i.e. through one
   //    cross-section; under fallMinDischargeM3s it is culled;
   //  - a fall D8 already has stays D8's: one whose lip sits within an existing segment's
@@ -283,15 +303,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var dischargeM3s = qSum * dx / (sMax - sMin + 1);
       if(dischargeM3s < P.fallMinDischargeM3s) continue;
       //Lip and foot on the centre line: the cells within a quarter of the width of it.
+      //The foot is the lowest bed on the LIP's flow line (within 1.5 cells of it): picked anywhere
+      //in the band it could sit off to one side, and the sheet a-water hung between them ran
+      //diagonally down the face.
       var band = Math.max(1, 0.25 * (tMax - tMin + 1)), top = -1, bot = -1, covered = 0;
       for(k = 0; k < cells.length; k++){
         i = cells[k]; x = i % w; y = (i - x) / w;
         if(nearExisting(x, y)) covered++;
         if(Math.abs(y * fx - x * fz - tMean) > band) continue;
         if(top < 0 || bedM[i] > bedM[top]) top = i;
-        if(bot < 0 || bedM[i] < bedM[bot]) bot = i;
       }
       if(top < 0) continue;
+      var tTop = (top - top % w) / w * fx - (top % w) * fz;
+      for(k = 0; k < cells.length; k++){
+        i = cells[k]; x = i % w; y = (i - x) / w;
+        if(Math.abs(y * fx - x * fz - tTop) > 1.5) continue;
+        if(bot < 0 || bedM[i] < bedM[bot]) bot = i;
+      }
       var bx0 = bot % w, by0 = (bot - bx0) / w, foot = bot;
       var fx1 = Math.round(bx0 + fx), fy1 = Math.round(by0 + fz);
       if(fx1 >= 0 && fx1 < w && fy1 >= 0 && fy1 < h && bedM[fy1 * w + fx1] < bedM[bot]) foot = fy1 * w + fx1;
@@ -302,7 +330,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var cx1 = foot % w;
       out.push({ cx0: tx0, cy0: ty0, h0: bedM[top] / vScale,
                  cx1: cx1, cy1: (foot - cx1) / w, h1: bedM[foot] / vScale,
-                 widthM: (tMax - tMin + 1) * dx, dischargeM3s: dischargeM3s, dropM: dropM, fv: true });
+                 widthM: (tMax - tMin + 1) * dx, dischargeM3s: dischargeM3s, dropM: dropM,
+                 nx: fx, ny: fz, fv: true });
     }
     return out;
   }
@@ -325,10 +354,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         fixedLevel[j] = ctx.seaLevelM; still[j] = 1;               //the sea: held, not simulated
       }
     }
-    //Deep lakes hold at D8's level; shallow ponds are simulated.
+    //Deep lakes and every hand-placed lake hold at D8's level; shallow ponds are simulated.
     var frozen = 0;
-    lakeBodies(ctx.type, ctx.depth, ctx.bedM, w, h, box).forEach(function(b){
-      if(b.maxDepth < P.lakeFreezeM) return;
+    lakeBodies(ctx.d8, w, h, box).forEach(function(b){
+      if(!b.user && b.maxDepth < P.lakeFreezeM) return;
       frozen++;
       for(var k = 0; k < b.cells.length; k++){
         var gi = b.cells[k], gx = gi % w, gy = (gi / w) | 0;
@@ -416,7 +445,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //A held cell — the sea, a deep lake — is a BOUNDARY CONDITION, not something this
         //solved. Writing it back would hand D8's own numbers round a float64 trip and change
         //them in the last bits, so the sea stays byte-identical to the solve that made it.
-        if(still[j]){ if(ctx.type[i] !== T_OCEAN) wetAfter++; continue; }
+        //A held LAKE cell gets D8's water back, in case an earlier attempt of this domain (it
+        //grew) drained it.
+        if(still[j]){
+          if(ctx.d8.type[i] === T_LAKE && ctx.d8.depth[i] > 0){
+            ctx.depth[i] = ctx.d8.depth[i]; ctx.level[i] = ctx.d8.level[i]; ctx.type[i] = T_LAKE;
+            ctx.velX[i] = 0; ctx.velZ[i] = 0; ctx.energy[i] = 0;
+            wetAfter++;
+          }
+          continue;
+        }
         //Water an EARLIER domain shipped belongs to that domain: this one began with it but
         //without its inflow, so whatever this solve says there is that water draining away.
         if(ctx.owner[i] >= 0 && ctx.owner[i] !== boxId) continue;
@@ -523,7 +561,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       froudeWhitewater: o.params.froudeWhitewater || 1.0,
       whitewaterTypeAt: (o.params.whitewaterTypeAt === undefined) ? 0.75 : o.params.whitewaterTypeAt,
       renderer: o.renderer, onProgress: o.onProgress, P: P,
-      owner: new Int32Array(N).fill(-1)     //which domain shipped each cell's water, -1 = none yet
+      owner: new Int32Array(N).fill(-1),    //which domain shipped each cell's water, -1 = none yet
+      //D8's answer as it came in: the fields above are written back in place as domains ship.
+      d8: { depth: Float32Array.from(S.depth), level: Float32Array.from(S.level), type: Uint8Array.from(type),
+            velX: Float32Array.from(S.velX), velZ: Float32Array.from(S.velZ), energy: Float32Array.from(S.energy),
+            bedM: bedM, body: S.body || null, bodies: S.bodies || null }
     };
 
     var boxes = [], skipped = [];

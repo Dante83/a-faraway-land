@@ -2309,6 +2309,16 @@ function WaterInspector() {
         <Slider label={lakes.length > 1 ? "Water Level (all lakes)" : "Water Level"} value={lakeLv} min={lo} max={hi} unit="m" step={0.1}
                 onCommit={(x) => B.patchWaterItems(itemsOf(lakes), (c) => { c.levelM = x; })} />
       )}
+      {lakes.length > 0 && (
+        <Seg label="Outflow" value={lakes[0].pours ? "Pours" : "Quiet"}
+             options={[{ value: "Quiet", title: "The lake ends whatever flows into it. Nothing leaves it." },
+                       { value: "Pours", title: "The lake sends streams over every low edge below its level." }]}
+             onChange={(x) => B.patchWaterItems(itemsOf(lakes), (c) => { if (x === "Pours") c.pours = true; else delete c.pours; })} />
+      )}
+      {lakes.length > 0 && lakes[0].pours && (
+        <Slider label="Min Lake Width" value={lakes[0].minWidthM || 0} min={0} max={200} unit="m" step={1}
+                onCommit={(x) => B.patchWaterItems(itemsOf(lakes), (c) => { if (x > 0) c.minWidthM = x; else delete c.minWidthM; })} />
+      )}
       {srcs.length > 0 && (
         <Slider label="Flow Volume" value={srcs[0].flowVolume != null ? srcs[0].flowVolume : 50} unit="%"
                 onCommit={(x) => B.patchWaterItems(itemsOf(srcs), (c) => { c.flowVolume = x; })} />

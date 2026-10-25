@@ -39,6 +39,8 @@ if(f[0]){
   check('it carries the channel\'s discharge', Math.abs(f[0].dischargeM3s - 0.3 * 1.5 * 7) < 0.4, f[0].dischargeM3s.toFixed(2) + ' m3/s');
   check('heights come back normalised like WaterSolve\'s', Math.abs((f[0].h0 - f[0].h1) * 10 - f[0].dropM) < 1e-9);
   check('it is marked as the solver\'s', f[0].fv === true);
+  check('it faces down the flow', f[0].nx > 0.99, (f[0].nx ?? NaN).toFixed(2) + ', ' + (f[0].ny ?? NaN).toFixed(2));
+  check('its foot is on its lip\'s flow line, not off to one side', Math.abs(f[0].cy1 - f[0].cy0) <= 1.5, 'z ' + f[0].cy0 + ' -> ' + f[0].cy1);
 }
 
 f = FV.detectFalls(scene({ channels: [{ zc: 30 }, { zc: 90 }] }));

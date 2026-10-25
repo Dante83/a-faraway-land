@@ -120,4 +120,55 @@ const n = 128;
   }
 }
 
+
+//--- 4: coherent falls (Dante 2026-10-24: "sprouting and firing every which way") ------
+{
+  const drop = 0.6 - 60 / GEOM.vScale;
+  const flip = (g) => { const o = new Float32Array(n * n); for(let y = 0; y < n; y++) for(let x = 0; x < n; x++) o[y * n + x] = g[(n - 1 - y) * n + x]; return o; };
+  //a. A trickle over the cliff is a steep creek, not a fall.
+  const trickle = Solve.run({ grid: cliff(n, 64, 3, 0.6, drop), w: n, h: n, geom: GEOM, params: { riverAbsorbPerKm: 0 },
+                              intents: { sources: [{ cx: 40, cy: 8, discharge: 0.2 }] } });
+  assert(trickle.waterfalls.length === 0, `a 0.2 m³/s trickle over the cliff makes no fall (${trickle.waterfalls.length})`);
+  //b. The same cliff with the water running toward −y: still ONE fall, not stacked pieces.
+  const up = Solve.run({ grid: flip(cliff(n, 64, 3, 0.6, drop)), w: n, h: n, geom: GEOM, params: { routeWander: 0 },
+                         intents: { sources: [{ cx: 40, cy: n - 9, discharge: 5 }] } });
+  assert(up.waterfalls.length === 1, `flowing toward −y the cliff is one fall (${up.waterfalls.map(f => f.cy0 + '→' + f.cy1).join(', ')})`);
+  if(up.waterfalls.length) assert(up.waterfalls[0].dropM > 50, `...carrying the whole drop (${up.waterfalls[0].dropM.toFixed(1)} m)`);
+  //c. Two creeks a few metres apart over one edge: one fall, both discharges, both widths.
+  const twin = Solve.run({ grid: cliff(n, 64, 3, 0.6, drop), w: n, h: n, geom: GEOM, params: { routeWander: 0 },
+                           intents: { sources: [{ cx: 40, cy: 8, discharge: 3 }, { cx: 42, cy: 8, discharge: 3 }] } });
+  assert(twin.waterfalls.length === 1, `two creeks side by side over one edge make one fall (${twin.waterfalls.length})`);
+  if(twin.waterfalls.length) assert(twin.waterfalls[0].dischargeM3s > 5.5, `...carrying both (${twin.waterfalls[0].dischargeM3s.toFixed(2)} m³/s)`);
+  //c2. Strands meeting ON the face, in a funnel cut into the cliff. Two that went over the lip
+  //side by side and met partway down are one fall carrying their water once (the lower cells'
+  //Q already holds both): the joining strand ended on the cliff, and merged side by side its
+  //discharge was counted twice (9 m³/s of 6) and the foot slid off the funnel (sunken-shores,
+  //2026-10-25). Two from lips far apart that meet on the way down stay two falls.
+  const funnel = (gm, a, b) => {
+    const g = cliff(n, 64, 16, 0.6, drop);
+    for(let y = 64; y < n; y++) for(let x = 0; x < n; x++) g[y * n + x] -= (5 / GEOM.vScale) * Math.max(0, 14 - Math.abs(x - 40)) * Math.min(1, (y - 63) / 16);
+    return Solve.run({ grid: g, w: n, h: n, geom: gm, params: { routeWander: 0 },
+                       intents: { sources: [{ cx: a, cy: 8, discharge: 3 }, { cx: b, cy: 8, discharge: 3 }] } }).waterfalls;
+  };
+  const near = funnel({ spacingWorld: 1, vScale: GEOM.vScale }, 38, 42);
+  assert(near.length === 1 && Math.abs(near[0].dischargeM3s - 6) < 0.1 && near[0].cx1 === 40,
+         `two strands over one lip meeting on the face are one fall, its water counted once (${near.map(f => f.cx0 + '→' + f.cx1 + ' ' + f.dischargeM3s.toFixed(1) + ' m³/s').join(', ')})`);
+  const far = funnel(GEOM, 31, 49);
+  assert(far.length === 2, `two from lips 72 m apart that meet on the way down stay two falls (${far.length})`);
+  //d. Every fall says which way the water goes over: down the reach (+y here, −y flipped).
+  const f0 = Solve.run({ grid: cliff(n, 64, 3, 0.6, drop), w: n, h: n, geom: GEOM, intents: { sources: [{ cx: 40, cy: 8, discharge: 5 }] } }).waterfalls[0];
+  assert(f0 && f0.ny > 0.9, `the fall's normal runs down the reach (${f0 ? f0.nx.toFixed(2) + ', ' + f0.ny.toFixed(2) : '-'})`);
+  if(up.waterfalls.length) assert(up.waterfalls[0].ny < -0.9, `...and up the grid when the water runs that way (${up.waterfalls[0].ny.toFixed(2)})`);
+  //e. A canyon whose creek runs diagonally down the cliff: the normal follows the creek, not
+  //the cliff face (the walls are what the old lip-slope heading read).
+  const can = cliff(n, 64, 3, 0.6, drop);
+  for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+    const d = Math.abs((x - 20) - 0.6 * y) / Math.sqrt(1 + 0.36);
+    if(d < 4) can[y * n + x] -= (8 / GEOM.vScale) * (1 - (d / 4) ** 2);
+  }
+  const cf = Solve.run({ grid: can, w: n, h: n, geom: GEOM, params: { routeWander: 0 }, intents: { sources: [{ cx: 21, cy: 2, discharge: 5 }] } }).waterfalls;
+  const cl = Math.sqrt(1 + 0.36), ex = 0.6 / cl, ey = 1 / cl;
+  assert(cf.length >= 1 && cf.every(f => f.nx * ex + f.ny * ey > 0.9), `a fall in a diagonal canyon faces along the canyon (${cf.map(f => f.nx.toFixed(2) + ',' + f.ny.toFixed(2)).join(' ')})`);
+}
+
 console.log(process.exitCode ? 'check-falls-autolakes: FAIL' : 'check-falls-autolakes: PASS');

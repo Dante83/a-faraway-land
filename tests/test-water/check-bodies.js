@@ -76,7 +76,7 @@ const n = 128;
 {
   const g = bowl(n, 64, 64, 30, 0.25, 0.5);         //rim (lowest exits) at 0.5
   const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
-                          intents: { lakes: [{ cx: 64, cy: 64, level: 0.7 }] } });
+                          intents: { lakes: [{ cx: 64, cy: 64, level: 0.7, pours: true }] } });
   const lake = res.bodies.find(b => b.kind === 'lake');
   assert(!!lake, 'over-spill lake exists');
   assert(Math.abs(lake.level - 0.7) < 1e-6, `pressure lake stands at the REQUESTED level (${lake.level.toFixed(3)})`);
@@ -105,7 +105,7 @@ const n = 128;
   const outletAt = (level) => {
     const g = bowl(n, 64, 64, 30, 0.25, 0.5);       //spill at 0.5
     const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
-                            intents: { lakes: [{ cx: 64, cy: 64, level }] } });
+                            intents: { lakes: [{ cx: 64, cy: 64, level, pours: true }] } });
     const lake = res.bodies.find(b => b.kind === 'lake');
     return lake ? lake.outletM3s : 0;
   };
@@ -131,7 +131,7 @@ const n = 128;
     }
   }
   const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
-                          intents: { lakes: [{ cx: 64, cy: 64, level: 0.9 }] } });   //way over
+                          intents: { lakes: [{ cx: 64, cy: 64, level: 0.9, pours: true }] } });   //way over
   const lake = res.bodies.find(b => b.kind === 'lake');
   assert(!!lake && lake.cells > 0 && lake.cells < 400,
          `over-asked pond stays a pond (${lake ? lake.cells : 0} cells, not the world)`);
@@ -185,7 +185,7 @@ const n = 128;
   const region = new Uint8Array(n * n);
   for(let y = 40; y <= 70; y++) for(let x = 40; x <= 90; x++) region[y * n + x] = 1;
   const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM, params: { routeWander: 0 },
-                          intents: { lakes: [{ cx: 64, cy: 55, level: 0.52, region }] } });
+                          intents: { lakes: [{ cx: 64, cy: 55, level: 0.52, region, pours: true }] } });
   const lake = res.bodies.find(b => b.kind === 'lake');
   assert(!!lake && Math.abs(lake.level - 0.52) < 1e-6, `painted lake stands at the request (${lake ? lake.level.toFixed(3) : '—'})`);
   //Wet exactly where painted AND under the level; bone dry outside the paint.
@@ -271,6 +271,126 @@ const n = 128;
   assert(closed.depth[pond] === 0, 'dam: a painted strip across the channel dries the pond behind it');
   assert(closed.depth[channelSeaward] > 0, 'dam: the channel seaward of the strip stays ocean');
   assert(closed.oceanDry[pond] === 1, 'dam: oceanDry flags the dammed pond for the sea-plane hole');
+}
+
+
+//--- 6: a lake ENDS a river (Dante 2026-10-24: "it hits the lake, yay!") ---------
+//A creek runs down a tilted plane into a bowl. With no lake the bowl pools as an
+//auto-lake and the creek carries on over its downhill lip. With a user lake (pours
+//off, the default) the inflow stops in the lake: nothing leaves below it, and the
+//basin above the lake's surface is shore, not a second pond at the spill (the
+//two-level lake).
+{
+  const mk = () => {
+    const g = tiltedPlane(n, 0.7, 0.2);
+    for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+      const d2 = ((x - 64) ** 2 + (y - 64) ** 2) / 400;
+      if(d2 < 1) g[y * n + x] -= 0.15 * (1 - d2);
+    }
+    return g;
+  };
+  const src = [{ cx: 64, cy: 4, discharge: 5 }];
+  const below = (res) => { let q = 0; for(let y = 96; y < n; y++) for(let x = 40; x < 88; x++) q = Math.max(q, res.discharge[y * n + x]); return q; };
+  const free = Solve.run({ grid: mk(), w: n, h: n, geom: GEOM, params: { routeWander: 0 }, intents: { sources: src } });
+  assert(below(free) > 4, `no lake: the creek pools and carries on below the bowl (${below(free).toFixed(1)} m³/s)`);
+  const g0 = mk(), floor = g0[64 * n + 64];
+  const level = floor + 0.04;                          //well under the downhill spill
+  const ended = Solve.run({ grid: mk(), w: n, h: n, geom: GEOM, params: { routeWander: 0 },
+                            intents: { sources: src, lakes: [{ cx: 64, cy: 64, level }] } });
+  const lk = ended.bodies.find(b => b.kind === 'lake' && !b.auto);
+  assert(!!lk && lk.cells > 0, `the lake claims the bowl floor (${lk ? lk.cells : 0} cells)`);
+  assert(below(ended) === 0, `a quiet lake ends the river: nothing flows on below it (${below(ended).toFixed(2)} m³/s)`);
+  assert(!ended.bodies.some(b => b.auto), 'no auto-pond rings the lake at the basin spill (one lake, one level)');
+  let off = 0;
+  for(let y = 40; y < 90; y++) for(let x = 40; x < 88; x++){
+    const i = y * n + x;
+    if(ended.depth[i] > 0 && ended.body[i] >= 0 && Math.abs(ended.level[i] - level) > 1e-6) off++;
+  }
+  assert(off === 0, `every still cell in the bowl stands at the lake's level (${off} off)`);
+  //The creek above the lake still runs.
+  assert(ended.discharge[20 * n + 64] > 4, 'the creek still runs down to the lake');
+}
+{
+  //pours:true keeps the old behaviour: an over-asked lake sends water on.
+  const g = bowl(n, 64, 64, 30, 0.25, 0.5);
+  const quiet = Solve.run({ grid: g, w: n, h: n, geom: GEOM, intents: { lakes: [{ cx: 64, cy: 64, level: 0.7 }] } });
+  const ql = quiet.bodies.find(b => b.kind === 'lake');
+  assert(!!ql && Math.abs(ql.level - 0.7) < 1e-6 && !ql.outletM3s, 'a quiet over-asked lake stands at its level and pours nothing');
+  assert(quiet.stats.riverCells === 0, `...and stamps no outlet rivers (${quiet.stats.riverCells})`);
+}
+
+
+//--- 7: MIN LAKE WIDTH (Dante 2026-10-24: "keep making lake before it decides to create a river")
+//A bowl lake on a plateau. A carved approach 48 m wide leaves it, runs gently down, narrows to
+//12 m, then falls off a 56 m cliff into a valley below the lake's level. Without a min width the
+//lake stops at the approach's mouth. With 30 m it fills the wide approach to its banks, stops
+//where the channel narrows (the pour, and with Pours on the creek, start there), and never
+//floods the valley. A wide approach that runs straight onto the cliff stops at the lip.
+{
+  const plain = 0.6, N = m => m / GEOM.vScale;
+  const level = plain - N(2);
+  const mk = (narrow) => {
+    const g = new Float32Array(n * n).fill(plain);
+    for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+      const i = y * n + x, d2 = ((x - 64) ** 2 + (y - 40) ** 2) / 400;
+      if(d2 < 1) g[i] = Math.min(g[i], plain - N(30) * (1 - d2));
+      if(y >= 50 && y < 80 && x >= 58 && x < 70) g[i] = Math.min(g[i], plain - N(4) - N(0.5) * (y - 50) / 30);
+      if(y >= 80 && y < 90){
+        if(narrow ? (x >= 63 && x < 66) : (x >= 58 && x < 70)) g[i] = plain - N(4.5) - N(0.5) * (y - 80) / 10;
+      }
+      if(y >= 90) g[i] = plain - N(60) - N(1) * (y - 90) / 38;
+    }
+    return g;
+  };
+  const lakeOf = r => r.bodies.findIndex(b => b.kind === 'lake' && !b.auto);
+  const inLake = (r, x0, x1, y0, y1) => { const id = lakeOf(r); let c = 0, t = 0;
+    for(let y = y0; y < y1; y++) for(let x = x0; x < x1; x++){ t++; if(r.body[y * n + x] === id && Math.abs(r.level[y * n + x] - level) < 1e-6) c++; } return [c, t]; };
+  const valleyLake = r => { const id = lakeOf(r); let c = 0; for(let y = 92; y < n; y++) for(let x = 0; x < n; x++) if(r.body[y * n + x] === id) c++; return c; };
+  const lake = (extra) => ({ lakes: [Object.assign({ cx: 64, cy: 40, level }, extra)] });
+  const plainR = Solve.run({ grid: mk(true), w: n, h: n, geom: GEOM, intents: lake({}) });
+  const [c0] = inLake(plainR, 58, 70, 64, 78);
+  assert(c0 === 0, `no min width: the lake stops at the approach's mouth (${c0} approach cells)`);
+  const armR = Solve.run({ grid: mk(true), w: n, h: n, geom: GEOM, intents: lake({ minWidthM: 30, pours: true }) });
+  const [c1, t1] = inLake(armR, 58, 70, 64, 78);
+  assert(c1 === t1, `min width 30 m: the lake fills the 48 m approach bank to bank (${c1}/${t1})`);
+  const [c2] = inLake(armR, 63, 66, 82, 90);
+  assert(c2 === 0, `...and stops where it narrows to 12 m (${c2} narrow cells)`);
+  assert(valleyLake(armR) === 0, `...and never floods the valley below the cliff (${valleyLake(armR)})`);
+  const lk = armR.bodies[lakeOf(armR)];
+  let qNarrow = 0; for(let x = 60; x < 69; x++) qNarrow = Math.max(qNarrow, armR.discharge[85 * n + x]);
+  assert(lk.outletM3s > 0 && qNarrow > 0.3, `...where Pours starts the creek (${qNarrow.toFixed(2)} m³/s in the narrows)`);
+  const wideR = Solve.run({ grid: mk(false), w: n, h: n, geom: GEOM, intents: lake({ minWidthM: 30 }) });
+  const [c3, t3] = inLake(wideR, 58, 70, 82, 89);
+  assert(c3 === t3 && valleyLake(wideR) === 0, `a wide approach onto the cliff: lake to the lip (${c3}/${t3}), valley dry (${valleyLake(wideR)})`);
+}
+
+
+//--- 8: a lake over its rim on ROUGH ground stays a lake (sunken-shores, 2026-10-24) ---------
+//The crater lake at 27 m flooded 36 000 m² down to the sea: the slopes outside were dotted with
+//millimetre hollows, each one a "pit" the water could stand in, so every cell read standing and
+//the claim walked down the valley. Hollows under standingPitMinDepthM don't hold water.
+{
+  const plain = 0.5, N = m => m / GEOM.vScale;
+  const mk = () => {
+    const g = new Float32Array(n * n);
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+      const r = Math.sqrt((x - 64) ** 2 + (y - 64) ** 2);
+      //a cone falling away to the map edge, a crater in its top, hollows 0-10 cm deep everywhere
+      let v = plain - N(0.05) * Math.max(0, r - 20);
+      if(r < 14) v = Math.min(v, plain - N(10) * (1 - (r / 14) ** 2));
+      g[y * n + x] = v - N(0.1) * rnd();
+    }
+    return g;
+  };
+  const level = plain + N(1);        //a metre over the rim
+  const r = Solve.run({ grid: mk(), w: n, h: n, geom: GEOM, intents: { lakes: [{ cx: 64, cy: 64, level, pours: true }] } });
+  const lk = r.bodies.find(b => b.kind === 'lake' && !b.auto);
+  assert(!!lk && lk.cells > 400 && lk.cells < 1200, `the crater holds the lake, not the mountain's flanks (${lk ? lk.cells : 0} cells)`);
+  assert(lk && lk.outletM3s > 0, `...and it pours over its rim (${lk ? lk.outletM3s.toFixed(1) : 0} m³/s)`);
+  const old = Solve.run({ grid: mk(), w: n, h: n, geom: GEOM, params: { standingPitMinDepthM: 0 }, intents: { lakes: [{ cx: 64, cy: 64, level, pours: true }] } });
+  const ol = old.bodies.find(b => b.kind === 'lake' && !b.auto);
+  assert(ol && ol.cells > 2 * lk.cells, `(control) counting millimetre hollows floods the flanks (${ol ? ol.cells : 0} cells)`);
 }
 
 console.log(process.exitCode ? 'check-bodies: FAIL' : 'check-bodies: PASS');

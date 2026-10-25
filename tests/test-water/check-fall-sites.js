@@ -87,9 +87,19 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
   assert(off < 3, `the lip is square to the reach, not to D8's axis (${off.toFixed(2)}°)`);
   const row = cellsNear(t, -1.5, 0, t.halfW - 1).map(c => M(R.g2[c.i]));
   assert(Math.max(...row) - Math.min(...row) < 0.03, `the lip is level across the wet width, notch and all (spread ${(100 * (Math.max(...row) - Math.min(...row))).toFixed(1)} cm)`);
-  const app = cellsNear(t, -t.approach + 0.5, 0, t.halfW - 1).map(c => M(R.g2[c.i]) - M(t.level));
+  //(a funnel since 2026-10-25: the full wet width only near the lip, the creek's own width at the back)
+  const hwBack = D.carveApproachTaperK * t.halfW;
+  const app = cellsNear(t, -t.approach + 0.5, 0, Math.max(hwBack - 0.5, 0.5)).map(c => M(R.g2[c.i]) - M(t.level));
   assert(t.approach >= t.wetWidth - 0.01 && Math.max(...app.map(Math.abs)) < 0.1,
          `the approach is a flat tread a wet width long, no sill (${t.approach.toFixed(1)} m, worst ${(100 * Math.max(...app.map(Math.abs))).toFixed(1)} cm)`);
+  //THE FUNNEL (sunken-shores fall 9, Dante 2026-10-25): its water is the lip's width only over the
+  //last carveApproachFullM; at the back it narrows to about the creek's own, not a box of still water.
+  const wetAcross = sM => { const xs = cellsNear(t, sM - 0.5, sM + 0.5, t.halfW + t.shoulder).filter(c => R.r2.depth[c.i] > 0.03).map(c => c.t);
+                            return xs.length ? Math.max(...xs) - Math.min(...xs) + 1 : 0; };
+  const wBack = wetAcross(-t.approach + 1), wLip = wetAcross(-1);
+  //(widths of off-axis cells, so a cell or two of slack)
+  assert(wLip >= t.wetWidth - 1 && wBack <= 2 * hwBack + 3 && wBack < 0.7 * t.wetWidth,
+         `the approach is a funnel: ${wBack.toFixed(1)} m of water at its back, ${wLip.toFixed(1)} m at the lip (wet width ${t.wetWidth.toFixed(1)})`);
   const shelfM = M(t.level) + t.depth + D.carveFreeboardM;
   const sh = cellsNear(t, -t.approach / 2, -0.5, t.halfW + t.shoulder - 0.5).filter(c => Math.abs(c.t) > t.halfW + 0.5).map(c => M(R.g2[c.i]) - shelfM);
   assert(sh.length > 10 && Math.max(...sh.map(Math.abs)) < 0.05, `dry shoulders a freeboard over the water each side (${sh.length} cells, worst ${(100 * Math.max(...sh.map(Math.abs))).toFixed(1)} cm)`);
@@ -101,6 +111,19 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
   let appCut = 0; for(const c of cellsNear(t, -t.approach, -0.5, t.halfW)) appCut = Math.max(appCut, M(creek(floorAt, extra)[c.i]) - M(R.g2[c.i]));
   assert(appCut < 2, `no gorge: the approach cuts no more than its sill and channel (${appCut.toFixed(2)} m)`);
   assert(R.hit === 1 && R.r2.waterfalls.filter(f => f.site).length === 1, `its segment carries the site (${R.hit} of ${R.r2.waterfalls.length})`);
+  //the sited fall IS the site: lip centre to pool centre at the pool's water level, the reach,
+  //the wet width (D8's cells pointed 24° off and stood on the pool bed, sunken-shores 2026-10-25)
+  const fS = R.r2.waterfalls.find(f => f.site);
+  assert(fS && fS.cx0 === t.x && fS.cy0 === t.y && fS.h0 === t.level && fS.cx1 === t.pool.x && fS.h1 === t.pool.level &&
+         fS.widthM === t.wetWidth && fS.nx * t.fx + fS.ny * t.fy > 0.999,
+         `the sited fall is drawn from the site (drop ${fS ? fS.dropM.toFixed(2) : '-'} m to the pool surface, ${fS ? fS.widthM.toFixed(1) : '-'} m wide)`);
+  //a wide creek wandering over the brink in several strands: still one fall at the lip
+  const across = v => ({ cx: Math.round(ox + fx * 6 - fy * v - 0.5), cy: Math.round(oy + fy * 6 + fx * v - 0.5) });
+  const W3 = solve(creek(floorAt, extra), { routeWander: 0.5 }, { sources: [-3, 0, 3].map(v => ({ ...across(v), discharge: 3 })) });
+  const near = W3.r2.waterfalls.filter(f => W3.c.fallSites.some(S => Math.hypot(f.cx0 - S.x, f.cy0 - S.y) < S.halfW + 3));
+  assert(W3.c.fallSites.length >= 1 && near.length === W3.c.fallSites.length && near.every(f => f.site),
+         `three wandering strands over one lip export one fall per site (${near.length} falls, ${W3.c.fallSites.length} sites, ${W3.r2.waterfalls.length} in all)`);
+  assert(near.every(f => f.dischargeM3s >= 8), `...carrying all the water (${near.map(f => f.dischargeM3s.toFixed(1)).join(', ')} m³/s)`);
   //the old gorge staircase is still there behind carveFallMaxStepM
   const G8 = solve(creek(floorAt, extra), { carveFallMaxStepM: 8 }, intents).c.fallSites;
   assert(G8.length === 3 && G8.every(s => Math.abs(s.drop - 6) < 0.4), `carveFallMaxStepM 8: the three-step gorge staircase (${desc(G8)})`);
@@ -231,12 +254,17 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
     const pool = R.r2.level[at(S[0], S[0].landing)], appTop = R.r2.level[at(S[1], -S[1].approach + 1)];
     assert(Math.abs(M(pool) - M(appTop)) < 0.03 && R.r2.depth[at(S[0], S[0].landing)] > 0,
            `...its pool stands at the next approach's water, not its spill (${M(pool).toFixed(2)} vs ${M(appTop).toFixed(2)} m)`);
-    let worstQ = 0;
-    for(const t of S) for(const c of cellsNear(t, -t.approach + 1, -0.5, t.halfW - 1)){
-      const q = R.r2.depth[c.i] * Math.hypot(R.r2.velX[c.i], R.r2.velZ[c.i]);
-      worstQ = Math.max(worstQ, Math.abs(q / (t.discharge / t.wetWidth) - 1));
+    //(the first approach is a funnel, so per metre its back carries more than Q/W: evenly across
+    //its middle, and never less)
+    let worst = 0, info = [];
+    for(const t of S){
+      const tMax = (t.step === 0 ? D.carveApproachTaperK : 1) * t.halfW - 0.5;
+      const qs = cellsNear(t, -t.approach + 0.5, -t.approach + 1.5, tMax).map(c => R.r2.depth[c.i] * Math.hypot(R.r2.velX[c.i], R.r2.velZ[c.i]) / (t.discharge / t.wetWidth));
+      const lo = Math.min(...qs), hi = Math.max(...qs);
+      worst = Math.max(worst, (hi - lo) / hi, lo < 0.95 ? 1 : 0);
+      info.push(lo.toFixed(2) + '..' + hi.toFixed(2));
     }
-    assert(worstQ < 0.05, `...and every approach carries q = Q/W (worst ${(100 * worstQ).toFixed(1)} %)`);
+    assert(worst < 0.1, `...and every approach carries its water evenly, at least Q/W per metre (q/(Q/W) ${info.join(', ')})`);
   }
 }
 

@@ -118,4 +118,63 @@ function riverOn(hi, lo, discharge, params){
   assert(maxQBottom(rho) > 4, `default wander merges them at the axis (bottom max ${maxQBottom(rho).toFixed(2)} m³/s)`);
 }
 
+
+//--- 6: a canyon that forks splits its river (Dante 2026-10-24) -------------------
+//A trunk canyon runs down the middle, then splits round a wedge into two arms. Single-
+//path routing sent the whole creek down one arm (a coin flip under wander) and left the
+//other dry. The fork rule splits it; a smooth hillside never forks.
+{
+  const segDist = (px, py, ax, ay, bx, by) => {
+    const vx = bx - ax, vy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)));
+    const dx = px - ax - t * vx, dy = py - ay - t * vy;
+    return Math.sqrt(dx * dx + dy * dy);
+  };
+  const yCanyon = () => {
+    const g = tiltedPlane(n, 0.6, 0.4);
+    for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+      const d = Math.min(segDist(x, y, 64, 0, 64, 50), segDist(x, y, 64, 50, 30, n - 1), segDist(x, y, 64, 50, 98, n - 1));
+      if(d < 5) g[y * n + x] -= 0.05 * (1 - (d / 5) ** 2);
+    }
+    return g;
+  };
+  const armQ = (res, lo, hi) => { let q = 0; for(let x = lo; x < hi; x++) q = Math.max(q, res.discharge[110 * n + x]); return q; };
+  const armWet = (res, lo, hi) => { let c = 0; for(let x = lo; x < hi; x++) if(res.depth[110 * n + x] > 0) c++; return c; };
+  const src = { sources: [{ cx: 64, cy: 2, discharge: 8 }] };
+  for(const wander of [0, 0.5]){
+    const res = Solve.run({ grid: yCanyon(), w: n, h: n, geom: GEOM, params: { routeWander: wander }, intents: src });
+    const qa = armQ(res, 20, 64), qb = armQ(res, 64, 108);
+    assert(res.stats.forks > 0, `wander ${wander}: the canyon fork is found (${res.stats.forks} fork cells)`);
+    assert(qa > 2 && qb > 2, `wander ${wander}: both arms carry water (${qa.toFixed(2)} / ${qb.toFixed(2)} m³/s)`);
+    assert(Math.abs(qa - qb) < 0.35 * (qa + qb), `wander ${wander}: a symmetric fork splits about evenly`);
+    assert(armWet(res, 20, 64) > 0 && armWet(res, 64, 108) > 0, `wander ${wander}: both arms are stamped as water`);
+  }
+  {
+    //The carve cuts a bed down BOTH arms, and no bank band dams the weaker one's mouth.
+    const g = yCanyon();
+    const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM, intents: src });
+    const cv = Solve.carveChannels({ grid: g, w: n, h: n, geom: GEOM, solve: res });
+    const cutArm = (lo, hi) => { let m = 0; for(let x = lo; x < hi; x++) m = Math.min(m, cv.delta[110 * n + x]); return -m * GEOM.vScale; };
+    assert(cutArm(20, 64) > 0.05 && cutArm(64, 108) > 0.05, `the carve cuts both arms (${cutArm(20, 64).toFixed(2)} / ${cutArm(64, 108).toFixed(2)} m)`);
+    const g2 = g.map((v, i) => v + cv.delta[i]);
+    const re = Solve.run({ grid: g2, w: n, h: n, geom: GEOM, intents: src });
+    const qa = armQ(re, 20, 64), qb = armQ(re, 64, 108);
+    assert(qa > 1.5 && qb > 1.5, `the re-solve on the carved ground still splits (${qa.toFixed(2)} / ${qb.toFixed(2)} m³/s)`);
+  }
+  {
+    //The same fork on a face steeper than a fall (waterfallSlopeDeg) is one sheet, not two.
+    //A gorge 16x deeper than the gentle one, down a 44° face.
+    const steep = () => { const g = yCanyon(); for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+      const i = y * n + x, base = 0.6 - 0.2 * (y / (n - 1)); g[i] = base + 16 * (g[i] - base) - 2.0 * (y / (n - 1)); } return g; };
+    const wetForks = (res) => { let c = 0; for(let i = 0; i < n * n; i++) if(res.down2[i] >= 0 && res.discharge[i] >= 0.05) c++; return c; };
+    const off = Solve.run({ grid: steep(), w: n, h: n, geom: GEOM, params: { waterfallSlopeDeg: 89 }, intents: src });
+    const on = Solve.run({ grid: steep(), w: n, h: n, geom: GEOM, intents: src });
+    assert(wetForks(off) > 0, `(control) without the steep guard the gorge forks down the face (${wetForks(off)})`);
+    assert(wetForks(on) === 0, `on a face steeper than a fall the water does not fork (${wetForks(on)} wet fork cells)`);
+  }
+  const plane = Solve.run({ grid: tiltedPlane(n, 0.6, 0.4), w: n, h: n, geom: GEOM, intents: src });
+  assert(plane.stats.forks === 0, `a smooth hillside never forks (${plane.stats.forks})`);
+  const off = Solve.run({ grid: yCanyon(), w: n, h: n, geom: GEOM, params: { forkMinShare: 0 }, intents: src });
+  assert(off.stats.forks === 0 && Math.min(armQ(off, 20, 64), armQ(off, 64, 108)) < 0.05, 'forkMinShare 0 restores single-path routing (one arm dry)');
+}
+
 console.log(process.exitCode ? 'check-rivers: FAIL' : 'check-rivers: PASS');

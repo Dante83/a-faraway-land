@@ -1624,8 +1624,12 @@ window.ALandEditor = window.ALandEditor || {};
           cascade: t.cascade, step: t.step, steps: t.steps
         };
       };
+      var _fallNormal = function(fx, fy, kx, kz){
+        var nx = fx * kx, nz = fy * kz, nl = Math.sqrt(nx * nx + nz * nz) || 1;
+        return [+(nx / nl).toFixed(4), +(nz / nl).toFixed(4)];
+      };
       mapJson.simulation = {
-        version: '0.2.0',                       //0.2.0: waterfalls[].site (carved fall sites)
+        version: '0.2.1',                       //0.2.0: waterfalls[].site (carved fall sites); normal is optional; 0.2.1: one entry per site, drawn from it
         seaLevel: (S.seaLevel != null) ? +(vr0 + S.seaLevel * vScale).toFixed(2) : null,
         maxDepth: maxDepth,
         velocityRange: velocityRange,
@@ -1645,6 +1649,10 @@ window.ALandEditor = window.ALandEditor || {};
           return { top:    [+(((f.cx0 + 0.5) * kx).toFixed(1)), +((vr0 + f.h0 * vScale).toFixed(1)), +(((f.cy0 + 0.5) * kz).toFixed(1))],
                    bottom: [+(((f.cx1 + 0.5) * kx).toFixed(1)), +((vr0 + f.h1 * vScale).toFixed(1)), +(((f.cy1 + 0.5) * kz).toFixed(1))],
                    width: +f.widthM.toFixed(1), discharge: +f.dischargeM3s.toFixed(2), drop: +f.dropM.toFixed(1),
+                   //The way the water goes over (world XZ unit vector, along the reach): a-water
+                   //heads the sheet by it, so a fall without a carved site no longer guesses from
+                   //the slope round its lip (in a canyon, the walls).
+                   normal: (f.nx != null) ? _fallNormal(f.nx, f.ny, kx, kz) : undefined,
                    site: f.site ? _fallSiteJson(f.site, kx, kz) : undefined };
         }),
         wetTiles: wetTiles

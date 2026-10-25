@@ -169,7 +169,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var fs = fields.fallSites || [];
       for(var li = 0; li < fs.length; li++){
         var F = fs[li], cX = worldX / fields.w, cZ = worldZ / fields.h;
-        lips.push({ x: (F.x + 0.5) * cX, z: (F.y + 0.5) * cZ, nx: F.fx, nz: F.fy,
+        //fx/fy are in cells: scale to metres (a non-square world's cells are not square)
+        var fnx = F.fx * cX, fnz = F.fy * cZ, fnl = Math.sqrt(fnx * fnx + fnz * fnz) || 1;
+        lips.push({ x: (F.x + 0.5) * cX, z: (F.y + 0.5) * cZ, nx: fnx / fnl, nz: fnz / fnl,
                     across: F.halfW + (F.shoulder || 0) + half, reach: half * (Math.abs(F.fx) + Math.abs(F.fy)) });
       }
       var level = new Uint8ClampedArray(4 * t * t);

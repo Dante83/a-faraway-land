@@ -264,8 +264,9 @@ window.ALandEditor = window.ALandEditor || {};
     //an erosion bake. `makeOp(layerId)` returns the Operation to seed it with. The layer
     //is 'add' blend so its delta composites as offset relief over the surface below. The
     //caller triggers the recompute (the bridge owns fold scheduling). Returns the layer id.
-    addContentLayerWithOp: function(name, makeOp){
-      var parentId = this._activeGroupId();
+    //`parentId` (optional) files it at the top of that group instead of the active one.
+    addContentLayerWithOp: function(name, makeOp, parentId){
+      parentId = parentId || this._activeGroupId();
       var l = NS.Layer({ kind: 'terrain', name: name || 'Layer', parentId: parentId, blend: 'add' });
       this._stack.add(l);
       var op = makeOp(l.id);

@@ -931,7 +931,8 @@
           }
           intents.lakes.push({ cx: toCellX(it.x), cy: toCellY(it.z),
                                level: toNorm(it.levelM != null ? it.levelM : 8),
-                               region: _lakeRegionCache[rlid] });
+                               region: _lakeRegionCache[rlid], pours: !!it.pours,
+                               minWidthM: it.pours ? (+it.minWidthM || 0) : 0 });   //where the lake hands off to its creek: a quiet lake has none
         } else if(it.waterKind === 'source'){
           //Cubic Flow Volume curve (round 5: "how do we get rivers of different
           //sizes"): 20% ≈ 0.8 m³/s brook, 50% ≈ 12.5 creek, 100% = 100 m³/s river —
@@ -1235,12 +1236,22 @@
     function _commitChannels(delta, stats, fallSites){
       for(var k = 0; k < channelLayers.length; k++) B.layers.deleteLayer(channelLayers[k].layer.id);
       var bakeId = LBP._storeBakeAsset(delta, n, size);
+      //At the TOP of the Terrain group, so the carve composes LAST. Filed in the active group (the
+      //Water group, at the bottom of the stack) it composed first, under everything: a Replace
+      //layer over a canyon wiped the river's bed while the water still stood at the carved level
+      //(it sank out of sight there), and _subtractChannels took out a carve the ground never had,
+      //so the next solve saw ridges where the old bed ran and rerouted (Dante's canyons,
+      //2026-10-24). On top, the composite holds exactly +delta and the subtraction is exact.
+      var terrainRoot = null, ls0 = B.layers._stack.layers;
+      for(var r0 = 0; r0 < ls0.length; r0++){
+        if(ls0[r0].root && ls0[r0].chunk === 'terrain'){ terrainRoot = ls0[r0].id; break; }
+      }
       B.layers.addContentLayerWithOp('Channels', function(lid){
         return L.Operation({
           layerId: lid, kind: 'bake', toolId: 'channels', params: {},
           payload: { bakeId: bakeId, resolution: n, worldX: size[0], worldZ: size[1], fallSites: fallSites || [] }
         });
-      });
+      }, terrainRoot);
       if(stats) console.log('[a-faraway-land editor] channels carved: ' + stats.carvedCells + ' cut / ' + stats.raisedCells +
         ' raised cells, deepest cut ' + stats.maxCutM.toFixed(2) + ' m, highest fill ' + stats.maxFillM.toFixed(2) + ' m');
       LBP._afterDeltaCommit();

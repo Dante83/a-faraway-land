@@ -9,10 +9,11 @@
 #   check-waterline.js     — terrain layer above/below-water strengths + the Height Curve fn.
 #   check-flatten-level.js — Flatten to a Height on a Replace/Raise/Lower layer sets the level.
 #   check-replace-over-below.js — Replace/Raise/Lower layers sculpt the ground below them.
+#   check-lower-over-floor.js — Lower on an Add layer digs other layers' land over a floor pristine.
 set -euo pipefail
 cd "$(dirname "$0")"
 fail=0
-for f in check-raster.js check-library-fold.js check-groups.js check-seam-slope.js check-waterline.js check-flatten-level.js check-replace-over-below.js; do
+for f in check-raster.js check-library-fold.js check-groups.js check-seam-slope.js check-waterline.js check-flatten-level.js check-replace-over-below.js check-lower-over-floor.js; do
   [ -f "$f" ] || continue
   echo "=== $f ==="
   node "$f" || fail=1

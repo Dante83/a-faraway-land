@@ -490,12 +490,19 @@ ALand.runtime.tools.BrushEngine.prototype._applyHeightStroke = function(field, t
           //replay can hold ground below 0 (an unclamped grid op, see applyBakeAssetToTile); pulling
           //that up to 0 would record the jump as this stroke's delta, so a Lower there would raise.
           //Inside [0,1] this is the plain clamp, byte for byte.
-          var cLo = current < 0 ? current : 0, cHi = current > 1 ? current : 1;
-          if(newVal < cLo) newVal = cLo; else if(newVal > cHi) newVal = cHi;
+          //REPLAY doesn't clamp at all: every replay is a layer's ISOLATED surface (base + its own
+          //ops), never shown — the fold clamps the composite. Clamping there lost every Lower dug
+          //into OTHER layers' land over floor-level pristine ground (sunken-shores: −50 m seabed):
+          //live the dab cut the canyon, the isolated replay pinned it to 0 and the refold erased it.
+          if(!replay){
+            var cLo = current < 0 ? current : 0, cHi = current > 1 ? current : 1;
+            if(newVal < cLo) newVal = cLo; else if(newVal > cHi) newVal = cHi;
+          }
           if(data){
             if(snapCur){
-              var wv = data[i] + (newVal - current), wLo = data[i] < 0 ? data[i] : 0, wHi = data[i] > 1 ? data[i] : 1;
-              data[i] = wv < wLo ? wLo : (wv > wHi ? wHi : wv);
+              var wv = data[i] + (newVal - current);
+              if(!replay){ var wLo = data[i] < 0 ? data[i] : 0, wHi = data[i] > 1 ? data[i] : 1; wv = wv < wLo ? wLo : (wv > wHi ? wHi : wv); }
+              data[i] = wv;
             }
             else data[i] = newVal;
             dirty = true;
@@ -587,8 +594,9 @@ ALand.runtime.tools.BrushEngine.prototype._applyDeltasToCoarseLods = function(fi
           for(var px = res.x0, i = py * W + res.x0; px <= res.x1; px++, i++){
             var sm = sums[i];
             if(sm === 0) continue;
-            var nv = data[i] + sm / denom, nLo = data[i] < 0 ? data[i] : 0, nHi = data[i] > 1 ? data[i] : 1;
-            data[i] = nv < nLo ? nLo : (nv > nHi ? nHi : nv);   //as at LOD 0: never past where it already is
+            var nv = data[i] + sm / denom;
+            if(!replay){ var nLo = data[i] < 0 ? data[i] : 0, nHi = data[i] > 1 ? data[i] : 1; nv = nv < nLo ? nLo : (nv > nHi ? nHi : nv); }
+            data[i] = nv;   //as at LOD 0: live never past where it already is, replay unclamped
           }
         }
         HJ.release(res);

@@ -1301,8 +1301,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         for(var y = res.y0; y <= res.y1; y++){
           for(var x = res.x0, i = y * W + res.x0; x <= res.x1; x++, i++){
             if(res.sums[i] === 0) continue;
-            var nv = row[i] + res.sums[i] / res.denom;
-            row[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
+            row[i] += res.sums[i] / res.denom;   //isolated, so unclamped (as the replay that journalled it)
           }
         }
         HJ.release(res);

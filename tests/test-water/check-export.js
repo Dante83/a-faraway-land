@@ -165,4 +165,18 @@ const tileSize = 128;                                                    //4×4 
          `texels straddling a carved lip are dry (${straddle} of them, ${straddleWet} wet), the rest stay wet (${elseDry} dry)`);
 }
 
+//--- a creek one solve cell wide stays wet at lod 0 when the solve is finer than the tiles ----------
+//(2048 cells over 1024 m: a lod-0 texel boxes ~3x3 cells, and the coarse levels' majority rule
+//dropped every texel of a narrow creek, so it blinked in and out; sunken-shores 2026-10-25)
+{
+  const w = 64, world = 32, t = 17;                      //0.5 m cells, 16 texels over 16 m (~1 m)
+  const N = w * w, f = { level: new Float32Array(N).fill(-1), depth: new Float32Array(N), velX: new Float32Array(N),
+                         velZ: new Float32Array(N), energy: new Float32Array(N), type: new Uint8Array(N), body: new Int32Array(N).fill(-1), w: w, h: w };
+  for(let y = 0; y < w; y++){ const i = y * w + 20; f.level[i] = 0.5; f.depth[i] = 0.2; f.type[i] = 2; }   //a creek one cell (0.5 m) wide
+  const opts = lod => ({ texels: t, tileMinX: 0, tileMinZ: 0, tileSpan: 16, worldX: world, worldZ: world, maxDepth: 10, velocityRange: 4, lod: lod });
+  const wetRows = (tile) => { let c = 0; for(let y = 0; y < t; y++){ let any = false; for(let x = 0; x < t; x++) if(tile && tile.level[4 * (y * t + x) + 3] > 0) any = true; if(any) c++; } return c; };
+  assert(wetRows(X.buildTile(f, opts(0))) === t, `lod 0: the creek is wet in every row (${wetRows(X.buildTile(f, opts(0)))} of ${t})`);
+  assert(wetRows(X.buildTile(f, opts(1))) === 0, '(control) a coarse lod still drops water narrower than half a texel');
+}
+
 console.log(process.exitCode ? 'check-export: FAIL' : 'check-export: PASS');

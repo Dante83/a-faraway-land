@@ -30,7 +30,8 @@
 //
 //PURE COMPUTE apart from the two hooks the caller passes, so the editor (worker D8, GPU
 //shallow water) and the headless test page (inline D8) run the same loop:
-//  solveD8(grid)        -> Promise<WaterSolve.run() result, WITH down/order/body>
+//  solveD8(grid, fallSites?, spillForks?) -> Promise<WaterSolve.run() result, WITH down/order/body>;
+//                          the first call (no spillForks) finds the forks the carve then cuts
 //  refineFV(bed, solve) -> Promise<WaterFVBake stats | null>; mutates solve's arrays in place
 //
 //Classic ES5.
@@ -293,7 +294,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //run(o) — the loop. o = { grid (the UNCARVED ground, normalized), w, h, geom, intents, params,
   //solveD8, refineFV, onProgress?(frac, phase), log?(line), onRound?({round, bed, delta, solve,
   //analysis, carve}) — the last for harnesses that want to look at every round }.
-  //Resolves to { solve, bed, carveDelta, carveStats, fvStats, fallSites, rounds } for the best round.
+  //Resolves to { solve, bed, carveDelta, carveStats, fvStats, fallSites, spillForks, rounds } for the best round.
   function run(o){
     var Solve = T.WaterSolve;
     var w = o.w, h = o.h, n = w * h, G0 = o.grid, geom = o.geom;
@@ -317,7 +318,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var bed = new Float32Array(n);
       for(var i = 0; i < n; i++){ var v = G0[i] + delta[i]; bed[i] = v < 0 ? 0 : (v > 1 ? 1 : v); }
       prog(r, 0.05, 'carve loop ' + (r + 1) + ': routing');
-      return o.solveD8(bed, c.fallSites).then(function(d8){
+      return o.solveD8(bed, c.fallSites, c.spillForks || []).then(function(d8){
         var before = { depth: d8.depth.slice(), level: d8.level.slice(), type: (d8.waterType || d8.type).slice(),   //a worker message's own `type` is 'done'
                        body: d8.body, discharge: d8.discharge };
         prog(r, 0.3, 'carve loop ' + (r + 1) + ': shallow water');
@@ -387,7 +388,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       cs.loopSpill = b.spill;
       cs.sideChannels = reaches.length;
       return { solve: b.solve, bed: b.bed, carveDelta: b.delta, carveStats: cs, fvStats: b.fvStats,
-               fallSites: b.carve.fallSites || [], rounds: rounds, best: b.round };
+               fallSites: b.carve.fallSites || [], spillForks: b.carve.spillForks || [], rounds: rounds, best: b.round };
     });
   }
 

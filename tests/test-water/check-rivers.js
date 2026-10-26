@@ -177,4 +177,57 @@ function riverOn(hi, lo, discharge, params){
   assert(off.stats.forks === 0 && Math.min(armQ(off, 20, 64), armQ(off, 64, 108)) < 0.05, 'forkMinShare 0 restores single-path routing (one arm dry)');
 }
 
+//--- a creek stepping into a pond does not drape water up the bank beside it ----------------------
+//5b tilts the water beside each centreline cell along that cell's step. Unbounded, and measured
+//against a step into a pond (1.5 m down), it raised bank cells far up the steep side of the valley
+//by metres, and the water stood on the hillside at the 5b cap (sunken-shores 655,390, 2026-10-25).
+{
+  const nT = 160, G2 = { spacingWorld: 0.5, vScale: 562 }, Nm = m => (m + 50) / 562, Cy = 80, X0 = 100;
+  const g = new Float32Array(nT * nT);
+  for(let y = 0; y < nT; y++) for(let x = 0; x < nT; x++){
+    let m = 6 - 0.01 * x;                                                     //valley floor falling east
+    if(y > Cy) m += 0.35 * (y - Cy);                                          //steep south bank
+    if(y < Cy) m += 0.15 * (Cy - y);
+    const r = Math.hypot(x - (X0 + 14), y - (Cy - 14));
+    if(r < 14) m = Math.min(m, 6 - 0.01 * X0 - 1.5 - 1.5 * (1 - r / 14));      //a pond NE of the valley's end
+    if(x > X0 + 2 && r >= 14) m = Math.max(m, 9);
+    if(Math.abs(x - (X0 + 14)) < 3 && y < Cy - 14) m = 6 - 0.01 * X0 - 1.6 - 0.05 * (Cy - 14 - y);   //its outlet
+    if(x < 3) m = Math.max(m, 9);
+    g[y * nT + x] = Nm(m);
+  }
+  const r = Solve.run({ grid: g, w: nT, h: nT, geom: G2, intents: { seaLevel: Nm(-40), sources: [{ cx: 4, cy: Cy, discharge: 9 }] },
+                        params: { routeWander: 0 } });
+  let worst = 0;
+  for(let y = Cy + 2; y < nT; y++) for(let x = 60; x < nT; x++){
+    const i = y * nT + x;
+    if(r.depth[i] > 0.03 && r.body[i] < 0) worst = Math.max(worst, (r.level[i] - Nm(6 - 0.01 * x)) * 562);
+  }
+  assert(worst < 1.5, `bank water near the pond stands at most ${worst.toFixed(2)} m over the valley floor (was 4.23 m)`);
+}
+
+//--- a chute too short for a fall runs as one sloping sheet, not a stair of terraces ------------------
+//A run of fall-steep steps stage 7 culls (under waterfallMinDropM) has no sheet over it. Held flat
+//per step like a fall's, each step stamped a terrace of its own and the ground showed between them,
+//"layered stripes of land in front of the water" (sunken-shores 670,384, 2026-10-25).
+{
+  const nT = 120, G2 = { spacingWorld: 0.5, vScale: 562 }, Nm = m => (m + 50) / 562, Cy = 60, XC = 60;
+  const floor = x => 10 - 0.01 * x - (x <= XC ? 0 : Math.min(1.6, 0.4 * (x - XC)));   //1.6 m over 2 m: ~39°
+  const g = new Float32Array(nT * nT);
+  for(let y = 0; y < nT; y++) for(let x = 0; x < nT; x++){
+    g[y * nT + x] = Nm(floor(x) + 0.08 * Math.abs(y - Cy) + (x < 3 ? 5 : 0));
+  }
+  const r = Solve.run({ grid: g, w: nT, h: nT, geom: G2, intents: { seaLevel: Nm(-40), sources: [{ cx: 4, cy: Cy, discharge: 3 }] },
+                        params: { routeWander: 0 } });
+  assert(r.waterfalls.length === 0, `the chute is rapids, not a fall (${r.waterfalls.length} falls)`);
+  let gaps = 0;
+  for(let y = Cy - 1; y <= Cy + 1; y++){                     //the core: the banks narrow at the brink
+    let wetBefore = false, dryRun = 0;
+    for(let x = XC - 10; x <= XC + 14; x++){
+      const wet = r.depth[y * nT + x] > 0.005;
+      if(wet){ if(wetBefore) gaps += dryRun; wetBefore = true; dryRun = 0; } else if(wetBefore) dryRun++;
+    }
+  }
+  assert(gaps === 0, `down the chute the channel stays wet beside its centreline (${gaps} dry cells between wet ones)`);
+}
+
 console.log(process.exitCode ? 'check-rivers: FAIL' : 'check-rivers: PASS');

@@ -1575,7 +1575,7 @@ window.ALandEditor = window.ALandEditor || {};
       chain = chain.then(function(){
         var tile = X.buildTile(S, {
           texels: texels, tileMinX: j.minX, tileMinZ: j.minZ, tileSpan: j.span,
-          worldX: S.worldX, worldZ: S.worldZ, maxDepth: maxDepth, velocityRange: velocityRange
+          worldX: S.worldX, worldZ: S.worldZ, maxDepth: maxDepth, velocityRange: velocityRange, lod: j.lod
         });
         if(!tile) return;                              //dry → omitted
         (wetTiles[j.lod] = wetTiles[j.lod] || []).push([j.x, j.y]);

@@ -9,9 +9,12 @@
 //  main → worker : { cmd:'solve', grid, w, h, geom, intents, params, carve }   (grid transferred)
 //                  fallSites (optional): the carved fall sites of the ground as sampled (the
 //                  Channels layer's), so the solve stamps their water (carve: false only).
+//                  spillForks (optional): that layer's spill forks, replayed the same way; a
+//                  solve without a carve never finds forks of its own (carve: false only), unless
+//                  findForks: the carve loop's first round, on the ground it is about to carve.
 //                  carve: true → solve, WaterSolve.carveChannels, then solve AGAIN on the
 //                  carved ground; the done message then also carries `carveDelta` and the
-//                  carve's `fallSites` (plain objects, grid coordinates).
+//                  carve's `fallSites` and `spillForks` (plain objects, grid coordinates).
 //                  routing: true → the done message also carries D8's `down`, `order` and
 //                  `body` (WaterCarveLoop recarves from them and measures spill against bodies).
 //  worker → main : { type:'progress', frac, phase }
@@ -34,20 +37,21 @@ self.onmessage = function(e){
     var res = Solve.run({
       grid: d.grid, w: d.w, h: d.h, geom: d.geom, intents: d.intents, params: d.params,
       fallSites: d.carve ? null : d.fallSites,           //carved ground as exported: its sites
+      spillForks: (d.carve || d.findForks) ? undefined : (d.spillForks || []),   //...and its forks (none without a carve)
       onProgress: function(frac, phase){ self.postMessage({ type: 'progress', frac: frac * span, phase: phase }); }
     });
-    var carveDelta = null, carveStats = null, fallSites = null;
+    var carveDelta = null, carveStats = null, fallSites = null, spillForks = d.carve ? null : (d.spillForks || []);
     if(d.carve){
       self.postMessage({ type: 'progress', frac: 0.5, phase: 'carving' });
       var c = Solve.carveChannels({ grid: d.grid, w: d.w, h: d.h, geom: d.geom, params: d.params, solve: res });
-      carveDelta = c.delta; carveStats = c.stats; fallSites = c.fallSites || [];
+      carveDelta = c.delta; carveStats = c.stats; fallSites = c.fallSites || []; spillForks = c.spillForks || [];
       var carved = new Float32Array(d.grid.length);
       for(var i = 0; i < carved.length; i++){
         var v = d.grid[i] + carveDelta[i];
         carved[i] = v < 0 ? 0 : (v > 1 ? 1 : v);   //the terrain fold clamps the same way
       }
       res = Solve.run({
-        grid: carved, w: d.w, h: d.h, geom: d.geom, intents: d.intents, params: d.params, fallSites: fallSites,
+        grid: carved, w: d.w, h: d.h, geom: d.geom, intents: d.intents, params: d.params, fallSites: fallSites, spillForks: spillForks,
         onProgress: function(frac, phase){ self.postMessage({ type: 'progress', frac: 0.5 + 0.5 * frac, phase: phase }); }
       });
     }
@@ -69,7 +73,7 @@ self.onmessage = function(e){
       energy: res.energy, waterType: res.type, discharge: res.discharge,
       oceanDry: res.oceanDry || null,
       bodies: res.bodies, waterfalls: res.waterfalls, stats: res.stats, w: res.w, h: res.h,
-      bed: solvedBed, carveDelta: carveDelta, carveStats: carveStats, fallSites: fallSites,
+      bed: solvedBed, carveDelta: carveDelta, carveStats: carveStats, fallSites: fallSites, spillForks: spillForks,
       down: routing && routing.down, order: routing && routing.order, body: res.body
     }, transfers);
   } catch(err){

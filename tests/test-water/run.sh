@@ -19,6 +19,9 @@ echo
 echo "=== check-fall-sites ==="
 node check-fall-sites.js
 echo
+echo "=== check-spill-forks ==="
+node check-spill-forks.js
+echo
 echo "=== check-carve-loop ==="
 node check-carve-loop.js
 echo

@@ -143,13 +143,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //steep island those squares floated in the air from a kilometre out (a-water browser
     //round 7, 2026-09-15). A majority rule puts a coarse shoreline where the fine one is and
     //lets water narrower than half a texel drop out of the coarse levels, where it is sub-pixel.
-    //Lod-0 texels read the solve bilinearly and keep MIN_WET_DEPTH alone.
+    //Lod-0 texels keep MIN_WET_DEPTH alone (opts.lod; without it, footprints under 3 cells).
     MIN_WET_FRACTION: 0.5,
 
     //Build one tile's three RGBA payloads, or null when its footprint is fully dry.
     //  fields — WaterSolve.run() output ({level, depth, velX, velZ, energy, type, body?, w, h}).
     //  opts   — { texels, tileMinX, tileMinZ, tileSpan, worldX, worldZ,
-    //             maxDepth, velocityRange }.
+    //             maxDepth, velocityRange, lod }.
     buildTile: function(fields, opts){
       var t = opts.texels | 0;
       var span = +opts.tileSpan, minX = +opts.tileMinX, minZ = +opts.tileMinZ;
@@ -159,6 +159,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var half = step * 0.5;
       var minWet = this.MIN_WET_DEPTH, minFrac = this.MIN_WET_FRACTION;
       var boxed = half >= (worldX / fields.w) * 0.5 || half >= (worldZ / fields.h) * 0.5;
+      //The majority rule is for COARSE texels. A solve finer than the tiles (2048 cells over a
+      //1024 m world) boxes lod 0 too, 3x3 cells a texel, and a creek one or two cells wide fell
+      //under half of every footprint: 2162 river texels dropped on sunken-shores, the creek there
+      //blinking in and out along its length (2026-10-25). Lod 0 keeps MIN_WET_DEPTH alone.
+      var majority = boxed && (opts.lod != null ? opts.lod > 0 : half >= 1.5 * (worldX / fields.w));
 
       //Carved fall lips (fields.fallSites, WaterSolve 1c): a texel whose footprint straddles a
       //lip is DRY. Its wet half is the lip's water, so it held the lip's level half a texel out
@@ -190,7 +195,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             var L = lips[lk], ddx = wx - L.x, ddz = wz - L.z;
             if(Math.abs(ddx * L.nx + ddz * L.nz) < L.reach && Math.abs(-ddx * L.nz + ddz * L.nx) <= L.across) onLip = true;
           }
-          if(onLip || !(s.depth > minWet) || (boxed && s.wetFraction < minFrac)){
+          if(onLip || !(s.depth > minWet) || (majority && s.wetFraction < minFrac)){
             //Dry texel: all-zero level (A=0 is the mask), EXACT-ZERO velocity, empty class.
             flow[o] = 128; flow[o + 1] = 0; flow[o + 2] = 128; flow[o + 3] = 0;
             //(raw 32768 big-endian = 128,0 — "no velocity", not "hard -range".)

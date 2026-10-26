@@ -1063,7 +1063,9 @@
       });
     }
     function _park(m){
-      if(carve && m.carveDelta) _commitChannels(m.carveDelta, m.carveStats, m.fallSites);
+      if(carve && m.carveDelta) _commitChannels(m.carveDelta, m.carveStats, m.fallSites, m.spillForks);
+      if(carve && m.spillForks && m.spillForks.length) console.log('[a-faraway-land] spill forks: ' + m.spillForks.length +
+        ' pond outlet(s) split over a second notch (' + m.spillForks.map(function(f){ return Math.round(100 * f.share) + '%'; }).join(', ') + ')');
       //FALL SITES (carveChannels 1c): each segment that drops over a carved site's lip carries
       //it to the export. A carving solve made them just now; the Bake & Export refresh
       //(carve:false) solves the ground as exported, so it reads them back from the Channels
@@ -1101,14 +1103,14 @@
     }
     function _runSolve(grid){
       if(typeof Worker === 'undefined') return _runInline(grid);
-      return _workerSolve(grid, carve, false, simProgress, carve ? null : _savedFallSites()).then(function(m){
+      return _workerSolve(grid, carve, false, simProgress, carve ? null : _savedFallSites(), carve ? null : _savedSpillForks()).then(function(m){
         if(m === 'inline') return _runInline(grid);
         return m ? _refineFV(m, m.bed).then(_park) : null;
       });
     }
     //One D8 solve in the worker. Resolves to its done message, null on failure, or 'inline' when
     //no worker could be spawned. `grid` is transferred (the caller loses it).
-    function _workerSolve(grid, carveIt, routing, progress, fallSites){
+    function _workerSolve(grid, carveIt, routing, progress, fallSites, spillForks, findForks){
       return new Promise(function(resolve){
         var worker;
         try { worker = new Worker('/editor/src/water-solve-worker.js'); }
@@ -1127,7 +1129,8 @@
         var transfers = [grid.buffer];
         if(sendIntents.dryMask) transfers.push(sendIntents.dryMask.buffer);
         worker.postMessage({ cmd: 'solve', grid: grid, w: n, h: n, geom: geom, intents: sendIntents, params: engineParams,
-                             carve: carveIt, routing: routing, fallSites: fallSites || null }, transfers);
+                             carve: carveIt, routing: routing, fallSites: fallSites || null,
+                             spillForks: spillForks || null, findForks: !!findForks }, transfers);
       });
     }
     //THE CARVE LOOP (WaterCarveLoop.js). With the shallow-water pass on, the carve has to hold
@@ -1138,11 +1141,12 @@
     function _runCarveLoop(grid){
       var Loop = ALand.runtime.terrain.WaterCarveLoop;
       var Solve = ALand.runtime.terrain.WaterSolve;
-      var solveD8 = function(g, fallSites){
+      //spillForks undefined: the first round, on the ground about to be carved, finds its own.
+      var solveD8 = function(g, fallSites, spillForks){
         var copy = g.slice();                     //the loop keeps its grids; the worker takes a copy
-        if(typeof Worker === 'undefined') return Promise.resolve(Solve.run({ grid: copy, w: n, h: n, geom: geom, intents: intents, params: engineParams, fallSites: fallSites }));
-        return _workerSolve(copy, false, true, null, fallSites).then(function(m){
-          if(m === 'inline') return Solve.run({ grid: g.slice(), w: n, h: n, geom: geom, intents: intents, params: engineParams, fallSites: fallSites });
+        if(typeof Worker === 'undefined') return Promise.resolve(Solve.run({ grid: copy, w: n, h: n, geom: geom, intents: intents, params: engineParams, fallSites: fallSites, spillForks: spillForks }));
+        return _workerSolve(copy, false, true, null, fallSites, spillForks, spillForks === undefined).then(function(m){
+          if(m === 'inline') return Solve.run({ grid: g.slice(), w: n, h: n, geom: geom, intents: intents, params: engineParams, fallSites: fallSites, spillForks: spillForks });
           if(!m) throw new Error('the D8 solve failed');
           return m;
         });
@@ -1155,7 +1159,7 @@
         log: function(line){ console.log(line); }
       }).then(function(out){
         var m = out.solve;
-        m.carveDelta = out.carveDelta; m.carveStats = out.carveStats; m.fallSites = out.fallSites;
+        m.carveDelta = out.carveDelta; m.carveStats = out.carveStats; m.fallSites = out.fallSites; m.spillForks = out.spillForks;
         if(isFinite(out.carveStats.loopSpill) && out.carveStats.loopSpill > 2.5)
           console.warn('[a-faraway-land] carve loop: the best round still wets ' + out.carveStats.loopSpill.toFixed(2) +
                        'x the ground D8 predicted. Lower the sources, or raise carveIterations.');
@@ -1169,14 +1173,14 @@
       var Solve = ALand.runtime.terrain && ALand.runtime.terrain.WaterSolve;
       if(!Solve){ console.warn('[a-faraway-land editor] WaterSolve not loaded'); return null; }
       var res = Solve.run({ grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress,
-                            fallSites: carve ? null : _savedFallSites() });
+                            fallSites: carve ? null : _savedFallSites(), spillForks: carve ? undefined : _savedSpillForks() });
       if(!carve) return _refineFV(res, grid).then(_park);
       var c = Solve.carveChannels({ grid: grid, w: n, h: n, geom: geom, params: engineParams, solve: res });
       var carved = new Float32Array(grid.length);
       for(var ci = 0; ci < carved.length; ci++){ var cv = grid[ci] + c.delta[ci]; carved[ci] = cv < 0 ? 0 : (cv > 1 ? 1 : cv); }
       var res2 = Solve.run({ grid: carved, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress,
-                             fallSites: c.fallSites });
-      res2.carveDelta = c.delta; res2.carveStats = c.stats; res2.fallSites = c.fallSites;
+                             fallSites: c.fallSites, spillForks: c.spillForks });
+      res2.carveDelta = c.delta; res2.carveStats = c.stats; res2.fallSites = c.fallSites; res2.spillForks = c.spillForks;
       return _refineFV(res2, carved).then(_park);
     }
     //Every visible-or-not terrain layer holding a Channels bake op, with its asset.
@@ -1232,8 +1236,21 @@
       }
       return [];
     }
+    //The spill forks the visible Channels layer was carved with, at this solve's resolution. None
+    //when no layer carries them (a carve from before forks, or no carve): forks come only from a
+    //carving solve, which cuts their notches; replayed on ground never cut for them, the water
+    //would climb over the notch.
+    function _savedSpillForks(){
+      var Ssv = ALand.runtime.terrain.WaterSolve;
+      for(var k = 0; k < channelLayers.length; k++){
+        var cl = channelLayers[k], pl = cl.op && cl.op.payload;
+        if(cl.layer.visible === false || !pl) continue;
+        return pl.spillForks ? Ssv.rescaleSpillForks(pl.spillForks, pl.resolution || n, n) : [];
+      }
+      return [];
+    }
     //Replace the Channels layer with this solve's carve and re-fold the terrain.
-    function _commitChannels(delta, stats, fallSites){
+    function _commitChannels(delta, stats, fallSites, spillForks){
       for(var k = 0; k < channelLayers.length; k++) B.layers.deleteLayer(channelLayers[k].layer.id);
       var bakeId = LBP._storeBakeAsset(delta, n, size);
       //At the TOP of the Terrain group, so the carve composes LAST. Filed in the active group (the
@@ -1249,7 +1266,8 @@
       B.layers.addContentLayerWithOp('Channels', function(lid){
         return L.Operation({
           layerId: lid, kind: 'bake', toolId: 'channels', params: {},
-          payload: { bakeId: bakeId, resolution: n, worldX: size[0], worldZ: size[1], fallSites: fallSites || [] }
+          payload: { bakeId: bakeId, resolution: n, worldX: size[0], worldZ: size[1], fallSites: fallSites || [],
+                     spillForks: spillForks || [] }
         });
       }, terrainRoot);
       if(stats) console.log('[a-faraway-land editor] channels carved: ' + stats.carvedCells + ' cut / ' + stats.raisedCells +

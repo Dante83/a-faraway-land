@@ -390,7 +390,84 @@ const n = 128;
   assert(lk && lk.outletM3s > 0, `...and it pours over its rim (${lk ? lk.outletM3s.toFixed(1) : 0} m³/s)`);
   const old = Solve.run({ grid: mk(), w: n, h: n, geom: GEOM, params: { standingPitMinDepthM: 0 }, intents: { lakes: [{ cx: 64, cy: 64, level, pours: true }] } });
   const ol = old.bodies.find(b => b.kind === 'lake' && !b.auto);
-  assert(ol && ol.cells > 2 * lk.cells, `(control) counting millimetre hollows floods the flanks (${ol ? ol.cells : 0} cells)`);
+  //Counting the hollows again, the own-basin rule (test 10) still holds the crater: a flank
+  //hollow spills lower than the lake, so the lake pours into it instead of standing over it.
+  assert(ol && ol.cells < 1.5 * lk.cells, `...and holds even counting millimetre hollows (${ol ? ol.cells : 0} cells)`);
+}
+
+//--- 9: a dimple INSIDE the basin is no pour (sunken-shores, 2026-10-26) --------------------
+//The 27 m crater's inner shelf had a 20 cm dimple, under the spill but shallower than
+//standingPitMinDepthM. Its label walk fell back to down[], stepped back onto its own path and
+//read that as "away", so the dimple became the lowest pour: the outlet ran straight back into
+//the lake and was swallowed, and the carved notch stayed dry. Fails on the old engine (3.63 of 4.87).
+{
+  const S = 0.5, N = m => m / GEOM.vScale;
+  const g = new Float32Array(n * n);
+  for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+    const r = Math.sqrt((x - 64) ** 2 + (y - 64) ** 2);
+    let v = r < 16 ? S + N(2) : S + N(2) - N(0.3) * (r - 16);                    //rim, cone falling away
+    if(x >= 62 && x <= 66 && y < 64 && r >= 12) v = Math.min(v, S - N(0.3) * Math.max(0, r - 14));   //north notch
+    if(r < 13) v = S - N(0.3);                                                    //inner shelf
+    if(r < 9) v = S - N(10);                                                      //the pool
+    g[y * n + x] = v;
+  }
+  g[72 * n + 72] = S - N(0.45);                                                   //a 15 cm dimple on the shelf
+  const r = Solve.run({ grid: g, w: n, h: n, geom: GEOM, intents: { lakes: [{ cx: 64, cy: 64, level: S + N(0.5), pours: true }] } });
+  const lk = r.bodies.find(b => b.kind === 'lake' && !b.auto);
+  let q = 0;
+  for(let y = 0; y < 40; y++) for(let x = 55; x < 74; x++) q = Math.max(q, r.discharge[y * n + x]);
+  assert(lk && q > 0.95 * lk.outletM3s, `the whole outlet runs down the notch (${q.toFixed(2)} of ${lk ? lk.outletM3s.toFixed(2) : 0} m³/s)`);
+}
+
+//--- 10: a lake over its rim pours INTO a fall pool below, it doesn't stand over it ----------
+//After the carve, the fall pools down the 27 m crater's channel were pits, so every cell above
+//them read "standing" and the lake stood at 27 m over the whole valley to the sea (sunken-shores,
+//2026-10-26). Standing now means the lake's own pit, a shared fill, or a basin whose fill reaches
+//the surface. Fails on the old engine.
+{
+  const S = 0.5, N = m => m / GEOM.vScale;
+  const g = new Float32Array(n * n);
+  for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+    const r = Math.sqrt((x - 64) ** 2 + (y - 80) ** 2);
+    let v = S + N(3);                                                            //plateau
+    if(r < 14) v = S - N(8) * (1 - (r / 14) ** 2);                               //crater
+    if(x >= 62 && x <= 66 && y < 70) v = S - N(0.25) * Math.max(0, 66 - y);      //notch at y=66, channel north
+    if(x >= 60 && x <= 68 && y >= 40 && y <= 46) v = S - N(9);                  //a 2 m+ fall pool in it
+    g[y * n + x] = v;
+  }
+  const level = S + N(1);
+  const r = Solve.run({ grid: g, w: n, h: n, geom: GEOM, intents: { lakes: [{ cx: 64, cy: 80, level, pours: true }] } });
+  const id = r.bodies.findIndex(b => b.kind === 'lake' && !b.auto);
+  const pool = 43 * n + 64;
+  assert(id >= 0 && r.body[pool] !== id, `the fall pool is not part of the lake (pool level ${r.depth[pool] > 0 ? (r.level[pool] * GEOM.vScale).toFixed(1) : '-'} m, lake ${(level * GEOM.vScale).toFixed(1)} m)`);
+  let q = 0;
+  for(let x = 56; x < 72; x++) q = Math.max(q, r.discharge[20 * n + x]);
+  assert(q > 0.9 * r.bodies[id].outletM3s, `...and the outlet runs on past it (${q.toFixed(2)} m³/s)`);
+}
+
+//--- 11: a lake's wide arm doesn't run round the mountain along its contour ------------------
+//Min Lake Width tested the disc against all ground under the surface. On a flank that is the
+//whole slope, so the disc fit everywhere and only the drop cap shaped the arm: a thin band along
+//the contour, all the way round, pouring a fall off every gully (sunken-shores, 2026-10-26). The
+//disc now has to fit the band the arm may fill. Without that it adds 138 cells round the flank here.
+{
+  const S = 0.5, N = m => m / GEOM.vScale;
+  const g = new Float32Array(n * n);
+  for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+    const r = Math.sqrt((x - 64) ** 2 + (y - 64) ** 2);
+    let v = S + N(1) - N(0.3 * GEOM.spacingWorld) * Math.max(0, r - 12);        //a 30% cone, top 1 m over the notch
+    if(r < 10) v = S - N(6) * (1 - (r / 10) ** 2);                              //crater
+    if(x >= 63 && x <= 65 && y < 64 && r >= 9 && r <= 13) v = Math.min(v, S);   //notch north
+    g[y * n + x] = v;
+  }
+  const cells = (minWidthM) => {
+    const r = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
+                          intents: { lakes: [{ cx: 64, cy: 64, level: S + N(0.5), pours: true, minWidthM }] } });
+    const lk = r.bodies.find(b => b.kind === 'lake' && !b.auto);
+    return lk ? lk.cells : 0;
+  };
+  const plain = cells(0), armed = cells(3 * GEOM.spacingWorld);
+  assert(armed <= plain + 40, `the arm stays off the flank (${armed} cells with Min Width, ${plain} without)`);
 }
 
 console.log(process.exitCode ? 'check-bodies: FAIL' : 'check-bodies: PASS');

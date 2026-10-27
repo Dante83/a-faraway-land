@@ -246,7 +246,6 @@
   "Click to rebind": "คลิกเพื่อกำหนดปุ่มใหม่",
   "Click to rename": "คลิกเพื่อเปลี่ยนชื่อ",
   "Click to select one · Shift-click to select several": "คลิกเพื่อเลือกหนึ่งรายการ · กด Shift คลิกเพื่อเลือกหลายรายการ",
-  "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.": "คลิกเพื่อตั้งระดับน้ำที่นี่ ระดับน้ำจะชนะเสมอ: หากแอ่งกักไว้ไม่ได้ น้ำล้นจะไหลออกทางขอบล่างเป็นแม่น้ำ สีน้ำเงิน = กักไว้ สีเหลืองอำพัน = ล้น ลากแถบเลื่อนเพื่อปรับแบบสด คลิกเครื่องหมายเพื่อยืนยัน กด Shift คลิกเพื่อลบ",
   "Click to type a height (snaps to the closest grey)": "คลิกเพื่อพิมพ์ความสูง (ยึดกับสีเทาที่ใกล้ที่สุด)",
   "Cliff": "หน้าผา",
   "Cliff height": "ความสูงหน้าผา",

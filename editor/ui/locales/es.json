@@ -242,7 +242,6 @@
   "Click to rebind": "Haz clic para reasignar",
   "Click to rename": "Haz clic para renombrar",
   "Click to select one · Shift-click to select several": "Haz clic para seleccionar uno · Mayús + clic para seleccionar varios",
-  "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.": "Haz clic para fijar aquí un nivel de agua. El nivel siempre prevalece: si la cuenca no lo contiene, el desbordamiento cae por los bordes bajos como ríos. Azul = contenido, ámbar = desbordándose. Arrastra el control deslizante para ajustar en vivo, haz clic en el marcador para confirmar y Mayús + clic para eliminarlo.",
   "Click to type a height (snaps to the closest grey)": "Haz clic para escribir una altura (se ajusta al gris más cercano)",
   "Cliff height": "Altura del acantilado",
   "Cliff width": "Ancho del acantilado",

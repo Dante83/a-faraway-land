@@ -230,4 +230,32 @@ function riverOn(hi, lo, discharge, params){
   assert(gaps === 0, `down the chute the channel stays wet beside its centreline (${gaps} dry cells between wet ones)`);
 }
 
+//--- the current follows the creek, not its D8 steps ---
+//A valley heading 1:2 off the grid: D8 alternates straight and diagonal steps down it, and a current
+//taken from each one swung ±45° cell to cell, water seeming to come in from the sides (Dante,
+//2026-10-26). The reach's chord heads it down the valley.
+{
+  const n = 96, fx = 1 / Math.sqrt(5), fy = 2 / Math.sqrt(5);
+  const g = new Float32Array(n * n);
+  for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+    const u = x * fx + y * fy, v = -x * fy + y * fx + 20;
+    g[y * n + x] = 0.6 - 0.002 * u + 0.004 * Math.abs(v);
+  }
+  const intents = { sources: [{ cx: 30, cy: 15, discharge: 4 }] };     //on the thalweg (v = 0: y = 2x − 20√5)
+  const heading = P => {
+    const r = Solve.run({ grid: g, w: n, h: n, geom: GEOM, intents, params: Object.assign({ routeWander: 0 }, P) });
+    const off = [];
+    for(let i = 0; i < n * n; i++){
+      const s = Math.hypot(r.velX[i], r.velZ[i]);
+      if(!(r.depth[i] > 0) || r.body[i] >= 0 || s < 0.05) continue;
+      off.push(Math.acos(Math.max(-1, Math.min(1, (r.velX[i] * fx + r.velZ[i] * fy) / s))) * 180 / Math.PI);
+    }
+    off.sort((a, b) => a - b);
+    return { cells: off.length, median: off[off.length >> 1] || 0, wide: off.filter(a => a > 15).length / Math.max(1, off.length) };
+  };
+  const on = heading({}), off = heading({ flowTangentCells: 0 });
+  assert(off.wide > 0.5, `(control) from single D8 steps the current swings: ${(100 * off.wide).toFixed(0)}% of ${off.cells} cells over 15° off the valley (median ${off.median.toFixed(1)}°)`);
+  assert(on.cells > 100 && on.median < 8 && on.wide < 0.15, `the current runs down the valley: median ${on.median.toFixed(1)}° off, ${(100 * on.wide).toFixed(1)}% over 15° (${on.cells} cells)`);
+}
+
 console.log(process.exitCode ? 'check-rivers: FAIL' : 'check-rivers: PASS');

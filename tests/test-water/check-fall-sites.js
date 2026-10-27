@@ -130,6 +130,33 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
   const R2 = solve(creek(floorAt, extra), {}, intents);
   let dMax = 0; for(let i = 0; i < R.c.delta.length; i++) dMax = Math.max(dMax, Math.abs(R.c.delta[i] - R2.c.delta[i]));
   assert(dMax === 0, `the carve is deterministic (max diff ${dMax})`);
+  //THE ROCK BESIDE THE FALL IS DRY (sunken-shores 502,646, 2026-10-26): on the carved ground, and
+  //on that ground read back off coarser height tiles the way Compile re-solves it (a tent blur).
+  //The lip's discs draped the pool's wall 4 m above the pool. (The face itself is checked on the
+  //carved ground only: on the blurred lip the approach stands deep over the top of the face, which
+  //a-water's sheet reads, see _stampFallSiteWater.)
+  {
+    const tent = src => {
+      const a = new Float32Array(m * m), b = new Float32Array(m * m), at = (q, x, y) => q[Math.min(m - 1, Math.max(0, y)) * m + Math.min(m - 1, Math.max(0, x))];
+      for(let y = 0; y < m; y++) for(let x = 0; x < m; x++) a[y * m + x] = 0.25 * at(src, x - 1, y) + 0.5 * at(src, x, y) + 0.25 * at(src, x + 1, y);
+      for(let y = 0; y < m; y++) for(let x = 0; x < m; x++) b[y * m + x] = 0.25 * at(a, x, y - 1) + 0.5 * at(a, x, y) + 0.25 * at(a, x, y + 1);
+      return b;
+    };
+    const Rp = solve(creek(floorAt), {}, intents), Sp = Rp.c.fallSites;     //no sill: the plain ledge
+    for(const [name, gr, sites] of [['carved', R.g2, S], ['blurred', tent(R.g2), S], ['plain ledge', Rp.g2, Sp], ['plain ledge blurred', tent(Rp.g2), Sp]]){
+      const t = sites[0];
+      const r = Solve.run({ grid: gr, w: m, h: m, geom, intents, params: { routeWander: 0 }, fallSites: sites });
+      let column = 0, perched = 0, lipWet = 0;
+      const lipRow = cellsNear(t, -3, -2, t.halfW - 1);
+      for(const c of cellsNear(t, -1.5, t.landing, t.halfW + t.shoulder)) if(r.body[c.i] < 0 && r.depth[c.i] > 0) column = Math.max(column, r.depth[c.i]);
+      for(const c of cellsNear(t, 0.01, t.landing + t.pool.radius, 2 * t.halfW + t.shoulder))
+        if(Math.abs(c.t) > t.halfW + t.shoulder && r.body[c.i] < 0 && r.depth[c.i] > 0) perched = Math.max(perched, M(r.level[c.i]) - M(t.pool.level));
+      for(const c of lipRow) if(r.depth[c.i] > 0.05) lipWet++;
+      const blurred = /blurred/.test(name);
+      assert((blurred || column < 1.5) && perched < 0.5 && lipWet === lipRow.length,
+             `${name}: ${blurred ? '' : `no water on the face (deepest ${column.toFixed(2)} m), `}none perched on the rock beside it (${perched.toFixed(2)} m over the pool), the approach still wet (${lipWet}/${lipRow.length})`);
+    }
+  }
   const S0 = S;
   const re = Solve.rescaleFallSites(S, m, 2 * m);
   assert(Math.abs(re[0].x - (2 * (S[0].x + 0.5) - 0.5)) < 1e-9 && re[0].drop === S[0].drop,

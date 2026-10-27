@@ -246,7 +246,6 @@
   "Click to rebind": "클릭해서 다시 지정",
   "Click to rename": "클릭해서 이름 변경",
   "Click to select one · Shift-click to select several": "클릭해서 하나 선택 · Shift를 누른 채 클릭해서 여러 개 선택",
-  "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.": "여기서 클릭해 수위를 설정하세요. 수위는 항상 우선해요. 분지가 수위를 담지 못하면 넘친 물은 낮은 가장자리에서 강으로 흘러내려요. 파란색 = 가둬짐, 주황색 = 넘침. 슬라이더를 끌면 실시간으로 조정되고, 마커를 클릭하면 확정되며, Shift를 누른 채 클릭하면 삭제해요.",
   "Click to type a height (snaps to the closest grey)": "클릭해서 높이를 입력하세요 (가장 가까운 회색에 맞춰져요)",
   "Cliff": "절벽",
   "Cliff height": "절벽 높이",

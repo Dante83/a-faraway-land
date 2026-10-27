@@ -130,6 +130,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return out;
   }
 
+  //The solve's bed (fields.bed, cell-centred) at a world point, bilinear.
+  function _bedAt(fields, wx, wz, worldX, worldZ){
+    var w = fields.w, h = fields.h, b = fields.bed;
+    var fx = wx / (worldX / w) - 0.5, fz = wz / (worldZ / h) - 0.5;
+    if(fx < 0) fx = 0; else if(fx > w - 1) fx = w - 1;
+    if(fz < 0) fz = 0; else if(fz > h - 1) fz = h - 1;
+    var ix = fx | 0, iz = fz | 0, jx = ix < w - 1 ? ix + 1 : ix, jz = iz < h - 1 ? iz + 1 : iz, tx = fx - ix, tz = fz - iz;
+    return (b[iz * w + ix] * (1 - tx) + b[iz * w + jx] * tx) * (1 - tz) + (b[jz * w + ix] * (1 - tx) + b[jz * w + jx] * tx) * tz;
+  }
+
   T.WaterTileExport = {
     encode: E,
 
@@ -202,6 +212,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             continue;
           }
           wet++;
+          //A creek about a texel wide down a slope: the wet cells in a footprint can all lie below
+          //the ground at the texel itself (the bank), and their level put the surface under the
+          //terrain there, a dry gap in the creek (sunken-shores 480,626: 17 cm under, 2026-10-26).
+          //Flowing water stands at least its texel's depth over the ground at the texel.
+          //(fields.bed: the grid the solve ran on, same units as level; lakes and sea keep theirs.)
+          if(fields.bed && fields.vScale && s.body < 0 && !majority){
+            var floorL = _bedAt(fields, wx, wz, worldX, worldZ) + s.depth / fields.vScale;
+            if(s.level < floorL) s.level = floorL;
+          }
           var V = Math.round(Math.min(1, Math.max(0, s.level)) * 16777215);
           level[o]     = (V >> 16) & 255;
           level[o + 1] = (V >> 8) & 255;

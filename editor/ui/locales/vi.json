@@ -246,7 +246,6 @@
   "Click to rebind": "Nhấn để gán lại",
   "Click to rename": "Nhấn để đổi tên",
   "Click to select one · Shift-click to select several": "Nhấn để chọn một · Shift + nhấn để chọn nhiều",
-  "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.": "Nhấn để đặt mực nước tại đây. Mực nước luôn được ưu tiên: nếu lòng chảo không chứa nổi, phần tràn sẽ đổ qua các cạnh thấp thành sông. Xanh = giữ được, hổ phách = đang tràn. Kéo thanh trượt để điều chỉnh trực tiếp, nhấn điểm đánh dấu để xác nhận, Shift + nhấn để xóa.",
   "Click to type a height (snaps to the closest grey)": "Nhấn để nhập độ cao (bắt dính vào màu xám gần nhất)",
   "Cliff": "Vách đá",
   "Cliff height": "Chiều cao vách đá",

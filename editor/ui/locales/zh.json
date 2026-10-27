@@ -246,7 +246,6 @@
   "Click to rebind": "点击重新绑定",
   "Click to rename": "点击重命名",
   "Click to select one · Shift-click to select several": "点击选择一个 · 按住 Shift 点击选择多个",
-  "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.": "点击在此设置水位。水位始终优先：若盆地无法容纳，溢出的水将从较低边缘以河流形式流出。蓝色 = 受限，琥珀色 = 溢出。拖动滑块可实时调整，点击标记确认，按住 Shift 点击可删除。",
   "Click to type a height (snaps to the closest grey)": "点击输入高度（会吸附到最接近的灰度）",
   "Cliff": "悬崖",
   "Cliff height": "悬崖高度",

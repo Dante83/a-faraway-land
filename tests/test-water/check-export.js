@@ -179,4 +179,35 @@ const tileSize = 128;                                                    //4×4 
   assert(wetRows(X.buildTile(f, opts(1))) === 0, '(control) a coarse lod still drops water narrower than half a texel');
 }
 
+//--- a narrow creek beside a rising bank stands over the ground at its texels -------------------------
+//(the wet cells of a footprint lay below the bank at the texel, and the surface went under the terrain
+//there: a dry gap in the creek, sunken-shores 480,626, 2026-10-26). Lakes keep their own level.
+{
+  const w = 64, world = 32, t = 17, vS = 10;
+  const N = w * w, mk = body => ({ level: new Float32Array(N).fill(-1), depth: new Float32Array(N), velX: new Float32Array(N), velZ: new Float32Array(N),
+                                   energy: new Float32Array(N), type: new Uint8Array(N), body: new Int32Array(N).fill(body), bed: new Float32Array(N), vScale: vS, w: w, h: w });
+  const f = mk(-1), lake = mk(0);
+  for(let y = 0; y < w; y++) for(let x = 0; x < w; x++){
+    const i = y * w + x, b = 0.5 + Math.max(0, x - 20) * 0.03;      //0.3 m of bank per 0.5 m cell east of the creek
+    f.bed[i] = lake.bed[i] = b;
+    if(x === 19 || x === 20){ f.level[i] = lake.level[i] = 0.5 + 0.15 / vS; f.depth[i] = lake.depth[i] = 0.15; f.type[i] = 2; }
+  }
+  const opts = { texels: t, tileMinX: 0, tileMinZ: 0, tileSpan: 16, worldX: world, worldZ: world, maxDepth: 10, velocityRange: 4, lod: 0 };
+  const under = (tile, F) => {
+    let n = 0, worst = 0;
+    for(let ty = 0; ty < t; ty++) for(let tx = 0; tx < t; tx++){
+      const o = 4 * (ty * t + tx); if(!tile.level[o + 3]) continue;
+      const lv = ((tile.level[o] << 16) | (tile.level[o + 1] << 8) | tile.level[o + 2]) / 16777215;
+      const wx = tx * 16 / (t - 1), gx = Math.min(w - 1, Math.max(0, wx / 0.5 - 0.5)), x0 = gx | 0, x1 = Math.min(w - 1, x0 + 1);
+      const gnd = F.bed[x0] * (1 - (gx - x0)) + F.bed[x1] * (gx - x0);
+      if(lv < gnd - 1e-4){ n++; worst = Math.max(worst, (gnd - lv) * vS); }
+    }
+    return { n, worst };
+  };
+  const a = under(X.buildTile(f, opts), f), noBed = under(X.buildTile(Object.assign({}, f, { bed: null }), opts), f), lk = under(X.buildTile(lake, opts), lake);
+  assert(noBed.n > 0, `(control) without the bed the creek's bank texels stand under the ground (${noBed.n}, ${(100 * noBed.worst).toFixed(0)} cm)`);
+  assert(a.n === 0, `with it, no creek texel's surface is under the ground at the texel (${a.n}, worst ${(100 * a.worst).toFixed(0)} cm)`);
+  assert(lk.n === noBed.n, `a lake's texels keep their level (${lk.n} under, as without the bed)`);
+}
+
 console.log(process.exitCode ? 'check-export: FAIL' : 'check-export: PASS');

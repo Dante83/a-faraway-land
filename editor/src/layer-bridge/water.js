@@ -1091,6 +1091,9 @@
         //Per-cell body id (-1 = none: rivers and creeks). The export writes it to
         //waterClass.B; FV leaves it alone (its extra wet cells read as no body).
         body: m.body || null,
+        //The grid the solve ran on (the worker's; null inline): the tile export stands a creek
+        //over the ground at each texel with it (WaterTileExport.buildTile).
+        bed: m.bed || null,
         bodies: m.bodies, waterfalls: m.waterfalls, fallSites: sites, stats: m.stats,
         w: m.w, h: m.h, worldX: size[0], worldZ: size[1],
         vr: vr, vScale: vScale, seaLevel: intents.seaLevel,

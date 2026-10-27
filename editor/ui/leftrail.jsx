@@ -356,7 +356,7 @@ const TOOL_OPTS = {
 
   // ── Water — author parameters for a-water ─────────────────────────────
   lake:      { title: tn("Lake"),             sub: "WTR·02", fields: ["lakeLevel","lakeSettings"],
-               info: tn("Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.") },
+               info: tn("Click to set a water level here. Blue = contained, amber = overflowing. Select the marker to set its Outflow: Quiet ends whatever flows in, Pours sends streams over every low edge below the level. Min Lake Width only shows on a lake that pours. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.") },
   waterSource:{ title: tn("Water Source"),    sub: "WTR·04", fields: ["flowVolume","direction","mWidth","mHeight","mDepth","ttl","spray"],
                info: tn("Click to place a spring that flows forever at Flow Volume (20% ≈ brook, 50% ≈ creek, 100% = a 100 m³/s river). The solve routes it downhill, pools it, and marks falls and whitewater.") },
   waterSink: { title: tn("Drain / Absorb"),   sub: "WTR·05", fields: ["absorbRate"],

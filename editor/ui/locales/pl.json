@@ -246,7 +246,6 @@
   "Click to rebind": "Kliknij, aby przypisać ponownie",
   "Click to rename": "Kliknij, aby zmienić nazwę",
   "Click to select one · Shift-click to select several": "Kliknij, aby zaznaczyć jeden · Shift+kliknięcie, aby zaznaczyć kilka",
-  "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.": "Kliknij, aby ustawić poziom wody tutaj. Poziom zawsze wygrywa: jeśli nieckę nie utrzyma, nadmiar spłynie przez niższe krawędzie jako rzeki. Niebieski = zamknięty, bursztynowy = przelewający się. Przeciągnij suwak, aby dostosować na żywo, kliknij znacznik, aby zatwierdzić, Shift+kliknięcie usuwa.",
   "Click to type a height (snaps to the closest grey)": "Kliknij, aby wpisać wysokość (przyciąga do najbliższej szarości)",
   "Cliff": "Klif",
   "Cliff height": "Wysokość klifu",

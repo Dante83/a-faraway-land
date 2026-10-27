@@ -246,7 +246,6 @@
   "Click to rebind": "পুনর্নির্ধারণ করতে ক্লিক করুন",
   "Click to rename": "নাম বদলাতে ক্লিক করুন",
   "Click to select one · Shift-click to select several": "একটি নির্বাচনে ক্লিক করুন · একাধিক নির্বাচনে Shift-ক্লিক করুন",
-  "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.": "এখানে পানির স্তর ঠিক করতে ক্লিক করুন। স্তরই সবসময় জেতে: যদি অববাহিকা তা ধরে রাখতে না পারে, অতিরিক্ত পানি নিচের প্রান্ত দিয়ে নদী হয়ে গড়িয়ে পড়ে। নীল = আটকানো, অ্যাম্বার = উপচে পড়ছে। সরাসরি সামঞ্জস্য করতে স্লাইডার টানুন, নিশ্চিত করতে চিহ্নে ক্লিক করুন, মুছতে Shift-ক্লিক করুন।",
   "Click to type a height (snaps to the closest grey)": "উচ্চতা লিখতে ক্লিক করুন (নিকটতম ধূসরে স্ন্যাপ করে)",
   "Cliff": "খাড়া পাহাড়",
   "Cliff height": "খাড়া পাহাড়ের উচ্চতা",

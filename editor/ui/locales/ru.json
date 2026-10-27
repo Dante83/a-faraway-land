@@ -246,7 +246,6 @@
   "Click to rebind": "Щёлкните, чтобы переназначить",
   "Click to rename": "Щёлкните, чтобы переименовать",
   "Click to select one · Shift-click to select several": "Щёлкните, чтобы выбрать один · Shift+щелчок, чтобы выбрать несколько",
-  "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.": "Щёлкните, чтобы задать уровень воды здесь. Уровень всегда побеждает: если котловина не может его удержать, излишек переливается через нижние края реками. Синий = удержано, янтарный = переполнение. Перетащите ползунок, чтобы менять вживую, щёлкните маркер, чтобы зафиксировать, Shift+щелчок удаляет.",
   "Click to type a height (snaps to the closest grey)": "Щёлкните, чтобы ввести высоту (привязывается к ближайшему серому)",
   "Cliff": "Утёс",
   "Cliff height": "Высота утёса",

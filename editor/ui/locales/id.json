@@ -246,7 +246,6 @@
   "Click to rebind": "Klik untuk mengatur ulang tombol",
   "Click to rename": "Klik untuk mengganti nama",
   "Click to select one · Shift-click to select several": "Klik untuk memilih satu · Shift-klik untuk memilih beberapa",
-  "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.": "Klik untuk mengatur level air di sini. Level selalu menang: jika cekungan tidak dapat menampungnya, luapan akan turun dari tepi bawah sebagai sungai. Biru = tertampung, kuning = meluap. Seret penggeser untuk menyesuaikan secara langsung, klik penanda untuk menetapkan, Shift-klik untuk menghapus.",
   "Click to type a height (snaps to the closest grey)": "Klik untuk mengetik ketinggian (menempel ke abu-abu terdekat)",
   "Cliff": "Tebing",
   "Cliff height": "Tinggi tebing",

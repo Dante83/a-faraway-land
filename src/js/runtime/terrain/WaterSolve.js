@@ -85,6 +85,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //and depth they can't go below so that there's always something there")
     maxRiverWidthM:     80,     //hydraulic-geometry cap so a flood stays a river.
     minChannelSlope:    1e-4,   //slope floor for Manning (dead-flat reaches still flow).
+    flowTangentCells:   3,      //a creek's current heads along the chord this many cells up and down its stem
     reachSlopeCells:    8,      //Manning slope is measured over this many cells down the flow
                                 //path, not one D8 step: a single step reads any flat patch (a
                                 //filled pit, a carved bed) as slope 0, and Manning then puts
@@ -205,7 +206,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //lower than its centreline's bed is deeper than the channel. It
                                 //may be deeper by at most this; past it (a bank that falls away
                                 //down a hillside) the surface follows the ground.
-    pocketMaxCells:     400,    //a dry hollow beside a creek or a raised pond, lower than the water
+    pocketMaxCells:    400,    //a dry hollow beside a creek or a raised pond, lower than the water
                                 //next to it, fills when it closes within this many cells (ground
                                 //rising above the water all round it). One that doesn't close is a
                                 //spill the D8 routing cannot split off, and stays dry.
@@ -1094,11 +1095,24 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Everyone else chases downhill (memoized: each cell resolved once).
     for(i = 0; i < n; i++){
       if(label[i] !== -2) continue;
-      var plen = 0, cur = i, res = -1;
+      var plen = 0, cur = i, res = -1, routed = false;
       for(;;){
-        if(label[cur] === -3){ res = -1; break; }          //flat oddity looped → away
+        //Back on this walk = a dimple's routed step climbed into the cell we came from. That
+        //is no loop to give up on when the cell sits under a fill (F0 > g): finish the walk on
+        //down[] (acyclic), as long as it stays inside that hollow. Calling it
+        //away made a 20 cm dimple on the crater's shelf (under the spill, shallower than
+        //pitMin) the 27 m lake's lowest "pour", and its outlet ran straight back in and
+        //was swallowed (sunken-shores, 2026-10-26).
+        if(label[cur] === -3){
+          if(!routed && !(F0[cur] > g[cur])){ res = -1; break; }   //a dry flat: away, as before
+          routed = true;
+          cur = down[cur];
+          if(cur < 0 || !(F0[cur] > g[cur])){ res = -1; break; }   //routed out of the hollow
+          continue;
+        }
         if(label[cur] !== -2){ res = label[cur]; break; }
         label[cur] = -3; stack[plen++] = cur;
+        if(routed){ cur = down[cur]; if(cur < 0 || !(F0[cur] > g[cur])){ res = -1; break; } continue; }
         var ccx = cur % w, ccy = (cur - ccx) / w;
         var best = -1, bestDrop = 0, gc2 = g[cur];
         for(k = 0; k < 8; k++){
@@ -1324,7 +1338,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var hM2 = Math.max(0.05, Math.min(P.weirHeadCapM, (reqLevel2 - picks[pi].crest) * vScale));
           var wt2 = Math.pow(hM2, 1.5); wts.push(wt2); wSum += wt2;
         }
-        for(pi = 0; pi < picks.length; pi++) R[picks[pi].cell] += total * (wts[pi] / wSum);
+        //A lake swallows what reaches it (stage 4), its own outlet too: a pour cell beside the
+        //notch whose descent steps back through a lake cell lost the whole outlet one cell later.
+        //Start the outlet where its descent leaves the lake for good.
+        var outOfLake = function(c){
+          var inside = false;
+          for(var s2 = 0, c2 = c; s2 < w + h && c2 >= 0; s2++, c2 = down[c2]){
+            if(body[c2] === lakeId) inside = true;
+            else if(inside) return c2;
+          }
+          return c;
+        };
+        for(pi = 0; pi < picks.length; pi++) R[outOfLake(picks[pi].cell)] += total * (wts[pi] / wSum);
         lakeBody2.outletM3s = total;
         lakeBody2.outlets = picks.length;
       }
@@ -1389,9 +1414,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           //lip), the lake ends and that is its pour edge. The drop cap is what keeps a wide path
           //running onto a cliff from flooding the valley below at the lake's level.
           var armMinC = (+lk.minWidthM > 0) ? 0.5 * (+lk.minWidthM) / spacing : 0;
-          var wide = armMinC > 0 ? _wideEnough(g, w, h, reqLevel, dryMask, armMinC) : null;
-          var armCrest = armMinC > 0 ? new Float32Array(n).fill(NaN) : null;
           var armDropN = P.lakeArmDropM / vScale;
+          var wide = armMinC > 0 ? _wideEnough(g, w, h, reqLevel, dryMask, armMinC, spill - armDropN) : null;
+          var armCrest = armMinC > 0 ? new Float32Array(n).fill(NaN) : null;
+          //Standing, for THIS lake: the cell drains to the lake's own pit, or sits under the same
+          //fill (a submerged saddle into a closed neighbour), or in a basin whose own fill reaches
+          //the surface. Any other pit spills lower than the lake, so the lake pours into it rather
+          //than standing over it: after the carve the fall pools below the 27 m crater's notch made
+          //the whole channel "standing" and the lake stood 20 m over the valley to the sea
+          //(sunken-shores, 2026-10-26).
+          var homePit = labels[seed];
+          var standsHere = function(c){
+            var lb = labels[c];
+            return lb >= 0 && (lb === homePit || F0[c] === spill || F0[c] >= reqLevel);
+          };
           var headQ = 0, tailQ = 0;
           queue[tailQ++] = seed; body[seed] = lakeId; wl[seed] = reqLevel; lakeBody.cells++;
           while(headQ < tailQ){
@@ -1406,7 +1442,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               if(dryMask && dryMask[cj]) continue;   //painted shoreline: not lake, not a pour — flow may still cross
               //From an ARM cell everything is arm: a hollow beside it is no fresh start for the
               //drop cap (one did, and the arm hopped down a valley pit by pit to the sea).
-              if(labels[cj] < 0 || ciArm === ciArm){
+              if(!standsHere(cj) || ciArm === ciArm){
                 //Water would FLOW here, not stand — a pour edge at this crest, unless the lake
                 //carries on as a wide arm.
                 var crestJ = ciArm === ciArm ? ciArm : (g[cj] > g[ci] ? g[cj] : g[ci]);
@@ -1614,6 +1650,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(_isFallStep(g, down, i, dF, w, h, spacing, vScale, dropF, spacing * ((fxF !== 0 && fyF !== 0) ? 1.41421356 : 1), slopeFallTan)) fallStep[i] = 1;
       }
       var brinkCap = P.brinkDrawdown ? _brinkDrawdown(g, down, Q, body, fallStep, n, w, spacing, vScale, P) : null;
+      //Each cell's main stem upstream: the donor carrying the most water (the flow heading below).
+      var mainUp = new Int32Array(n).fill(-1), mainUpQ = new Float32Array(n);
+      for(i = 0; i < n; i++){
+        var dU = down[i];
+        if(dU >= 0 && body[i] < 0 && Q[i] > mainUpQ[dU]){ mainUpQ[dU] = Q[i]; mainUp[dU] = i; }
+      }
 
       for(k = 0; k < n; k++){
         i = order[k];
@@ -1677,9 +1719,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var fall = _isFallStep(g, down, i, di, w, h, spacing, vScale, dropM, stepM, slopeFallTan);
         if(fall){ isFall[i] = 1; fallW[i] = widthM; fallQ[i] = q; e = 1; }
 
-        //Flow direction, world axes (grid x → world X, grid y → world Z), normalized.
-        var invLen = 1 / Math.sqrt(dxc * dxc + dyc * dyc);
-        var dirX = dxc * invLen, dirZ = dyc * invLen;
+        //Flow direction, world axes (grid x → world X, grid y → world Z), normalized: the reach's
+        //own heading, the chord from flowTangentCells up the main stem to as many down it. One D8
+        //step is one of 8 directions, and a creek running between them zigzagged, its current
+        //swinging ±45° cell to cell and across the channel at every bend (11% of sunken-shores'
+        //creek cells more than 45° off the creek's course; the chord, 1.7%). Dante, 2026-10-26:
+        //"water in our rivers seems to emanate from sides instead of following the flow".
+        var ta = i, tb = di;
+        for(var tk = 0; tk < P.flowTangentCells; tk++){
+          if(mainUp[ta] >= 0) ta = mainUp[ta];
+          if(down[tb] >= 0 && body[tb] < 0) tb = down[tb];
+        }
+        var tdx = (tb % w) - (ta % w), tdy = ((tb - tb % w) / w) - ((ta - ta % w) / w);
+        if(!(tdx * dxc + tdy * dyc > 0)){ tdx = dxc; tdy = dyc; }   //a hairpin: keep the step
+        var invLen = 1 / Math.sqrt(tdx * tdx + tdy * tdy);
+        var dirX = tdx * invLen, dirZ = tdy * invLen;
 
         //Stamp the wet stadium. The water surface is horizontal ACROSS the channel and
         //follows the bed ALONG it: every cell takes the level of its NEAREST centreline
@@ -1865,8 +1919,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
         for(di2 = 0; di2 < dom.length; di2++) lvD[dom[di2]] = lvT[dom[di2]];
       }
+      //A cell further below its centre's bed than a fall's slope reaches is over a drop, not on
+      //a bank: the disc of a lip or face cell reached across the rock beside the sheet, and the
+      //cap below draped water ground + 0.8 m down the pool's wall (sunken-shores 502,646,
+      //2026-10-26: "water that just lives on the wall like it's a kind of river").
+      //Nor does a centre down the face itself (a fall step below another) have banks: across from
+      //it is the cliff beside the sheet, and its disc stood water there at the sheet's mid-height.
+      //The lip's disc keeps the brink's width.
+      var onFace = new Uint8Array(n);
+      for(i = 0; i < n; i++) if(fallStep[i] && down[i] >= 0 && fallStep[down[i]]) onFace[down[i]] = 1;
       for(di2 = 0; di2 < dom.length; di2++){
         i = dom[di2];
+        var kF = nearC[i];
+        if(!isCentre[i] && onFace[kF]) continue;
+        if(!isCentre[i] && (g[kF] - g[i]) * vScale > P.stampBelowBedM &&
+           (g[kF] - g[i]) * vScale > Math.sqrt(nearD2[i]) * spacing * slopeFallTan) continue;
         var lvF = lvD[i];
         var capS = g[i] + nearDep[i] + belowBedN;
         if(lvF > capS) lvF = capS;
@@ -3550,6 +3617,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //shoulders dry
             var d = -sM, lv0 = surf(t, d), hl = funnelHalf(t, d);
             if(Math.abs(tM) > hl + 0.5 && !(lv0 > g[j])){ dry(j); continue; }
+            //(Compile re-solves on the height tiles, which round the sheer lip over a texel, so this
+            //surface also stands metres deep over the top of the face there. LEFT ON PURPOSE: a-water
+            //sizes the sheet and its lead-in from the water at the brink, and drying it tore the
+            //sheet's top and narrowed it (sunken-shores 496,638, Dante 2026-10-26). It sits behind
+            //the sheet.)
             var v = (hl < t.halfW ? t.discharge / (2 * hl) : qw) / Math.max((lv0 - g[j]) * vS, 0.05);
             var uA = Math.min(1, d / Math.max(t.approach, 1e-3));
             put(j, lv0, t.fx * v, t.fy * v, eUp * uA * uA * (3 - 2 * uA));
@@ -3683,9 +3755,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //touching a bank (ground at or above level, or painted dry): a morphological OPENING. Testing
   //the distance to the bank per cell kept only the middle stripe of a wide channel, and the cells
   //along its banks then poured sideways out of the lake. 1 = wide enough. The map edge is no bank.
-  function _wideEnough(g, w, h, level, dryMask, rC){
+  //`floor` (optional): ground below it is a bank too, so the disc has to fit the band the arm may
+  //actually fill. Against `level` alone the whole flank below it fit a disc, and the 27 m crater's
+  //arm ran round the mountain along its contour, pouring a fall off every gully (sunken-shores,
+  //2026-10-26).
+  function _wideEnough(g, w, h, level, dryMask, rC, floor){
     var n = w * h, out = new Uint8Array(n), i;
-    var bank = function(c){ return g[c] >= level || (dryMask && dryMask[c]); };
+    var lo = floor != null ? floor : -Infinity;
+    var bank = function(c){ return g[c] >= level || g[c] < lo || (dryMask && dryMask[c]); };
     var Db = _chamferDT(w, h, bank);
     var Dc = _chamferDT(w, h, function(c){ return Db[c] >= rC; });
     for(i = 0; i < n; i++) if(!bank(i) && Dc[i] <= rC + 0.5) out[i] = 1;

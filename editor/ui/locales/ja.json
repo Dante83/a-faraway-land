@@ -246,7 +246,6 @@
   "Click to rebind": "クリックして割り当て直す",
   "Click to rename": "クリックして名前を変更",
   "Click to select one · Shift-click to select several": "クリックで 1 つを選択 · Shift + クリックで複数を選択",
-  "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete.": "クリックするとここに水位を設定します。水位は常に優先されます。盆地がそれを保持できない場合、あふれた水は低い縁から川として流れ落ちます。青 = 封じ込め、琥珀色 = あふれ。スライダーをドラッグすると即座に調整され、マーカーをクリックして確定、Shift + クリックで削除します。",
   "Click to type a height (snaps to the closest grey)": "クリックして高さを入力（最も近いグレーに合わせます）",
   "Cliff": "崖",
   "Cliff height": "崖の高さ",

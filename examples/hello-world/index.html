@@ -74,6 +74,7 @@
     <script src="../../src/js/runtime/director/TerrainDirector.js"></script>
     <script src="../../src/js/runtime/components/land-terrain.js"></script>
     <script src="../../src/js/runtime/components/aland-fly-controls.js"></script>
+    <script src="../../src/js/runtime/components/aland-avatar-slot.js"></script>
     <script src="../../src/js/runtime/primitives/a-land-terrain.js"></script>
 
     <script src="../../src/js/runtime/diagnostics/aland-stats.js"></script>
@@ -145,6 +146,8 @@
                 aland-fly-controls="speed: 120"
                 look-controls="reverseMouseDrag: true"></a-camera>
       <a-entity fps-counter aland-stats aland-debug-render></a-entity>
+      <!-- A seat for a visitor's own avatar (README: "Visiting avatars"). Inert without one. -->
+      <a-entity aland-avatar-slot></a-entity>
     </a-scene>
   </body>
 </html>

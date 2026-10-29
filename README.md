@@ -28,6 +28,19 @@ READMEs, not here.
 
 Without a sky, a-land builds a simple sun and ambient light from the world's own `map.json`.
 
+### Visiting avatars
+
+Every compiled world has an open seat for a visitor's own avatar: `<a-entity aland-avatar-slot>`.
+On its own it does nothing. When the visitor brings an avatar system with them (for example the
+[a-loveable-avatar](https://github.com/Dante83/a-loveable-avatar) browser extension), that system
+claims the seat, the avatar arrives at the world's first **Spawn** pin (or `?spawn=<id>` in the URL),
+and the world's own fly camera stands down so the visitor's keys drive the avatar. **F** swaps to the
+world's free camera and back.
+
+a-land ships no avatar code. The seat is a small DOM contract, documented at the top of
+`src/js/runtime/components/aland-avatar-slot.js`, and the avatar walks, wades and swims by the
+same `land-terrain` queries (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...) every sibling uses.
+
 ## Prerequisites
 
 * A WebGL2-capable desktop browser.

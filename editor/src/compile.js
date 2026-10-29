@@ -142,6 +142,9 @@
     //warns and falls back to a PointLight stand-in.
     'vendor/rect-area-lights.js', 'runtime/objects/LightInstancer.js',
     'runtime/components/land-terrain.js', 'runtime/components/aland-fly-controls.js',
+    //A seat for a visiting avatar (a browser extension or a page script brings one). Only the
+    //DOM contract lives here; a-land ships and links no avatar code.
+    'runtime/components/aland-avatar-slot.js',
     'runtime/primitives/a-land-terrain.js'
   ];
 
@@ -853,6 +856,9 @@
       '                wasd-controls="acceleration: 200"',
       '                aland-fly-controls="speed: 120"',
       '                look-controls="reverseMouseDrag: true"></a-camera>',
+      //An open seat for a visitor's own avatar, arriving at the world's spawn pin (?spawn=<id>
+      //picks another). Without an avatar system on the page it does nothing at all.
+      '      <a-entity aland-avatar-slot></a-entity>',
       '    </a-scene>',
       '  </body>',
       '</html>',

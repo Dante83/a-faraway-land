@@ -44,6 +44,12 @@ small "supports a-loveable-avatar v0.1.0" pill in the lower-left corner of the l
 by default. Either way the world never looks for, and cannot detect, an avatar extension; bringing an
 avatar in is always the visitor's own act.
 
+A visitor's torch or lantern borrows its light from the world: `land-terrain`'s `api.addDynamicLight({ type:
+'spot', candela, angle, kelvin })` lends one from a small fixed pool, so switching it on never makes the
+world's materials recompile. Worlds (and a-starry-sky) can also tell a visitor's eyes about the world with a
+plain event, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle })`; nothing answers it, so it
+reveals nothing about who is visiting.
+
 a-land ships no avatar code. The seat is a small DOM contract, documented at the top of
 `src/js/runtime/components/aland-avatar-slot.js`, and the avatar walks, wades and swims by the
 same `land-terrain` queries (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...) every sibling uses.

@@ -3,13 +3,15 @@
 //script on the page). a-land ships no avatar code and links to none: this file is the whole of its
 //side, a small DOM contract that any avatar system can claim.
 //
-//  <a-entity aland-avatar-slot></a-entity>                  (Compile Land writes one into every build)
-//  <a-entity aland-avatar-slot="spawn: harbour"></a-entity> (a named spawn pin instead of the first one)
+//  <a-avatar-slot></a-avatar-slot>                          (Compile Land writes one into every build;
+//                                                            runtime/primitives/a-avatar-slot.js)
+//  <a-avatar-slot spawn="harbour"></a-avatar-slot>          (a named spawn pin instead of the first one)
+//  <a-entity aland-avatar-slot></a-entity>                  (the same seat, as a plain component)
 //
 //A page can also pick the spawn with ?spawn=<id> in its URL.
 //
 //THE CONTRACT (`aland-avatar-slot/1`), for an avatar system:
-//  1. Find it:   document.querySelector('[aland-avatar-slot]').components['aland-avatar-slot']
+//  1. Find it:   document.querySelector('a-avatar-slot, [aland-avatar-slot]').components['aland-avatar-slot']
 //                (or listen for `aland-avatar-slot-ready` on the scene, detail = the same component).
 //  2. Wait:      slot.whenReady() -> Promise<{ spawn: {id, x, y, z, yaw, label}, terrain: <land-terrain api>,
 //                (yaw: an A-Frame heading in radians, 0 facing -Z, turning left as it grows)

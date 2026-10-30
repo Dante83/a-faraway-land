@@ -30,7 +30,9 @@ Without a sky, a-land builds a simple sun and ambient light from the world's own
 
 ### Visiting avatars
 
-Every compiled world has an open seat for a visitor's own avatar: `<a-entity aland-avatar-slot>`.
+Every compiled world has an open seat for a visitor's own avatar: `<a-avatar-slot></a-avatar-slot>`.
+On a page of your own, add that one tag inside `<a-scene>` (`spawn="<pin id>"` picks a spawn pin); it
+ships in the a-land bundle, so nothing else is needed.
 On its own it does nothing. When the visitor brings an avatar system with them (for example the
 [a-loveable-avatar](https://github.com/Dante83/a-loveable-avatar) browser extension), that system
 claims the seat, the avatar arrives at the world's first **Spawn** pin (or `?spawn=<id>` in the URL),

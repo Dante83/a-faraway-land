@@ -265,6 +265,8 @@ function syntheticMap(){
   const html = B._distIndexHtml('my world', {lighting: true});
   assert(html.indexOf('./map.json') > 0, 'index.html points at the sibling map.json');
   assert(html.indexOf('./lib/ALand.js') > 0, 'index.html loads the runtime from ./lib');
+  assert(/<a-avatar-slot><\/a-avatar-slot>/.test(html) && html.indexOf('./lib/runtime/primitives/a-avatar-slot.js') > 0,
+    'every build has a seat for a visiting avatar (<a-avatar-slot>) and ships its primitive');
   assert(html.indexOf('../../src/js') < 0, 'no dev-tree paths leak into the build');
   assert(html.indexOf('/projects/') < 0, 'no dev-server mount paths leak into the build');
   //A-Frame is the one permitted remote; everything else must be local.

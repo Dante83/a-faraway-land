@@ -42828,13 +42828,15 @@ AFRAME.registerComponent('land-terrain', {
 //script on the page). a-land ships no avatar code and links to none: this file is the whole of its
 //side, a small DOM contract that any avatar system can claim.
 //
-//  <a-entity aland-avatar-slot></a-entity>                  (Compile Land writes one into every build)
-//  <a-entity aland-avatar-slot="spawn: harbour"></a-entity> (a named spawn pin instead of the first one)
+//  <a-avatar-slot></a-avatar-slot>                          (Compile Land writes one into every build;
+//                                                            runtime/primitives/a-avatar-slot.js)
+//  <a-avatar-slot spawn="harbour"></a-avatar-slot>          (a named spawn pin instead of the first one)
+//  <a-entity aland-avatar-slot></a-entity>                  (the same seat, as a plain component)
 //
 //A page can also pick the spawn with ?spawn=<id> in its URL.
 //
 //THE CONTRACT (`aland-avatar-slot/1`), for an avatar system:
-//  1. Find it:   document.querySelector('[aland-avatar-slot]').components['aland-avatar-slot']
+//  1. Find it:   document.querySelector('a-avatar-slot, [aland-avatar-slot]').components['aland-avatar-slot']
 //                (or listen for `aland-avatar-slot-ready` on the scene, detail = the same component).
 //  2. Wait:      slot.whenReady() -> Promise<{ spawn: {id, x, y, z, yaw, label}, terrain: <land-terrain api>,
 //                (yaw: an A-Frame heading in radians, 0 facing -Z, turning left as it grows)
@@ -43058,4 +43060,26 @@ AFRAME.registerPrimitive('a-land-terrain', AFRAME.utils.extendDeep({}, AFRAME.pr
     'wind-variability': 'land-terrain.windVariability'
   }
 }));
+
+;
+//<a-avatar-slot> - an open seat for a visiting avatar; wraps the aland-avatar-slot component
+//(runtime/components/aland-avatar-slot.js, contract `aland-avatar-slot/1`). Compatible with a-loveable-avatar's
+//browser extension, and with any avatar system that speaks the same small DOM contract. On its own it does nothing:
+//no avatar code ships with a-land, and the world never checks whether a visitor has one.
+//
+//  <a-avatar-slot></a-avatar-slot>                 the world's first spawn pin (or ?spawn=<id> in the URL)
+//  <a-avatar-slot spawn="harbour"></a-avatar-slot> a named spawn pin
+//
+//Why not <a-loveable-avatar>: that is the element the visiting avatar itself is, defined by its own runtime when the
+//visitor brings it in. A custom element can only be defined once, so a seat by that name would collide with (or be)
+//the avatar sitting in it.
+AFRAME.registerPrimitive('a-avatar-slot', {
+  defaultComponents: {
+    'aland-avatar-slot': {}
+  },
+  mappings: {
+    spawn: 'aland-avatar-slot.spawn',
+    'free-cam-key': 'aland-avatar-slot.freeCamKey'
+  }
+});
 

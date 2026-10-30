@@ -145,7 +145,8 @@
     //A seat for a visiting avatar (a browser extension or a page script brings one). Only the
     //DOM contract lives here; a-land ships and links no avatar code.
     'runtime/components/aland-avatar-slot.js',
-    'runtime/primitives/a-land-terrain.js'
+    'runtime/primitives/a-land-terrain.js',
+    'runtime/primitives/a-avatar-slot.js'
   ];
 
   //COPIED INTO lib/, NEVER SCRIPT-TAGGED. A worker is fetched by URL and given its own
@@ -863,7 +864,7 @@
       '                look-controls="reverseMouseDrag: true"></a-camera>',
       //An open seat for a visitor's own avatar, arriving at the world's spawn pin (?spawn=<id>
       //picks another). Without an avatar system on the page it does nothing at all.
-      '      <a-entity aland-avatar-slot></a-entity>',
+      '      <a-avatar-slot></a-avatar-slot>',
       '    </a-scene>',
       '  </body>',
       '</html>',

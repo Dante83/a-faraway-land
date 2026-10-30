@@ -141,6 +141,8 @@
     //rect-area-lights carries the LTC tables a panel light needs; without it LightInstancer
     //warns and falls back to a PointLight stand-in.
     'vendor/rect-area-lights.js', 'runtime/objects/LightInstancer.js',
+    //Lights a visitor carries (land-terrain's addDynamicLight): a fixed pool, lent out.
+    'runtime/objects/DynamicLights.js',
     'runtime/components/land-terrain.js', 'runtime/components/aland-fly-controls.js',
     //A seat for a visiting avatar (a browser extension or a page script brings one). Only the
     //DOM contract lives here; a-land ships and links no avatar code.

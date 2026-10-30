@@ -396,6 +396,18 @@ AFRAME.registerComponent('land-terrain', {
           var CSM = ALand.runtime.terrain.TerrainSunCSM;
           return CSM ? CSM.CASTER_LAYER : 7;
         },
+        //LIGHTS A VISITOR CARRIES (a torch, a lantern): lent from a fixed pool so the scene's light
+        //count never changes (runtime/objects/DynamicLights.js says why that matters). Candela, like
+        //every lamp here. null when the pool has none of that type left — a caller must cope.
+        //  var h = api.addDynamicLight({ type: 'spot', candela: 1500, angle: 0.35, kelvin: 5600 });
+        //  h.setPose(pos, dir) each frame · h.setOn(bool) · h.configure({...}) · h.release()
+        addDynamicLight: function(opts){
+          var DL = ALand.runtime.DynamicLights, sc = self.el.sceneEl;
+          if(!DL || !sc || typeof THREE === 'undefined') return null;
+          if(!self._dynamicLights) self._dynamicLights = DL.create(THREE, sc.object3D);
+          return self._dynamicLights.acquire(opts);
+        },
+        dynamicLightStats: function(){ return self._dynamicLights ? self._dynamicLights.stats() : null; },
         addShadowCaster: function(mesh){ return self.director.addShadowCaster(mesh); },
         removeShadowCaster: function(mesh){ return self.director.removeShadowCaster(mesh); },
         //ONE character's self-shadow, in a cascade of his own. He must ALSO be registered with

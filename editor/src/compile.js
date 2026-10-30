@@ -213,10 +213,15 @@
     });
   };
 
-  //What the loading screen says besides the name and image: { terms?, agree?, credits? }.
+  //The avatar system a world's seat (runtime/components/aland-avatar-slot.js) is built and tested
+  //against, for the loading screen's optional badge. Bump it with the contract.
+  var AVATAR_SUPPORT = 'supports a-loveable-avatar v0.1.0';
+
+  //What the loading screen says besides the name and image: { terms?, agree?, credits?, avatarBadge? }.
   function legalPresentation(credits){
     var L = B.legal ? B.legal() : {};
     var p = {};
+    if(B.visitors && B.visitors().badge) p.avatarBadge = AVATAR_SUPPORT;
     if(L.terms){ p.terms = L.terms; if(L.agree) p.agree = true; }
     if(L.credits){
       //Hand-written lines go after the asset credits, in the order they were typed.

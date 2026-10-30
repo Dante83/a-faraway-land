@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "{count} wiersz z Twoich bibliotek",
   "{count} lines from your libraries": "{count} wierszy z Twoich bibliotek",
   "“By entering you agree to the Terms of use”": "„Wchodząc, zgadzasz się z Warunkami korzystania”",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "Kto to zrobił i skąd pochodzi. Wyświetlane w Podziękowaniach na ekranie ładowania, gdy jest to włączone we Właściwościach projektu. Autorzy i licencje, których użyłeś wcześniej, są podpowiadane podczas pisania."
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "Kto to zrobił i skąd pochodzi. Wyświetlane w Podziękowaniach na ekranie ładowania, gdy jest to włączone we Właściwościach projektu. Autorzy i licencje, których użyłeś wcześniej, są podpowiadane podczas pisania.",
+  "Show avatar support badge": "Pokaż plakietkę awatarów",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "Mała notka „supports a-loveable-avatar” w lewym dolnym rogu ekranu ładowania, aby odwiedzający wiedzieli, że mogą przyprowadzić własnego awatara przyciskiem rozszerzenia na pasku narzędzi. Każda kompilacja i tak ma miejsce dla odwiedzającego awatara; to tylko o tym mówi. Świat nigdy nie sprawdza, czy odwiedzający ma rozszerzenie.",
+  "Avatar badge on": "Plakietka awatarów włączona",
+  "Avatar badge off": "Plakietka awatarów wyłączona"
 }

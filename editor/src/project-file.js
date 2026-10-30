@@ -268,6 +268,11 @@ window.ALandEditor = window.ALandEditor || {};
       .then(function(){ return B.setProjectSettings('loading', {image: rel}); });
   };
 
+  //The loading screen's "supports a-loveable-avatar" badge (settings.visitors.badge). OFF unless the
+  //author turns it on: it is a promise to visitors, so it is never made by default.
+  B.visitors = function(){ return {badge: B.projectSettings('visitors').badge === true}; };
+  B.setVisitors = function(v){ return B.setProjectSettings('visitors', v && v.badge ? {badge: true} : {}); };
+
   //Terms of use + credits on the loading screen (settings.legal). `terms` is plain text,
   //`agree` makes Enter wait for a ticked "I agree", `credits` lists the credited assets the
   //build ships (each asset's own config.credit / material.credit — see compile.js creditsFor)

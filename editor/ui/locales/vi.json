@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "{count} dòng từ thư viện của bạn",
   "{count} lines from your libraries": "{count} dòng từ thư viện của bạn",
   "“By entering you agree to the Terms of use”": "“Khi vào, bạn đồng ý với Điều khoản sử dụng”",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "Ai làm ra cái này và nguồn gốc từ đâu. Được liệt kê trong phần Ghi công của màn hình tải khi bật trong Thuộc tính dự án. Tác giả và giấy phép bạn đã dùng trước đây sẽ được gợi ý lại khi bạn gõ."
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "Ai làm ra cái này và nguồn gốc từ đâu. Được liệt kê trong phần Ghi công của màn hình tải khi bật trong Thuộc tính dự án. Tác giả và giấy phép bạn đã dùng trước đây sẽ được gợi ý lại khi bạn gõ.",
+  "Show avatar support badge": "Hiện huy hiệu hỗ trợ avatar",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "Một dòng nhỏ “supports a-loveable-avatar” ở góc dưới bên trái màn hình tải, để khách biết họ có thể mang avatar của mình đến từ nút của tiện ích trên thanh công cụ. Mọi bản dựng đều sẵn có chỗ cho avatar đến thăm; huy hiệu này chỉ nói ra điều đó. Thế giới không bao giờ kiểm tra khách có tiện ích hay không.",
+  "Avatar badge on": "Huy hiệu avatar bật",
+  "Avatar badge off": "Huy hiệu avatar tắt"
 }

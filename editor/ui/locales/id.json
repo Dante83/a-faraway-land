@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "{count} baris dari pustaka Anda",
   "{count} lines from your libraries": "{count} baris dari pustaka Anda",
   "“By entering you agree to the Terms of use”": "“Dengan masuk, Anda menyetujui Syarat penggunaan”",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "Siapa yang membuat ini dan dari mana asalnya. Ditampilkan di Kredit layar pemuatan jika diaktifkan di Properti Proyek. Pengarang dan lisensi yang pernah Anda gunakan ditawarkan lagi saat Anda mengetik."
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "Siapa yang membuat ini dan dari mana asalnya. Ditampilkan di Kredit layar pemuatan jika diaktifkan di Properti Proyek. Pengarang dan lisensi yang pernah Anda gunakan ditawarkan lagi saat Anda mengetik.",
+  "Show avatar support badge": "Tampilkan lencana avatar",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "Catatan kecil “supports a-loveable-avatar” di pojok kiri bawah layar pemuatan, agar pengunjung tahu mereka bisa membawa avatar sendiri dari tombol bilah alat ekstensi. Setiap build tetap punya kursi untuk avatar tamu; ini hanya memberitahukannya. Dunia tidak pernah memeriksa apakah pengunjung memiliki ekstensi itu.",
+  "Avatar badge on": "Lencana avatar aktif",
+  "Avatar badge off": "Lencana avatar nonaktif"
 }

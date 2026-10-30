@@ -374,6 +374,24 @@ function syntheticMap(){
   assert(!('agree' in d.presentation) && !('terms' in d.presentation) && !('credits' in d.presentation),
     'no terms → no agree gate; credits off → no credits');
   B.legal = saved;
+
+  //The "supports a-loveable-avatar" badge: OFF unless the project asks for it (a promise to
+  //visitors is never made by default), and then on the curtain and in presentation alike.
+  const savedV = B.visitors;
+  B.visitors = undefined;
+  d = B.distMapJson(syntheticMap(), 'b1', c);
+  assert(!('avatarBadge' in d.presentation), 'no visitors setting → no avatar badge');
+  B.visitors = () => ({badge: false});
+  d = B.distMapJson(syntheticMap(), 'b1', c);
+  let mount = JSON.parse(B._distIndexHtml('W', {}, syntheticMap(), 'b1', c).match(/ALand\.loading\.mount\((.*)\);<\/script>/)[1]);
+  assert(!('avatarBadge' in d.presentation) && !('avatarBadge' in mount), 'badge off → neither the curtain nor presentation mention it');
+  B.visitors = () => ({badge: true});
+  d = B.distMapJson(syntheticMap(), 'b1', c);
+  mount = JSON.parse(B._distIndexHtml('W', {}, syntheticMap(), 'b1', c).match(/ALand\.loading\.mount\((.*)\);<\/script>/)[1]);
+  assert(/^supports a-loveable-avatar v\d+\.\d+\.\d+$/.test(d.presentation.avatarBadge) && mount.avatarBadge === d.presentation.avatarBadge,
+    'badge on → "supports a-loveable-avatar vX.Y.Z" on the curtain and in presentation');
+  assert(ALand.core.validateMap(d).errors.length === 0, 'the map still validates with the badge');
+  B.visitors = savedV;
 }
 
 //--- 7. THE JOB POOL RUNS EVERY JOB EXACTLY ONCE --------------------------------------------

@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "आपकी लाइब्रेरी से {count} पंक्ति",
   "{count} lines from your libraries": "आपकी लाइब्रेरी से {count} पंक्तियाँ",
   "“By entering you agree to the Terms of use”": "“प्रवेश करके आप उपयोग की शर्तों से सहमत हैं”",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "यह किसने बनाया और कहाँ से आया। प्रोजेक्ट गुण में चालू होने पर लोडिंग स्क्रीन के श्रेय में दिखाया जाता है। पहले इस्तेमाल किए गए लेखक और लाइसेंस टाइप करते समय फिर से सुझाए जाते हैं।"
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "यह किसने बनाया और कहाँ से आया। प्रोजेक्ट गुण में चालू होने पर लोडिंग स्क्रीन के श्रेय में दिखाया जाता है। पहले इस्तेमाल किए गए लेखक और लाइसेंस टाइप करते समय फिर से सुझाए जाते हैं।",
+  "Show avatar support badge": "अवतार सपोर्ट बैज दिखाएँ",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "लोडिंग स्क्रीन के निचले बाएँ कोने में एक छोटा “supports a-loveable-avatar” नोट, ताकि आगंतुक जानें कि वे एक्सटेंशन के टूलबार बटन से अपना अवतार ला सकते हैं। हर बिल्ड में वैसे भी आने वाले अवतार के लिए एक सीट होती है; यह बस इतना बताता है। दुनिया कभी जाँच नहीं करती कि आगंतुक के पास एक्सटेंशन है या नहीं।",
+  "Avatar badge on": "अवतार बैज चालू",
+  "Avatar badge off": "अवतार बैज बंद"
 }

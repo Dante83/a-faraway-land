@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "آپ کی لائبریریوں سے {count} لائن",
   "{count} lines from your libraries": "آپ کی لائبریریوں سے {count} لائنیں",
   "“By entering you agree to the Terms of use”": "“داخل ہو کر آپ استعمال کی شرائط سے متفق ہیں”",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "یہ کس نے بنایا اور کہاں سے آیا۔ پروجیکٹ کی خصوصیات میں فعال ہونے پر لوڈنگ اسکرین کے کریڈٹ میں درج ہوتا ہے۔ پہلے استعمال کیے گئے مصنفین اور لائسنس ٹائپ کرتے وقت دوبارہ تجویز کیے جاتے ہیں۔"
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "یہ کس نے بنایا اور کہاں سے آیا۔ پروجیکٹ کی خصوصیات میں فعال ہونے پر لوڈنگ اسکرین کے کریڈٹ میں درج ہوتا ہے۔ پہلے استعمال کیے گئے مصنفین اور لائسنس ٹائپ کرتے وقت دوبارہ تجویز کیے جاتے ہیں۔",
+  "Show avatar support badge": "اوتار سپورٹ بیج دکھائیں",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "لوڈنگ اسکرین کے نیچے بائیں کونے میں ایک چھوٹا سا “supports a-loveable-avatar” نوٹ، تاکہ مہمان جان سکیں کہ وہ ایکسٹینشن کے ٹول بار بٹن سے اپنا اوتار لا سکتے ہیں۔ ہر بلڈ میں ویسے بھی آنے والے اوتار کے لیے ایک نشست ہوتی ہے؛ یہ صرف یہی بتاتا ہے۔ دنیا کبھی نہیں جانچتی کہ مہمان کے پاس ایکسٹینشن ہے یا نہیں۔",
+  "Avatar badge on": "اوتار بیج آن",
+  "Avatar badge off": "اوتار بیج آف"
 }

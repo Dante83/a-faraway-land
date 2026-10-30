@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "라이브러리에서 온 줄 {count}개",
   "{count} lines from your libraries": "라이브러리에서 온 줄 {count}개",
   "“By entering you agree to the Terms of use”": "“들어가면 이용 약관에 동의하는 것으로 간주합니다”",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "이것을 만든 사람과 출처예요. 프로젝트 속성에서 켜면 로딩 화면의 크레딧에 표시돼요. 이전에 사용한 작성자와 라이선스는 입력할 때 다시 추천돼요."
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "이것을 만든 사람과 출처예요. 프로젝트 속성에서 켜면 로딩 화면의 크레딧에 표시돼요. 이전에 사용한 작성자와 라이선스는 입력할 때 다시 추천돼요.",
+  "Show avatar support badge": "아바타 지원 배지 표시",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "로딩 화면 왼쪽 아래에 작은 “supports a-loveable-avatar” 문구를 띄워, 방문자가 확장 프로그램의 도구 모음 버튼으로 자신의 아바타를 데려올 수 있음을 알립니다. 모든 빌드에는 원래 방문 아바타를 위한 자리가 있으며, 이 배지는 그것을 알려 줄 뿐입니다. 월드는 방문자에게 확장 프로그램이 있는지 절대 확인하지 않습니다.",
+  "Avatar badge on": "아바타 배지 켜짐",
+  "Avatar badge off": "아바타 배지 꺼짐"
 }

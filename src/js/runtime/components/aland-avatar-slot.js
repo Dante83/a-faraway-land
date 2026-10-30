@@ -24,8 +24,8 @@
 //  5. Leave:     seat.release(): the world's own camera controls come back.
 //
 //PRIVACY. The world never asks whether an avatar system is installed and has no way to: the slot
-//announces itself (the loading curtain's `notice`) and waits. Something only claims it when the
-//visitor brought their avatar in themselves.
+//just waits. Something only claims it when the visitor brought their avatar in themselves. (A world
+//can say it supports one with the loading screen's badge: Project Properties > Loading screen.)
 //
 //The ground, water and contact queries the avatar walks by are land-terrain's api (`terrain`
 //above; docs in the README's avatar section and land-terrain.js).
@@ -46,10 +46,7 @@
   AFRAME.registerComponent('aland-avatar-slot', {
     schema: {
       spawn:       {type: 'string', default: ''},      //spawn pin id; '' = ?spawn=, else the first valid one
-      freeCamKey:  {type: 'string', default: 'KeyF'},  //toggles the world's free camera while claimed
-      //Said on the loading curtain. It is only a welcome: the world never looks for, and cannot tell,
-      //whether the visitor has an avatar extension. Bringing one in is the visitor's own act ('' = say nothing).
-      notice:      {type: 'string', default: 'Visitors welcome: bring your own avatar from your avatar extension\u2019s toolbar button.'}
+      freeCamKey:  {type: 'string', default: 'KeyF'}   //toggles the world's free camera while claimed
     },
 
     init: function(){
@@ -70,7 +67,6 @@
         self.setFreeCam(!self.freeCam);
       };
       window.addEventListener('keydown', this._onKey);
-      if(this.data.notice && window.ALand && ALand.loading && ALand.loading.setNote) ALand.loading.setNote(this.data.notice);
       var scene = this.el.sceneEl;
       var announce = function(){ scene.emit('aland-avatar-slot-ready', self, false); };
       if(scene.hasLoaded) announce(); else scene.addEventListener('loaded', announce, {once: true});

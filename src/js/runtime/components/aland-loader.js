@@ -84,8 +84,10 @@ window.ALand = window.ALand || {};
     '.aland-loader.needs-agree .al-go:hover{background:rgba(0,0,0,.3);}',
     '.aland-loader .al-status{min-height:1.4em;font-size:12px;opacity:.8;text-shadow:0 1px 4px rgba(0,0,0,.8);}',
     '.aland-loader.failed .al-status{color:#ff9a8a;opacity:1;}',
-    '.aland-loader .al-note{max-width:min(420px,calc(100vw - 32px));font-size:12px;opacity:.75;text-shadow:0 1px 4px rgba(0,0,0,.8);}',
-    '.aland-loader .al-note:empty{display:none;}',
+    '.aland-loader .al-badge{position:absolute;left:16px;bottom:14px;z-index:1;padding:3px 10px;border-radius:999px;',
+    '  font-size:11px;letter-spacing:.02em;color:#e8ecf1;background:rgba(255,255,255,.1);opacity:.7;',
+    '  text-shadow:0 1px 3px rgba(0,0,0,.6);pointer-events:none;}',
+    '.aland-loader .al-badge:empty{display:none;}',
     '.aland-loader.failed .al-go{display:none;}',
     //Terms + credits: one quiet line under the status, and a sheet over the curtain.
     '.aland-loader .al-legal{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 14px;',
@@ -119,7 +121,6 @@ window.ALand = window.ALand || {};
 
   var _waits = [];          //{key, label, fn}
   var _root = null, _els = null, _opts = null;
-  var _note = '';           //one quiet line under Enter (e.g. "visitors welcome"); see setNote
   var _state = 'idle';      //idle | loading | ready | entered | failed
   var _t0 = 0, _stable = 0, _settled = false, _frac = 0, _seen = {}, _terrainComp = null, _presentationTried = false;
   var _legal = null;        //{terms, agree, credits} once known; null = none passed yet
@@ -181,8 +182,10 @@ window.ALand = window.ALand || {};
     var status = _el('div', 'al-status', panel);
     status.textContent = 'Loading…';
     var legal = _el('div', 'al-legal', panel);
-    var note = _el('div', 'al-note', panel);
-    note.textContent = _note;
+    //A quiet pill in the lower-left corner: "supports a-loveable-avatar v0.1.0" when the world's
+    //author switched it on (Project Properties ▸ Loading screen). Off unless asked for.
+    var badge = _el('div', 'al-badge', _root);
+    badge.textContent = _opts.avatarBadge || '';
     var sheet = _el('div', 'al-sheet', _root);
     sheet.setAttribute('role', 'dialog');
     sheet.setAttribute('aria-modal', 'true');
@@ -194,7 +197,7 @@ window.ALand = window.ALand || {};
     close.textContent = 'Close';
     var body = _el('div', 'al-card-body', card);
     document.body.insertBefore(_root, document.body.firstChild);
-    _els = { img: img, title: title, go: go, fill: fill, status: status, legal: legal, note: note,
+    _els = { img: img, title: title, go: go, fill: fill, status: status, legal: legal, badge: badge,
              sheet: sheet, sheetTitle: sheetTitle, sheetBody: body, close: close };
     close.addEventListener('click', _closeSheet);
     //A click on the dim backdrop (not the card) closes it too.
@@ -406,6 +409,7 @@ window.ALand = window.ALand || {};
     //The authored name wins over whatever the page guessed (a folder name, say).
     if(p.name) _els.title.textContent = p.name;
     if(!_legal && (p.terms || p.credits)) _setLegal(p);
+    if(p.avatarBadge && !_opts.avatarBadge) _els.badge.textContent = String(p.avatarBadge);
     if(p.loadingImage && !_opts.image){
       var base = String(src || '').replace(/[^\/]*(\?.*)?$/, '');
       _setImage(/^([a-z]+:|\/)/i.test(p.loadingImage) ? p.loadingImage : base + p.loadingImage);
@@ -494,9 +498,8 @@ window.ALand = window.ALand || {};
     mount: mount, waitFor: waitFor, hold: hold, fail: fail, enter: enter,
     setTitle: function(t){ if(_els) _els.title.textContent = t; },
     setImage: _setImage,
-    //One quiet line under Enter, for something the visitor might like to know before going in
-    //(aland-avatar-slot says the world welcomes visiting avatars). '' clears it.
-    setNote: function(t){ _note = String(t || ''); if(_els) _els.note.textContent = _note; },
+    //The lower-left pill (e.g. "supports a-loveable-avatar v0.1.0"). '' hides it.
+    setBadge: function(t){ if(!_root) mount({}); _els.badge.textContent = String(t || ''); },
     setLegal: function(o){ if(!_root) mount({}); _setLegal(o || {}); },
     state: function(){ return _state; }
   };

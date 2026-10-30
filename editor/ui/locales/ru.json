@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "Из ваших библиотек: {count}",
   "{count} lines from your libraries": "Из ваших библиотек: {count}",
   "“By entering you agree to the Terms of use”": "«Входя, вы соглашаетесь с условиями использования»",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "Кто это сделал и откуда это взято. Указывается в разделе «Авторство» на экране загрузки, если это включено в Свойствах проекта. Авторы и лицензии, которые вы использовали раньше, предлагаются снова по мере ввода."
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "Кто это сделал и откуда это взято. Указывается в разделе «Авторство» на экране загрузки, если это включено в Свойствах проекта. Авторы и лицензии, которые вы использовали раньше, предлагаются снова по мере ввода.",
+  "Show avatar support badge": "Показывать значок аватаров",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "Небольшая надпись «supports a-loveable-avatar» в левом нижнем углу экрана загрузки, чтобы посетители знали, что могут привести своего аватара кнопкой расширения на панели инструментов. В любой сборке и так есть место для аватара-гостя; значок лишь сообщает об этом. Мир никогда не проверяет, есть ли у посетителя расширение.",
+  "Avatar badge on": "Значок аватаров включён",
+  "Avatar badge off": "Значок аватаров выключен"
 }

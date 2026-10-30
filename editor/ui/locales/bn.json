@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "আপনার লাইব্রেরি থেকে {count}টি লাইন",
   "{count} lines from your libraries": "আপনার লাইব্রেরি থেকে {count}টি লাইন",
   "“By entering you agree to the Terms of use”": "“প্রবেশ করে আপনি ব্যবহারের শর্তাবলিতে সম্মত হচ্ছেন”",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "এটি কে বানিয়েছে এবং কোথা থেকে এসেছে। প্রকল্প বৈশিষ্ট্যে চালু থাকলে লোডিং পর্দার ক্রেডিট-এ তালিকাভুক্ত হয়। আগে ব্যবহৃত রচয়িতা ও লাইসেন্স টাইপ করার সময় আবার প্রস্তাব করা হয়।"
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "এটি কে বানিয়েছে এবং কোথা থেকে এসেছে। প্রকল্প বৈশিষ্ট্যে চালু থাকলে লোডিং পর্দার ক্রেডিট-এ তালিকাভুক্ত হয়। আগে ব্যবহৃত রচয়িতা ও লাইসেন্স টাইপ করার সময় আবার প্রস্তাব করা হয়।",
+  "Show avatar support badge": "অ্যাভাটার সাপোর্ট ব্যাজ দেখান",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "লোডিং স্ক্রিনের নিচে বাঁ কোণে একটি ছোট “supports a-loveable-avatar” লেখা, যাতে দর্শকরা জানেন তাঁরা এক্সটেনশনের টুলবার বোতাম থেকে নিজের অ্যাভাটার আনতে পারেন। প্রতিটি বিল্ডে এমনিতেই অতিথি অ্যাভাটারের জন্য একটি আসন থাকে; এটি শুধু সেটি জানায়। জগৎ কখনও যাচাই করে না দর্শকের কাছে এক্সটেনশনটি আছে কি না।",
+  "Avatar badge on": "অ্যাভাটার ব্যাজ চালু",
+  "Avatar badge off": "অ্যাভাটার ব্যাজ বন্ধ"
 }

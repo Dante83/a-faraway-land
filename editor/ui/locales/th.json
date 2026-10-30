@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "{count} บรรทัดจากไลบรารีของคุณ",
   "{count} lines from your libraries": "{count} บรรทัดจากไลบรารีของคุณ",
   "“By entering you agree to the Terms of use”": "“การกด Enter หมายถึงคุณยอมรับข้อกำหนดการใช้งาน”",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "ใครเป็นผู้สร้างและมาจากที่ใด แสดงในเครดิตของหน้าจอโหลดเมื่อเปิดไว้ในคุณสมบัติโปรเจกต์ ผู้สร้างและใบอนุญาตที่คุณเคยใช้จะถูกเสนอซ้ำเมื่อคุณพิมพ์"
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "ใครเป็นผู้สร้างและมาจากที่ใด แสดงในเครดิตของหน้าจอโหลดเมื่อเปิดไว้ในคุณสมบัติโปรเจกต์ ผู้สร้างและใบอนุญาตที่คุณเคยใช้จะถูกเสนอซ้ำเมื่อคุณพิมพ์",
+  "Show avatar support badge": "แสดงป้ายรองรับอวาตาร์",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "ข้อความเล็ก ๆ “supports a-loveable-avatar” ที่มุมซ้ายล่างของหน้าจอโหลด เพื่อให้ผู้มาเยือนรู้ว่าพาอวาตาร์ของตนมาได้จากปุ่มของส่วนขยายบนแถบเครื่องมือ ทุกบิลด์มีที่นั่งสำหรับอวาตาร์ผู้มาเยือนอยู่แล้ว ป้ายนี้แค่บอกให้รู้ โลกไม่เคยตรวจว่าผู้มาเยือนมีส่วนขยายหรือไม่",
+  "Avatar badge on": "ป้ายอวาตาร์เปิด",
+  "Avatar badge off": "ป้ายอวาตาร์ปิด"
 }

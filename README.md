@@ -37,9 +37,10 @@ claims the seat, the avatar arrives at the world's first **Spawn** pin (or `?spa
 and the world's own fly camera stands down so the visitor's keys drive the avatar. **F** swaps to the
 world's free camera and back.
 
-The loading screen says the world welcomes visitors (`aland-avatar-slot="notice: ..."` changes the
-line, an empty `notice` removes it). That is all the world does: it never looks for, and cannot
-detect, an avatar extension. Bringing an avatar in is always the visitor's own act.
+To tell visitors, switch on **Show avatar support badge** in Project Properties ▸ Loading screen: a
+small "supports a-loveable-avatar v0.1.0" pill in the lower-left corner of the loading screen. It is off
+by default. Either way the world never looks for, and cannot detect, an avatar extension; bringing an
+avatar in is always the visitor's own act.
 
 a-land ships no avatar code. The seat is a small DOM contract, documented at the top of
 `src/js/runtime/components/aland-avatar-slot.js`, and the avatar walks, wades and swims by the

@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "ライブラリからの {count} 行",
   "{count} lines from your libraries": "ライブラリからの {count} 行",
   "“By entering you agree to the Terms of use”": "「入力することで利用規約に同意したものとみなされます」",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "これを作った人と出典。プロジェクトのプロパティで有効にすると、ローディング画面のクレジットに表示されます。以前使った作者やライセンスは、入力中に再び候補として出ます。"
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "これを作った人と出典。プロジェクトのプロパティで有効にすると、ローディング画面のクレジットに表示されます。以前使った作者やライセンスは、入力中に再び候補として出ます。",
+  "Show avatar support badge": "アバター対応バッジを表示",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "読み込み画面の左下に小さく「supports a-loveable-avatar」と表示し、訪問者が拡張機能のツールバーボタンから自分のアバターを連れて来られることを知らせます。どのビルドにも訪問アバター用の席はあり、これはそれを伝えるだけです。ワールドは訪問者が拡張機能を持っているかを一切確認しません。",
+  "Avatar badge on": "アバターバッジ オン",
+  "Avatar badge off": "アバターバッジ オフ"
 }

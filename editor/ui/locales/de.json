@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "{count} Zeile aus deinen Bibliotheken",
   "{count} lines from your libraries": "{count} Zeilen aus deinen Bibliotheken",
   "“By entering you agree to the Terms of use”": "„Mit dem Betreten stimmst du den Nutzungsbedingungen zu“",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "Wer dies gemacht hat und woher es stammt. Wird auf dem Ladebildschirm unter Nennung aufgeführt, wenn dies in den Projekteigenschaften aktiviert ist. Autoren und Lizenzen, die du früher verwendet hast, werden beim Tippen erneut vorgeschlagen."
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "Wer dies gemacht hat und woher es stammt. Wird auf dem Ladebildschirm unter Nennung aufgeführt, wenn dies in den Projekteigenschaften aktiviert ist. Autoren und Lizenzen, die du früher verwendet hast, werden beim Tippen erneut vorgeschlagen.",
+  "Show avatar support badge": "Avatar-Unterstützung anzeigen",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "Ein kleiner Hinweis „supports a-loveable-avatar“ unten links auf dem Ladebildschirm, damit Besucher wissen, dass sie ihren eigenen Avatar über die Symbolleisten-Schaltfläche der Erweiterung mitbringen können. Jeder Build hat ohnehin einen Platz für einen besuchenden Avatar; dies sagt es nur. Die Welt prüft nie, ob ein Besucher die Erweiterung hat.",
+  "Avatar badge on": "Avatar-Hinweis an",
+  "Avatar badge off": "Avatar-Hinweis aus"
 }

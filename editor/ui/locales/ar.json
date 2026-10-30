@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "{count} سطر من مكتباتك",
   "{count} lines from your libraries": "{count} سطور من مكتباتك",
   "“By entering you agree to the Terms of use”": "“بالدخول فإنك توافق على شروط الاستخدام”",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "من صنع هذا ومن أين جاء. يُدرج في «الاعتماد» على شاشة التحميل عند تفعيله في «خصائص المشروع». يُقترح عليك المؤلفون والتراخيص التي استخدمتها سابقاً أثناء الكتابة."
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "من صنع هذا ومن أين جاء. يُدرج في «الاعتماد» على شاشة التحميل عند تفعيله في «خصائص المشروع». يُقترح عليك المؤلفون والتراخيص التي استخدمتها سابقاً أثناء الكتابة.",
+  "Show avatar support badge": "إظهار شارة دعم الأفاتار",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "ملاحظة صغيرة «supports a-loveable-avatar» في الزاوية السفلية اليسرى من شاشة التحميل، ليعرف الزوار أنهم يستطيعون إحضار الأفاتار الخاص بهم من زر الإضافة في شريط الأدوات. لكل بناء مقعد لأفاتار زائر في جميع الأحوال؛ وهذه الشارة تخبر بذلك فقط. لا يتحقق العالم أبدًا مما إذا كان لدى الزائر الإضافة.",
+  "Avatar badge on": "شارة الأفاتار مفعّلة",
+  "Avatar badge off": "شارة الأفاتار معطّلة"
 }

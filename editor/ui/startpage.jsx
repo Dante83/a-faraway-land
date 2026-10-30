@@ -28,6 +28,10 @@ import { LANGUAGES, readLocale, rich, setLanguage, t as T, timeAgo, tn, tp } fro
 import { InfoTip, Seg, Slider } from "./leftrail.jsx";
 import { groupLabel, useHotkeys } from "./hotkey-ui.jsx";
 
+// The loading screen's avatar badge as a build shows it (editor/src/compile.js AVATAR_SUPPORT). A
+// product name and version, so it is not translated, the same as on the curtain itself.
+const AVATAR_BADGE_PREVIEW = "supports a-loveable-avatar v0.1.0";
+
 const START_LS_KEY = "aland.recentProjects";
 
 /* Elevation slider bounds. Wide enough to cover anything from a hillside to trench-to-
@@ -767,6 +771,12 @@ function ProjectPropertiesModal({ onClose }) {
                        keptRows(extra) !== keptRows(legal0.extra || []);
   const writeLegal = () => (legalChanged && B.setLegal ? Promise.resolve(B.setLegal({ terms, agree, credits: showCredits, extra })) : Promise.resolve());
   const creditCount = React.useMemo(() => liveCredits(B).length, []);
+  // The "supports a-loveable-avatar" badge in the loading screen's lower-left corner
+  // (settings.visitors). Off unless switched on here. Staged, written on Apply.
+  const badge0 = !!(B && B.visitors && B.visitors().badge);
+  const [avatarBadge, setAvatarBadge] = useState(badge0);
+  const badgeChanged = avatarBadge !== badge0;
+  const writeBadge = () => (badgeChanged && B.setVisitors ? Promise.resolve(B.setVisitors({ badge: avatarBadge })) : Promise.resolve());
 
   // 24-bit storage: a wider envelope buys headroom and pays in resolution. Showing the
   // tradeoff here is what makes "just pick something generous" an informed choice.
@@ -782,9 +792,9 @@ function ProjectPropertiesModal({ onClose }) {
     // already in the .aland when an envelope change reloads the editor.
     if (seaChanged && B.setSeaLevel) B.setSeaLevel(seaLevel);
     if (!changed) {
-      if (!coverChanged && !nameChanged && !legalChanged) { onClose(); return; }
+      if (!coverChanged && !nameChanged && !legalChanged && !badgeChanged) { onClose(); return; }
       setSaving(true);
-      writeName().then(writeCover).then(writeLegal).then(onClose, (err) => { setSaving(false); setError(t("Could not save: {reason}", { reason: String((err && err.message) || err) })); });
+      writeName().then(writeCover).then(writeLegal).then(writeBadge).then(onClose, (err) => { setSaving(false); setError(t("Could not save: {reason}", { reason: String((err && err.message) || err) })); });
       return;
     }
     if (!B.setHeightEnvelope) { setError(t("This build has no setHeightEnvelope — use src/python/reencode-height.sh")); return; }
@@ -796,7 +806,7 @@ function ProjectPropertiesModal({ onClose }) {
     // in-memory caches (tiles, compositor base, journal, patch uniforms) are all
     // snapshots of disk truth, so a reload is simpler and safer than invalidating each.
     // The loading image goes first, so the reload cannot lose it.
-    writeName().then(writeCover).then(writeLegal)
+    writeName().then(writeCover).then(writeLegal).then(writeBadge)
       .then(() => B.setHeightEnvelope(floor, ceiling, (frac, phase) => setProgress({ frac, phase }), { allowClip: !!allowClip }))
       .then((res) => {
         if (res && res.changed) window.location.reload();
@@ -882,6 +892,10 @@ function ProjectPropertiesModal({ onClose }) {
               <div style={{ position: "absolute", left: 6, right: 6, ...(coverShown ? { bottom: 8 } : { top: "50%", transform: "translateY(-50%)" }),
                             textAlign: "center", color: "#e8ecf1", fontSize: 12, fontWeight: 300, textShadow: "0 1px 4px rgba(0,0,0,.7)",
                             overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{projName}</div>
+              {avatarBadge && (
+                <div style={{ position: "absolute", left: 5, bottom: 4, padding: "1px 5px", borderRadius: 999, fontSize: 6.5, color: "#e8ecf1",
+                              background: "rgba(255,255,255,.12)", opacity: .8, whiteSpace: "nowrap" }}>{AVATAR_BADGE_PREVIEW}</div>
+              )}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <input ref={coverInput} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: "none" }} onChange={pickCover} />
@@ -907,6 +921,10 @@ function ProjectPropertiesModal({ onClose }) {
             <span style={{ fontSize: 9.5, color: "var(--text-faint)" }}>
               {tp("{count} line from your libraries", "{count} lines from your libraries", creditCount)}
             </span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button className={`btn sm ${avatarBadge ? "on" : ""}`} disabled={saving} onClick={() => setAvatarBadge(v => !v)}>{t("Show avatar support badge")}</button>
+            <InfoTip>{t("A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.")}</InfoTip>
           </div>
           {showCredits && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: -6 }}>
@@ -973,6 +991,7 @@ function ProjectPropertiesModal({ onClose }) {
               : seaChanged ? (seaLevel == null ? t("Sea removed") : t("Sea level {from}  →  {to} m", { from: sea0 == null ? t("none") : sea0 + " m", to: seaLevel }))
               : coverChanged ? (coverPick === "remove" ? t("Loading image removed") : t("New loading image"))
               : legalChanged ? t("Terms & credits changed")
+              : badgeChanged ? (avatarBadge ? t("Avatar badge on") : t("Avatar badge off"))
               : t("No changes")
           }</span>
           <div className="grow" />
@@ -980,7 +999,7 @@ function ProjectPropertiesModal({ onClose }) {
           {/* Explicit () => save(false): passing `save` directly would hand React's click
               event in as allowClip, making every ordinary Apply a destructive one. */}
           <button className="btn primary" disabled={!ready || !rangeOk || saving} onClick={() => save(false)}>
-            {(changed || seaChanged || coverChanged || nameChanged || legalChanged) ? t("Apply") : t("Close")}
+            {(changed || seaChanged || coverChanged || nameChanged || legalChanged || badgeChanged) ? t("Apply") : t("Close")}
           </button>
         </div>
       </div>

@@ -1795,5 +1795,9 @@
   "{count} line from your libraries": "来自你的素材库的 {count} 行",
   "{count} lines from your libraries": "来自你的素材库的 {count} 行",
   "“By entering you agree to the Terms of use”": "“进入即表示你同意使用条款”",
-  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "谁制作的以及来源何处。在项目属性中开启后，会列在加载画面的署名中。你之前用过的作者和许可证，在输入时会再次提供建议。"
+  "Who made this and where it came from. Listed on the loading screen's Credits when that's switched on in Project Properties. Authors and licenses you've used before are offered again as you type.": "谁制作的以及来源何处。在项目属性中开启后，会列在加载画面的署名中。你之前用过的作者和许可证，在输入时会再次提供建议。",
+  "Show avatar support badge": "显示虚拟形象支持标记",
+  "A small “supports a-loveable-avatar” note in the lower-left corner of the loading screen, so visitors know they can bring their own avatar from the extension's toolbar button. Every build has a seat for a visiting avatar either way; this only says so. The world never checks whether a visitor has the extension.": "在加载画面左下角显示一行小字“supports a-loveable-avatar”，让访客知道可以通过扩展的工具栏按钮带来自己的虚拟形象。每个构建本来就有访客虚拟形象的座位；这只是说明一下。世界从不检查访客是否安装了该扩展。",
+  "Avatar badge on": "虚拟形象标记已开启",
+  "Avatar badge off": "虚拟形象标记已关闭"
 }

@@ -37,6 +37,10 @@ claims the seat, the avatar arrives at the world's first **Spawn** pin (or `?spa
 and the world's own fly camera stands down so the visitor's keys drive the avatar. **F** swaps to the
 world's free camera and back.
 
+The loading screen says the world welcomes visitors (`aland-avatar-slot="notice: ..."` changes the
+line, an empty `notice` removes it). That is all the world does: it never looks for, and cannot
+detect, an avatar extension. Bringing an avatar in is always the visitor's own act.
+
 a-land ships no avatar code. The seat is a small DOM contract, documented at the top of
 `src/js/runtime/components/aland-avatar-slot.js`, and the avatar walks, wades and swims by the
 same `land-terrain` queries (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...) every sibling uses.

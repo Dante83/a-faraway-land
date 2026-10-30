@@ -96,6 +96,8 @@ window.ALand = window.ALand || {};
     '.aland-loader.needs-agree .al-go:hover{background:rgba(0,0,0,.3);}',
     '.aland-loader .al-status{min-height:1.4em;font-size:12px;opacity:.8;text-shadow:0 1px 4px rgba(0,0,0,.8);}',
     '.aland-loader.failed .al-status{color:#ff9a8a;opacity:1;}',
+    '.aland-loader .al-note{max-width:min(420px,calc(100vw - 32px));font-size:12px;opacity:.75;text-shadow:0 1px 4px rgba(0,0,0,.8);}',
+    '.aland-loader .al-note:empty{display:none;}',
     '.aland-loader.failed .al-go{display:none;}',
     //Terms + credits: one quiet line under the status, and a sheet over the curtain.
     '.aland-loader .al-legal{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 14px;',
@@ -129,6 +131,7 @@ window.ALand = window.ALand || {};
 
   var _waits = [];          //{key, label, fn}
   var _root = null, _els = null, _opts = null;
+  var _note = '';           //one quiet line under Enter (e.g. "visitors welcome"); see setNote
   var _state = 'idle';      //idle | loading | ready | entered | failed
   var _t0 = 0, _stable = 0, _settled = false, _frac = 0, _seen = {}, _terrainComp = null, _presentationTried = false;
   var _legal = null;        //{terms, agree, credits} once known; null = none passed yet
@@ -190,6 +193,8 @@ window.ALand = window.ALand || {};
     var status = _el('div', 'al-status', panel);
     status.textContent = 'Loading…';
     var legal = _el('div', 'al-legal', panel);
+    var note = _el('div', 'al-note', panel);
+    note.textContent = _note;
     var sheet = _el('div', 'al-sheet', _root);
     sheet.setAttribute('role', 'dialog');
     sheet.setAttribute('aria-modal', 'true');
@@ -201,7 +206,7 @@ window.ALand = window.ALand || {};
     close.textContent = 'Close';
     var body = _el('div', 'al-card-body', card);
     document.body.insertBefore(_root, document.body.firstChild);
-    _els = { img: img, title: title, go: go, fill: fill, status: status, legal: legal,
+    _els = { img: img, title: title, go: go, fill: fill, status: status, legal: legal, note: note,
              sheet: sheet, sheetTitle: sheetTitle, sheetBody: body, close: close };
     close.addEventListener('click', _closeSheet);
     //A click on the dim backdrop (not the card) closes it too.
@@ -501,6 +506,9 @@ window.ALand = window.ALand || {};
     mount: mount, waitFor: waitFor, hold: hold, fail: fail, enter: enter,
     setTitle: function(t){ if(_els) _els.title.textContent = t; },
     setImage: _setImage,
+    //One quiet line under Enter, for something the visitor might like to know before going in
+    //(aland-avatar-slot says the world welcomes visiting avatars). '' clears it.
+    setNote: function(t){ _note = String(t || ''); if(_els) _els.note.textContent = _note; },
     setLegal: function(o){ if(!_root) mount({}); _setLegal(o || {}); },
     state: function(){ return _state; }
   };
@@ -42826,15 +42834,20 @@ AFRAME.registerComponent('land-terrain', {
 //  1. Find it:   document.querySelector('[aland-avatar-slot]').components['aland-avatar-slot']
 //                (or listen for `aland-avatar-slot-ready` on the scene, detail = the same component).
 //  2. Wait:      slot.whenReady() -> Promise<{ spawn: {id, x, y, z, yaw, label}, terrain: <land-terrain api>,
+//                (yaw: an A-Frame heading in radians, 0 facing -Z, turning left as it grows)
 //                camera: <camera entity> }>. It resolves once the world has settled and the loading
 //                curtain has lifted, so the ground under the spawn has streamed in.
-//  3. Claim:     var seat = slot.claim({ name: 'My Avatar' });   (null when someone else holds it)
+//  3. Claim:     var seat = slot.claim({});   (null when someone else holds it)
 //                The world stands its own camera controls down (WASD fly, Q/E/Space, mouse look) so
 //                the visitor's keys drive the avatar instead. seat.camera is the camera to drive.
 //  4. Listen:    `aland-avatar-freecam` on the scene, detail {on}: the visitor pressed F to look
 //                around with the world's own free camera (on) or came back (off). While it is on,
 //                leave the camera and the keys alone.
 //  5. Leave:     seat.release(): the world's own camera controls come back.
+//
+//PRIVACY. The world never asks whether an avatar system is installed and has no way to: the slot
+//announces itself (the loading curtain's `notice`) and waits. Something only claims it when the
+//visitor brought their avatar in themselves.
 //
 //The ground, water and contact queries the avatar walks by are land-terrain's api (`terrain`
 //above; docs in the README's avatar section and land-terrain.js).
@@ -42855,7 +42868,10 @@ AFRAME.registerComponent('land-terrain', {
   AFRAME.registerComponent('aland-avatar-slot', {
     schema: {
       spawn:       {type: 'string', default: ''},      //spawn pin id; '' = ?spawn=, else the first valid one
-      freeCamKey:  {type: 'string', default: 'KeyF'}   //toggles the world's free camera while claimed
+      freeCamKey:  {type: 'string', default: 'KeyF'},  //toggles the world's free camera while claimed
+      //Said on the loading curtain. It is only a welcome: the world never looks for, and cannot tell,
+      //whether the visitor has an avatar extension. Bringing one in is the visitor's own act ('' = say nothing).
+      notice:      {type: 'string', default: 'Visitors welcome: bring your own avatar from your avatar extension\u2019s toolbar button.'}
     },
 
     init: function(){
@@ -42876,6 +42892,7 @@ AFRAME.registerComponent('land-terrain', {
         self.setFreeCam(!self.freeCam);
       };
       window.addEventListener('keydown', this._onKey);
+      if(this.data.notice && window.ALand && ALand.loading && ALand.loading.setNote) ALand.loading.setNote(this.data.notice);
       var scene = this.el.sceneEl;
       var announce = function(){ scene.emit('aland-avatar-slot-ready', self, false); };
       if(scene.hasLoaded) announce(); else scene.addEventListener('loaded', announce, {once: true});

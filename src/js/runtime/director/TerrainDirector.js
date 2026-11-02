@@ -2637,8 +2637,8 @@ ALand.runtime.director.TerrainDirector.prototype.getMaterialMaskAt = function(wo
 //
 //getDisplacementAt(x, z) is that relief, in metres, as the vertex stage draws it NOW: the same splat
 //weights (getMaterialMaskAt's merge, normalised as resolveSplat does), the same per-material tiling and
-//depth (the library's param row), the same hex stochastic tiling and hash (Math.fround'ed to the
-//shader's float32), and the same band-limiting: the mip whose texel pitch matches the vertex spacing of
+//depth (the library's param row), the same hex stochastic tiling and integer cell hash (exact), and the
+//same band-limiting: the mip whose texel pitch matches the vertex spacing of
 //the CDLOD node the camera puts there (lodForDistance over lodBands, from the camera the director last
 //saw), gated by _displacementForLod. Not mirrored: the morph blend inside a node's morph band (a
 //factor of at most 2 in spacing, so at most one mip finer than drawn) and the water flatten band
@@ -2646,12 +2646,15 @@ ALand.runtime.director.TerrainDirector.prototype.getMaterialMaskAt = function(wo
 //getDrawnHeightAt(x, z, miss) = getHeightAt + getDisplacementAt: where the eye sees the ground. Feet
 //should plant there; bodies and physics keep the smooth heightfield.
 var _ALAND_HEX_SCALE = 3.4641016;   //2*sqrt(3), terrain.vert HEX_GRID_SCALE
-var _f32 = Math.fround;
 function _alHexHash(px, py, out){
-  //fract(sin(dot(p, k)) * 43758.5453), evaluated at the shader's float32 precision
-  var a = _f32(_f32(px * 127.1) + _f32(py * 311.7)), b = _f32(_f32(px * 269.5) + _f32(py * 183.3));
-  var sa = _f32(_f32(Math.sin(a)) * 43758.5453), sb = _f32(_f32(Math.sin(b)) * 43758.5453);
-  out[0] = sa - Math.floor(sa); out[1] = sb - Math.floor(sb);
+  //terrain.vert's integer hexHash22, bit for bit: uint32 wrap-around (Math.imul, >>> 0) is what GLSL's uint does
+  var x = (px | 0) >>> 0, y = (py | 0) >>> 0;
+  x = (Math.imul(x, 1664525) + 1013904223) >>> 0; y = (Math.imul(y, 1664525) + 1013904223) >>> 0;
+  x = (x + Math.imul(y, 1664525)) >>> 0; y = (y + Math.imul(x, 1664525)) >>> 0;
+  x = (x ^ (x >>> 16)) >>> 0; y = (y ^ (y >>> 16)) >>> 0;
+  x = (x + Math.imul(y, 1664525)) >>> 0; y = (y + Math.imul(x, 1664525)) >>> 0;
+  x = (x ^ (x >>> 16)) >>> 0; y = (y ^ (y >>> 16)) >>> 0;
+  out[0] = (x >>> 8) / 16777216; out[1] = (y >>> 8) / 16777216;
   return out;
 }
 //The height array's R channel as a float mip pyramid per layer, box-filtered 2x2 the way

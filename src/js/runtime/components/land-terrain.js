@@ -310,6 +310,12 @@ AFRAME.registerComponent('land-terrain', {
         //LEVEL in most worlds — a caller that must not invent ground there (echo's terrain
         //line of sight) passes NaN.
         getHeightAt: function(x, z, miss){ return self.director.getHeightAt(x, z, miss); },
+        //THE DRAWN GROUND. getHeightAt is the smooth heightfield physics stands on; near the camera the
+        //terrain is drawn with each material's own relief on top (stones up, mortar down, zero-mean).
+        //getDisplacementAt is that relief in metres at (x,z) as drawn now (0 where none);
+        //getDrawnHeightAt = getHeightAt + it. Plant FEET on the drawn height; keep bodies on the smooth one.
+        getDisplacementAt: function(x, z){ return self.director.getDisplacementAt(x, z); },
+        getDrawnHeightAt: function(x, z, miss){ return self.director.getDrawnHeightAt(x, z, miss); },
         getNormalAt: function(x, z){ return self.director.getNormalAt(x, z); },
         //Sound (echo-engine) read: painted material coverage at a world point,
         //{ materialName: weight } or null. Drives surface absorption + biome selection.

@@ -681,13 +681,15 @@ function ImportModal({ onClose, layerId }) {
               <select value={matSurface} onChange={(e) => setMatSurface(e.target.value)}
                       className="dd">
                 <option value="">{t("Default (neutral)")}</option>
+                {/* Two names spelt out: `foliage` is PLANTS in a-land (canopy acoustics), `leaves` the dry
+                    leaf litter on the ground that crunches underfoot (David, 2026-11-09). */}
                 {/* Movement's list is the superset (adds mud/ice/gravel); acoustics falls
                     back to 'default' for rows it doesn't know, so one shared tag is safe. */}
                 {(((typeof ALand !== "undefined") && ALand.core && ALand.core.movement && ALand.core.movement.SURFACE_TYPES) ||
                   ((typeof ALand !== "undefined") && ALand.core && ALand.core.acoustics && ALand.core.acoustics.SURFACE_TYPES) ||
-                  ["rock", "stone", "sand", "soil", "grass", "moss", "snow", "wood", "foliage", "water"])
+                  ["rock", "stone", "sand", "soil", "grass", "moss", "snow", "wood", "foliage", "water", "leaves"])
                   .filter(t => t !== "default")
-                  .map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
+                  .map(st => <option key={st} value={st}>{st === "leaves" ? t("Leaves (dry, crunchy)") : st === "foliage" ? t("Foliage (plants)") : st[0].toUpperCase() + st.slice(1)}</option>)}
               </select>
             </label>
 

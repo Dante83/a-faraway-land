@@ -24,9 +24,10 @@
 //visits and evicted when unused, so a 5 000-tree forest costs only the trees near someone.
 //
 //THE SHAPE, per asset (one rule, colliderKindOf, shared with ObjectColliders and the inspector):
-//  auto, solid  — the CONVEX HULL OF THE RENDER MESH (its support points: supportPoints). A rock
-//          collides as the rock; its gentle shoulders are footing (groundAt). Falls back to the
-//          measured box only for a mesh too thin to hull.
+//  auto, solid  — the CONVEX HULL OF EACH PART OF THE RENDER MESH (its support points:
+//          supportPoints), of its solid faces only: see-through ones (grass cards, leaves) are air.
+//          A rock collides as the rock; its gentle shoulders are footing (groundAt). Falls back to
+//          the measured box only for a mesh too thin to hull.
 //  trunk — a cylinder from the measured trunk radius, the full height of the asset. Auto picks
 //          it for things that sway AND have a distinct trunk (ObjectColliders' TRUNK_MAX_RATIO);
 //          grass and bushes get none — you brush through them.
@@ -53,6 +54,7 @@ ALand.runtime.ObjectPhysics = (function(){
   var MAX_LIVE = 6000;            //colliders alive before the least recently used are evicted
   var EVICT_AGE = 240;            //…queries since a collider was last near anything
   var HULL_MAX_PTS = 256;         //per part: decimate denser collision meshes before hulling
+  var MAX_AUTO_PARTS = 24;        //Auto: hull each mesh part on its own, up to this many parts
 
   var R = null, world = null, loading = null, failed = false;
   var byHandle = {};              //collider handle -> { entry, i }
@@ -223,8 +225,21 @@ ALand.runtime.ObjectPhysics = (function(){
     //AUTO on something solid: the convex hull of the mesh you SEE, not its bounding box — a rock
     //collides as the rock, and its gentle shoulders carry you (groundAt). Auto is stored as
     //collider 'box' (the name predates the hull).
-    var sp = supportPoints(protoPoints(entry.protos));
-    if(sp.length >= 12) return { kind: 'hulls', parts: [sp], bound: _planBound([sp]), cosWalk: cosWalk, source: 'auto' };
+    //ONE HULL PER MESH PART, of its SOLID faces only (ObjectColliders.solidPointsOf). One hull
+    //round a whole model filled the air between its parts — the gap between a ruin's walls, the
+    //space under a bench's seat between its legs — and see-through faces (grass cards, leaves)
+    //turned a clump of grass into a dome you walked into and sat on, a tree into a cone round its
+    //canopy (2026-11-08). A model of very many parts is hulled whole, as before.
+    var sets = OC && OC.solidPointsOf ? OC.solidPointsOf(entry.protos, 1, rule === 'solid') : [protoPoints(entry.protos)];
+    if(!sets.length && rule === 'solid') sets = [protoPoints(entry.protos)];
+    if(sets.length > MAX_AUTO_PARTS) sets = [[].concat.apply([], sets)];
+    var hulls = [];
+    for(var si = 0; si < sets.length; si++){
+      var sp = supportPoints(sets[si]);
+      if(sp.length >= 12) hulls.push(sp);
+    }
+    if(hulls.length) return { kind: 'hulls', parts: hulls, bound: _planBound(hulls), cosWalk: cosWalk, source: 'auto' };
+    if(!sets.length) return null;                     //nothing solid at all
     return { kind: 'box', c: [m.cx, cy, m.cz], h: [m.hx, hy, m.hz], bound: m.bound, cosWalk: cosWalk };
   }
 

@@ -64,7 +64,7 @@ function world(assets){
     const xf = new Float32Array(insts.length * 16);
     a.at.forEach((t, i) => xf.set(xform(t[0], t[1], t[2], t[3], t[4]), i * 16));
     by[a.id] = { assetId: a.id, assetRef: { config: a.cfg || {}, _colliderScene: a.hull || null },
-                 protos: [{ geometry: geo(a.pts), cl: null }], baseScale: 1, insts, xf,
+                 protos: a.protos || [{ geometry: geo(a.pts), cl: null }], baseScale: 1, insts, xf,
                  _xfSrc: a.grounded === false ? [] : insts.slice(), _ungrounded: [], _held: a.held || null };
   });
   return { _byAsset: by };
@@ -219,6 +219,56 @@ const atToe = (deg) => BODY.stepUpM / Math.tan(deg * Math.PI / 180);
     check(gg && near(gg.y, g1.y, 1e-6) && gg.surfaceId === 'object:dome' && gg.zone === 0,
           'getGroundAt stands you on the rock\'s shoulder (WALK, surface object:dome)');
   } else check(false, 'NavmeshQueryCore.groundAt is reachable');
+}
+
+//--- 4c. see-through faces are air; each part hulls on its own (2026-11-08) --------------------------
+//Nothing in a world has ever set config.wind, so grass and trees were all Auto-SOLID: hulled
+//whole. A clump of grass cards was a dome you walked into and SAT ON (the avatar's seat found
+//its top as ground), and a tree whose leaves were not flagged foliage a cone round its canopy.
+{
+  const cutout = { alphaTest: 0.5, userData: {} }, blend = { transparent: true, map: {}, userData: {} };
+  const opaque = { userData: {} }, glass = { transparent: true, opacity: 0.3, userData: {} };
+  //A clump of crossed grass cards, 0.8 m tall, 0.9 m across, NOT flagged as swaying.
+  const cards = [];
+  for(let k = 0; k < 6; k++){
+    const a = k / 6 * Math.PI, c = 0.45 * Math.cos(a), n = 0.45 * Math.sin(a);
+    cards.push(-c, 0, -n,  c, 0, n,  c, 0.8, n,  -c, 0.8, -n);
+  }
+  const card = (m) => [{ geometry: geo(cards), material: m, cl: null }];
+  check(OP.describe({ assetRef: { config: {} }, protos: card(cutout), baseScale: 1 }) === null, 'alpha-cut grass cards: no collider at all');
+  check(OP.describe({ assetRef: { config: {} }, protos: card(blend), baseScale: 1 }) === null, 'alpha-blended cards: none either');
+  check(OC.measure(card(cutout), {}, 1).kind === 'none', '…and the 2D push-out agrees (see-through)');
+  const G = world([{ id: 'tuft', pts: cards, protos: card(cutout), at: [[0, 0, 0, 0]] }]);
+  check(!OP.resolve(G, 0.2, 0, BODY).hit && !OC.resolve(G, 0.2, 0, BODY).hit, 'you walk through the grass (both engines)');
+  check(!OP.groundAt(G, 0, 0, 0.5 + 0.45), 'and its top is not footing: nothing to sit on above the real ground');
+  const glassPane = OP.describe({ assetRef: { config: {} }, protos: card(glass), baseScale: 1 });
+  check(glassPane && glassPane.kind === 'hulls', 'untextured transparency (glass) is still solid');
+  check(OP.describe({ assetRef: { config: { collides: 'solid' } }, protos: card(cutout), baseScale: 1 }) !== null, 'the Solid rule collides even with see-through cards');
+
+  //A tree drawn as ONE mesh: an opaque trunk (group 0) and a cutout canopy (group 1).
+  const trunk = [], crown = [];
+  for(let k = 0; k < 16; k++){
+    const a = k / 16 * Math.PI * 2;
+    for(const y of [0, 2.5]) trunk.push(0.2 * Math.cos(a), y, 0.2 * Math.sin(a));
+    for(const [y, r] of [[2.5, 2.5], [4, 3], [5.5, 1]]) crown.push(r * Math.cos(a), y, r * Math.sin(a));
+  }
+  const all = trunk.concat(crown), nT = trunk.length / 3, nAll = all.length / 3;
+  const idx = []; for(let i = 0; i < nAll; i++) idx.push(i);
+  const treeGeo = { attributes: { position: { count: nAll, array: Float32Array.from(all) } },
+                    index: { count: nAll, array: Uint32Array.from(idx) },
+                    groups: [{ start: 0, count: nT, materialIndex: 0 }, { start: nT, count: nAll - nT, materialIndex: 1 }] };
+  const tree = [{ geometry: treeGeo, material: [opaque, cutout], cl: null }];
+  const TR = world([{ id: 'tree', pts: all, protos: tree, at: [[0, 0, 0, 0]] }]);
+  check(!OP.resolve(TR, 1.2, 0, BODY).hit, 'under its canopy, 1.2 m from the trunk: no invisible cone');
+  check(OP.resolve(TR, 0.4, 0, BODY).hit, 'its trunk still stops you');
+
+  //A bench-like asset of two separate leg blocks 1.6 m apart (two mesh parts) under nothing.
+  const legA = boxPts(-1.1, -0.5, 0, 1.0, -0.3, 0.3), legB = boxPts(0.5, 1.1, 0, 1.0, -0.3, 0.3);
+  const two = [{ geometry: geo(legA), material: opaque, cl: null }, { geometry: geo(legB), material: opaque, cl: null }];
+  const B = world([{ id: 'pair', pts: legA.concat(legB), protos: two, at: [[0, 0, 0, 0]] }]);
+  check(OP.describe(B._byAsset.pair).parts.length === 2, 'Auto hulls each mesh part on its own');
+  check(!OP.resolve(B, 0, 0, BODY).hit, 'walk between the parts: the gap is not filled in');
+  check(OP.resolve(B, 0.6, 0.5, BODY).hit, 'each part still blocks');
 }
 
 //--- 5. cost -----------------------------------------------------------------------------------------

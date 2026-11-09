@@ -137,8 +137,68 @@ ALand.runtime.ObjectColliders = (function(){
   //Cache-signature part for the primitives.
   function partsSig(cfg){ var l = partsOf(cfg); return l ? JSON.stringify(l) : ''; }
 
+  //SEE-THROUGH FACES ARE NOT SOLID. A face drawn with an alpha-cut or alpha-blended texture (a
+  //grass card, a leaf, a chain-link fence, a decal) is mostly air: its triangle is not where the
+  //object is. Measured or hulled with the rest, a clump of tall grass became a dome you walked
+  //into and sat on top of, and a tree whose leaves were not flagged foliage a cone round its
+  //canopy (2026-11-08). Plain transparency without a texture (glass) still counts as solid, and
+  //so does everything on an asset whose rule is Solid.
+  function seeThrough(m){
+    if(!m) return false;
+    if(m.visible === false || m.opacity === 0) return true;
+    if((m.userData && m.userData._alandCutout) || m.alphaTest > 0) return true;
+    return !!(m.transparent && (m.alphaMap || m.map));
+  }
+  //Which vertices of one proto belong to a solid face: null = all of them (nothing see-through,
+  //or no material to tell by), else a Uint8Array mask (1 = keep; all zero = nothing solid).
+  function solidMask(proto){
+    var mat = proto && proto.material, g = proto && proto.geometry;
+    if(!mat || !g || !g.attributes || !g.attributes.position) return null;
+    var mats = Array.isArray(mat) ? mat : [mat], i, any = false, all = true;
+    for(i = 0; i < mats.length; i++){ if(seeThrough(mats[i])) any = true; else all = false; }
+    if(!any) return null;
+    var n = g.attributes.position.count, keep = new Uint8Array(n);
+    if(all) return keep;
+    //Mixed: keep the vertices of faces whose group's material is solid.
+    var ix = g.index, groups = g.groups && g.groups.length ? g.groups : [{ start: 0, count: ix ? ix.count : n, materialIndex: 0 }];
+    for(var k = 0; k < groups.length; k++){
+      var gr = groups[k], m = Array.isArray(mat) ? mat[gr.materialIndex] : mat;
+      if(seeThrough(m)) continue;
+      var end = Math.min(gr.start + gr.count, ix ? ix.count : n);
+      for(i = gr.start; i < end; i++) keep[ix ? (ix.getX ? ix.getX(i) : ix.array[i]) : i] = 1;
+    }
+    return keep;
+  }
+  //Each proto's SOLID vertices in the instancer's local frame (through its .cl), one flat array
+  //per proto that has any. `stride` thins very dense meshes. With `everything`, see-through faces
+  //count too (the Solid rule).
+  function solidPointsOf(protos, stride, everything){
+    var out = [];
+    stride = stride || 1;
+    for(var k = 0; k < (protos || []).length; k++){
+      var g = protos[k].geometry, pos = g && g.attributes && g.attributes.position;
+      if(!pos) continue;
+      var keep = everything ? null : solidMask(protos[k]);
+      var el = protos[k].cl && protos[k].cl.elements, pts = [];
+      for(var i = 0; i < pos.count; i += stride){
+        if(keep && !keep[i]) continue;
+        var vx = pos.getX ? pos.getX(i) : pos.array[i * 3];
+        var vy = pos.getY ? pos.getY(i) : pos.array[i * 3 + 1];
+        var vz = pos.getZ ? pos.getZ(i) : pos.array[i * 3 + 2];
+        if(el) pts.push(el[0] * vx + el[4] * vy + el[8] * vz + el[12],
+                        el[1] * vx + el[5] * vy + el[9] * vz + el[13],
+                        el[2] * vx + el[6] * vy + el[10] * vz + el[14]);
+        else pts.push(vx, vy, vz);
+      }
+      if(pts.length) out.push(pts);
+    }
+    return out;
+  }
+
   //Measure an asset's proxy in the instancer's local frame (vertices through each proto's .cl —
   //the frame entry.xf maps to world). baseScale = config.scale, so metre-valued bands work.
+  //Only SOLID faces are measured (seeThrough); an asset with none collides as nothing, unless its
+  //rule is Solid.
   function measure(protos, cfg, baseScale, rule){
     var bs = baseScale || 1, el, i, k;
     var minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -149,29 +209,26 @@ ALand.runtime.ObjectColliders = (function(){
     }
     if(!total) return null;
     var stride = Math.max(1, Math.ceil(total / MAX_VERTS));
-    var pts = [];                                     //world-ish local points, for the trunk pass
-    for(k = 0; k < protos.length; k++){
-      var g = protos[k].geometry, pos = g && g.attributes && g.attributes.position;
-      if(!pos) continue;
-      el = protos[k].cl && protos[k].cl.elements;
-      for(i = 0; i < pos.count; i += stride){
-        var vx = pos.getX ? pos.getX(i) : pos.array[i * 3];
-        var vy = pos.getY ? pos.getY(i) : pos.array[i * 3 + 1];
-        var vz = pos.getZ ? pos.getZ(i) : pos.array[i * 3 + 2];
-        var x = vx, y = vy, z = vz;
-        if(el){
-          x = el[0] * vx + el[4] * vy + el[8] * vz + el[12];
-          y = el[1] * vx + el[5] * vy + el[9] * vz + el[13];
-          z = el[2] * vx + el[6] * vy + el[10] * vz + el[14];
-        }
-        if(x < minX) minX = x; if(x > maxX) maxX = x;
-        if(y < minY) minY = y; if(y > maxY) maxY = y;
-        if(z < minZ) minZ = z; if(z > maxZ) maxZ = z;
-        pts.push(x, y, z);
-      }
+    var resolvedRule = rule || ruleOf(null, cfg || {});
+    var sets = solidPointsOf(protos, stride, false), seeThroughOnly = !sets.length;
+    if(seeThroughOnly) sets = solidPointsOf(protos, stride, true);
+    var pts = [].concat.apply([], sets);              //world-ish local points, for the trunk pass
+    for(i = 0; i < pts.length; i += 3){
+      var x = pts[i], y = pts[i + 1], z = pts[i + 2];
+      if(x < minX) minX = x; if(x > maxX) maxX = x;
+      if(y < minY) minY = y; if(y > maxY) maxY = y;
+      if(z < minZ) minZ = z; if(z > maxZ) maxZ = z;
     }
+    if(!pts.length) return null;
     var heightM = (maxY - minY) * bs;
     var kind = colliderKindOf(cfg, heightM, rule);
+    //Nothing but see-through faces (a grass card clump, a hedge of leaf cards): you brush through.
+    //Primitives placed on the Collision tab are a decision, and still collide.
+    var askedShape = cfg && (cfg.collider === 'trunk' || cfg.collider === 'capsule' || cfg.colliderRadiusM > 0 || (cfg.collider === 'parts' && partsOf(cfg)));
+    if(seeThroughOnly && resolvedRule !== 'solid' && kind !== 'none' && !askedShape){
+      return { kind: 'none', reason: 'see-through', minX: minX, maxX: maxX, minY: minY, maxY: maxY, minZ: minZ, maxZ: maxZ,
+               cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2, r: 0, bound: 0 };
+    }
     var shape = { kind: kind, minX: minX, maxX: maxX, minY: minY, maxY: maxY, minZ: minZ, maxZ: maxZ,
                   cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2, r: 0, bound: 0 };
     if(kind === 'trunk'){
@@ -357,7 +414,7 @@ ALand.runtime.ObjectColliders = (function(){
     if(asset.scene.parent) corr.multiply(new THREE.Matrix4().copy(asset.scene.parent.matrixWorld).invert());
     var protos = [];
     asset.scene.traverse(function(o){
-      if(o.isMesh && o.geometry) protos.push({ geometry: o.geometry, cl: corr.clone().multiply(o.matrixWorld) });
+      if(o.isMesh && o.geometry) protos.push({ geometry: o.geometry, material: o.material, cl: corr.clone().multiply(o.matrixWorld) });
     });
     return protos;
   }
@@ -366,6 +423,8 @@ ALand.runtime.ObjectColliders = (function(){
     MIN_HEIGHT_M: MIN_HEIGHT_M, BOX_SHRINK: BOX_SHRINK, TRUNK_MAX_RATIO: TRUNK_MAX_RATIO,
     colliderKindOf: colliderKindOf,
     ruleOf: ruleOf,
+    seeThrough: seeThrough,
+    solidPointsOf: solidPointsOf,
     measure: measure,
     resolve: resolve,
     //The proxy an asset gets, for the inspector ("Trunk, r 0.32 m"), measured off its scene the

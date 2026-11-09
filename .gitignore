@@ -126,5 +126,5 @@ tests/test-water-lbm/.cache/
 # Known and accounted for (each with its origin):
 #  terrain brush tips, made here by src/python/make-brush-tip.py
 !editor/tips/*.png
-#  the editor snapshot shutter, from archive.org/details/CameraShutterSound (LICENCE NOT YET CONFIRMED)
+#  the editor snapshot shutter, from archive.org/details/CameraShutterSound (openly licensed, confirmed by the author)
 !editor/ui/sounds/photo.ogg

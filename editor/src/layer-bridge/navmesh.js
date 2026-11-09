@@ -147,11 +147,22 @@
         var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(inst);
         var wk = ALand.runtime.ObjectLibrary.walkableOf(cfg);
         if(wk === 'collider' && !a._colliderScene) wk = 'top';   //degrade without a hull
+        //THE SAME SHAPE THE AVATAR COLLIDES WITH (ObjectColliders): a tree blocks its trunk, not its
+        //canopy's footprint; grass and see-through cards block nothing. Walkable tops keep the
+        //whole box: that is footing, and the box is what the surface pass extracts.
+        var OC = ALand.runtime.ObjectColliders, fp = null;
+        if(wk !== 'top' && OC && OC.measureAsset && OC.footprint){
+          var shape = OC.measureAsset(a);
+          if(shape){
+            fp = OC.footprint(shape, cfg.scale || 1, ALand.runtime.ObjectLibrary.scaleAxesOf(inst, 1), inst.rotationY || 0);
+            if(!fp) continue;                                     //collides as nothing: no blocker
+          }
+        }
         out.push({
-          id: inst.id, x: inst.x, z: inst.z,
+          id: inst.id, x: inst.x + (fp ? fp.dx : 0), z: inst.z + (fp ? fp.dz : 0),
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
-          sx: a.size.x * sA[0], sy: a.size.y * sA[1], sz: a.size.z * sA[2],
+          sx: fp ? fp.sx : a.size.x * sA[0], sy: a.size.y * sA[1], sz: fp ? fp.sz : a.size.z * sA[2],
           walkable: wk === 'top' ? 'top' : 'none',
           tag: cfg.surfaceType || 'default'
         });

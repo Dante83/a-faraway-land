@@ -412,7 +412,8 @@ ALand.runtime.ObjectPhysics = (function(){
     var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '',
                cfg.upAxis || 'y', cfg.walkSlopeDeg || 0, cfg.walkOn === false ? 0 : 1, entry.baseScale || 1,
                ALand.runtime.ObjectColliders ? ALand.runtime.ObjectColliders.ruleOf(asset, cfg) : '',
-               ALand.runtime.ObjectColliders ? ALand.runtime.ObjectColliders.partsSig(cfg) : ''].join('|');
+               ALand.runtime.ObjectColliders ? ALand.runtime.ObjectColliders.partsSig(cfg) : '',
+               ALand.runtime.ObjectColliders && ALand.runtime.ObjectColliders.seeThroughSig ? ALand.runtime.ObjectColliders.seeThroughSig(entry.protos) : ''].join('|');
     var P = entry._phys;
     var scene = asset && asset._colliderScene;
     if(!P || P.asset !== asset || P.sig !== sig || P.scene !== scene || P.protos !== entry.protos){

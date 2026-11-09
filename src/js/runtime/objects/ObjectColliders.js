@@ -169,6 +169,37 @@ ALand.runtime.ObjectColliders = (function(){
     }
     return keep;
   }
+  //What the solid/see-through split of an asset's meshes depends on, for the caches: which of its
+  //materials are see-through NOW. A material can turn cutout after the proxy was first measured
+  //(its texture decoded, an alpha set by hand in the Materials tab) - without this the old solid
+  //hull stayed cached.
+  function seeThroughSig(protos){
+    var s = '';
+    for(var k = 0; k < (protos || []).length; k++){
+      var m = protos[k].material, mats = Array.isArray(m) ? m : [m];
+      for(var i = 0; i < mats.length; i++) s += seeThrough(mats[i]) ? '1' : '0';
+      s += '.';
+    }
+    return s;
+  }
+
+  //THE NAVMESH BLOCKER for an asset, from the same proxy (the bake used the asset's whole bounding
+  //box: a tree whose leaves were not flagged foliage walled off its canopy's footprint, a clump of
+  //grass a whole navmesh cell). null = blocks nothing (grass, see-through, too short). Else
+  //{ dx, dz } the footprint centre's offset from the instance origin, already yawed, and { sx, sz }
+  //its plan size, metres. `shape` from measure / measureAsset (model units), `baseScale` the
+  //asset's config.scale, `sA` the instance's [sx, sy, sz] multipliers, `yaw` its rotationY. The
+  //instancer's M = T · Ry(yaw) · S: scale first, then yaw.
+  function footprint(shape, baseScale, sA, yaw){
+    if(!shape || shape.kind === 'none') return null;
+    var bs = baseScale || 1, kx = bs * ((sA && sA[0]) || 1), kz = bs * ((sA && sA[2]) || 1);
+    var lx = shape.cx * kx, lz = shape.cz * kz, sx, sz;
+    if(shape.kind === 'trunk'){ sx = 2 * shape.r * Math.sqrt(kx * kz); sz = sx; }
+    else { sx = 2 * (shape.hx != null ? shape.hx : (shape.maxX - shape.minX) / 2) * kx; sz = 2 * (shape.hz != null ? shape.hz : (shape.maxZ - shape.minZ) / 2) * kz; }
+    var c = Math.cos(yaw || 0), s = Math.sin(yaw || 0);
+    return { dx: lx * c + lz * s, dz: -lx * s + lz * c, sx: sx, sz: sz };
+  }
+
   //Each proto's SOLID vertices in the instancer's local frame (through its .cl), one flat array
   //per proto that has any. `stride` thins very dense meshes. With `everything`, see-through faces
   //count too (the Solid rule).
@@ -289,7 +320,7 @@ ALand.runtime.ObjectColliders = (function(){
   function _prepare(entry){
     var asset = entry.assetRef, cfg = (asset && asset.config) || {};
     var rule = ruleOf(asset, cfg);
-    var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '', entry.baseScale || 1, rule, partsSig(cfg)].join('|');
+    var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '', entry.baseScale || 1, rule, partsSig(cfg), seeThroughSig(entry.protos)].join('|');
     var C = entry._colliders;
     if(!C || C.asset !== asset || C.sig !== sig){
       C = entry._colliders = { asset: asset, sig: sig, shape: measure(entry.protos, cfg, entry.baseScale, rule), insts: null, cells: null };
@@ -424,7 +455,9 @@ ALand.runtime.ObjectColliders = (function(){
     colliderKindOf: colliderKindOf,
     ruleOf: ruleOf,
     seeThrough: seeThrough,
+    seeThroughSig: seeThroughSig,
     solidPointsOf: solidPointsOf,
+    footprint: footprint,
     measure: measure,
     resolve: resolve,
     //The proxy an asset gets, for the inspector ("Trunk, r 0.32 m"), measured off its scene the
@@ -434,9 +467,10 @@ ALand.runtime.ObjectColliders = (function(){
       if(!asset || !asset.scene || typeof THREE === 'undefined') return null;
       var c = cfg || asset.config || {};
       var rule = ruleOf(asset, c);
-      var key = [c.collider || '', c.colliderRadiusM || 0, c.wind ? 1 : 0, c.occlusion || '', c.scale || 1, c.upAxis || 'y', rule, partsSig(c)].join('|');
+      var protos = protosOf(asset, c);
+      var key = [c.collider || '', c.colliderRadiusM || 0, c.wind ? 1 : 0, c.occlusion || '', c.scale || 1, c.upAxis || 'y', rule, partsSig(c), seeThroughSig(protos)].join('|');
       if(asset._colMeasure && asset._colMeasure.scene === asset.scene && asset._colMeasure.key === key) return asset._colMeasure.shape;
-      var shape = measure(protosOf(asset, c), c, c.scale || 1, rule);
+      var shape = measure(protos, c, c.scale || 1, rule);
       asset._colMeasure = { scene: asset.scene, key: key, shape: shape };
       return shape;
     },

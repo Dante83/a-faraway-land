@@ -143,4 +143,29 @@ const BODY = { radius: 0.3, fromY: 0, height: 1.7, stepUpM: 0.35 };
   OL.folderRule = null;
 }
 
+//--- the navmesh blocker is the collider's footprint, not the bounding box (2026-11-09) ----------------
+//The bake turned every non-foliage asset's WHOLE bounding box into BLOCKED cells: a tree whose
+//leaves were not flagged foliage walled off its canopy, a clump of grass a metres-wide cell.
+{
+  const cutout = { alphaTest: 0.5, userData: {} }, opaque = { userData: {} };
+  const ring = (r, ys, cx) => { const p = []; for(let k = 0; k < 24; k++){ const a = k / 24 * Math.PI * 2; for(const y of ys) p.push((cx || 0) + r * Math.cos(a), y, r * Math.sin(a)); } return p; };
+  //a tree, its trunk 1 m off the model's origin along +X: opaque trunk, cutout canopy (two meshes)
+  const tree = [{ geometry: geo(ring(0.2, [0, 1, 2.5], 1)), material: opaque, cl: null }, { geometry: geo(ring(3, [2.5, 4, 5.5], 1)), material: cutout, cl: null }];
+  const shape = OC.measure(tree, {}, 1);
+  const fp = OC.footprint(shape, 1, [1, 1, 1], 0);
+  check(fp && fp.sx < 0.6 && fp.sz < 0.6, `a tree blocks about its trunk (${fp && fp.sx.toFixed(2)} m), not its 6 m canopy`);
+  check(fp && near(fp.dx, 1, 0.05) && near(fp.dz, 0, 0.05), 'centred on the trunk, not on the model origin');
+  const turned = OC.footprint(shape, 1, [1, 1, 1], Math.PI / 2);
+  check(near(turned.dx, 0, 0.05) && near(turned.dz, -1, 0.05), 'and yawed the way the instancer turns the model (Ry: +X goes to -Z)');
+  const big = OC.footprint(shape, 2, [1.5, 1, 1.5], 0);
+  check(near(big.dx, 3, 0.15) && near(big.sx, fp.sx * 3, 0.02), 'config.scale and the instance scale both apply');
+  //grass cards: no blocker at all
+  const cards = [{ geometry: geo(ring(0.45, [0, 0.8])), material: cutout, cl: null }];
+  check(OC.footprint(OC.measure(cards, {}, 1), 1, [1, 1, 1], 0) === null, 'see-through grass blocks no navmesh cell');
+  //a material that turns cutout later changes the cache key (the old solid proxy is not kept)
+  const later = { userData: {} }, protos = [{ geometry: geo(ring(0.45, [0, 0.8])), material: later, cl: null }];
+  const k1 = OC.seeThroughSig(protos); later.alphaTest = 0.5;
+  check(OC.seeThroughSig(protos) !== k1, 'a material turning cutout changes the collider cache key');
+}
+
 finish();

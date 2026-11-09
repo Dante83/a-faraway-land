@@ -128,21 +128,26 @@ const mid = (n / 2) * n + (n / 2);
   const arch  = { x: 64,  z: 64,  y: 102.5, yaw: 0, sx: 20, sy: 3, sz: 4 };  //2.5 m clearance
   const curb  = { x: 192, z: 192, y: 100, yaw: 0, sx: 20, sy: 0.3, sz: 4 };  //step-over
   const r = bake(g, { objects: [wall, arch, curb] });
-  assert(r.zone[mid] === NB.ZONE.BLOCKED, 'a wall blocks the cells it stands through');
+  //(objects FLAG the cells they stand through; the zone stays the ground's - a placed object's own shape stops a body
+  //exactly, and a metres-wide BLOCKED cell made phantom walls round it. objectsBlock: true zones them BLOCKED again.)
+  const OBJ = NB.FLAG.OBJECT;
+  assert((r.flags[mid] & OBJ) && r.zone[mid] === NB.ZONE.WALK, 'a wall flags the cells it stands through (and leaves their zone to the ground)');
+  const rb = bake(g, { objects: [wall], objectsBlock: true });
+  assert(rb.zone[mid] === NB.ZONE.BLOCKED, 'objectsBlock: true zones them BLOCKED, as before');
   const iArch = Math.floor(64 / cellM) * n + Math.floor(64 / cellM);
-  assert(r.zone[iArch] === NB.ZONE.WALK, '2.5 m clearance walks under');
+  assert(r.zone[iArch] === NB.ZONE.WALK && !(r.flags[iArch] & OBJ), '2.5 m clearance walks under');
   const iCurb = Math.floor(192 / cellM) * n + Math.floor(192 / cellM);
-  assert(r.zone[iCurb] === NB.ZONE.WALK, 'a 30 cm curb steps over');
+  assert(r.zone[iCurb] === NB.ZONE.WALK && !(r.flags[iCurb] & OBJ), 'a 30 cm curb steps over');
   //Yawed wall: the rotated footprint blocks, its swept AABB corners do not.
   const yawed = bake(g, { objects: [{ x: 128, z: 128, y: 100, yaw: Math.PI / 4, sx: 40, sy: 3, sz: 4 }] });
   //(along the wall AS DRAWN: the instancer's Ry(45°) runs its long axis along (1, 0, -1). The cell "at" the centre is
   //centred 2.8 m off along (1, 1), across the 4 m thick wall - it only blocked while the bake mirrored the yaw.)
   const along = (d) => Math.floor((128 - d * Math.SQRT1_2) / cellM) * n + Math.floor((128 + d * Math.SQRT1_2) / cellM);
   const across = (d) => Math.floor((128 + d * Math.SQRT1_2) / cellM) * n + Math.floor((128 + d * Math.SQRT1_2) / cellM);
-  assert(yawed.zone[along(10)] === NB.ZONE.BLOCKED && yawed.zone[along(-10)] === NB.ZONE.BLOCKED, 'yawed wall blocks along its length, as drawn');
-  assert(yawed.zone[across(10)] !== NB.ZONE.BLOCKED, '...and not along its mirror image');
+  assert((yawed.flags[along(10)] & OBJ) && (yawed.flags[along(-10)] & OBJ), 'yawed wall flags along its length, as drawn');
+  assert(!(yawed.flags[across(10)] & OBJ), '...and not along its mirror image');
   const iCorner = Math.floor((128 - 18) / cellM) + n * Math.floor((128 - 18) / cellM);
-  assert(yawed.zone[iCorner] === NB.ZONE.WALK, 'AABB corner outside the rotated rect stays open');
+  assert(yawed.zone[iCorner] === NB.ZONE.WALK && !(yawed.flags[iCorner] & OBJ), 'AABB corner outside the rotated rect stays open');
 }
 
 //--- 8: spawns -------------------------------------------------------------------------

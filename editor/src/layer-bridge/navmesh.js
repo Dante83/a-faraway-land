@@ -559,6 +559,8 @@
       for(var i = 0; i < n * n; i++){
         var t = R.traction[i], z = R.zone[i], r, gg, b;
         if(z === ZONE.BLOCKED){ r = 0.05; gg = 0.05; b = 0.05; }
+        //(a placed object stands here: flagged, not walled off - its own collider stops a body at its real edge)
+        else if(R.flags && (R.flags[i] & 128)){ r = 0.35; gg = 0.3; b = 0.32; }
         else if(z === ZONE.SWIM){ r = 0.1; gg = 0.25; b = 0.9; }
         else if(z === ZONE.WADE){ r = 0.2; gg = 0.55; b = 0.85; }
         else if(z === ZONE.DEEPSINK){ r = 0.55; gg = 0.15; b = 0.6; }

@@ -27,7 +27,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 (function(){
 
   var ZONE = { WALK: 0, WADE: 1, SWIM: 2, BLOCKED: 3, DEEPSINK: 4 };
-  var FLAG = { PAINTED: 8, PATH: 16, STAIRS: 32, DECK_ABOVE: 64 };
+  //OBJECT: a solid placed object stands through this cell (step 7). A FLAG, not the BLOCKED zone: see there.
+  var FLAG = { PAINTED: 8, PATH: 16, STAIRS: 32, DECK_ABOVE: 64, OBJECT: 128 };
   //Painted-walkable surrogate friction: a carved stair/via ferrata face rests to ~75°.
   var WALK_PAINT_MU = Math.tan(75 * Math.PI / 180);
   //Path roadbeds read as engineered surface regardless of the material under them.
@@ -203,11 +204,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
       }
 
-      //── 7: solid objects block the cells they stand through ──
+      //── 7: solid objects mark the cells they stand through ──
       //A box obstructs a body on the ground when its slab overlaps the body's torso:
       //bottom below head height AND top above what the reference body can step over.
       //(Roof/deck WALKING is the surface-extraction pass — a later phase; here a house
       //is simply a wall.) Cells are tested against the yaw-rotated XZ footprint.
+      //
+      //THE CELL IS FLAGGED OBJECT, NOT ZONED BLOCKED (2026-11-09). A cell is metres wide (the
+      //bake is ~1024 cells across the world) and a body reads it whole, so a BLOCKED cell walled
+      //off everything up to half a cell past the object's real edge: a trunk or a rock that
+      //happened to cover a cell's centre stood inside an invisible square wall, "a few feet
+      //away" from it, different for every object. The placed objects' own shapes already stop a
+      //body exactly (ObjectPhysics / ObjectColliders through resolveBody), which is why those
+      //exist. So the zone stays what the ground makes it, and FLAG.OBJECT records the coarse
+      //occupancy for whatever wants it (a spawn is not valid inside an object; a planner can
+      //treat the cell as taken). opts.objectsBlock: true restores the old zoning.
       progress(0.85, 'objects');
       var objects = opts.objects || [];
       for(var o = 0; o < objects.length; o++){
@@ -229,8 +240,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             var ground = vr[0] + grid[bi] * vScale;
             var bottom = (box.y != null) ? box.y : ground;
             if(bottom < ground + ref.heightM && bottom + box.sy > ground + ref.stepUpM){
-              zone[bi] = ZONE.BLOCKED;
-              traction[bi] = 0; slideMag[bi] = 0; slideX[bi] = 0; slideZ[bi] = 0;
+              flags[bi] |= FLAG.OBJECT;
+              if(opts.objectsBlock){
+                zone[bi] = ZONE.BLOCKED;
+                traction[bi] = 0; slideMag[bi] = 0; slideX[bi] = 0; slideZ[bi] = 0;
+              }
             }
           }
         }
@@ -252,7 +266,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           id: m.id, x: m.x, z: m.z,
           y: vr[0] + grid[si] * vScale,
           kind: m.kind || 'spawn', label: m.label || '',
-          valid: zone[si] === ZONE.WALK && traction[si] >= 0.3
+          valid: zone[si] === ZONE.WALK && traction[si] >= 0.3 && !(flags[si] & FLAG.OBJECT)
         });
       }
 

@@ -56,13 +56,19 @@ ALand.core.movement = {
     mud:     _mv(0.55, 0.45, 0.220, 0.60, 0.9, 0.8, 0.02, 0.95,  900, 0.30,  0.50, 'mud'),
     ice:     _mv(0.12, 0.05, 0.005, 0.02, 0.0, 0.0, 0.30, 0.10,   30, 0.05,  0.00, 'ice'),
     gravel:  _mv(0.75, 0.60, 0.020, 0.06, 0.2, 0.0, 0.10, 0.40,   60, 0.01,  0.05, 'gravel'),
+    //Dry LEAF LITTER on the ground: the crunchy autumn floor. Not `foliage`, which in a-land means PLANTS (the
+    //canopy acoustics between needleleaf and broadleaf, the light-dappling occluder): a forest floor had no tag of
+    //its own (David, 2026-11-09). A loose, slightly slippery layer the foot presses a little into; dry, so it
+    //barely wets or soils. Its foley tag is its own name: echo-engine's footstep synth plays `leaves` as dry leaves
+    //snapping over a paper-on-paper rustle. Acoustics has no row for it yet and falls back to 'default'.
+    leaves:  _mv(0.65, 0.50, 0.020, 0.06, 0.1, 0.0, 0.08, 0.35,   15, 0.01,  0.03, 'leaves'),
     'default': _mv(0.75, 0.55, 0.010, 0.05, 0.2, 0.1, 0.15, 0.30,  30, 0.02,  0.02, 'default')
   },
 
   //Ordered list for editor dropdowns; acoustics order first (shared tags), the
   //movement-only rows after, 'default' last (the fallback / "unset" choice).
   SURFACE_TYPES: ['rock', 'stone', 'sand', 'soil', 'grass', 'moss', 'snow', 'wood',
-                  'foliage', 'water', 'mud', 'ice', 'gravel', 'default'],
+                  'foliage', 'water', 'mud', 'ice', 'gravel', 'leaves', 'default'],
 
   //The reference body every baked field is expressed against. Runtime queries rescale
   //to the caller's AvatarProfile (same shape as this object) — see the contract doc.

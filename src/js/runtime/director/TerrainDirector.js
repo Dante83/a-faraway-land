@@ -2627,6 +2627,131 @@ ALand.runtime.director.TerrainDirector.prototype.getMaterialMaskAt = function(wo
   return null;
 };
 
+//--- THE DRAWN SURFACE: the heightfield plus the materials' own relief ---------------------------
+//getHeightAt answers the smooth heightfield, which is what physics, the navmesh and every raycast
+//stand on. What is DRAWN near the camera is more than that: terrain.vert adds each painted material's
+//height map as vertex displacement, zero-mean (sample − 0.5) × relief depth × splat weight, so stone
+//tops rise above the heightfield and the mortar between them sinks below it, by up to half the relief
+//depth. A body planted on getHeightAt therefore floats over the dips and sinks into the bumps, and by
+//a different amount on every material (David, 2026-11-02: feet hovering on the start area's paving).
+//
+//getDisplacementAt(x, z) is that relief, in metres, as the vertex stage draws it NOW: the same splat
+//weights (getMaterialMaskAt's merge, normalised as resolveSplat does), the same per-material tiling and
+//depth (the library's param row), the same hex stochastic tiling and integer cell hash (exact), and the
+//same band-limiting: the mip whose texel pitch matches the vertex spacing of
+//the CDLOD node the camera puts there (lodForDistance over lodBands, from the camera the director last
+//saw), gated by _displacementForLod. Not mirrored: the morph blend inside a node's morph band (a
+//factor of at most 2 in spacing, so at most one mip finer than drawn) and the water flatten band
+//(alandWaterDispKeep, within u_waterDispFlattenBandM of water). 0 where nothing displaces.
+//getDrawnHeightAt(x, z, miss) = getHeightAt + getDisplacementAt: where the eye sees the ground. Feet
+//should plant there; bodies and physics keep the smooth heightfield.
+var _ALAND_HEX_SCALE = 3.4641016;   //2*sqrt(3), terrain.vert HEX_GRID_SCALE
+function _alHexHash(px, py, out){
+  //terrain.vert's integer hexHash22, bit for bit: uint32 wrap-around (Math.imul, >>> 0) is what GLSL's uint does
+  var x = (px | 0) >>> 0, y = (py | 0) >>> 0;
+  x = (Math.imul(x, 1664525) + 1013904223) >>> 0; y = (Math.imul(y, 1664525) + 1013904223) >>> 0;
+  x = (x + Math.imul(y, 1664525)) >>> 0; y = (y + Math.imul(x, 1664525)) >>> 0;
+  x = (x ^ (x >>> 16)) >>> 0; y = (y ^ (y >>> 16)) >>> 0;
+  x = (x + Math.imul(y, 1664525)) >>> 0; y = (y + Math.imul(x, 1664525)) >>> 0;
+  x = (x ^ (x >>> 16)) >>> 0; y = (y ^ (y >>> 16)) >>> 0;
+  out[0] = (x >>> 8) / 16777216; out[1] = (y >>> 8) / 16777216;
+  return out;
+}
+//The height array's R channel as a float mip pyramid per layer, box-filtered 2x2 the way
+//gl.generateMipmap builds the GPU's. Built lazily per layer, dropped when the library's bytes change.
+ALand.runtime.director.TerrainDirector.prototype._heightMips = function(layer){
+  var lib = this.materialLibrary, data = lib && lib._heightData;
+  if(!data || !(lib._w > 0) || !(lib._h > 0)) return null;
+  var c = this._dispMipCache;
+  if(!c || c.data !== data || c.w !== lib._w || c.h !== lib._h){ c = this._dispMipCache = { data: data, w: lib._w, h: lib._h, layers: {} }; }
+  if(c.layers[layer]) return c.layers[layer];
+  var w = lib._w, h = lib._h, off = layer * w * h * 4;
+  if(off + w * h * 4 > data.length) return null;
+  var l0 = new Float32Array(w * h);
+  for(var i = 0; i < w * h; i++) l0[i] = data[off + i * 4] / 255;
+  var levels = [{ d: l0, w: w, h: h }];
+  while(w > 1 || h > 1){
+    var nw = Math.max(1, w >> 1), nh = Math.max(1, h >> 1), prev = levels[levels.length - 1].d, nd = new Float32Array(nw * nh);
+    for(var y = 0; y < nh; y++){
+      for(var x = 0; x < nw; x++){
+        var x0 = Math.min(w - 1, x * 2), x1 = Math.min(w - 1, x * 2 + 1), y0 = Math.min(h - 1, y * 2), y1 = Math.min(h - 1, y * 2 + 1);
+        nd[y * nw + x] = (prev[y0 * w + x0] + prev[y0 * w + x1] + prev[y1 * w + x0] + prev[y1 * w + x1]) * 0.25;
+      }
+    }
+    levels.push({ d: nd, w: nw, h: nh });
+    w = nw; h = nh;
+  }
+  return (c.layers[layer] = levels);
+};
+//textureLod(u_heightArray, vec3(u, v, layer), mip): trilinear, repeat-wrapped
+function _alSampleMip(levels, u, v, mip){
+  var m = Math.max(0, Math.min(levels.length - 1, mip)), m0 = Math.floor(m), m1 = Math.min(levels.length - 1, m0 + 1), t = m - m0;
+  var a = _alBilinearRepeat(levels[m0], u, v);
+  return t > 0 && m1 !== m0 ? a + (_alBilinearRepeat(levels[m1], u, v) - a) * t : a;
+}
+function _alBilinearRepeat(L, u, v){
+  var fx = u * L.w - 0.5, fy = v * L.h - 0.5, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+  var w = L.w, h = L.h, d = L.d;
+  var xa = ((x0 % w) + w) % w, xb = (((x0 + 1) % w) + w) % w, ya = ((y0 % h) + h) % h, yb = (((y0 + 1) % h) + h) % h;
+  var top = d[ya * w + xa] + (d[ya * w + xb] - d[ya * w + xa]) * tx;
+  var bot = d[yb * w + xa] + (d[yb * w + xb] - d[yb * w + xa]) * tx;
+  return top + (bot - top) * ty;
+}
+//sampleHexHeight: three taps at per-hex-cell random offsets, weights cubed and renormalised
+var _alHexTmp = [0, 0];
+function _alSampleHex(levels, u, v, mip){
+  var sx = u * _ALAND_HEX_SCALE, sy = v * _ALAND_HEX_SCALE;
+  //skew = mat2(1, 0, -0.5773502692, 1.1547005384) column-major: x' = x - 0.577 y, y' = 1.1547 y
+  var kx = sx - 0.5773502692 * sy, ky = 1.1547005384 * sy;
+  var bx = Math.floor(kx), by = Math.floor(ky), tx = kx - bx, ty = ky - by, tz = 1 - tx - ty;
+  var w1, w2, w3, v1x, v1y, v2x, v2y, v3x, v3y;
+  if(tz > 0){ w1 = tz; w2 = ty; w3 = tx; v1x = bx; v1y = by; v2x = bx; v2y = by + 1; v3x = bx + 1; v3y = by; }
+  else{ w1 = -tz; w2 = 1 - ty; w3 = 1 - tx; v1x = bx + 1; v1y = by + 1; v2x = bx + 1; v2y = by; v3x = bx; v3y = by + 1; }
+  var hh = _alHexHash(v1x, v1y, _alHexTmp), s1 = _alSampleMip(levels, u + hh[0], v + hh[1], mip);
+  hh = _alHexHash(v2x, v2y, _alHexTmp); var s2 = _alSampleMip(levels, u + hh[0], v + hh[1], mip);
+  hh = _alHexHash(v3x, v3y, _alHexTmp); var s3 = _alSampleMip(levels, u + hh[0], v + hh[1], mip);
+  w1 = w1 * w1 * w1; w2 = w2 * w2 * w2; w3 = w3 * w3 * w3;
+  var ws = w1 + w2 + w3;
+  return ws > 0 ? (s1 * w1 + s2 * w2 + s3 * w3) / ws : s1;
+}
+//For tests (tests/test-drawn-surface): the CPU twin of terrain.vert's sampleHexHeight over a mip pyramid.
+ALand.runtime.director.TerrainDirector._sampleHexHeight = _alSampleHex;
+ALand.runtime.director.TerrainDirector.prototype.getDisplacementAt = function(worldX, worldZ){
+  if(!this._ready || !this.heightSource) return 0;
+  var lib = this.materialLibrary;
+  if(!lib || !lib.materials || !lib.dispScale || !lib.tiling) return 0;
+  //The CDLOD node the camera puts here, and its displacement gate (terrain.vert: dispScale).
+  var cam = this._lastCamPos, tileMath = ALand.core.tileMath, tileSize = this.heightSource.tileSize;
+  var dXZ = cam ? Math.hypot(cam.x - worldX, cam.z - worldZ) : 0;
+  var dy = cam ? Math.max(0, cam.y - this._reliefTop()) : 0;
+  var lod = this.minLod + tileMath.lodForDistance(Math.sqrt(dXZ * dXZ + dy * dy), this.lodBands);
+  if(lod > this.heightSource.maxLod) lod = this.heightSource.maxLod;
+  var gate = this._displacementForLod(lod, tileSize);
+  if(!(gate > 0)) return 0;
+  var mask = this.getMaterialMaskAt(worldX, worldZ);
+  if(!mask) return 0;
+  var sum = 0, name;
+  for(name in mask) sum += mask[name];
+  if(!(sum > 0.001)) return 0;
+  var spacing = tileSize * tileMath.lodScale(lod) / ALand.runtime.PATCH_RESOLUTION;
+  var disp = 0;
+  for(var i = 0; i < lib.materials.length; i++){
+    var m = lib.materials[i], wgt = m && mask[m.name];
+    if(!(wgt > 0.001) || !(lib.dispScale[i] > 0) || (lib.hasHeight && !lib.hasHeight[i])) continue;
+    var levels = this._heightMips(i);
+    if(!levels) continue;
+    var inv = lib.tiling[i] > 0 ? 1 / lib.tiling[i] : 1 / 16;     //the param row's r (UV per metre)
+    var mip = Math.log2(Math.max(spacing * inv * levels[0].w, 1));
+    disp += (_alSampleHex(levels, worldX * inv, worldZ * inv, mip) - 0.5) * (wgt / sum) * lib.dispScale[i];
+  }
+  return disp * gate;
+};
+ALand.runtime.director.TerrainDirector.prototype.getDrawnHeightAt = function(worldX, worldZ, miss){
+  var h = this.getHeightAt(worldX, worldZ, NaN);
+  if(!isFinite(h)) return miss === undefined ? 0 : miss;
+  return h + this.getDisplacementAt(worldX, worldZ);
+};
+
 //Ensure a splat tile has CPU-readable RGBA bytes in tile.data. Two producers:
 //  • editor GPU fold — the splat lives in a render target (tile._splatRT); readSplatBytes
 //    pulls it back (the same idiom exportSplatTilePng uses; tile.data is cleared on re-fold).

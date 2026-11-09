@@ -289,9 +289,20 @@ void resolveSplat(vec2 local01, vec2 parent01, float morphT,
 // sample point blends 3 taps of the same texture at per-grid-cell random UV
 // OFFSETS, which destroys the periodic repeat without rotating the content.
 const float HEX_GRID_SCALE = 3.4641016; // 2*sqrt(3): grid cells per UV unit
+// The per-cell random offset. An INTEGER hash (PCG-style mixing over the cell's integer coords), not
+// fract(sin(dot(p, k)) * 43758): sin of an argument near 1e5 is at the mercy of each GPU's precision, so the
+// old hash put the tiles (and the displaced ground) in different places on different GPUs, and no CPU twin
+// could follow it. Integer ops are exact everywhere: every GPU draws the same ground, and
+// TerrainDirector.getDisplacementAt reproduces it bit for bit (tests/test-drawn-surface/gpu-parity.js).
+// p is a whole-number cell index (hexGrid floors it); int -> uint keeps the bit pattern (GLSL ES 3.00 5.4.1).
 vec2 hexHash22(vec2 p) {
-  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
-  return fract(sin(p) * 43758.5453);
+  highp uvec2 v = uvec2(ivec2(p));   // highp: a fragment stage defaults ints to mediump (16 bits on some GPUs)
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+  v = v ^ (v >> 16u);
+  v.x += v.y * 1664525u; v.y += v.x * 1664525u;
+  v = v ^ (v >> 16u);
+  return vec2(v >> 8u) * (1.0 / 16777216.0);   // 24 bits: exact in a float, 0 up to 1
 }
 void hexGrid(vec2 uv, out float w1, out float w2, out float w3,
              out vec2 v1, out vec2 v2, out vec2 v3) {

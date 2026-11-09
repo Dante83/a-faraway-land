@@ -31,7 +31,9 @@ MV.SURFACE_TYPES.forEach(t => {
 });
 assert(Object.keys(MV.TABLE).every(t => MV.SURFACE_TYPES.includes(t)), 'no orphan TABLE rows');
 //The movement-only rows exist (superset of acoustics).
-['mud', 'ice', 'gravel'].forEach(t => assert(!!MV.TABLE[t], 'superset row ' + t + ' exists'));
+['mud', 'ice', 'gravel', 'leaves'].forEach(t => assert(!!MV.TABLE[t], 'superset row ' + t + ' exists'));
+//dry leaf litter is its own ground, not `foliage` (plants): its foley tag is its own name
+assert(MV.TABLE.leaves.animTag === 'leaves' && MV.SURFACE_TYPES.indexOf('leaves') >= 0, 'leaves: a ground surface with its own foley tag');
 
 //--- 2: resolve chain ------------------------------------------------------------------
 {

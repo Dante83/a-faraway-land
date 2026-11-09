@@ -271,6 +271,52 @@ const atToe = (deg) => BODY.stepUpM / Math.tan(deg * Math.PI / 180);
   check(OP.resolve(B, 0.6, 0.5, BODY).hit, 'each part still blocks');
 }
 
+//--- 4d. the SHELL: concave one-mesh assets collide as their surface, not as one hull (2026-11-09) -----
+//One convex hull per mesh part filled every concavity with air that collided: a low-poly tree's opaque crown made a
+//cone you met a metre from its trunk, a hut's doorway and inside were solid, an arch's opening was a wall.
+{
+  const opaque = { userData: {} };
+  //boxes merged into ONE indexed triangle mesh (12 triangles each)
+  const meshOf = (boxes) => {
+    const pos = [], idx = [];
+    for(const [x0, x1, y0, y1, z0, z1] of boxes){
+      const b = pos.length / 3;
+      for(const x of [x0, x1]) for(const y of [y0, y1]) for(const z of [z0, z1]) pos.push(x, y, z);
+      //corners: 0 000, 1 001, 2 010, 3 011, 4 100, 5 101, 6 110, 7 111 (x, y, z bits)
+      for(const f of [[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]]) idx.push(b+f[0], b+f[1], b+f[2], b+f[0], b+f[2], b+f[3]);
+    }
+    return { attributes: { position: { count: pos.length / 3, array: Float32Array.from(pos) } }, index: { count: idx.length, array: Uint32Array.from(idx) } };
+  };
+  const asset = (id, boxes, at) => ({ id, pts: [], protos: [{ geometry: meshOf(boxes), material: opaque, cl: null }], at: [at || [0, 0, 0, 0]] });
+
+  //an arch: two pillars 0.8 x 2.5 m and a lintel above head height, one mesh
+  const A = world([asset('arch', [[-2, -1.2, 0, 2.5, -0.3, 0.3], [1.2, 2, 0, 2.5, -0.3, 0.3], [-2, 2, 2.5, 3.2, -0.3, 0.3]])]);
+  check(OP.describe(A._byAsset.arch).source === 'shell', 'a one-mesh arch collides as its shell');
+  check(!OP.resolve(A, 0, 0, BODY).hit, 'walk through its opening (one hull walled it off)');
+  check(OP.resolve(A, -1.6, 0.5, BODY).hit, 'its pillar still blocks');
+
+  //a low-poly tree: a 0.4 m trunk to 3 m and an opaque 4 m crown from 3 to 5 m, one mesh
+  const T = world([asset('tree', [[-0.2, 0.2, 0, 3, -0.2, 0.2], [-2, 2, 3, 5, -2, 2]])]);
+  check(!OP.resolve(T, 1.0, 0, BODY).hit, 'a metre from its trunk, under the crown: no invisible cone');
+  check(OP.resolve(T, 0.35, 0, BODY).hit, 'the trunk stops you');
+
+  //a hut 4 x 4 m, walls 0.3 m thick and 2.4 m high, a 1.2 m doorway in the front (+z) wall, a roof slab on top
+  const H = world([asset('hut', [[-2, 2, 0, 2.4, -2, -1.7], [-2, -1.7, 0, 2.4, -2, 2], [1.7, 2, 0, 2.4, -2, 2],
+    [-2, -0.6, 0, 2.4, 1.7, 2], [0.6, 2, 0, 2.4, 1.7, 2], [-2, 2, 2.4, 2.7, -2, 2]])]);
+  check(!OP.resolve(H, 0, 1.85, BODY).hit, 'walk in through its doorway');
+  check(!OP.resolve(H, 0, 0, BODY).hit, 'and stand inside it (it is air)');
+  check(OP.resolve(H, 1.2, 1.85, BODY).hit, 'a body overlapping its front wall beside the door is pushed out');
+  check(OP.resolve(H, 0, -2.2, BODY).hit && OP.resolve(H, 0, -1.5, BODY).hit, 'its back wall blocks from outside and from inside');
+
+  //a boulder 3 x 1.5 x 3 m: stopped at its real face, and its top is footing everywhere - no seams between pieces
+  const R = world([asset('rock', [[-1.5, 1.5, 0, 1.5, -1.5, 1.5]], [10, 0, 10, 0])]);
+  const rb = OP.resolve(R, 11.65, 10, BODY);
+  check(rb.hit && near(rb.x, 11.8, 0.03), `walking into a boulder: stopped at its face (${rb.x.toFixed(3)})`);
+  let seams = 0;
+  for(let x = -1.3; x <= 1.3; x += 0.1) for(let z = -1.3; z <= 1.3; z += 0.37){ const g = OP.groundAt(R, 10 + x, 10 + z, 1.5 + 0.45); if(!g || Math.abs(g.y - 1.5) > 0.03) seams++; }
+  check(seams === 0, 'its top is footing at every point probed (' + seams + ' misses)');
+}
+
 //--- 5. cost -----------------------------------------------------------------------------------------
 {
   OP._reset();

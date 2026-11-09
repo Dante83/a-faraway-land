@@ -183,6 +183,107 @@ ALand.runtime.ObjectColliders = (function(){
     return s;
   }
 
+  //THE SHELL: an asset's SOLID SURFACE as many small convex pieces instead of one hull (2026-11-09).
+  //One convex hull per mesh part filled every concavity with air that collided: a tree with an
+  //opaque canopy became a cone from its foot to its crown (you met it a metre from the trunk), a
+  //hut's doorway and inside were solid, an L-wall's inner corner, an arch's opening. So the solid
+  //triangles (see-through faces left out) are sampled at about a quarter of a tile apart, the
+  //samples cut into vertical SLABS and plan TILES (sized to the asset, SHELL_* below), and each
+  //tile's samples are one small hull, every tile reaching SHELL_OVERLAP into its neighbours so no
+  //seam is left for a foot or a ray to fall through. Air with no surface in it - a doorway, the
+  //inside of a hut, the space under a canopy - gets no piece at all. A shell of a closed solid is
+  //hollow, which a body never notices: it cannot get in. Returns [Float32Array points] in the
+  //instancer's local frame (model units), or null where there is nothing to shell (no triangles -
+  //a point cloud - or too few pieces to be worth it: the caller keeps its single hull then).
+  var SHELL_TILES = 8;          //plan tiles across the asset's larger plan extent...
+  var SHELL_SLABS = 5;          //...slabs up its height...
+  var SHELL_MIN_M = 0.6, SHELL_MAX_M = 2.5;   //...each between these sizes (metres)
+  var SHELL_OVERLAP = 0.15;     //a tile's piece reaches this share of a tile into its neighbours
+  var SHELL_MAX_PIECES = 400;   //more than this and the tiles grow (a big building); pieces are made only for
+                                //instances a body is near (ObjectPhysics), and coarse tiles mix a roof's underside
+                                //with a doorway's wall ends into one hull that reaches into the doorway
+  var SHELL_MAX_SAMPLES = 80000;
+  function shellParts(protos, baseScale, everything){
+    var bs = baseScale || 1, tris = [], k, i;
+    var minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for(k = 0; k < (protos || []).length; k++){
+      var g = protos[k].geometry, pos = g && g.attributes && g.attributes.position;
+      if(!pos) continue;
+      var ix = g.index, nIdx = ix ? ix.count : pos.count;
+      if(!ix && pos.count % 3) continue;                       //a point cloud: no triangles to shell
+      var keep = everything ? null : solidMask(protos[k]), el = protos[k].cl && protos[k].cl.elements;
+      var P = new Float64Array(pos.count * 3);
+      for(i = 0; i < pos.count; i++){
+        var vx = pos.getX ? pos.getX(i) : pos.array[i * 3], vy = pos.getY ? pos.getY(i) : pos.array[i * 3 + 1], vz = pos.getZ ? pos.getZ(i) : pos.array[i * 3 + 2];
+        if(el){ P[i * 3] = el[0] * vx + el[4] * vy + el[8] * vz + el[12]; P[i * 3 + 1] = el[1] * vx + el[5] * vy + el[9] * vz + el[13]; P[i * 3 + 2] = el[2] * vx + el[6] * vy + el[10] * vz + el[14]; }
+        else { P[i * 3] = vx; P[i * 3 + 1] = vy; P[i * 3 + 2] = vz; }
+      }
+      for(i = 0; i + 2 < nIdx; i += 3){
+        var a = ix ? (ix.getX ? ix.getX(i) : ix.array[i]) : i, b = ix ? (ix.getX ? ix.getX(i + 1) : ix.array[i + 1]) : i + 1, c = ix ? (ix.getX ? ix.getX(i + 2) : ix.array[i + 2]) : i + 2;
+        if(keep && !(keep[a] && keep[b] && keep[c])) continue;
+        tris.push(P, a * 3, b * 3, c * 3);
+        for(var q = 0; q < 3; q++){
+          var o = (q === 0 ? a : q === 1 ? b : c) * 3;
+          if(P[o] < minX) minX = P[o]; if(P[o] > maxX) maxX = P[o];
+          if(P[o + 1] < minY) minY = P[o + 1]; if(P[o + 1] > maxY) maxY = P[o + 1];
+          if(P[o + 2] < minZ) minZ = P[o + 2]; if(P[o + 2] > maxZ) maxZ = P[o + 2];
+        }
+      }
+    }
+    if(!tris.length) return null;
+    var plan = Math.max(maxX - minX, maxZ - minZ), high = maxY - minY;
+    var clamp = function(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); };
+    var tile = clamp(plan * bs / SHELL_TILES, SHELL_MIN_M, SHELL_MAX_M) / bs, slab = clamp(high * bs / SHELL_SLABS, SHELL_MIN_M, SHELL_MAX_M) / bs;
+    //small enough to be one tile and one slab: nothing to gain over the single hull
+    if(plan <= tile * 1.5 && high <= slab * 1.5) return null;
+    for(var attempt = 0; attempt < 5; attempt++){
+      var cells = {}, count = 0, spacing = Math.min(tile, slab) / 4, area = 0;
+      for(i = 0; i < tris.length; i += 4){
+        var T = tris[i], A = tris[i + 1], B = tris[i + 2], C = tris[i + 3];
+        var ux = T[B] - T[A], uy = T[B + 1] - T[A + 1], uz = T[B + 2] - T[A + 2], wx = T[C] - T[A], wy = T[C + 1] - T[A + 1], wz = T[C + 2] - T[A + 2];
+        area += 0.5 * Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx);
+      }
+      if(area / (spacing * spacing) * 2 > SHELL_MAX_SAMPLES) spacing = Math.sqrt(area * 2 / SHELL_MAX_SAMPLES);
+      var ov = SHELL_OVERLAP;
+      var put = function(x, y, z){
+        var fx = (x - minX) / tile, fy = (y - minY) / slab, fz = (z - minZ) / tile;
+        var ax = Math.floor(fx), ay = Math.floor(fy), az = Math.floor(fz);
+        //the tile it is in, and the neighbours it lies within SHELL_OVERLAP of
+        var xs = [ax], ys = [ay], zs = [az];
+        if(fx - ax < ov) xs.push(ax - 1); else if(ax + 1 - fx < ov) xs.push(ax + 1);
+        if(fy - ay < ov) ys.push(ay - 1); else if(ay + 1 - fy < ov) ys.push(ay + 1);
+        if(fz - az < ov) zs.push(az - 1); else if(az + 1 - fz < ov) zs.push(az + 1);
+        for(var p1 = 0; p1 < xs.length; p1++) for(var p2 = 0; p2 < ys.length; p2++) for(var p3 = 0; p3 < zs.length; p3++){
+          var key = xs[p1] + ',' + ys[p2] + ',' + zs[p3], L = cells[key];
+          if(!L){ L = cells[key] = []; count++; }
+          L.push(x, y, z);
+        }
+      };
+      for(i = 0; i < tris.length && count <= SHELL_MAX_PIECES * 2; i += 4){
+        var T2 = tris[i], a2 = tris[i + 1], b2 = tris[i + 2], c2 = tris[i + 3];
+        var e = Math.max(Math.hypot(T2[b2] - T2[a2], T2[b2 + 1] - T2[a2 + 1], T2[b2 + 2] - T2[a2 + 2]),
+                         Math.hypot(T2[c2] - T2[a2], T2[c2 + 1] - T2[a2 + 1], T2[c2 + 2] - T2[a2 + 2]),
+                         Math.hypot(T2[c2] - T2[b2], T2[c2 + 1] - T2[b2 + 1], T2[c2 + 2] - T2[b2 + 2]));
+        var nS = Math.max(1, Math.ceil(e / spacing));
+        for(var s1 = 0; s1 <= nS; s1++){
+          for(var s2 = 0; s1 + s2 <= nS; s2++){
+            var u = s1 / nS, v = s2 / nS;
+            put(T2[a2] + (T2[b2] - T2[a2]) * u + (T2[c2] - T2[a2]) * v,
+                T2[a2 + 1] + (T2[b2 + 1] - T2[a2 + 1]) * u + (T2[c2 + 1] - T2[a2 + 1]) * v,
+                T2[a2 + 2] + (T2[b2 + 2] - T2[a2 + 2]) * u + (T2[c2 + 2] - T2[a2 + 2]) * v);
+          }
+        }
+      }
+      if(count <= SHELL_MAX_PIECES){
+        var out = [];
+        for(var key2 in cells) if(cells.hasOwnProperty(key2)) out.push(Float32Array.from(cells[key2]));
+        return out.length > 1 ? out : null;
+      }
+      tile *= 1.4; slab *= 1.4;
+    }
+    return null;                                               //too big to shell finely: keep the single hull
+  }
+
   //THE NAVMESH BLOCKER for an asset, from the same proxy (the bake used the asset's whole bounding
   //box: a tree whose leaves were not flagged foliage walled off its canopy's footprint, a clump of
   //grass a whole navmesh cell). null = blocks nothing (grass, see-through, too short). Else
@@ -480,6 +581,7 @@ ALand.runtime.ObjectColliders = (function(){
     seeThrough: seeThrough,
     seeThroughSig: seeThroughSig,
     solidPointsOf: solidPointsOf,
+    shellParts: shellParts,
     footprint: footprint,
     footprints: footprints,
     measure: measure,

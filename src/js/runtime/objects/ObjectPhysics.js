@@ -230,15 +230,19 @@ ALand.runtime.ObjectPhysics = (function(){
     //space under a bench's seat between its legs — and see-through faces (grass cards, leaves)
     //turned a clump of grass into a dome you walked into and sat on, a tree into a cone round its
     //canopy (2026-11-08). A model of very many parts is hulled whole, as before.
-    var sets = OC && OC.solidPointsOf ? OC.solidPointsOf(entry.protos, 1, rule === 'solid') : [protoPoints(entry.protos)];
+    //THE SHELL first (ObjectColliders.shellParts): the solid surface as many small pieces, so air in a
+    //concavity - a doorway, under a canopy, an arch's opening - does not collide. Where there is nothing
+    //to shell (a point cloud, a small simple asset), one hull per mesh part, as before.
+    var shell = OC && OC.shellParts ? OC.shellParts(entry.protos, entry.baseScale, rule === 'solid') : null;
+    var sets = shell || (OC && OC.solidPointsOf ? OC.solidPointsOf(entry.protos, 1, rule === 'solid') : [protoPoints(entry.protos)]);
     if(!sets.length && rule === 'solid') sets = [protoPoints(entry.protos)];
-    if(sets.length > MAX_AUTO_PARTS) sets = [[].concat.apply([], sets)];
+    if(!shell && sets.length > MAX_AUTO_PARTS) sets = [[].concat.apply([], sets)];
     var hulls = [];
     for(var si = 0; si < sets.length; si++){
       var sp = supportPoints(sets[si]);
       if(sp.length >= 12) hulls.push(sp);
     }
-    if(hulls.length) return { kind: 'hulls', parts: hulls, bound: _planBound(hulls), cosWalk: cosWalk, source: 'auto' };
+    if(hulls.length) return { kind: 'hulls', parts: hulls, bound: _planBound(hulls), cosWalk: cosWalk, source: shell ? 'shell' : 'auto' };
     if(!sets.length) return null;                     //nothing solid at all
     return { kind: 'box', c: [m.cx, cy, m.cz], h: [m.hx, hy, m.hz], bound: m.bound, cosWalk: cosWalk };
   }
@@ -377,7 +381,19 @@ ALand.runtime.ObjectPhysics = (function(){
         var src = desc.parts[p], pts = new Float32Array(src.length);
         for(var i = 0; i < src.length; i += 3){ pts[i] = src[i] * sx; pts[i + 1] = src[i + 1] * sy; pts[i + 2] = src[i + 2] * sz; }
         cd = R.ColliderDesc.convexHull(pts);
-        if(!cd) continue;                              //degenerate part (flat, collinear)
+        if(!cd){
+          //Flat (a shell piece of a single wall face, a deck): a thin box round it instead of nothing,
+          //so a wall seen edge-on in one tile still stops a body.
+          var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+          for(var j = 0; j < pts.length; j += 3) for(var a3 = 0; a3 < 3; a3++){ if(pts[j + a3] < lo[a3]) lo[a3] = pts[j + a3]; if(pts[j + a3] > hi[a3]) hi[a3] = pts[j + a3]; }
+          if(!(lo[0] <= hi[0])) continue;
+          var hx = Math.max(0.02, (hi[0] - lo[0]) / 2), hy = Math.max(0.02, (hi[1] - lo[1]) / 2), hz = Math.max(0.02, (hi[2] - lo[2]) / 2);
+          var cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2, cz = (lo[2] + hi[2]) / 2;
+          var qv = [D.q.x, D.q.y, D.q.z, D.q.w], ALo = ALand.runtime.ObjectColliders, rc = ALo ? ALo.qRotate(qv, [cx, cy, cz]) : [cx, cy, cz];
+          cd = R.ColliderDesc.cuboid(hx, hy, hz);
+          out.push(world.createCollider(cd.setTranslation(D.t.x + rc[0], D.t.y + rc[1], D.t.z + rc[2]).setRotation(D.q)));
+          continue;
+        }
         out.push(world.createCollider(cd.setTranslation(D.t.x, D.t.y, D.t.z).setRotation(D.q)));
       }
       return out;

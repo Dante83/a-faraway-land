@@ -95,6 +95,25 @@ ALand.runtime = ALand.runtime || {};
     };
   }
 
+  //An asset's uploaded COLLISION mesh as bendable prototypes: the same up-axis correction and baked
+  //world matrices as _protosFor gives the render mesh, so the two share one frame (and one minY).
+  function _colliderProtosFor(asset){
+    var cs = asset._colliderScene;
+    if(!cs) return null;
+    if(asset._routeColliderProtos && asset._routeColliderProtos.scene === cs) return asset._routeColliderProtos.protos;
+    var correction = new THREE.Quaternion();
+    if(asset.config && asset.config.upAxis === 'z') correction.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+    var cMat = new THREE.Matrix4().makeRotationFromQuaternion(correction), protos = [];
+    if(cs.updateMatrixWorld) cs.updateMatrixWorld(true);
+    cs.traverse(function(o){
+      if(o.isMesh && o.geometry && o.geometry.getAttribute && o.geometry.getAttribute('position')){
+        protos.push({ geometry: o.geometry, material: o.material, cl: cMat.clone().multiply(o.matrixWorld) });
+      }
+    });
+    asset._routeColliderProtos = { scene: cs, protos: protos };
+    return protos;
+  }
+
   function _group(director){
     if(director._routeMeshGroup) return director._routeMeshGroup;
     var g = new THREE.Group();
@@ -1139,6 +1158,13 @@ ALand.runtime = ALand.runtime || {};
     sync: function(director, routes, ctx){
       if(!director || !director.parentObject3D || !window.THREE) return;
       var grp = _group(director);
+      //KIT PIECES ARE SOLID, BENT AS THEY ARE DRAWN. A kit piece is not a placed instance, so the
+      //physics engine never saw it: a railway's ballast and sleepers were walked through, and a
+      //collision mesh set on the kit asset did nothing (nor followed the bend). Each route's pieces
+      //now hand ObjectPhysics a triangle mesh in world space, bent with the same placements, scale
+      //and bed: the asset's collision mesh where it has one (collider 'mesh'), else its drawn solid
+      //faces. Phantom assets give none.
+      var routeColliders = [];
       this.clear(director);
       var groundAt = (ctx && ctx.groundAt) || null;
       //Junctions, and the solves to trim against. Resolved by the caller (which knows the
@@ -1225,9 +1251,21 @@ ALand.runtime = ALand.runtime || {};
               edge = { falloff: edgeFalloff, minX: entry.minX * scale, maxX: entry.maxX * scale,
                        groundAt: edgeGroundAt, trough: edgeTrough };
             }
+            var OCk = ALand.runtime.ObjectColliders, acfg = asset.config || {};
+            var solidKit = !OCk || OCk.ruleOf(asset, acfg) !== 'phantom';
+            var ownCollider = solidKit && acfg.collider === 'mesh' && asset._colliderScene ? _colliderProtosFor(asset) : null;
+            if(ownCollider){
+              for(var cq = 0; cq < ownCollider.length; cq++){
+                var cgeo2 = _bendProto(route.solve, ownCollider[cq], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY, null);
+                if(cgeo2 && cgeo2.index) routeColliders.push({ pathId: route.pathId, positions: cgeo2.attributes.position.array, indices: cgeo2.index.array, tag: acfg.surfaceType || 'default' });
+              }
+            }
             for(var q = 0; q < entry.protos.length; q++){
               var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY, edge);
               if(!geo) continue;
+              if(solidKit && !ownCollider && geo.index && !(OCk && OCk.seeThrough && [].concat(entry.protos[q].material).every(OCk.seeThrough))){
+                routeColliders.push({ pathId: route.pathId, positions: geo.attributes.position.array, indices: geo.index.array, tag: acfg.surfaceType || 'default' });
+              }
               //ADOPT, exactly as ObjectInstancer._build does. Without this a kit piece is lit by
               //three's stock standard material — no baked probe irradiance, no sun EVSM, no
               //horizon term — so the same asset laid along a road and placed by hand next to it
@@ -1245,6 +1283,10 @@ ALand.runtime = ALand.runtime || {};
             }
           }
         }
+      }
+
+      if(ALand.runtime.ObjectPhysics && ALand.runtime.ObjectPhysics.setRouteMeshes){
+        ALand.runtime.ObjectPhysics.setRouteMeshes(routeColliders);
       }
 
       //── junction caps ── one per junction, after every ribbon, because a cap is built from

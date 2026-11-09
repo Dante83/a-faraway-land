@@ -2524,13 +2524,13 @@ ALand.runtime.director.TerrainDirector.prototype.nearestSafePoint = function(x, 
 //before. See both files for what collides and why.
 ALand.runtime.director.TerrainDirector.prototype.resolveBody = function(x, z, opts){
   var OC = ALand.runtime.ObjectColliders, OP = ALand.runtime.ObjectPhysics;
-  if(!this._objectInstancer) return null;
   if(OP && OP.enabled){
     if(OP.isReady()){
-      var r = OP.resolve(this._objectInstancer, x, z, opts);
+      var r = OP.resolve(this._objectInstancer || null, x, z, opts);   //(route kits collide even with no placed objects)
       if(r) return r;
-    } else OP.ready();
+    } else if(this._objectInstancer || this._routeMeshGroup) OP.ready();
   }
+  if(!this._objectInstancer) return null;
   return OC ? OC.resolve(this._objectInstancer, x, z, opts) : null;
 };
 

@@ -317,6 +317,40 @@ const atToe = (deg) => BODY.stepUpM / Math.tan(deg * Math.PI / 180);
   check(seams === 0, 'its top is footing at every point probed (' + seams + ' misses)');
 }
 
+//--- 4e. route kits: bent pieces are solid, as drawn (2026-11-09) ---------------------------------------
+//A kit piece (a railway's ballast and sleepers) is bent along its route, not placed: the engine never saw it and a
+//visitor walked through the ballast. RouteMeshBuilder now hands each route's bent pieces over as a world-space
+//triangle mesh; footing on it and walls of it work like any object's - whichever way its triangles wind.
+{
+  const tris = (boxes, flip) => {
+    const pos = [], idx = [];
+    for(const [x0, x1, y0, y1, z0, z1] of boxes){
+      const b = pos.length / 3;
+      for(const x of [x0, x1]) for(const y of [y0, y1]) for(const z of [z0, z1]) pos.push(x, y, z);
+      for(const f of [[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]]){
+        const t = [b+f[0], b+f[1], b+f[2], b+f[0], b+f[2], b+f[3]];
+        if(flip){ [t[1], t[2]] = [t[2], t[1]]; [t[4], t[5]] = [t[5], t[4]]; }
+        idx.push(...t);
+      }
+    }
+    return { positions: Float32Array.from(pos), indices: Uint32Array.from(idx) };
+  };
+  for(const flip of [false, true]){
+    //a ballast bed 0.4 m high, 2.4 m wide, 20 m long along x at z = 50, and a 1 m wall beside it
+    const deck = tris([[40, 60, 0, 0.4, 48.8, 51.2], [40, 60, 0, 1.0, 53, 53.3]], flip);
+    OP.setRouteMeshes([{ pathId: 'rail', positions: deck.positions, indices: deck.indices, tag: 'gravel' }]);
+    const g = OP.groundAt(null, 50, 50, 0.45 + 0.4);
+    check(g && near(g.y, 0.4, 0.01) && g.assetId === 'route:rail' && g.tag === 'gravel',
+      `${flip ? 'reversed' : 'outward'} winding: a visitor stands ON the ballast (y ${g && g.y.toFixed(3)}), not in it`);
+    check(OP.groundAt(null, 50, 50, 0.45 + 0.4 + 0.5) !== null, '...from above it too');
+    const w = OP.resolve(null, 50, 52.85, BODY);
+    check(w && w.hit && w.z < 52.75, `...and its 1 m wall pushes a body out (${w && w.z.toFixed(3)})`);
+    check(!OP.resolve(null, 50, 50, { ...BODY, fromY: 0.4 }).hit, '...while standing on the ballast pushes nothing');
+  }
+  OP.setRouteMeshes([]);
+  check(OP.groundAt(null, 50, 50, 0.85) === null && OP.routeMeshCount() === 0, 'cleared: the route is gone');
+}
+
 //--- 5. cost -----------------------------------------------------------------------------------------
 {
   OP._reset();

@@ -460,7 +460,39 @@ ALand.runtime.ObjectPhysics = (function(){
 
   //Visit every live collider whose instance can reach the box [x0,x1]×[z0,z1] (+pad), creating,
   //re-placing or dropping colliders as the instancer's state demands. cb(collider, entry, i, P).
+  //ROUTE KITS (RouteMeshBuilder.setRouteMeshes): each route's kit pieces as one static triangle mesh in
+  //world space, bent as drawn. Walked on like any walkable face (groundAt), pushed out of like any
+  //wall (resolve). Rebuilt whenever the route meshes are.
+  var routeMeshes = { list: [], dirty: false, built: [] };
+  function setRouteMeshes(list){ routeMeshes.list = list || []; routeMeshes.dirty = true; }
+  function _ensureRoutes(){
+    if(!R || !routeMeshes.dirty) return;
+    routeMeshes.built.forEach(function(b){ world.removeCollider(b.col, false); });
+    routeMeshes.built = [];
+    routeMeshes.list.forEach(function(m){
+      var P = m.positions, I = m.indices;
+      if(!P || !I || I.length < 3) return;
+      var lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+      for(var i = 0; i < P.length; i += 3){ if(P[i] < lo[0]) lo[0] = P[i]; if(P[i] > hi[0]) hi[0] = P[i]; if(P[i + 2] < lo[1]) lo[1] = P[i + 2]; if(P[i + 2] > hi[1]) hi[1] = P[i + 2]; }
+      var cd = R.ColliderDesc.trimesh(Float32Array.from(P), Uint32Array.from(I));
+      if(!cd) return;
+      routeMeshes.built.push({ col: world.createCollider(cd), lo: lo, hi: hi,
+        entry: { assetId: 'route:' + m.pathId, insts: [{ id: m.pathId }], assetRef: { config: { surfaceType: m.tag || 'default' } } },
+        P: { desc: { cosWalk: cosWalkDefault } } });
+    });
+    routeMeshes.dirty = false;
+  }
+  function _eachRoute(x0, z0, x1, z1, pad, cb){
+    _ensureRoutes();
+    for(var k = 0; k < routeMeshes.built.length; k++){
+      var b = routeMeshes.built[k];
+      if(x1 + pad < b.lo[0] || x0 - pad > b.hi[0] || z1 + pad < b.lo[1] || z0 - pad > b.hi[1]) continue;
+      cb(b.col, b.entry, 0, b.P);
+    }
+  }
+
   function _each(instancer, x0, z0, x1, z1, pad, cb){
+    if(R && (routeMeshes.built.length || routeMeshes.dirty)) _eachRoute(x0, z0, x1, z1, pad, cb);
     var by = instancer && instancer._byAsset;
     if(!by) return;
     tick++;
@@ -680,6 +712,8 @@ ALand.runtime.ObjectPhysics = (function(){
     //false = never try (an embedder opting out of the download); ObjectColliders answers instead.
     enabled: true,
     resolve: resolve,
+    setRouteMeshes: setRouteMeshes,
+    routeMeshCount: function(){ _ensureRoutes(); return routeMeshes.built.length; },
     overlapCapsule: overlapCapsule,
     sweepCapsule: sweepCapsule,
     groundAt: groundAt,

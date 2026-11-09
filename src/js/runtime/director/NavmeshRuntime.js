@@ -300,8 +300,8 @@ ALand.runtime.director = ALand.runtime.director || {};
       //resolveBody fallback still keeps bodies out of objects meanwhile.
       objectGroundAt: function(x, z, limit){
         var OP = ALand.runtime.ObjectPhysics;
-        if(!OP || !OP.enabled || !OP.isReady() || !d._objectInstancer) return null;
-        return OP.groundAt(d._objectInstancer, x, z, limit);
+        if(!OP || !OP.enabled || !OP.isReady()) return null;   //(route kits answer even with no placed objects)
+        return OP.groundAt(d._objectInstancer || null, x, z, limit);
       },
       refProfile: ref
     };

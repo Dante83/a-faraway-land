@@ -40966,6 +40966,64 @@ ALand.runtime = ALand.runtime || {};
     //largest relief the terrain can displace by anywhere (the director's material library max),
     //and the lift is sized for it. Omitted, it falls back to the material's own — the old
     //behaviour, for a caller that has no library to ask.
+    //HOW HIGH A KIT PIECE'S WALKING SURFACE STANDS OVER THE BED it is bent onto, in model units
+    //(multiply by config.scale): its typical top across the middle 40% of its width (where you
+    //walk: ballast and sleepers, not the rails' tops nor a flank; see deckHeightOf) above its
+    //lowest point. _bendProto lays each vertex at bed + (y - minY)·scale - sinkM, so the deck's
+    //top is that far over the bed - and the navmesh's footing on a kit road was the bed plus the
+    //strip's few-centimetre relief lift: you walked INSIDE a railway's ballast, as if it had no
+    //floor (2026-11-09). Cached on the asset.
+    kitDeckFor: function(asset){
+      if(!asset || !asset.scene) return 0;
+      if(asset._kitDeck && asset._kitDeck.scene === asset.scene) return asset._kitDeck.h;
+      var e = _protosFor(asset), xy = [];
+      var v = new THREE.Vector3();
+      for(var q = 0; q < e.protos.length; q++){
+        var pos = e.protos[q].geometry.getAttribute('position');
+        if(!pos) continue;
+        var step = Math.max(1, Math.floor(pos.count / 20000));
+        for(var i = 0; i < pos.count; i += step){ v.fromBufferAttribute(pos, i).applyMatrix4(e.protos[q].cl); xy.push(v.x, v.y); }
+      }
+      var h = this.deckHeightOf(xy, e.minX, e.maxX, e.minY);
+      asset._kitDeck = { scene: asset.scene, h: h };
+      return h;
+    },
+    //The pure half: points as a flat [x, y, x, y, ...] (across the route, up), the piece's X extent
+    //and lowest Y -> the deck's height over that lowest point.
+    //By AREA, not by vertex count: the middle is cut into 5 cm strips across the route, each strip's
+    //top is its highest point, and the deck is the MEDIAN strip top. A rail is thin but dense in
+    //vertices (a percentile of vertex heights landed on the rail tops); it fills a strip or two,
+    //the sleepers fill the rest.
+    deckHeightOf: function(xy, minX, maxX, minY){
+      var w = maxX - minX, lo = minX + w * 0.3, hi = maxX - w * 0.3;
+      var nb = Math.max(1, Math.min(200, Math.round((hi - lo) / 0.05))), top = [];
+      for(var b = 0; b < nb; b++) top.push(-Infinity);
+      for(var i = 0; i + 1 < xy.length; i += 2){
+        if(xy[i] < lo || xy[i] > hi) continue;
+        var k = Math.min(nb - 1, Math.floor((xy[i] - lo) / (hi - lo) * nb));
+        if(xy[i + 1] > top[k]) top[k] = xy[i + 1];
+      }
+      top = top.filter(function(t){ return t > -Infinity; });
+      if(!top.length) return 0;
+      top.sort(function(a, c){ return a - c; });
+      return Math.max(0, top[Math.floor(top.length / 2)] - minY);
+    },
+    //The route's footing lift from its kit: the highest deck of the pieces it lays (not piers),
+    //scaled and less params.sinkM. 0 for a route with no kit.
+    kitLiftFor: function(placements, resolveAsset, params){
+      var lift = 0, seen = {}, sink = (params && params.sinkM) || 0;
+      for(var p = 0; p < (placements || []).length; p++){
+        var pl = placements[p];
+        if(!pl || pl.pier || seen[pl.assetId]) continue;
+        seen[pl.assetId] = true;
+        var a = resolveAsset ? resolveAsset(pl.assetId) : null;
+        if(!a) continue;
+        var d = this.kitDeckFor(a) * ((a.config && a.config.scale) || 1) - sink;
+        if(d > lift) lift = d;
+      }
+      return lift;
+    },
+
     surfaceLiftFor: function(material, worstReliefM){
       var disp = (material && material._dispM != null) ? material._dispM : 0.15;
       if(worstReliefM > disp) disp = worstReliefM;

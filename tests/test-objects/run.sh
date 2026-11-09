@@ -33,6 +33,9 @@ node check-ground-drop.js
 echo
 echo "=== check-route-groups ==="
 node check-route-groups.js
+
+echo "=== check-kit-deck ==="
+node check-kit-deck.js
 echo
 echo "=== check-route-shadows ==="
 node check-route-shadows.js

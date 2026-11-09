@@ -263,9 +263,13 @@
       var RMBn = ALand.runtime && ALand.runtime.RouteMeshBuilder;
       var mat = (def.params && def.params.materialId && B._routeSurfaceMaterial)
               ? B._routeSurfaceMaterial(def.params.materialId) : null;
+      //A KIT road (a railway: ballast, sleepers, rails bent along the route) walks on the kit's
+      //deck, which stands over the bed by the piece's own height - not on the strip's lift.
+      var kitLift = (RMBn && RMBn.kitLiftFor && B._routePlacements && B.objects && B.objects.getAsset)
+                  ? RMBn.kitLiftFor(B._routePlacements(def, e), function(id){ return B.objects.getAsset(id); }, def.params) : 0;
       out.push({ pathId: def.pathId, solve: e.solve, params: def.params || {},
-                 liftM: (RMBn && RMBn.surfaceLiftFor)
-                          ? RMBn.surfaceLiftFor(mat, RMBn.worstReliefFor(B.director)) : 0,
+                 liftM: Math.max(kitLift, (RMBn && RMBn.surfaceLiftFor)
+                          ? RMBn.surfaceLiftFor(mat, RMBn.worstReliefFor(B.director)) : 0),
                  //...and the end dive, so the footing runs out under the grass exactly where
                  //the ribbon does instead of standing half a metre over a buried road.
                  diveM: (RMBn && RMBn.endDiveFor) ? RMBn.endDiveFor(def.params || {}) : 0 });

@@ -180,4 +180,22 @@ const BODY = { radius: 0.3, fromY: 0, height: 1.7, stepUpM: 0.35 };
   check(OLib.metricSizeOf({ config: {} }) === null, 'no size, no box');
 }
 
+//--- an arch's pieces block one by one, at their own heights (2026-11-09) ------------------------------
+//One box round the whole arch walled its opening off. With Collision-tab pieces (pillars + lintel), each
+//piece is a blocker at its own height: the bake's vertical test then lets a body under the lintel.
+{
+  //the drawn arch: 4 m wide, 3 m tall (model units = metres), its base at y 0
+  const archPts = [-2, 0, -0.3, 2, 0, -0.3, -2, 3, 0.3, 2, 3, 0.3];
+  const cfg = { collider: 'parts', colliderParts: [
+    { type: 'box', offset: [-1.6, -0.5, 0], size: [0.8, 2.0, 0.6] },    //left pillar: y 0..2 (bounds centre is y 1.5)
+    { type: 'box', offset: [1.6, -0.5, 0], size: [0.8, 2.0, 0.6] },     //right pillar
+    { type: 'box', offset: [0, 1.0, 0], size: [4.0, 1.0, 0.6] } ] };    //lintel: y 2..3
+  const shape = OC.measure([{ geometry: geo(archPts), cl: null }], cfg, 1);
+  const fps = OC.footprints(shape, 1, [1, 1, 1], 0);
+  check(fps.length === 3, 'one blocker per piece (' + fps.length + ')');
+  check(near(fps[0].dx, -1.6, 1e-6) && near(fps[0].dy, 0, 1e-6) && near(fps[0].sy, 2, 1e-6), 'a pillar: at its place, on the ground, 2 m tall');
+  check(near(fps[2].dy, 2, 1e-6) && near(fps[2].sy, 1, 1e-6) && near(fps[2].sx, 4, 1e-6), 'the lintel: 2 m up, 1 m deep');
+  check(OC.footprints(OC.measure([{ geometry: geo(archPts), cl: null }], {}, 1), 1, [1, 1, 1], 0).length === 1, 'no pieces: one footprint, as before');
+}
+
 finish();

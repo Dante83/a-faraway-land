@@ -636,7 +636,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   //Stamp one yaw-rotated OBB into the voxel grid (voxel-center point test).
   function _fillObject(solid, vx, vy, vz, vs, minY, ob, value){
-    var cosY = Math.cos(-ob.yaw), sinY = Math.sin(-ob.yaw);
+    var cosY = Math.cos(ob.yaw), sinY = Math.sin(ob.yaw);   //world->local: the inverse of the instancer's Ry(yaw)
     var hx = ob.sx / 2, hz = ob.sz / 2;
     var rad = Math.sqrt(hx * hx + hz * hz);   //conservative XZ AABB of the rotated box
     var x0 = Math.max(0, ((ob.x - rad) / vs) | 0), x1 = Math.min(vx - 1, Math.ceil((ob.x + rad) / vs));

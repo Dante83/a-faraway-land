@@ -214,7 +214,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var box = objects[o];
         if(!(box.sx > 0 && box.sz > 0 && box.sy > 0)) continue;
         var hx = box.sx / 2, hz = box.sz / 2;
-        var c = Math.cos(-(box.yaw || 0)), s = Math.sin(-(box.yaw || 0));
+        var c = Math.cos(box.yaw || 0), s = Math.sin(box.yaw || 0);   //world->local: the inverse of the instancer's Ry(yaw)
         var r = Math.sqrt(hx * hx + hz * hz);
         var cx0 = Math.max(0, Math.floor((box.x - r) / cellMX - 0.5));
         var cx1 = Math.min(n - 1, Math.ceil((box.x + r) / cellMX - 0.5));
@@ -383,7 +383,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var r = Math.sqrt(hx * hx + hz * hz);
       p = _patchAlloc(box.x - r, box.z - r, box.x + r, box.z + r, SURF_CELL_BOX);
       if(!p) continue;
-      var c = Math.cos(-(box.yaw || 0)), s = Math.sin(-(box.yaw || 0));
+      var c = Math.cos(box.yaw || 0), s = Math.sin(box.yaw || 0);   //world->local: the inverse of the instancer's Ry(yaw)
       var topY = (box.y != null ? box.y : _terrainYAt(grid, n, worldX, worldZ, vr, vScale, box.x, box.z)) + box.sy;
       for(var pz = 0; pz < p.h; pz++){
         for(var px = 0; px < p.w; px++){

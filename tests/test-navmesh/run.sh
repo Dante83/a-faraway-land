@@ -24,6 +24,9 @@ node check-recovery.js
 echo
 echo "=== check-surfaces ==="
 node check-surfaces.js
+
+echo "=== check-object-yaw ==="
+node check-object-yaw.js
 echo
 echo "=== check-impression ==="
 node check-impression.js

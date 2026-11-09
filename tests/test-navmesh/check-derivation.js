@@ -135,7 +135,12 @@ const mid = (n / 2) * n + (n / 2);
   assert(r.zone[iCurb] === NB.ZONE.WALK, 'a 30 cm curb steps over');
   //Yawed wall: the rotated footprint blocks, its swept AABB corners do not.
   const yawed = bake(g, { objects: [{ x: 128, z: 128, y: 100, yaw: Math.PI / 4, sx: 40, sy: 3, sz: 4 }] });
-  assert(yawed.zone[mid] === NB.ZONE.BLOCKED, 'yawed wall blocks its centre');
+  //(along the wall AS DRAWN: the instancer's Ry(45°) runs its long axis along (1, 0, -1). The cell "at" the centre is
+  //centred 2.8 m off along (1, 1), across the 4 m thick wall - it only blocked while the bake mirrored the yaw.)
+  const along = (d) => Math.floor((128 - d * Math.SQRT1_2) / cellM) * n + Math.floor((128 + d * Math.SQRT1_2) / cellM);
+  const across = (d) => Math.floor((128 + d * Math.SQRT1_2) / cellM) * n + Math.floor((128 + d * Math.SQRT1_2) / cellM);
+  assert(yawed.zone[along(10)] === NB.ZONE.BLOCKED && yawed.zone[along(-10)] === NB.ZONE.BLOCKED, 'yawed wall blocks along its length, as drawn');
+  assert(yawed.zone[across(10)] !== NB.ZONE.BLOCKED, '...and not along its mirror image');
   const iCorner = Math.floor((128 - 18) / cellM) + n * Math.floor((128 - 18) / cellM);
   assert(yawed.zone[iCorner] === NB.ZONE.WALK, 'AABB corner outside the rotated rect stays open');
 }

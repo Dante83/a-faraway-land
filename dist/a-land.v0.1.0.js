@@ -32229,6 +32229,24 @@ ALand.runtime.ObjectColliders = (function(){
     return { dx: lx * c + lz * s, dz: -lx * s + lz * c, sx: sx, sz: sz };
   }
 
+  //THE NAVMESH BLOCKERS, one per collision piece: an asset given pieces on the Collision tab (an arch: two pillars
+  //and a lintel) blocks each piece's own footprint AT ITS OWN HEIGHT, so the bake's vertical test lets a body walk
+  //under the lintel and through the opening (one box round the whole arch walled the opening off). Anything else:
+  //[footprint] with no height of its own (the bake stands it on the ground, the asset's full height). Each entry is
+  //footprint()'s { dx, dz, sx, sz } plus, for a piece, { dy, sy }: its bottom above the ground and its height,
+  //metres. `sA` the instance's scale multipliers [sx, sy, sz].
+  function footprints(shape, baseScale, sA, yaw){
+    if(!shape || shape.kind === 'none') return [];
+    if(!(shape.parts && shape.parts.length)){ var one = footprint(shape, baseScale, sA, yaw); return one ? [one] : []; }
+    var bs = baseScale || 1, ky = bs * ((sA && sA[1]) || 1), base = shape.baseY != null ? shape.baseY : shape.minY;
+    return shape.parts.map(function(pt){
+      var b = partsBounds([pt]);
+      var f = footprint({ kind: 'box', cx: (b[0] + b[3]) / 2, cz: (b[2] + b[5]) / 2, hx: (b[3] - b[0]) / 2, hz: (b[5] - b[2]) / 2 }, baseScale, sA, yaw);
+      f.dy = (b[1] - base) * ky; f.sy = (b[4] - b[1]) * ky;
+      return f;
+    });
+  }
+
   //Each proto's SOLID vertices in the instancer's local frame (through its .cl), one flat array
   //per proto that has any. `stride` thins very dense meshes. With `everything`, see-through faces
   //count too (the Solid rule).
@@ -32329,7 +32347,12 @@ ALand.runtime.ObjectColliders = (function(){
     } else if(kind === 'box' && partsOf(cfg)){
       //PRIMITIVES (Collision tab): this push-out only knows upright boxes, so it takes their
       //bounds. ObjectPhysics collides with the real shapes.
-      var parts = partsOf(cfg, [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2], bs), pb = partsBounds(parts);
+      //(their offsets are from the centre of the WHOLE model's bounds - boundsCentre, see-through faces included - not
+      //of the solid faces measured above)
+      var ab = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], all = solidPointsOf(protos, stride, true);
+      for(var si = 0; si < all.length; si++){ var A = all[si]; for(i = 0; i < A.length; i += 3){ for(k = 0; k < 3; k++){ if(A[i + k] < ab[k]) ab[k] = A[i + k]; if(A[i + k] > ab[k + 3]) ab[k + 3] = A[i + k]; } } }
+      shape.baseY = ab[1];                              //where the instancer grounds the model (its lowest point)
+      var parts = partsOf(cfg, [(ab[0] + ab[3]) / 2, (ab[1] + ab[4]) / 2, (ab[2] + ab[5]) / 2], bs), pb = partsBounds(parts);
       shape.parts = parts;
       shape.minX = pb[0]; shape.minY = pb[1]; shape.minZ = pb[2]; shape.maxX = pb[3]; shape.maxY = pb[4]; shape.maxZ = pb[5];
       shape.cx = (pb[0] + pb[3]) / 2; shape.cz = (pb[2] + pb[5]) / 2;
@@ -32487,6 +32510,7 @@ ALand.runtime.ObjectColliders = (function(){
     seeThroughSig: seeThroughSig,
     solidPointsOf: solidPointsOf,
     footprint: footprint,
+    footprints: footprints,
     measure: measure,
     resolve: resolve,
     //The proxy an asset gets, for the inspector ("Trunk, r 0.32 m"), measured off its scene the

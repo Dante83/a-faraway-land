@@ -459,7 +459,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var r = Math.sqrt(hx * hx + hz * hz);          //XZ bounding circle of the yawed box
       if(r > maxR) maxR = r;
       list.push({cx: o.x, cy: o.y + hy, cz: o.z, hx: hx, hy: hy, hz: hz,
-                 c: Math.cos(-o.yaw), s: Math.sin(-o.yaw),   //world->local XZ rotation
+                 c: Math.cos(o.yaw), s: Math.sin(o.yaw),     //world->local XZ rotation: the inverse of the instancer's Ry(yaw)
                  id: Math.min(255, 2 + i), foliage: o.occlusion === 'foliage', albedo: o.albedo || null});
       if(o.x - r < x0) x0 = o.x - r; if(o.x + r > x1) x1 = o.x + r;
       if(o.z - r < z0) z0 = o.z - r; if(o.z + r > z1) z1 = o.z + r;

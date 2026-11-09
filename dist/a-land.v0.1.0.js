@@ -39857,10 +39857,44 @@ ALand.runtime = ALand.runtime || {};
 
   //An asset's uploaded COLLISION mesh as bendable prototypes: the same up-axis correction and baked
   //world matrices as _protosFor gives the render mesh, so the two share one frame (and one minY).
+  //FITTED TO THE DRAWN PIECE. A collision mesh made at another scale than the model (other units, a
+  //separate export) was bent at its own size: a visitor stood a metre over the rails. Its bounds are
+  //compared with the drawn piece's in the same frame: the median of the three extent ratios is the
+  //scale it is off by; within 10% it is taken as authored (a collider for the deck alone - the same
+  //width and length, just thinner - is NOT rescaled), else it is scaled to the piece about the
+  //model's origin, and if it then still misses the piece entirely it is moved onto it (bottoms and
+  //plan centres together). asset._routeColliderFit says what was done (and the console, once).
+  function _colliderFit(asset, protos){
+    var e = _protosFor(asset), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], v = new THREE.Vector3();
+    for(var q = 0; q < protos.length; q++){
+      var pos = protos[q].geometry.getAttribute('position');
+      for(var i = 0; i < pos.count; i++){
+        v.fromBufferAttribute(pos, i).applyMatrix4(protos[q].cl);
+        if(v.x < lo[0]) lo[0] = v.x; if(v.y < lo[1]) lo[1] = v.y; if(v.z < lo[2]) lo[2] = v.z;
+        if(v.x > hi[0]) hi[0] = v.x; if(v.y > hi[1]) hi[1] = v.y; if(v.z > hi[2]) hi[2] = v.z;
+      }
+    }
+    if(!(lo[0] <= hi[0])) return null;
+    var ext = [e.maxX - e.minX, e.maxY - e.minY, e.maxZ - e.minZ], cext = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    var ratios = [];
+    for(var k = 0; k < 3; k++){ if(ext[k] > 1e-6 && cext[k] > 1e-6) ratios.push(ext[k] / cext[k]); }
+    if(!ratios.length) return null;
+    ratios.sort(function(a, b){ return a - b; });
+    var sc = ratios[Math.floor(ratios.length / 2)];
+    if(Math.abs(sc - 1) < 0.1) sc = 1;
+    var F = new THREE.Matrix4().makeScale(sc, sc, sc), moved = false;
+    var slo = [lo[0] * sc, lo[1] * sc, lo[2] * sc], shi = [hi[0] * sc, hi[1] * sc, hi[2] * sc];
+    var overlaps = shi[0] > e.minX && slo[0] < e.maxX && shi[1] > e.minY && slo[1] < e.maxY && shi[2] > e.minZ && slo[2] < e.maxZ;
+    if(!overlaps){
+      F.premultiply(new THREE.Matrix4().makeTranslation((e.minX + e.maxX) / 2 - (slo[0] + shi[0]) / 2, e.minY - slo[1], (e.minZ + e.maxZ) / 2 - (slo[2] + shi[2]) / 2));
+      moved = true;
+    }
+    return { scale: sc, moved: moved, matrix: (sc !== 1 || moved) ? F : null };
+  }
   function _colliderProtosFor(asset){
     var cs = asset._colliderScene;
     if(!cs) return null;
-    if(asset._routeColliderProtos && asset._routeColliderProtos.scene === cs) return asset._routeColliderProtos.protos;
+    if(asset._routeColliderProtos && asset._routeColliderProtos.scene === cs && asset._routeColliderProtos.cfgScale === ((asset.config && asset.config.scale) || 1)) return asset._routeColliderProtos.protos;
     var correction = new THREE.Quaternion();
     if(asset.config && asset.config.upAxis === 'z') correction.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     var cMat = new THREE.Matrix4().makeRotationFromQuaternion(correction), protos = [];
@@ -39870,7 +39904,16 @@ ALand.runtime = ALand.runtime || {};
         protos.push({ geometry: o.geometry, material: o.material, cl: cMat.clone().multiply(o.matrixWorld) });
       }
     });
-    asset._routeColliderProtos = { scene: cs, protos: protos };
+    var fit = _colliderFit(asset, protos);
+    if(fit && fit.matrix){
+      protos.forEach(function(p){ p.cl = fit.matrix.clone().multiply(p.cl); });
+      if(typeof console !== 'undefined'){
+        console.info('[a-land] ' + (asset.name || asset.id) + ': its collision mesh is ' + (1 / fit.scale).toFixed(2) + 'x the drawn model' +
+          (fit.moved ? ' and does not overlap it' : '') + '; on routes it is fitted to the drawn piece (scale ' + fit.scale.toFixed(3) + (fit.moved ? ', moved onto it' : '') + ').');
+      }
+    }
+    asset._routeColliderFit = fit;
+    asset._routeColliderProtos = { scene: cs, protos: protos, cfgScale: (asset.config && asset.config.scale) || 1 };
     return protos;
   }
 
@@ -39891,7 +39934,7 @@ ALand.runtime = ALand.runtime || {};
     if(asset.config && asset.config.upAxis === 'z')
       correction.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     var cMat = new THREE.Matrix4().makeRotationFromQuaternion(correction);
-    var protos = [], minY = 0, maxY = 0, minX = 0, maxX = 0;
+    var protos = [], minY = 0, maxY = 0, minX = 0, maxX = 0, minZ = 0, maxZ = 0;
     if(asset.scene){
       asset.scene.updateMatrixWorld(true);
       var box = new THREE.Box3().setFromObject(asset.scene);
@@ -39903,13 +39946,15 @@ ALand.runtime = ALand.runtime || {};
           new THREE.Vector3(box.max.x, box.max.y, box.min.z), new THREE.Vector3(box.max.x, box.min.y, box.max.z),
           new THREE.Vector3(box.min.x, box.max.y, box.max.z), new THREE.Vector3(box.max.x, box.max.y, box.max.z)
         ];
-        minY = Infinity; maxY = -Infinity; minX = Infinity; maxX = -Infinity;
+        minY = Infinity; maxY = -Infinity; minX = Infinity; maxX = -Infinity; minZ = Infinity; maxZ = -Infinity;
         for(var c = 0; c < 8; c++){
           pts[c].applyQuaternion(correction);
           if(pts[c].y < minY) minY = pts[c].y;
           if(pts[c].y > maxY) maxY = pts[c].y;
           if(pts[c].x < minX) minX = pts[c].x;
           if(pts[c].x > maxX) maxX = pts[c].x;
+          if(pts[c].z < minZ) minZ = pts[c].z;
+          if(pts[c].z > maxZ) maxZ = pts[c].z;
         }
       }
       asset.scene.traverse(function(o){
@@ -39927,7 +39972,8 @@ ALand.runtime = ALand.runtime || {};
                   maxY: (maxY === -Infinity ? 0 : maxY),
                   //The piece's lateral extent (local X, across the route) — where its EDGES are,
                   //for the edge blend.
-                  minX: (minX === Infinity ? 0 : minX), maxX: (maxX === -Infinity ? 0 : maxX) };
+                  minX: (minX === Infinity ? 0 : minX), maxX: (maxX === -Infinity ? 0 : maxX),
+                  minZ: (minZ === Infinity ? 0 : minZ), maxZ: (maxZ === -Infinity ? 0 : maxZ) };
     asset._routeProtos = entry;
     return entry;
   }

@@ -24663,8 +24663,8 @@ ALand.runtime.director = ALand.runtime.director || {};
       //resolveBody fallback still keeps bodies out of objects meanwhile.
       objectGroundAt: function(x, z, limit){
         var OP = ALand.runtime.ObjectPhysics;
-        if(!OP || !OP.enabled || !OP.isReady() || !d._objectInstancer) return null;
-        return OP.groundAt(d._objectInstancer, x, z, limit);
+        if(!OP || !OP.enabled || !OP.isReady()) return null;   //(route kits answer even with no placed objects)
+        return OP.groundAt(d._objectInstancer || null, x, z, limit);
       },
       refProfile: ref
     };
@@ -27536,13 +27536,13 @@ ALand.runtime.director.TerrainDirector.prototype.nearestSafePoint = function(x, 
 //before. See both files for what collides and why.
 ALand.runtime.director.TerrainDirector.prototype.resolveBody = function(x, z, opts){
   var OC = ALand.runtime.ObjectColliders, OP = ALand.runtime.ObjectPhysics;
-  if(!this._objectInstancer) return null;
   if(OP && OP.enabled){
     if(OP.isReady()){
-      var r = OP.resolve(this._objectInstancer, x, z, opts);
+      var r = OP.resolve(this._objectInstancer || null, x, z, opts);   //(route kits collide even with no placed objects)
       if(r) return r;
-    } else OP.ready();
+    } else if(this._objectInstancer || this._routeMeshGroup) OP.ready();
   }
+  if(!this._objectInstancer) return null;
   return OC ? OC.resolve(this._objectInstancer, x, z, opts) : null;
 };
 
@@ -33119,7 +33119,39 @@ ALand.runtime.ObjectPhysics = (function(){
 
   //Visit every live collider whose instance can reach the box [x0,x1]×[z0,z1] (+pad), creating,
   //re-placing or dropping colliders as the instancer's state demands. cb(collider, entry, i, P).
+  //ROUTE KITS (RouteMeshBuilder.setRouteMeshes): each route's kit pieces as one static triangle mesh in
+  //world space, bent as drawn. Walked on like any walkable face (groundAt), pushed out of like any
+  //wall (resolve). Rebuilt whenever the route meshes are.
+  var routeMeshes = { list: [], dirty: false, built: [] };
+  function setRouteMeshes(list){ routeMeshes.list = list || []; routeMeshes.dirty = true; }
+  function _ensureRoutes(){
+    if(!R || !routeMeshes.dirty) return;
+    routeMeshes.built.forEach(function(b){ world.removeCollider(b.col, false); });
+    routeMeshes.built = [];
+    routeMeshes.list.forEach(function(m){
+      var P = m.positions, I = m.indices;
+      if(!P || !I || I.length < 3) return;
+      var lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+      for(var i = 0; i < P.length; i += 3){ if(P[i] < lo[0]) lo[0] = P[i]; if(P[i] > hi[0]) hi[0] = P[i]; if(P[i + 2] < lo[1]) lo[1] = P[i + 2]; if(P[i + 2] > hi[1]) hi[1] = P[i + 2]; }
+      var cd = R.ColliderDesc.trimesh(Float32Array.from(P), Uint32Array.from(I));
+      if(!cd) return;
+      routeMeshes.built.push({ col: world.createCollider(cd), lo: lo, hi: hi,
+        entry: { assetId: 'route:' + m.pathId, insts: [{ id: m.pathId }], assetRef: { config: { surfaceType: m.tag || 'default' } } },
+        P: { desc: { cosWalk: cosWalkDefault } } });
+    });
+    routeMeshes.dirty = false;
+  }
+  function _eachRoute(x0, z0, x1, z1, pad, cb){
+    _ensureRoutes();
+    for(var k = 0; k < routeMeshes.built.length; k++){
+      var b = routeMeshes.built[k];
+      if(x1 + pad < b.lo[0] || x0 - pad > b.hi[0] || z1 + pad < b.lo[1] || z0 - pad > b.hi[1]) continue;
+      cb(b.col, b.entry, 0, b.P);
+    }
+  }
+
   function _each(instancer, x0, z0, x1, z1, pad, cb){
+    if(R && (routeMeshes.built.length || routeMeshes.dirty)) _eachRoute(x0, z0, x1, z1, pad, cb);
     var by = instancer && instancer._byAsset;
     if(!by) return;
     tick++;
@@ -33339,6 +33371,8 @@ ALand.runtime.ObjectPhysics = (function(){
     //false = never try (an embedder opting out of the download); ObjectColliders answers instead.
     enabled: true,
     resolve: resolve,
+    setRouteMeshes: setRouteMeshes,
+    routeMeshCount: function(){ _ensureRoutes(); return routeMeshes.built.length; },
     overlapCapsule: overlapCapsule,
     sweepCapsule: sweepCapsule,
     groundAt: groundAt,
@@ -39821,6 +39855,25 @@ ALand.runtime = ALand.runtime || {};
     };
   }
 
+  //An asset's uploaded COLLISION mesh as bendable prototypes: the same up-axis correction and baked
+  //world matrices as _protosFor gives the render mesh, so the two share one frame (and one minY).
+  function _colliderProtosFor(asset){
+    var cs = asset._colliderScene;
+    if(!cs) return null;
+    if(asset._routeColliderProtos && asset._routeColliderProtos.scene === cs) return asset._routeColliderProtos.protos;
+    var correction = new THREE.Quaternion();
+    if(asset.config && asset.config.upAxis === 'z') correction.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+    var cMat = new THREE.Matrix4().makeRotationFromQuaternion(correction), protos = [];
+    if(cs.updateMatrixWorld) cs.updateMatrixWorld(true);
+    cs.traverse(function(o){
+      if(o.isMesh && o.geometry && o.geometry.getAttribute && o.geometry.getAttribute('position')){
+        protos.push({ geometry: o.geometry, material: o.material, cl: cMat.clone().multiply(o.matrixWorld) });
+      }
+    });
+    asset._routeColliderProtos = { scene: cs, protos: protos };
+    return protos;
+  }
+
   function _group(director){
     if(director._routeMeshGroup) return director._routeMeshGroup;
     var g = new THREE.Group();
@@ -40865,6 +40918,13 @@ ALand.runtime = ALand.runtime || {};
     sync: function(director, routes, ctx){
       if(!director || !director.parentObject3D || !window.THREE) return;
       var grp = _group(director);
+      //KIT PIECES ARE SOLID, BENT AS THEY ARE DRAWN. A kit piece is not a placed instance, so the
+      //physics engine never saw it: a railway's ballast and sleepers were walked through, and a
+      //collision mesh set on the kit asset did nothing (nor followed the bend). Each route's pieces
+      //now hand ObjectPhysics a triangle mesh in world space, bent with the same placements, scale
+      //and bed: the asset's collision mesh where it has one (collider 'mesh'), else its drawn solid
+      //faces. Phantom assets give none.
+      var routeColliders = [];
       this.clear(director);
       var groundAt = (ctx && ctx.groundAt) || null;
       //Junctions, and the solves to trim against. Resolved by the caller (which knows the
@@ -40951,9 +41011,21 @@ ALand.runtime = ALand.runtime || {};
               edge = { falloff: edgeFalloff, minX: entry.minX * scale, maxX: entry.maxX * scale,
                        groundAt: edgeGroundAt, trough: edgeTrough };
             }
+            var OCk = ALand.runtime.ObjectColliders, acfg = asset.config || {};
+            var solidKit = !OCk || OCk.ruleOf(asset, acfg) !== 'phantom';
+            var ownCollider = solidKit && acfg.collider === 'mesh' && asset._colliderScene ? _colliderProtosFor(asset) : null;
+            if(ownCollider){
+              for(var cq = 0; cq < ownCollider.length; cq++){
+                var cgeo2 = _bendProto(route.solve, ownCollider[cq], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY, null);
+                if(cgeo2 && cgeo2.index) routeColliders.push({ pathId: route.pathId, positions: cgeo2.attributes.position.array, indices: cgeo2.index.array, tag: acfg.surfaceType || 'default' });
+              }
+            }
             for(var q = 0; q < entry.protos.length; q++){
               var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY, edge);
               if(!geo) continue;
+              if(solidKit && !ownCollider && geo.index && !(OCk && OCk.seeThrough && [].concat(entry.protos[q].material).every(OCk.seeThrough))){
+                routeColliders.push({ pathId: route.pathId, positions: geo.attributes.position.array, indices: geo.index.array, tag: acfg.surfaceType || 'default' });
+              }
               //ADOPT, exactly as ObjectInstancer._build does. Without this a kit piece is lit by
               //three's stock standard material — no baked probe irradiance, no sun EVSM, no
               //horizon term — so the same asset laid along a road and placed by hand next to it
@@ -40971,6 +41043,10 @@ ALand.runtime = ALand.runtime || {};
             }
           }
         }
+      }
+
+      if(ALand.runtime.ObjectPhysics && ALand.runtime.ObjectPhysics.setRouteMeshes){
+        ALand.runtime.ObjectPhysics.setRouteMeshes(routeColliders);
       }
 
       //── junction caps ── one per junction, after every ribbon, because a cap is built from

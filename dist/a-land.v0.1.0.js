@@ -28250,6 +28250,18 @@ ALand.runtime.ObjectLibrary.alphaOf = function(cfg){
 //OPTIONAL [sx, sy, sz] multiplier on top, absent unless someone actually stretched the object.
 //Absent => the three factors are equal and behaviour is exactly what it was before per-axis
 //scale existed, which is what keeps old op logs replaying byte-identically.
+//THE ASSET'S SIZE AS DRAWN, in metres, before the instance's own scale: asset.size is the raw
+//scene's bounding box in MODEL units, before the import scale (config.scale) and before the
+//up-axis correction the instancer applies to a Z-up model. The navmesh, light and sound bakes
+//multiplied it by the instance scale only, so an asset imported at 0.3 baked a box 3.3x the size
+//of the drawn object - an invisible wall a few feet out from it (2026-11-09) - and a Z-up asset's
+//height and depth were swapped. Multiply this by scaleAxesOf(inst) (no base) for an instance.
+ALand.runtime.ObjectLibrary.metricSizeOf = function(asset){
+  var s = asset && asset.size, c = (asset && asset.config) || {}, k = c.scale || 1;
+  if(!s) return null;
+  var zUp = c.upAxis === 'z';
+  return { x: (s.x || 0) * k, y: (zUp ? s.z : s.y) * k, z: (zUp ? s.y : s.z) * k };
+};
 ALand.runtime.ObjectLibrary.scaleAxesOf = function(inst, baseScale){
   var s = ((inst && inst.scale != null) ? inst.scale : 1) * (baseScale != null ? baseScale : 1);
   var m = inst && inst.scaleXYZ;

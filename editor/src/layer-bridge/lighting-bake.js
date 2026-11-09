@@ -129,12 +129,12 @@
         //a bunker (ao/skyVis → 0, and those two occlude the AMBIENT, so the forest floor goes
         //black while the canopy stays lit). `occlusion` lets the asset say what it is —
         //ONE definition, shared with the real-time shadow cutout (ObjectLibrary.occlusionOf).
-        var occ = ALand.runtime.ObjectLibrary.occlusionOf(cfg);
+        var occ = ALand.runtime.ObjectLibrary.occlusionOf(cfg), ms = ALand.runtime.ObjectLibrary.metricSizeOf(a);
         var box = {
           x: inst.x, z: inst.z,
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
-          sx: a.size.x * sA[0], sy: a.size.y * sA[1], sz: a.size.z * sA[2],
+          sx: ms.x * sA[0], sy: ms.y * sA[1], sz: ms.z * sA[2],   //(as drawn: config.scale, Z-up stood up)
           albedo: _hex01(cfg.albedoColor || null),
           occlusion: occ
         };

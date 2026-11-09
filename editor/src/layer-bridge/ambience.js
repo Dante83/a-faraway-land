@@ -66,12 +66,12 @@
         if(!a || !a.size) continue;
         var ac = OL.acousticsOf(a.config);
         if(!ac) continue;                       //acoustically transparent — not an occluder
-        var sA = OL.scaleAxesOf(inst);
+        var sA = OL.scaleAxesOf(inst), ms = OL.metricSizeOf(a);
         var box = {
           x: inst.x, z: inst.z,
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
-          sx: a.size.x * sA[0], sy: a.size.y * sA[1], sz: a.size.z * sA[2],
+          sx: ms.x * sA[0], sy: ms.y * sA[1], sz: ms.z * sA[2],   //(as drawn: config.scale, Z-up stood up)
           acoustics: ac
         };
         //A tree's box is its whole crown, which is mostly AIR. Only FOLIAGE_FILL of the depth

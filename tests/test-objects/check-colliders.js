@@ -168,4 +168,16 @@ const BODY = { radius: 0.3, fromY: 0, height: 1.7, stepUpM: 0.35 };
   check(OC.seeThroughSig(protos) !== k1, 'a material turning cutout changes the collider cache key');
 }
 
+//--- the bakes' boxes use the size AS DRAWN (2026-11-09) ----------------------------------------------
+//asset.size is the raw scene's box in model units; the navmesh / light / sound bakes multiplied it by
+//the instance scale only: an asset imported at 0.3 baked a box 3.3x too big (walls a few feet out).
+{
+  const OLib = ALand.runtime.ObjectLibrary;
+  const m = OLib.metricSizeOf({ size: { x: 10, y: 20, z: 4 }, config: { scale: 0.3 } });
+  check(near(m.x, 3) && near(m.y, 6) && near(m.z, 1.2), 'config.scale applies to the baked size');
+  const z = OLib.metricSizeOf({ size: { x: 1, y: 2, z: 5 }, config: { upAxis: 'z' } });
+  check(near(z.y, 5) && near(z.z, 2), 'a Z-up model is stood up: its Z extent is the height');
+  check(OLib.metricSizeOf({ config: {} }) === null, 'no size, no box');
+}
+
 finish();

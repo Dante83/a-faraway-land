@@ -144,7 +144,7 @@
         if(ALand.runtime.ObjectLibrary.occlusionOf(cfg) !== 'solid') continue;
         //Phantom (its own pick or its folder's): pass-through, so no blocker and no footing.
         if(ALand.runtime.ObjectLibrary.collidesOf(a) === 'phantom') continue;
-        var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(inst);
+        var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(inst), ms = ALand.runtime.ObjectLibrary.metricSizeOf(a);
         var wk = ALand.runtime.ObjectLibrary.walkableOf(cfg);
         if(wk === 'collider' && !a._colliderScene) wk = 'top';   //degrade without a hull
         //THE SAME SHAPE THE AVATAR COLLIDES WITH (ObjectColliders): a tree blocks its trunk, not its
@@ -162,7 +162,7 @@
           id: inst.id, x: inst.x + (fp ? fp.dx : 0), z: inst.z + (fp ? fp.dz : 0),
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
-          sx: fp ? fp.sx : a.size.x * sA[0], sy: a.size.y * sA[1], sz: fp ? fp.sz : a.size.z * sA[2],
+          sx: fp ? fp.sx : ms.x * sA[0], sy: ms.y * sA[1], sz: fp ? fp.sz : ms.z * sA[2],
           walkable: wk === 'top' ? 'top' : 'none',
           tag: cfg.surfaceType || 'default'
         });

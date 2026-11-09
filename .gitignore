@@ -56,3 +56,75 @@ tests/test-water-lbm/.cache/
 
 # Editor viewport snapshots (written by the snapshot button)
 /snapshots/
+
+# ASSET GUARD - 3D models, textures, audio and video stay OUT of git by default.
+# This repo is open source; models, textures and sounds bought or downloaded under their own
+# licences (Fab, marketplaces, Second Life inventories) must never ride along with a commit.
+# Worlds and avatars live outside the repo anyway (the editor's projects folder, the
+# extension's storage); a stray copy dropped in here is ignored, so `git add -A` will not pick
+# it up. To add one deliberately, list it below WITH where it came from and its licence.
+# (`git add -f` still overrides this - check `git status` before a commit that touches assets.)
+*.glb
+*.gltf
+*.bin
+*.fbx
+*.obj
+*.mtl
+*.dae
+*.blend
+*.blend1
+*.3ds
+*.max
+*.ma
+*.mb
+*.usd
+*.usda
+*.usdc
+*.usdz
+*.stl
+*.ply
+*.abc
+*.iar
+*.oar
+*.anim
+*.bvh
+*.llm
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.bmp
+*.tga
+*.tif
+*.tiff
+*.exr
+*.hdr
+*.ktx
+*.ktx2
+*.dds
+*.basis
+*.psd
+*.kra
+*.xcf
+*.wav
+*.mp3
+*.ogg
+*.oga
+*.flac
+*.aac
+*.m4a
+*.opus
+*.aif
+*.aiff
+*.mp4
+*.webm
+*.mov
+*.mkv
+*.avi
+
+# Known and accounted for (each with its origin):
+#  terrain brush tips, made here by src/python/make-brush-tip.py
+!editor/tips/*.png
+#  the editor snapshot shutter, from archive.org/details/CameraShutterSound (LICENCE NOT YET CONFIRMED)
+!editor/ui/sounds/photo.ogg

@@ -2954,6 +2954,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var landBody = bodyKind(foot);
         var topN = bedC[z0];
         var rec = linkOf[z0] >= 0 ? recs[linkOf[z0]] : null;
+        //the site this run's creek comes down from, linked as its next step or not (see sStart)
+        var recAbove = rec;
         if(rec && (topN - rec.belowN) * vS > 1.0) rec = null;
         //...and meets it at its tread, unless the step above lands in a lake: the ground between is
         //then that lake's rim, and cutting the approach through it would drain it (the gorge rule)
@@ -3122,16 +3124,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //back through the pool, the face and the lip above: a trench a whole drop deep behind that
         //lip, its water standing metres deep in it and its curtain hung off a brink that was no
         //longer there (two 7 m ledges 14 m apart, 30 m3/s). The approach and its ramp now stop at
-        //the end of any site upstream of this lip.
+        //the end of the site this creek comes down from.
         var rampRoom = Infinity;
-        if(!meet){
-          var sWall = -Infinity;
-          for(var rq = 0; rq < recs.length; rq++){
-            var se = ((recs[rq].ex - ox) * fx + (recs[rq].ey - oy) * fy) * sp;
-            var te = (-(recs[rq].ex - ox) * fy + (recs[rq].ey - oy) * fx) * sp;
-            if(se < p[1] && Math.abs(te) < acrossM + recs[rq].across && se > sWall) sWall = se;
-          }
-          if(sWall > -Infinity){
+        if(!meet && recAbove){
+          //(only the site this creek FLOWS from, found down the flow from its foot: a site on another
+          //creek that merely lies beside this approach is not in its way)
+          var sWall = ((recAbove.ex - ox) * fx + (recAbove.ey - oy) * fy) * sp;
+          if(sWall < p[1]){
             if(sStart < sWall) sStart = sWall;
             rampRoom = Math.max(0, sStart - sWall);
           }
@@ -3339,7 +3338,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //the next site that starts within reach below this one's foot is its next step
         var ri = recs.length;
         recs.push({ cascade: cid, nextStep: stepBase + nS, belowN: A[nS + 1], dug: kinds[nS] === 'dug',
-                    ex: ox + fx * sEnd / sp, ey: oy + fy * sEnd / sp, across: acrossM });
+                    ex: ox + fx * sEnd / sp, ey: oy + fy * sEnd / sp });
         var lc2 = foot, walked = 0, reachM = Math.max(0, sEnd - sFoot) + linkGapM;
         while(lc2 >= 0 && walked <= reachM){
           if(linkOf[lc2] < 0) linkOf[lc2] = ri;

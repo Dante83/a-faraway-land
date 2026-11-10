@@ -314,6 +314,29 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
          `the surface never rises toward the lip (${on.rise.toFixed(3)} m) and meets it near critical depth (${on.lip.d.toFixed(2)} m, yc ${yc.toFixed(2)}; last ${on.pts.slice(-6).map(p => p.u + ":" + p.d.toFixed(2)).join(" ")})`);
 }
 
+//--- 10. a site never cuts back into the site above it ---
+//Two 7 m ledges 14 m apart on rough ground, 30 m3/s (a 22 m wet width, so a 22 m first approach).
+//The roughness leaves the lower run's top more than a metre over the upper site's foot, so the
+//two are not one staircase and the lower site is carved on its own. Its approach and blend ramp
+//used to run back, level at ITS tread, through the pool, face and lip above (2026-11-10).
+{
+  const hsh = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const vn = (x, y) => { const ix = Math.floor(x), iy = Math.floor(y), ax = x - ix, ay = y - iy, u = ax * ax * (3 - 2 * ax), v = ay * ay * (3 - 2 * ay);
+    return (hsh(ix, iy) * (1 - u) + hsh(ix + 1, iy) * u) * (1 - v) + (hsh(ix, iy + 1) * (1 - u) + hsh(ix + 1, iy + 1) * u) * v - 0.5; };
+  const L = 60, L2 = 74;
+  const floorAt = u => u < L ? 60 - 0.01 * u : u < L + 1 ? 59.4 - 6 * (u - L) : u < L2 ? 53.4 - 0.01 * (u - L - 1) : u < L2 + 1 ? 53.27 - 7 * (u - L2) : 46.3 - 0.01 * (u - L2);
+  //(rough in grid coordinates: recover them from the creek frame)
+  const extra = (u, v) => { const x = Math.round(ox + fx * u - fy * v - 0.5), y = Math.round(oy + fy * u + fx * v - 0.5); return 0.8 * (vn(x / 9, y / 9) + 0.5 * vn(x / 3.7, y / 3.7)); };
+  const R = solve(creek(floorAt, extra), {}, { sources: [{ ...srcAt(6), discharge: 30 }] });
+  const S = R.c.fallSites.slice().sort((a, b) => b.level - a.level), top = S[0];
+  assert(S.length === 2 && S[0].cascade !== S[1].cascade, `two ledges the roughness keeps apart are two sites (${desc(S)})`);
+  const behind = cellsNear(top, -8, -1.5, 0.8 * top.halfW).map(c => M(R.g2[c.i]) - M(top.level));
+  assert(behind.length > 50 && Math.min(...behind) > -0.5,
+         `the lower site leaves the upper lip's approach alone (lowest ${Math.min(...behind).toFixed(2)} m under its tread over ${behind.length} cells)`);
+  const bare = R.r2.waterfalls.filter(f => !f.site);
+  assert(bare.length === 0 && R.hit === 2, `...so both falls drop over their own lip and no bare fall appears behind one (${bare.length} bare, ${R.hit} sited)`);
+}
+
 //--- 5. carveFallSites:false ---
 {
   const floorAt = u => u < 70 ? 60 - 0.01 * u : (u < 71 ? 59.3 - 18 * (u - 70) : 41.3 - 0.01 * (u - 71));

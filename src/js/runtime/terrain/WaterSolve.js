@@ -3114,6 +3114,28 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           }
         }
         var sStart = p[1] - La, sEnd = p[nS] + pl.xL + pl.poolR;
+        //NEVER BACK INTO A SITE ALREADY PLACED (2026-11-10). A fall a short way below another is
+        //its next step only when its creek starts within a metre of that site's foot (`rec`); a
+        //little more of a sill between them and it is carved on its own, with a first approach a
+        //wet width long and a blend ramp above that. Both were measured on the ground as it stood
+        //before the site above was carved, and both are cut level at THIS site's tread, so they ran
+        //back through the pool, the face and the lip above: a trench a whole drop deep behind that
+        //lip, its water standing metres deep in it and its curtain hung off a brink that was no
+        //longer there (two 7 m ledges 14 m apart, 30 m3/s). The approach and its ramp now stop at
+        //the end of any site upstream of this lip.
+        var rampRoom = Infinity;
+        if(!meet){
+          var sWall = -Infinity;
+          for(var rq = 0; rq < recs.length; rq++){
+            var se = ((recs[rq].ex - ox) * fx + (recs[rq].ey - oy) * fy) * sp;
+            var te = (-(recs[rq].ex - ox) * fy + (recs[rq].ey - oy) * fx) * sp;
+            if(se < p[1] && Math.abs(te) < acrossM + recs[rq].across && se > sWall) sWall = se;
+          }
+          if(sWall > -Infinity){
+            if(sStart < sWall) sStart = sWall;
+            rampRoom = Math.max(0, sStart - sWall);
+          }
+        }
         if(meet){
           var sPrev = ((rec.ex - ox) * fx + (rec.ey - oy) * fy) * sp;
           if(sPrev > sStart - linkGapM) sStart = Math.min(sStart, sPrev);
@@ -3153,7 +3175,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         };
         var downPath = [], dc = foot, dAcc = 0;
         while(dc >= 0 && dAcc < sEnd - sFoot + blend + 2 * sp){ downPath.push(dc); var dn2 = down[dc]; if(dn2 < 0) break; dAcc += _stepLen(dc, dn2, w, sp); dc = dn2; }
-        var rampUp = meet ? 0 : blend, rampDn = kinds[nS] === 'dug' ? blend : 0;
+        var rampUp = meet ? 0 : Math.min(blend, rampRoom), rampDn = kinds[nS] === 'dug' ? blend : 0;
         //Upstream, the creek's bed where it has one; else the ground on the axis. A creek that
         //arrives through a pond (an auto-lake: no river cells above the run) had no bed to ramp to,
         //so the approach ended in a sheer headwall where it cut through the pond's outlet: the
@@ -3317,7 +3339,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //the next site that starts within reach below this one's foot is its next step
         var ri = recs.length;
         recs.push({ cascade: cid, nextStep: stepBase + nS, belowN: A[nS + 1], dug: kinds[nS] === 'dug',
-                    ex: ox + fx * sEnd / sp, ey: oy + fy * sEnd / sp });
+                    ex: ox + fx * sEnd / sp, ey: oy + fy * sEnd / sp, across: acrossM });
         var lc2 = foot, walked = 0, reachM = Math.max(0, sEnd - sFoot) + linkGapM;
         while(lc2 >= 0 && walked <= reachM){
           if(linkOf[lc2] < 0) linkOf[lc2] = ri;

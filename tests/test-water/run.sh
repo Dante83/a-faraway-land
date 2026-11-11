@@ -25,6 +25,9 @@ echo
 echo "=== check-carve-loop ==="
 node check-carve-loop.js
 echo
+echo "=== check-breach ==="
+node check-breach.js
+echo
 echo "=== check-export ==="
 node check-export.js
 echo

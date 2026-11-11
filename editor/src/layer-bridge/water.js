@@ -1066,6 +1066,10 @@
       if(carve && m.carveDelta) _commitChannels(m.carveDelta, m.carveStats, m.fallSites, m.spillForks);
       if(carve && m.spillForks && m.spillForks.length) console.log('[a-faraway-land] spill forks: ' + m.spillForks.length +
         ' pond outlet(s) split over a second notch (' + m.spillForks.map(function(f){ return Math.round(100 * f.share) + '%'; }).join(', ') + ')');
+      //Dams cut through instead of filled (WaterSolve._breachDams): say how many, so a river that
+      //changed its way after a solve can be traced to it.
+      if(m.stats && m.stats.damsBreached) console.log('[a-faraway-land] dams breached: ' + m.stats.damsBreached +
+        ' small hollow(s) cut through instead of filled (' + m.stats.breachCells + ' cells; settings.water.params.breachDams: false turns it off)');
       //FALL SITES (carveChannels 1c): each segment that drops over a carved site's lip carries
       //it to the export. A carving solve made them just now; the Bake & Export refresh
       //(carve:false) solves the ground as exported, so it reads them back from the Channels

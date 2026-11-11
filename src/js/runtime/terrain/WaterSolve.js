@@ -118,6 +118,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     spillForkMouthsApartM: 60,  //...and they reach the sea (or a lake) at least this far apart: a creek's bank
                                 //overflowing into the sea beside its own mouth is no second river (sunken-shores'
                                 //bank spills: 49 m at most; Dante's two forks: 98-131 m)
+    breachDams:         true,   //a small closed hollow on the way down is a DAM, not a lake: the route cuts
+                                //through its rim instead of filling it and leaving over the lowest point of
+                                //the rim, wherever that is (see _breachDams)
+    breachMaxDepthM:    1.0,    //...a hollow at most this deep (deeper is a basin: it fills, as before)
+    breachMaxCutM:      1.5,    //...through ground standing at most this far over the hollow's floor
+    breachMaxLengthM:   12,     //...over at most this long a cut
+    breachMinDepthM:    0.02,   //...and at least this deep (shallower, the graded fill already runs across it)
     routeWander:        0.5,    //0 = pure D8 (steepest neighbour always wins — parallel
                                 //streams on a smooth planar slope NEVER merge, the classic
                                 //D8 artifact), 1 = full ρ8-style stochastic descent
@@ -269,6 +276,113 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //lake claimed against it pours over its own rim and floods everything connected
   //below (round 7's drowned world). The eps-0 fill's values are exact ground heights,
   //so containment comparisons against it are float-exact.
+  //_breachDams(g, w, h, o) — DAMS ARE BREACHED, NOT FILLED (Dante, 2026-11-11: "It'll be like 'Oh
+  //I'll just take this other path instead!' It will crawl along the tops of walls, climb walls,
+  //jump over them, anything but take the actual river paths").
+  //The fill treats every closed hollow alike: water rises in it until it reaches the lowest point
+  //of its rim and leaves THERE. On sculpted ground a channel's floor is never monotone: a rise of a
+  //few decimetres across it closes a hollow behind it, and the lowest point of that hollow's rim
+  //is as often on the channel's side as down it. Fifteen centimetres between two sills decided
+  //which valley sunken-shores' lake emptied into; 44 ponds stood on its rivers, each one a place
+  //the water could turn off its path.
+  //A hollow that is shallow (breachMaxDepthM) and whose floor can be let out through a short
+  //(breachMaxLengthM), low (breachMaxCutM over the floor) cut is noise on a path, not a basin. Each
+  //such hollow gets the CHEAPEST cut from its floor to ground lower than its floor: the least
+  //rock removed (sum of the ground's height over the floor along the way), so a bump across a
+  //channel wins over a bank beside it. The cut runs level from the floor, then down to the ground
+  //it reaches. Deeper or better-walled hollows are left to the fill: they are lakes.
+  //Never a hollow that holds a lake marker or painted lake, a dry zone, or anything at or under
+  //the sea. Returns { g (a copy, cut), breached, cells } — the caller's grid is not touched.
+  //carveChannels trenches the creek through a rise along its route already, so once the route
+  //runs through a breach the terrain itself is cut there by the Channels layer.
+  function _breachDams(g, w, h, o){
+    var n = w * h, F0 = _priorityFlood(g, w, h, 0);
+    var out = Float32Array.from(g), stats = { breached: 0, cells: 0, hollows: 0 };
+    var label = new Int32Array(n).fill(-1), queue = new Int32Array(n);
+    var keep = o.keep || null, tiny = 1e-7;
+    var maxLen = Math.max(1, o.maxLengthCells), minD = o.minDepthN, maxD = o.maxDepthN, maxCut = o.maxCutN;
+    var seaN = o.seaLevelN;
+    //the search: a small binary heap over (cost, cell), and per-search maps
+    var best = new Map(), from = new Map(), steps = new Map();
+    var hc = [], hv = [];
+    var push = function(c, v){
+      var i = hc.length; hc.push(c); hv.push(v);
+      while(i > 0){ var p = (i - 1) >> 1; if(hv[p] <= hv[i]) break;
+        var tc = hc[p]; hc[p] = hc[i]; hc[i] = tc; var tv = hv[p]; hv[p] = hv[i]; hv[i] = tv; i = p; }
+    };
+    var pop = function(){
+      var c = hc[0], lc = hc.pop(), lv = hv.pop();
+      if(hc.length){ hc[0] = lc; hv[0] = lv; var i = 0;
+        for(;;){ var a = 2 * i + 1, b = a + 1, m = i;
+          if(a < hc.length && hv[a] < hv[m]) m = a;
+          if(b < hc.length && hv[b] < hv[m]) m = b;
+          if(m === i) break;
+          var tc = hc[m]; hc[m] = hc[i]; hc[i] = tc; var tv = hv[m]; hv[m] = hv[i]; hv[i] = tv; i = m; } }
+      return c;
+    };
+    var id = 0;
+    for(var s0 = 0; s0 < n; s0++){
+      if(label[s0] >= 0 || !(F0[s0] > g[s0] + tiny)) continue;
+      //--- one hollow: the connected cells the fill stands over ---
+      var qh = 0, qt = 0, zmin = g[s0], bottom = s0, spill = F0[s0], bad = false;
+      queue[qt++] = s0; label[s0] = id;
+      while(qh < qt){
+        var c = queue[qh++], cx = c % w, cy = (c - cx) / w;
+        if(g[c] < zmin){ zmin = g[c]; bottom = c; }
+        if(keep && keep[c]) bad = true;
+        for(var k = 0; k < 8; k++){
+          var nx = cx + _NB[k][0], ny = cy + _NB[k][1];
+          if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          var j = ny * w + nx;
+          if(label[j] >= 0 || !(F0[j] > g[j] + tiny)) continue;
+          label[j] = id; queue[qt++] = j;
+        }
+      }
+      id++; stats.hollows++;
+      var depth = spill - zmin;
+      if(bad || depth < minD || depth > maxD) continue;
+      if(seaN != null && zmin <= seaN) continue;        //the sea's, or a basin under it
+      //--- the cheapest way out: from every cell of the hollow, over ground no more than maxCut
+      //over its floor, to the first cell lower than the floor ---
+      best.clear(); from.clear(); steps.clear(); hc.length = 0; hv.length = 0;
+      for(var q = 0; q < qt; q++){ best.set(queue[q], 0); steps.set(queue[q], 0); push(queue[q], 0); }
+      var goal = -1, mine = id - 1;
+      while(hc.length){
+        var cv = hv[0], cc = pop();
+        if(cv > best.get(cc) + 1e-12) continue;
+        if(label[cc] !== mine && out[cc] < zmin){ goal = cc; break; }
+        var st = steps.get(cc);
+        if(st >= maxLen) continue;
+        var x0 = cc % w, y0 = (cc - x0) / w;
+        for(var k2 = 0; k2 < 8; k2++){
+          var x1 = x0 + _NB[k2][0], y1 = y0 + _NB[k2][1];
+          if(x1 < 0 || x1 >= w || y1 < 0 || y1 >= h) continue;
+          var j2 = y1 * w + x1;
+          if(label[j2] === mine) continue;
+          var over = out[j2] - zmin;
+          if(over > maxCut) continue;                   //a wall, not a bump
+          if(keep && keep[j2]) continue;
+          //rock removed (the ground's height over the floor), with a little for length so that
+          //among cuts through nothing the shortest wins
+          var nv = cv + (over > 0 ? over : 0) * _NB[k2][2] + 1e-6 * _NB[k2][2];
+          var ob = best.get(j2);
+          if(ob === undefined || nv < ob){ best.set(j2, nv); from.set(j2, cc); steps.set(j2, st + 1); push(j2, nv); }
+        }
+      }
+      if(goal < 0) continue;
+      //--- cut: level at the floor from the hollow out, never raising, then the goal's own ground ---
+      var c2 = from.get(goal), cut = 0;
+      while(c2 !== undefined && label[c2] !== mine){
+        if(out[c2] > zmin){ out[c2] = zmin; cut++; }
+        c2 = from.get(c2);
+      }
+      //...and inside the hollow, from where the cut leaves it back to the floor's lowest cell, the
+      //ground already lies under the old water: nothing to cut.
+      if(cut){ stats.breached++; stats.cells += cut; }
+    }
+    return { g: out, breached: stats.breached, cells: stats.cells, hollows: stats.hollows };
+  }
+
   function _priorityFlood(g, w, h, eps){
     var n = w * h, EPS = eps;
     var F = Float32Array.from(g);
@@ -1213,6 +1327,38 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
       var cellAreaM2 = spacing * spacing;
       var minDepthN = P.minLakeDepthM / vScale;
+
+      //--- 0. dams -----------------------------------------------------------------
+      //Small closed hollows on the way down are cut through, not filled (see _breachDams). The
+      //rest of the solve runs on the breached ground: it IS the ground the water finds, and the
+      //carve then trenches the terrain along the route through each cut.
+      var breachStats = null;
+      if(P.breachDams){
+        var keepB = new Uint8Array(n), lkB = intents.lakes || [], dmB = intents.dryMask || intents.oceanMask;
+        for(k = 0; k < lkB.length; k++){
+          var kc = _cellIndex(lkB[k].cx, lkB[k].cy, w, h);
+          if(kc >= 0) keepB[kc] = 1;
+          if(lkB[k].region && lkB[k].region.length >= n) for(i = 0; i < n; i++) if(lkB[k].region[i]) keepB[i] = 1;
+        }
+        if(dmB && dmB.length >= n) for(i = 0; i < n; i++) if(dmB[i]) keepB[i] = 1;
+        //...nor a carved fall's plunge pool: a low fall's pool is a shallow hollow by design
+        var fsB = opts.fallSites || [];
+        for(k = 0; k < fsB.length; k++){
+          var pB = fsB[k] && fsB[k].pool;
+          if(!pB || !(pB.radius > 0)) continue;
+          var rB = Math.ceil(pB.radius / spacing) + 1, pxB = Math.round(pB.x), pyB = Math.round(pB.y);
+          for(y = Math.max(0, pyB - rB); y <= Math.min(h - 1, pyB + rB); y++){
+            for(x = Math.max(0, pxB - rB); x <= Math.min(w - 1, pxB + rB); x++){
+              if((x - pB.x) * (x - pB.x) + (y - pB.y) * (y - pB.y) <= rB * rB) keepB[y * w + x] = 1;
+            }
+          }
+        }
+        breachStats = _breachDams(g, w, h, {
+          keep: keepB, seaLevelN: (intents.seaLevel != null) ? +intents.seaLevel : null,
+          minDepthN: P.breachMinDepthM / vScale, maxDepthN: P.breachMaxDepthM / vScale, maxCutN: P.breachMaxCutM / vScale,
+          maxLengthCells: Math.max(1, Math.round(P.breachMaxLengthM / spacing)) });
+        g = breachStats.g;
+      }
 
       //--- 1. fill + route --------------------------------------------------------
       //Two fills: F (eps-graded) routes flow; F0 (eps-0, exact ground heights) is the
@@ -2361,6 +2507,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         down: down, order: order, body: body, down2: down2, frac2: frac2,
         spillForks: spillForks,
         stats: { wetCells: wetCells, riverCells: riverCells, maxDischarge: maxQ, forks: route.forks, spillForks: spillForks.length,
+                 damsBreached: breachStats ? breachStats.breached : 0, breachCells: breachStats ? breachStats.cells : 0,
                  pocketCells: pocketCells, raisedPonds: raisedPonds, edgeLowered: edgeLowered,
                  siteWaterCells: siteWater }
       };

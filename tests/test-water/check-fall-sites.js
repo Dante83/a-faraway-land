@@ -327,7 +327,9 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
   const floorAt = u => u < L ? 60 - 0.01 * u : u < L + 1 ? 59.4 - 6 * (u - L) : u < L2 ? 53.4 - 0.01 * (u - L - 1) : u < L2 + 1 ? 53.27 - 7 * (u - L2) : 46.3 - 0.01 * (u - L2);
   //(rough in grid coordinates: recover them from the creek frame)
   const extra = (u, v) => { const x = Math.round(ox + fx * u - fy * v - 0.5), y = Math.round(oy + fy * u + fx * v - 0.5); return 0.8 * (vn(x / 9, y / 9) + 0.5 * vn(x / 3.7, y / 3.7)); };
-  const R = solve(creek(floorAt, extra), {}, { sources: [{ ...srcAt(6), discharge: 30 }] });
+  //(breachDams off: with it the roughness between the ledges is cut through and they link as one
+  //staircase, which is the better outcome but not the case this guards)
+  const R = solve(creek(floorAt, extra), { breachDams: false }, { sources: [{ ...srcAt(6), discharge: 30 }] });
   const S = R.c.fallSites.slice().sort((a, b) => b.level - a.level), top = S[0];
   assert(S.length === 2 && S[0].cascade !== S[1].cascade, `two ledges the roughness keeps apart are two sites (${desc(S)})`);
   const behind = cellsNear(top, -8, -1.5, 0.8 * top.halfW).map(c => M(R.g2[c.i]) - M(top.level));

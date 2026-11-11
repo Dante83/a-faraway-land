@@ -339,6 +339,41 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
   assert(bare.length === 0 && R.hit === 2, `...so both falls drop over their own lip and no bare fall appears behind one (${bare.length} bare, ${R.hit} sited)`);
 }
 
+//--- 11. every site that carries water gets its fall ---
+//A staircase's lower step whose own segment run() never found (merged into the step above), and a
+//bare segment found 4 m back on a site's approach: both used to leave a carved lip with no entry,
+//so a-water drew no waterfall there and the creek draped down the face as foam (sunken-shores,
+//Dante 2026-11-11). Called directly, on hand-made sites.
+{
+  const site = (y, step) => ({ cascade: 0, step, steps: 2, x: 50, y, fx: 0, fy: 1, halfW: 3, wetWidth: 6, shoulder: 1.5, discharge: 2.7,
+    level: 0.50 - 0.05 * step, below: 0.47 - 0.05 * step, drop: 3, approach: 5, landing: 1.2,
+    pool: { x: 50, y: y + 1.2, radius: 3, kind: 'dug', depth: 0.9, level: 0.474 - 0.05 * step } });
+  const A = site(50, 0), B = site(60, 1);
+  const seg = (y, q) => ({ cx0: 50, cy0: y, h0: 0.5, cx1: 50, cy1: y + 1, h1: 0.47, widthM: 6, dischargeM3s: q, dropM: 3 });
+  const W = 96, Q = new Float32Array(W * W);
+  for(let y = 0; y < W; y++) Q[y * W + 50] = 2.7;
+  const flow = { discharge: Q, w: W, h: W, minQ: 0.5 };
+  //only the upper step's segment was found
+  let falls = [seg(50, 2.7)];
+  let hit = Solve.attachFallSites(falls, [A, B], 1, flow);
+  assert(hit === 2 && falls.length === 2 && falls.every(f => f.site) && falls.some(f => f.site === B),
+         `a step with no segment of its own still gets its fall (${falls.length} entries, ${falls.filter(f => f.site).length} sited)`);
+  //a segment found back on the lower step's approach is that step's water, not a bare fall
+  falls = [seg(50, 2.7), seg(56, 2.3)];
+  hit = Solve.attachFallSites(falls, [A, B], 1, flow);
+  assert(hit === 2 && falls.length === 2 && falls.every(f => f.site),
+         `a segment on a site's approach belongs to the site (${falls.filter(f => !f.site).length} bare of ${falls.length})`);
+  //the river has left the lower lip: no fall there
+  const dry = new Float32Array(W * W); for(let y = 0; y < 56; y++) dry[y * W + 50] = 2.7;
+  falls = [seg(50, 2.7)];
+  hit = Solve.attachFallSites(falls, [A, B], 1, { discharge: dry, w: W, h: W, minQ: 0.5 });
+  assert(hit === 1 && falls.length === 1 && falls[0].site === A, `a site whose lip carries no water gets none (${falls.length} entry)`);
+  //a fall well away from any site stays bare
+  falls = [seg(50, 2.7), Object.assign(seg(20, 1), { cx0: 20, cx1: 20 })];
+  Solve.attachFallSites(falls, [A, B], 1, flow);
+  assert(falls.filter(f => !f.site).length === 1, 'a fall away from every site is left as it was');
+}
+
 //--- 5. carveFallSites:false ---
 {
   const floorAt = u => u < 70 ? 60 - 0.01 * u : (u < 71 ? 59.3 - 18 * (u - 70) : 41.3 - 0.01 * (u - 71));

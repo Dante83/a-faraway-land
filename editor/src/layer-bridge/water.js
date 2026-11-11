@@ -1077,7 +1077,11 @@
       var Ssv = ALand.runtime.terrain && ALand.runtime.terrain.WaterSolve;
       var sites = carve ? (m.fallSites || []) : _savedFallSites();
       if(Ssv && Ssv.attachFallSites){
-        var hit = Ssv.attachFallSites(m.waterfalls, sites, geom.spacingWorld);
+        //(with the solve's discharge, so a site the river has moved off gets no fall)
+        var Pmin = (Ssv.DEFAULTS && Ssv.DEFAULTS.waterfallMinDischargeM3s) || 0;
+        if(engineParams.waterfallMinDischargeM3s != null) Pmin = +engineParams.waterfallMinDischargeM3s;
+        var hit = Ssv.attachFallSites(m.waterfalls, sites, geom.spacingWorld,
+                                      m.discharge && m.w ? { discharge: m.discharge, w: m.w, h: m.h, minQ: Pmin } : null);
         var cs = (carve && m.carveStats) || null;
         if(sites.length) console.log('[a-faraway-land] fall sites: ' + sites.length + ' carved' +
                                      (cs && cs.fallSitesBasic ? ' (' + cs.fallSitesBasic + ' basic)' : '') + ', ' + hit + ' of ' +

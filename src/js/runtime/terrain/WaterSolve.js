@@ -2498,7 +2498,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
       waterfalls = _mergeSideBySide(waterfalls, spacing, vScale, w, h, g);
 
-      if(opts.fallSites && opts.fallSites.length) attachFallSites(waterfalls, opts.fallSites, spacing);
+      if(opts.fallSites && opts.fallSites.length) attachFallSites(waterfalls, opts.fallSites, spacing, { discharge: Q, w: w, h: h, minQ: P.waterfallMinDischargeM3s });
       if(onProgress) onProgress(1, 'done');
       return {
         level: wl, depth: depth, velX: velX, velZ: velZ, energy: energy, type: type,
@@ -3520,19 +3520,35 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //2026-10-25. Segments with no site (un-carved falls, hand-made cliffs) are left as they are;
   //a-water traces those. Rewrites `waterfalls` in place; returns the number of sited falls.
   //The site whose lip window holds cell (cx, cy), or −1 (attachFallSites' window).
+  //The window is the site's own FOOTPRINT (2026-11-11): from the start of its approach to the far
+  //side of its pool, across the wet width and both shoulders. Everything that falls in there is
+  //that site's water. It was a strip 2.5 m upstream / 1 m downstream of the lip, and a segment
+  //found a little further back on the tread (the head of the approach, where the creek steps
+  //down onto it) exported as a bare fall of its own beside the site: sunken-shores had a 2.3 m
+  //one 4 m behind a carved lip.
   function _siteFor(cx, cy, sites, spacing){
-    var back = Math.max(2 * spacing, 2.5) / spacing, fwd = Math.max(2 * spacing, 1) / spacing;
     var best = -1, bestD = Infinity;
     for(var k = 0; k < sites.length; k++){
       var S = sites[k], dx = cx - S.x, dy = cy - S.y;
       var s = dx * S.fx + dy * S.fy, t = -dx * S.fy + dy * S.fx;
-      if(s < -back || s > fwd || Math.abs(t) > S.halfW / spacing + Math.max(1, 1 / spacing)) continue;
+      var back = Math.max(2 * spacing, 2.5, (S.approach || 0) + spacing) / spacing;
+      var fwd = Math.max(2 * spacing, 1, (S.landing || 0) + (S.pool && S.pool.radius > 0 ? S.pool.radius : 0)) / spacing;
+      var side = (S.halfW + (S.shoulder || 0)) / spacing + Math.max(1, 1 / spacing);
+      if(s < -back || s > fwd || Math.abs(t) > side) continue;
       var dd = Math.abs(s) + 0.1 * Math.abs(t);
       if(dd < bestD){ bestD = dd; best = k; }
     }
     return best;
   }
-  function attachFallSites(waterfalls, sites, spacing){
+  //attachFallSites(waterfalls, sites, spacing, flow) — see above. EVERY SITE THAT CARRIES WATER
+  //GETS ITS FALL (2026-11-11), whether or not a run() segment was found over its lip: a site is a
+  //lip the carve cut and a pool it dug, and a-water draws a waterfall only where an entry says
+  //so. Left to the segments, a step of a staircase whose own segment was merged into the step
+  //above (or never found) had no entry: the creek's surface draped down its face as a slab of
+  //foam under a proper curtain (Dante, sunken-shores: one cascade exported step 2 of 3 only).
+  //`flow` (optional) = { discharge, w, h, minQ }: the solve's discharge grid. With it a site whose
+  //lip no longer carries minQ (the river has moved off it) gets no fall. Without it every site does.
+  function attachFallSites(waterfalls, sites, spacing, flow){
     if(!waterfalls || !sites || !sites.length) return 0;
     var siteOf = new Int32Array(waterfalls.length), qSum = new Float64Array(sites.length), n = 0, i, k;
     for(i = 0; i < waterfalls.length; i++){
@@ -3540,22 +3556,45 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       siteOf[i] = best;
       if(best >= 0) qSum[best] += f.dischargeM3s || 0;
     }
+    var entry = function(St, q){
+      var nl = Math.sqrt(St.fx * St.fx + St.fy * St.fy) || 1;
+      //drop to the pool's surface: the site's bed-to-bed drop, scaled (vS is not passed in)
+      var bedSpan = St.level - St.below;
+      var dropW = Math.abs(bedSpan) > 1e-12 ? St.drop * (St.level - St.pool.level) / bedSpan : St.drop;
+      return {
+        cx0: St.x, cy0: St.y, h0: St.level,
+        cx1: St.pool.x, cy1: St.pool.y, h1: St.pool.level,
+        widthM: St.wetWidth, dischargeM3s: Math.max(St.discharge || 0, q), dropM: dropW,
+        nx: St.fx / nl, ny: St.fy / nl, site: St
+      };
+    };
+    //does the solve still run water over this lip? (the largest discharge within a cell of the
+    //lip's centre and of the point one cell back up the approach)
+    var carries = function(St){
+      if(!flow || !flow.discharge || !flow.w) return true;
+      var Qg = flow.discharge, fw = flow.w, fh = flow.h || Math.floor(Qg.length / fw), top = 0;
+      var nl = Math.sqrt(St.fx * St.fx + St.fy * St.fy) || 1;
+      for(var b = 0; b <= 1; b++){
+        var px = Math.round(St.x - b * St.fx / nl), py = Math.round(St.y - b * St.fy / nl);
+        for(var yy = py - 1; yy <= py + 1; yy++) for(var xx = px - 1; xx <= px + 1; xx++){
+          if(xx < 0 || yy < 0 || xx >= fw || yy >= fh) continue;
+          if(Qg[yy * fw + xx] > top) top = Qg[yy * fw + xx];
+        }
+      }
+      return top >= (flow.minQ > 0 ? flow.minQ : 0);
+    };
     var out = [], placed = new Uint8Array(sites.length);
     for(i = 0; i < waterfalls.length; i++){
       k = siteOf[i];
       if(k < 0){ if(waterfalls[i].site) delete waterfalls[i].site; out.push(waterfalls[i]); continue; }
       if(placed[k]) continue;
       placed[k] = 1; n++;
-      var St = sites[k], nl = Math.sqrt(St.fx * St.fx + St.fy * St.fy) || 1;
-      //drop to the pool's surface: the site's bed-to-bed drop, scaled (vS is not passed in)
-      var bedSpan = St.level - St.below;
-      var dropW = Math.abs(bedSpan) > 1e-12 ? St.drop * (St.level - St.pool.level) / bedSpan : St.drop;
-      out.push({
-        cx0: St.x, cy0: St.y, h0: St.level,
-        cx1: St.pool.x, cy1: St.pool.y, h1: St.pool.level,
-        widthM: St.wetWidth, dischargeM3s: Math.max(St.discharge || 0, qSum[k]), dropM: dropW,
-        nx: St.fx / nl, ny: St.fy / nl, site: St
-      });
+      out.push(entry(sites[k], qSum[k]));
+    }
+    for(k = 0; k < sites.length; k++){
+      if(placed[k] || !sites[k].pool || !carries(sites[k])) continue;
+      placed[k] = 1; n++;
+      out.push(entry(sites[k], 0));
     }
     waterfalls.length = 0;
     for(i = 0; i < out.length; i++) waterfalls.push(out[i]);

@@ -27,6 +27,15 @@ console.log('config');
   const kept = BU.resolve({scale: 5, buoyancy: {size: [1, 2, 3], offset: [0, 0.5, 0], density: 0.75}}, {x: 9, y: 9, z: 9});
   ok(kept.size.join() === '1,2,3' && kept.offset[1] === 0.5 && kept.density === 0.75,
      'an authored box is used as-is (not re-scaled by import scale)');
+  const stamped = BU.resolve({scale: 0.4, buoyancy: {size: [10, 4, 30], offset: [0, -1, 2], density: 0.3, scale: 1}}, {x: 9, y: 9, z: 9});
+  ok(near(stamped.size[0], 4, 1e-9) && near(stamped.size[1], 1.6, 1e-9) && near(stamped.size[2], 12, 1e-9) &&
+     near(stamped.offset[1], -0.4, 1e-9) && near(stamped.offset[2], 0.8, 1e-9) && stamped.density === 0.3,
+     'a box authored at scale 1 shrinks with the model to scale 0.4 (' + stamped.size.join(' × ') + ')');
+  ok(stamped.scale === 0.4, 'resolve stamps the current import scale, so a re-saved box stays glued');
+  const resaved = BU.resolve({scale: 0.4, buoyancy: stamped}, {x: 9, y: 9, z: 9});
+  ok(resaved.size.join() === stamped.size.join() && resaved.offset.join() === stamped.offset.join(),
+     'resolving a resolved box at the same scale changes nothing');
+  ok(BU.resolve({scale: 2}, {x: 1, y: 1, z: 1}).scale === 2, 'the default box is stamped too');
   const tiny = BU.resolve({buoyancy: {size: [0, -1, 0.01]}}, null);
   ok(tiny.size.every(v => v >= BU.MIN_SIZE_M), 'box extents are clamped to ' + BU.MIN_SIZE_M + ' m');
   ok(near(BU.submergedFraction(0.5125), 0.5, 1e-9), 'submerged fraction = ρ / 1.025');

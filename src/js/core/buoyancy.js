@@ -12,9 +12,19 @@
 //   buoyancy: { size:   [w, h, d],            box extents, METRES at import scale
 //               offset: [x, y, z],            box centre minus the model's bounds centre, metres,
 //                                             in the up-axis-corrected frame
-//               density: kg/L }               of the MATERIAL — sea water is 1.025
+//               density: kg/L,                of the MATERIAL — sea water is 1.025
+//               scale:  s }                   the config.scale size/offset were authored at
 //Metres "at import scale" means config.scale already applied; a placed instance's own scale
 //multiplies on top, exactly as it does for the mesh.
+//
+//THE BOX FOLLOWS THE IMPORT SCALE. size/offset are metres, but metres measured on the model AT
+//THE SCALE IT HAD when the box was drawn. Re-scale the asset afterwards (shrink a ship from 100 %
+//to 40 %) and a box held in raw metres stays ship-at-100 % sized: the hull shrinks inside it, the
+//waterline is worked out for the big box, and the small ship rides a metre above the sea.
+//So the block remembers `scale`, and resolve() multiplies the box by config.scale / that — the
+//box is glued to the model, exactly like the mesh. Every writer goes through resolve(), which
+//stamps the current scale, so the stamp is always the scale the stored metres belong to. A block
+//from before the stamp existed has no `scale` and is taken as authored at the current one.
 //
 //DENSITY IS ENTERED IN kg/L AND HANDED TO a-water AS A RATIO. `buoyant.density` is relative to
 //water ("0.5 ⇒ half under"), and the sea is 1.025 kg/L, so the ratio is ρ / 1.025 — which is
@@ -72,10 +82,16 @@ ALand.core = ALand.core || {};
     var cs = BU.correctedSize(rawSize, cfg.upAxis);
     var size = (b.size && b.size.length === 3) ? b.size.slice()
              : [cs[0] * sc, cs[1] * sc, cs[2] * sc];
-    for(var i = 0; i < 3; i++) size[i] = Math.max(BU.MIN_SIZE_M, +size[i] || BU.MIN_SIZE_M);
     var off = (b.offset && b.offset.length === 3) ? b.offset.map(Number) : [0, 0, 0];
+    //Authored at another import scale: carry the box along with the model.
+    var at = +b.scale;
+    if(b.size && at > 0 && isFinite(at) && at !== sc){
+      var k = sc / at;
+      for(var j = 0; j < 3; j++){ size[j] *= k; off[j] = (+off[j] || 0) * k; }
+    }
+    for(var i = 0; i < 3; i++) size[i] = Math.max(BU.MIN_SIZE_M, +size[i] || BU.MIN_SIZE_M);
     var dens = (b.density != null && isFinite(+b.density)) ? +b.density : BU.DEFAULT_DENSITY;
-    return {size: size, offset: off, density: dens};
+    return {size: size, offset: off, density: dens, scale: sc};
   };
 
   BU.isBuoyant = function(cfg){ return !!(cfg && cfg.buoyant); };

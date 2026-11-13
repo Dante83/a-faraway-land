@@ -23,6 +23,11 @@ AFRAME.registerComponent('land-terrain', {
     //in the scene authors one, and stands down if a sibling (a-starry-sky) later does.
     //'off' never touches the lights — for a page that authors its own.
     sun: {type: 'string', default: 'auto'},
+    //LIGHTS VISITORS BORROW (addDynamicLight: torches, glow sticks, lanterns), per type. The pool is built at this size
+    //on the first request and never changes after (DynamicLights.js: a count change recompiles every lit material).
+    //Every slot costs every lit pixel of the world, lent or not: a dance floor may want 8 points, a forest walk 2.
+    dynamicPoints: {type: 'int', default: 2},
+    dynamicSpots:  {type: 'int', default: 2},
     //Distance fades, "start,end" in metres. EMPTY = derive from the world, which is what
     //you want: the shipped constants were tuned for a 512 m test world and never moved, so
     //on a 4 km world everything past 700 m collapsed to one flat average colour per
@@ -410,7 +415,7 @@ AFRAME.registerComponent('land-terrain', {
         addDynamicLight: function(opts){
           var DL = ALand.runtime.DynamicLights, sc = self.el.sceneEl;
           if(!DL || !sc || typeof THREE === 'undefined') return null;
-          if(!self._dynamicLights) self._dynamicLights = DL.create(THREE, sc.object3D);
+          if(!self._dynamicLights) self._dynamicLights = DL.create(THREE, sc.object3D, { point: self.data.dynamicPoints, spot: self.data.dynamicSpots });
           return self._dynamicLights.acquire(opts);
         },
         dynamicLightStats: function(){ return self._dynamicLights ? self._dynamicLights.stats() : null; },

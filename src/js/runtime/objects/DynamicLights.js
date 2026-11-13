@@ -15,7 +15,7 @@
 //No shadows from these yet (a moving shadow-casting spot re-renders its map every frame: the budget decision is
 //the world's, later).
 //
-//  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2 });
+//  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2 });   (land-terrain: dynamic-spots / dynamic-points)
 //  var h = pool.acquire({ type: 'spot', candela: 1500, color: 0xfff1e0 | kelvin: 5600, range: 30, angle: 0.35,
 //                         penumbra: 0.4 })            -> handle | null (none of that type left)
 //  h.setPose({x,y,z}, {x,y,z} direction)   h.setOn(true|false)   h.configure({...the acquire options})   h.release()
@@ -27,10 +27,14 @@ ALand.runtime = ALand.runtime || {};
 (function(){
   var DEFAULT_SIZE = { spot: 2, point: 2 };
   var MAX_CANDELA = 2e5;   //a searchlight; anything brighter is a typo
+  var MAX_SIZE = 16;       //lights of one type a world may pool (each costs every lit pixel, every frame)
 
   function create(THREE, scene, opts){
     opts = opts || {};
-    var size = { spot: opts.spot != null ? opts.spot : DEFAULT_SIZE.spot, point: opts.point != null ? opts.point : DEFAULT_SIZE.point };
+    //(whole, 0..MAX_SIZE: a typo of 200 must not compile 200 lights into every material of the world)
+    var sizeOf = function(v, d){ v = Math.floor(Number(v)); return isFinite(v) ? Math.max(0, Math.min(MAX_SIZE, v)) : d; };
+    var size = { spot: opts.spot != null ? sizeOf(opts.spot, DEFAULT_SIZE.spot) : DEFAULT_SIZE.spot,
+                 point: opts.point != null ? sizeOf(opts.point, DEFAULT_SIZE.point) : DEFAULT_SIZE.point };
     var group = null, slots = { spot: [], point: [] };
 
     function build(){
@@ -136,5 +140,5 @@ ALand.runtime = ALand.runtime || {};
     };
   }
 
-  ALand.runtime.DynamicLights = { create: create, DEFAULT_SIZE: DEFAULT_SIZE, MAX_CANDELA: MAX_CANDELA };
+  ALand.runtime.DynamicLights = { create: create, DEFAULT_SIZE: DEFAULT_SIZE, MAX_CANDELA: MAX_CANDELA, MAX_SIZE: MAX_SIZE };
 })();

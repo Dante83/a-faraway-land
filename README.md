@@ -153,6 +153,7 @@ ones you set on the tag, and they are all optional.
 | `min-lod` | `-4` | Finest detail level. Each step down halves the near-camera vertex spacing (and costs triangles). If you lower it, prepend a band to `lod-bands` so only the near field densifies. |
 | `patch-resolution` | `128` | Vertex grid per terrain patch. Global: only the first terrain on the page can set it. |
 | `sun` | `auto` | `auto` builds a sun and ambient light from `map.json` when nothing else authors one, and stands down if `<a-starry-sky>` does. `off` never touches the lights. |
+| `dynamic-points`, `dynamic-spots` | `2`, `2` | How many lights visitors can borrow (`addDynamicLight`): glow sticks and lanterns take points, torches spots. Built once at this size (0 to 16 each). Every one costs every lit pixel of the world, borrowed or not, so raise them only where they are wanted: a dance floor, a night market. |
 | `detail-fade`, `repeat-fade`, `pom-fade` | derived | `"start,end"` distances in metres for fading out material detail, tiled-texture repeats and parallax occlusion. Leave empty to derive them from the size of the world. |
 
 For example, a world twice the size of the default view, with its own lights left alone:

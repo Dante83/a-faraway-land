@@ -58,5 +58,19 @@ ok(p.light.intensity === 80, 'configure then on');
 const st = pool.stats();
 ok(st.spot.size === 2 && st.spot.lent === 2 && st.point.lent === 1 && st.point.on === 1 && count() === built, 'stats: ' + JSON.stringify(st));
 
+//--- a world's own size (land-terrain's dynamic-points / dynamic-spots) -------------------------
+//a dance floor: eight glow sticks' worth of points, no spots; all built at once, all lendable, then null
+const floor = new Obj(), countIn = (sc) => { let n = 0; sc.traverse((o) => { if(o instanceof Light){ n++; } }); return n; };
+const disco = DL.create(THREE, floor, { point: 8, spot: 0 });
+const lent = [];
+for(let i = 0; i < 9; ++i){ lent.push(disco.acquire({ type: 'point', candela: 5, color: 0x39ff6a })); }
+ok(countIn(floor) === 8 && lent.slice(0, 8).every(Boolean) && lent[8] === null, 'eight points lent, the ninth null: ' + countIn(floor));
+ok(disco.acquire({ type: 'spot' }) === null && disco.stats().spot.size === 0, 'no spots when the world asks for none');
+//a typo cannot compile hundreds of lights into the world; nonsense keeps the default
+const big = DL.create(THREE, new Obj(), { point: 200, spot: 'lots' });
+ok(big.stats().point.size === DL.MAX_SIZE && big.stats().spot.size === DL.DEFAULT_SIZE.spot, 'clamped to ' + DL.MAX_SIZE + ', nonsense -> default: ' + JSON.stringify(big.stats()));
+const neg = DL.create(THREE, new Obj(), { point: -3, spot: 2.7 });
+ok(neg.stats().point.size === 0 && neg.stats().spot.size === 2, 'whole and never negative: ' + JSON.stringify(neg.stats()));
+
 console.log((fail ? 'FAILED' : 'ok') + ' — dynamic-lights: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

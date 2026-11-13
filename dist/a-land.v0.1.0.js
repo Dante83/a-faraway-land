@@ -33414,9 +33414,19 @@ ALand.runtime.ObjectPhysics = (function(){
 //   buoyancy: { size:   [w, h, d],            box extents, METRES at import scale
 //               offset: [x, y, z],            box centre minus the model's bounds centre, metres,
 //                                             in the up-axis-corrected frame
-//               density: kg/L }               of the MATERIAL — sea water is 1.025
+//               density: kg/L,                of the MATERIAL — sea water is 1.025
+//               scale:  s }                   the config.scale size/offset were authored at
 //Metres "at import scale" means config.scale already applied; a placed instance's own scale
 //multiplies on top, exactly as it does for the mesh.
+//
+//THE BOX FOLLOWS THE IMPORT SCALE. size/offset are metres, but metres measured on the model AT
+//THE SCALE IT HAD when the box was drawn. Re-scale the asset afterwards (shrink a ship from 100 %
+//to 40 %) and a box held in raw metres stays ship-at-100 % sized: the hull shrinks inside it, the
+//waterline is worked out for the big box, and the small ship rides a metre above the sea.
+//So the block remembers `scale`, and resolve() multiplies the box by config.scale / that — the
+//box is glued to the model, exactly like the mesh. Every writer goes through resolve(), which
+//stamps the current scale, so the stamp is always the scale the stored metres belong to. A block
+//from before the stamp existed has no `scale` and is taken as authored at the current one.
 //
 //DENSITY IS ENTERED IN kg/L AND HANDED TO a-water AS A RATIO. `buoyant.density` is relative to
 //water ("0.5 ⇒ half under"), and the sea is 1.025 kg/L, so the ratio is ρ / 1.025 — which is
@@ -33474,10 +33484,16 @@ ALand.core = ALand.core || {};
     var cs = BU.correctedSize(rawSize, cfg.upAxis);
     var size = (b.size && b.size.length === 3) ? b.size.slice()
              : [cs[0] * sc, cs[1] * sc, cs[2] * sc];
-    for(var i = 0; i < 3; i++) size[i] = Math.max(BU.MIN_SIZE_M, +size[i] || BU.MIN_SIZE_M);
     var off = (b.offset && b.offset.length === 3) ? b.offset.map(Number) : [0, 0, 0];
+    //Authored at another import scale: carry the box along with the model.
+    var at = +b.scale;
+    if(b.size && at > 0 && isFinite(at) && at !== sc){
+      var k = sc / at;
+      for(var j = 0; j < 3; j++){ size[j] *= k; off[j] = (+off[j] || 0) * k; }
+    }
+    for(var i = 0; i < 3; i++) size[i] = Math.max(BU.MIN_SIZE_M, +size[i] || BU.MIN_SIZE_M);
     var dens = (b.density != null && isFinite(+b.density)) ? +b.density : BU.DEFAULT_DENSITY;
-    return {size: size, offset: off, density: dens};
+    return {size: size, offset: off, density: dens, scale: sc};
   };
 
   BU.isBuoyant = function(cfg){ return !!(cfg && cfg.buoyant); };
@@ -41893,7 +41909,7 @@ ALand.runtime = ALand.runtime || {};
 //No shadows from these yet (a moving shadow-casting spot re-renders its map every frame: the budget decision is
 //the world's, later).
 //
-//  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2 });
+//  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2 });   (land-terrain: dynamic-spots / dynamic-points)
 //  var h = pool.acquire({ type: 'spot', candela: 1500, color: 0xfff1e0 | kelvin: 5600, range: 30, angle: 0.35,
 //                         penumbra: 0.4 })            -> handle | null (none of that type left)
 //  h.setPose({x,y,z}, {x,y,z} direction)   h.setOn(true|false)   h.configure({...the acquire options})   h.release()
@@ -41905,10 +41921,14 @@ ALand.runtime = ALand.runtime || {};
 (function(){
   var DEFAULT_SIZE = { spot: 2, point: 2 };
   var MAX_CANDELA = 2e5;   //a searchlight; anything brighter is a typo
+  var MAX_SIZE = 16;       //lights of one type a world may pool (each costs every lit pixel, every frame)
 
   function create(THREE, scene, opts){
     opts = opts || {};
-    var size = { spot: opts.spot != null ? opts.spot : DEFAULT_SIZE.spot, point: opts.point != null ? opts.point : DEFAULT_SIZE.point };
+    //(whole, 0..MAX_SIZE: a typo of 200 must not compile 200 lights into every material of the world)
+    var sizeOf = function(v, d){ v = Math.floor(Number(v)); return isFinite(v) ? Math.max(0, Math.min(MAX_SIZE, v)) : d; };
+    var size = { spot: opts.spot != null ? sizeOf(opts.spot, DEFAULT_SIZE.spot) : DEFAULT_SIZE.spot,
+                 point: opts.point != null ? sizeOf(opts.point, DEFAULT_SIZE.point) : DEFAULT_SIZE.point };
     var group = null, slots = { spot: [], point: [] };
 
     function build(){
@@ -42014,7 +42034,7 @@ ALand.runtime = ALand.runtime || {};
     };
   }
 
-  ALand.runtime.DynamicLights = { create: create, DEFAULT_SIZE: DEFAULT_SIZE, MAX_CANDELA: MAX_CANDELA };
+  ALand.runtime.DynamicLights = { create: create, DEFAULT_SIZE: DEFAULT_SIZE, MAX_CANDELA: MAX_CANDELA, MAX_SIZE: MAX_SIZE };
 })();
 
 ;
@@ -42043,6 +42063,11 @@ AFRAME.registerComponent('land-terrain', {
     //in the scene authors one, and stands down if a sibling (a-starry-sky) later does.
     //'off' never touches the lights — for a page that authors its own.
     sun: {type: 'string', default: 'auto'},
+    //LIGHTS VISITORS BORROW (addDynamicLight: torches, glow sticks, lanterns), per type. The pool is built at this size
+    //on the first request and never changes after (DynamicLights.js: a count change recompiles every lit material).
+    //Every slot costs every lit pixel of the world, lent or not: a dance floor may want 8 points, a forest walk 2.
+    dynamicPoints: {type: 'int', default: 2},
+    dynamicSpots:  {type: 'int', default: 2},
     //Distance fades, "start,end" in metres. EMPTY = derive from the world, which is what
     //you want: the shipped constants were tuned for a 512 m test world and never moved, so
     //on a 4 km world everything past 700 m collapsed to one flat average colour per
@@ -42430,7 +42455,7 @@ AFRAME.registerComponent('land-terrain', {
         addDynamicLight: function(opts){
           var DL = ALand.runtime.DynamicLights, sc = self.el.sceneEl;
           if(!DL || !sc || typeof THREE === 'undefined') return null;
-          if(!self._dynamicLights) self._dynamicLights = DL.create(THREE, sc.object3D);
+          if(!self._dynamicLights) self._dynamicLights = DL.create(THREE, sc.object3D, { point: self.data.dynamicPoints, spot: self.data.dynamicSpots });
           return self._dynamicLights.acquire(opts);
         },
         dynamicLightStats: function(){ return self._dynamicLights ? self._dynamicLights.stats() : null; },

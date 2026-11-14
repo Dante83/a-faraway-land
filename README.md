@@ -46,8 +46,10 @@ avatar in is always the visitor's own act.
 
 A visitor's torch or lantern borrows its light from the world: `land-terrain`'s `api.addDynamicLight({ type:
 'spot', candela, angle, kelvin })` lends one from a small fixed pool, so switching it on never makes the
-world's materials recompile. Worlds (and a-starry-sky) can also tell a visitor's eyes about the world with a
-plain event, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle })`; nothing answers it, so it
+world's materials recompile. A lent spot can carry the visitor's own beam pattern (`cookie: { size, data }`,
+plain bytes: a torch's hotspot, spill and rings) and draws a shaft of light in the air, faint on a clear night
+and solid in fog (`beam` scales it, 0 for none). Worlds (and a-starry-sky) can also tell a visitor's eyes about the world with a
+plain event, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`; nothing answers it, so it
 reveals nothing about who is visiting.
 
 a-land ships no avatar code. The seat is a small DOM contract, documented at the top of

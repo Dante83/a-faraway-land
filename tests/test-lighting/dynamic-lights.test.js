@@ -55,6 +55,16 @@ const p = pool.acquire({ type: 'point', candela: 40, on: false });
 ok(p && p.type === 'point' && p.light.intensity === 0 && !p.on, 'a point light, lent switched off');
 p.configure({ candela: 80 }); p.setOn(true);
 ok(p.light.intensity === 80, 'configure then on');
+//cookies and the air: pure helpers (the textures and the shaft themselves need a renderer: see the header)
+const tex = new Uint8Array(DL.COOKIE_SIZE * DL.COOKIE_SIZE * 4);
+ok(DL.writeCookie(tex, null) === false && tex.every((v) => v === 255), 'no pattern: plain white');
+ok(DL.writeCookie(tex, { size: 2, data: new Uint8Array([0, 50, 100, 200]) }) && tex[0] === 0 && tex[3] === 255 && tex[(DL.COOKIE_SIZE - 1) * 4] === 50
+  && tex[tex.length - 4] === 200 && tex[tex.length - 3] === 200, 'a luminance pattern is spread over the square, grey in all three channels');
+ok(DL.writeCookie(tex, { size: 1, data: new Uint8Array([10, 20, 30, 40]) }) && tex[0] === 10 && tex[1] === 20 && tex[2] === 30 && tex[3] === 255, 'RGBA keeps its colour');
+ok(DL.writeCookie(tex, { size: 4, data: new Uint8Array(3) }) === false && tex[0] === 255, 'too few bytes: white, not garbage');
+ok(DL.airScatter(null) === DL.AIR_MIN && DL.airScatter({ density: 0.03 }) === 0.03 && Math.abs(DL.airScatter({ far: 100 }) - 0.03) < 1e-12 && DL.airScatter({ density: 1e-5 }) === DL.AIR_MIN,
+  'the air: the fog\'s density, never clearer than a clear night');
+ok(c.configure({ cookie: { size: 2, data: new Uint8Array(4) }, beam: 0 }) === true && count() === built, 'a cookie and a beam setting change no count (and nothing breaks without textures)');
 const st = pool.stats();
 ok(st.spot.size === 2 && st.spot.lent === 2 && st.point.lent === 1 && st.point.on === 1 && count() === built, 'stats: ' + JSON.stringify(st));
 

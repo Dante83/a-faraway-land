@@ -480,6 +480,11 @@
   follows the clouds' tint.
 * Added `StarrySky.worldLighting` support, with a-land keeping the sky's camera-anchored sun
   rig and reading its tone-map grade.
+* Added **beam patterns and a visible beam** to the lights a visitor carries
+  (`api.addDynamicLight`): a lent spot takes the visitor's own cookie as bytes (`cookie: { size,
+  data }`) and draws a shaft of light in the air, as bright as the scene's fog scatters it
+  (`beam` scales it). Every pooled spot is born with a plain cookie, so bringing one never
+  recompiles the world's materials.
 
 **Wind and weather**
 

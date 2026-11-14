@@ -15,9 +15,14 @@
 //No shadows from these yet (a moving shadow-casting spot re-renders its map every frame: the budget decision is
 //the world's, later).
 //
-//COOKIES (a spot's projection texture: a torch's hotspot, spill and rings). Every pooled spot is BORN with one, plain
-//white, for the same reason the count is fixed: the number of spot maps is compiled into every lit material too. A
-//visitor brings its own pattern as bytes (configure({ cookie: { size, data } }): size * size luminance, or RGBA),
+//THE TORCH SPOT. One spot of the pool (the first) is a torch's: it alone has a cookie and casts shadows. Both are
+//compiled into every lit material as counts, like the lights themselves, and each costs every such material a
+//texture unit (the terrain's shader is short of them), so there is one of each, there from the start, and no
+//more. acquire() gives it to whoever asks for a `cookie` or `shadow` (while it is free) and keeps it back from
+//those who do not while a plain spot is left.
+//
+//COOKIES (a spot's projection texture: a torch's hotspot, spill and rings). The torch spot is BORN with one, plain
+//white. A visitor brings its own pattern as bytes (configure({ cookie: { size, data } }): size * size luminance, or RGBA),
 //copied into the spot's own texture, so no texture object crosses from the visitor's code into the world's renderer.
 //The circle inscribed in the square is the cone's edge.
 //
@@ -25,9 +30,18 @@
 //scatters (the scene's fog, never less than a clear night's haze: AIR_MIN) and the light is strong (candela, so a
 //tight beam shows further than a flood), falling off along its length. `beam` scales it (0: none).
 //
-//  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2 });
+//SHADOWS. The torch spot casts them (opts.shadows !== false and a renderer to ask: land-terrain's
+//dynamic-shadows): three's own shadow map, SHADOW_SIZE square, of the placed objects (the casters placed lamps
+//have; the terrain cannot cast, its heights are the vertex shader's). A torch moves, so its map is redrawn EVERY
+//frame it is on, which the world's placed lamps never needed: their maps are drawn on demand (land-terrain
+//_enableShadowMaps). So that a torch does not drag those along every frame, while one is on the pool holds each
+//other shadow light's map still (shadow.autoUpdate = false) and redraws it only when the world says its casters
+//changed (othersDirty(), from the director's own signal). `shadow: false` on a light switches its shadow off
+//(shadow.intensity 0: castShadow itself never changes, that is a recompile).
+//
+//  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2, shadows: true, renderer: function(){ return r; } });
 //  var h = pool.acquire({ type: 'spot', candela: 1500, color: 0xfff1e0 | kelvin: 5600, range: 30, angle: 0.35,
-//                         penumbra: 0.4, beam: 1, cookie: { size, data } | null })
+//                         penumbra: 0.4, beam: 1, cookie: { size, data } | null, shadow: true })
 //                                                     -> handle | null (none of that type left)
 //  h.setPose({x,y,z}, {x,y,z} direction)   h.setOn(true|false)   h.configure({...the acquire options})   h.release()
 //  pool.stats() -> { spot: { size, lent, on }, point: {...}, built }
@@ -39,6 +53,8 @@ ALand.runtime = ALand.runtime || {};
   var DEFAULT_SIZE = { spot: 2, point: 2 };
   var MAX_CANDELA = 2e5;   //a searchlight; anything brighter is a typo
   var COOKIE_SIZE = 128;   //texels across a spot's cookie
+  var SHADOW_SIZE = 1024;  //texels across the torch spot's shadow map
+  var RESCAN_FRAMES = 120; //how often the scene is looked through for other shadow lights while a torch is on
   var AIR_MIN = 0.004;     //1/m: what a clear night's air scatters back out of a beam (haze, dust, midges)
   var BEAM_MAX_M = 60;     //the shaft is drawn this far at most (it has faded long before)
 
@@ -108,8 +124,11 @@ ALand.runtime = ALand.runtime || {};
           l.name = 'aland-dynamic-' + type + '-' + i;
           group.add(l);
           if(l.target) group.add(l.target);
-          var slot = { light: l, lent: false, on: false, candela: 0, token: 0, cookie: null, beam: null, beamK: 1 };
-          if(type === 'spot'){ slot.cookie = makeCookie(l); slot.beam = makeBeam(i); }
+          var slot = { light: l, lent: false, on: false, candela: 0, token: 0, cookie: null, beam: null, beamK: 1, torch: false, shadow: false, shadowOn: true };
+          if(type === 'spot'){
+            slot.beam = makeBeam(i);
+            if(i === 0){ slot.torch = true; slot.cookie = makeCookie(l); slot.shadow = makeShadow(l); }
+          }
           slots[type].push(slot);
         }
       });
@@ -128,6 +147,43 @@ ALand.runtime = ALand.runtime || {};
       light.map = tex;
       return tex;
     }
+    //The torch spot's shadow (see SHADOWS above). False when this pool, or this three, has none.
+    function makeShadow(light){
+      if(opts.shadows === false || typeof opts.renderer !== 'function' || !light.shadow) return false;
+      var sh = light.shadow;
+      light.castShadow = true;
+      if(sh.mapSize && sh.mapSize.set) sh.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+      if(sh.camera) sh.camera.near = 0.12;          //from just past the hand (the cookie is projected by this camera too)
+      sh.bias = -0.0008; sh.normalBias = 0.02;
+      sh.autoUpdate = false; sh.needsUpdate = true; //drawn once now, then only while it is lit
+      sh.intensity = 0;
+      return true;
+    }
+    //Other lights' shadow maps, held still while a torch asks for a pass every frame.
+    var others = [], rescanIn = 0, mine = null;
+    function gateOthers(){
+      if(--rescanIn > 0) return;
+      rescanIn = RESCAN_FRAMES;
+      if(!mine){ mine = []; slots.spot.concat(slots.point).forEach(function(sl){ mine.push(sl.light); }); }
+      others.length = 0;
+      scene.traverse(function(o){
+        if(!o.isLight || !o.castShadow || !o.shadow || mine.indexOf(o) !== -1) return;
+        if(o.shadow.autoUpdate !== false){ o.shadow.autoUpdate = false; o.shadow.needsUpdate = true; }
+        others.push(o);
+      });
+    }
+    function shadowFrame(slot){
+      if(!slot.shadow) return;
+      var sh = slot.light.shadow, live = slot.lent && slot.on && slot.shadowOn && slot.candela > 0;
+      sh.intensity = live ? 1 : 0;
+      if(!live) return;
+      var r = opts.renderer(), sm = r && r.shadowMap;
+      if(!sm || !sm.enabled) return;
+      gateOthers();
+      sh.needsUpdate = true;
+      sm.needsUpdate = true;
+    }
+
     //A spot's shaft: a unit cone along +Z from its apex, scaled and turned to the light every pose.
     function makeBeam(i){
       if(!THREE.ConeGeometry || !THREE.ShaderMaterial || !THREE.Mesh){ return null; }
@@ -187,7 +243,8 @@ ALand.runtime = ALand.runtime || {};
       l.intensity = slot.on ? slot.candela : 0;
       if('cookie' in o && slot.cookie){ writeCookie(slot.cookie.image.data, o.cookie); slot.cookie.needsUpdate = true; }
       if(o.beam != null){ slot.beamK = Math.max(0, Math.min(10, Number(o.beam) || 0)); }
-      beamFrame(slot);
+      if(o.shadow != null){ slot.shadowOn = !!o.shadow; }
+      beamFrame(slot); shadowFrame(slot);
     }
 
     function handleFor(slot){
@@ -204,10 +261,12 @@ ALand.runtime = ALand.runtime || {};
             l.target.position.set(l.position.x + dir.x / n, l.position.y + dir.y / n, l.position.z + dir.z / n);
             l.target.updateMatrixWorld();
           }
-          beamFrame(slot);
+          beamFrame(slot); shadowFrame(slot);
           return true;
         },
-        setOn: function(on){ if(!live()) return false; slot.on = !!on; slot.light.intensity = slot.on ? slot.candela : 0; beamFrame(slot); return true; },
+        setOn: function(on){ if(!live()) return false; slot.on = !!on; slot.light.intensity = slot.on ? slot.candela : 0; beamFrame(slot); shadowFrame(slot); return true; },
+        get torch(){ return live() && slot.torch; },          //the spot with the cookie and the shadow
+        get shadows(){ return live() && !!slot.shadow; },
         configure: function(o){ if(!live()) return false; configure(slot, o || {}); return true; },
         get on(){ return live() && slot.on; },
         get light(){ return live() ? slot.light : null; },   //read-only use (a gizmo, a test); never remove it from the scene
@@ -216,7 +275,8 @@ ALand.runtime = ALand.runtime || {};
           slot.lent = false; slot.on = false; slot.token++;
           slot.light.intensity = 0;
           if(slot.cookie){ writeCookie(slot.cookie.image.data, null); slot.cookie.needsUpdate = true; }   //the next borrower starts plain
-          beamFrame(slot);
+          slot.shadowOn = true;
+          beamFrame(slot); shadowFrame(slot);
         }
       };
     }
@@ -226,8 +286,13 @@ ALand.runtime = ALand.runtime || {};
         o = o || {};
         var type = o.type === 'point' ? 'point' : 'spot';
         build();
-        var slot = null;
-        for(var i = 0; i < slots[type].length && !slot; i++) if(!slots[type][i].lent) slot = slots[type][i];
+        //the torch spot goes to who asks for what only it has; the others take a plain one while there is one
+        var slot = null, wantsTorch = !!(o.cookie || o.shadow), list = slots[type], pass, i;
+        for(pass = 0; pass < 2 && !slot; pass++){
+          for(i = 0; i < list.length && !slot; i++){
+            if(!list[i].lent && (pass === 1 || list[i].torch === wantsTorch)) slot = list[i];
+          }
+        }
         if(!slot) return null;
         slot.lent = true; slot.on = o.on !== false; slot.token++;
         slot.candela = 0;
@@ -236,12 +301,18 @@ ALand.runtime = ALand.runtime || {};
           range: o.range != null ? o.range : (type === 'spot' ? 40 : 15),
           angle: o.angle != null ? o.angle : 0.35, penumbra: o.penumbra != null ? o.penumbra : 0.4,
           color: o.color != null ? o.color : 0xfff4e6, kelvin: o.kelvin,
-          cookie: o.cookie || null, beam: o.beam != null ? o.beam : 1
+          cookie: o.cookie || null, beam: o.beam != null ? o.beam : 1, shadow: o.shadow !== false
         });
         return handleFor(slot);
       },
+      //The world's casters changed (the director's invalidateLightShadows): the other shadow lights' maps,
+      //which a torch holds still, are due one redraw.
+      othersDirty: function(){
+        for(var i = 0; i < others.length; i++) if(others[i].shadow) others[i].shadow.needsUpdate = true;
+        rescanIn = 0;
+      },
       stats: function(){
-        var s = { built: !!group };
+        var s = { built: !!group, shadows: !!(slots.spot[0] && slots.spot[0].shadow) };
         ['spot', 'point'].forEach(function(t){
           s[t] = { size: size[t], lent: slots[t].filter(function(x){ return x.lent; }).length, on: slots[t].filter(function(x){ return x.lent && x.on; }).length };
         });
@@ -261,5 +332,5 @@ ALand.runtime = ALand.runtime || {};
   }
 
   ALand.runtime.DynamicLights = { create: create, DEFAULT_SIZE: DEFAULT_SIZE, MAX_CANDELA: MAX_CANDELA,
-    COOKIE_SIZE: COOKIE_SIZE, AIR_MIN: AIR_MIN, airScatter: airScatter, writeCookie: writeCookie };
+    COOKIE_SIZE: COOKIE_SIZE, SHADOW_SIZE: SHADOW_SIZE, AIR_MIN: AIR_MIN, airScatter: airScatter, writeCookie: writeCookie };
 })();

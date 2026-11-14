@@ -1599,6 +1599,9 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     this._lightShadowsDirty = false;
     var rend = this.sceneEl && this.sceneEl.renderer;
     if(rend && rend.shadowMap && rend.shadowMap.enabled) rend.shadowMap.needsUpdate = true;
+    //(a visitor's shadow-casting torch asks for a pass every frame, and holds the placed lights' own maps
+    //still between these: runtime/objects/DynamicLights.js, SHADOWS)
+    if(this.onLightShadowsDirty) this.onLightShadowsDirty();
   }
 
   //Impression window uniforms track the avatar every frame while a field is live
@@ -2532,6 +2535,45 @@ ALand.runtime.director.TerrainDirector.prototype.resolveBody = function(x, z, op
   }
   if(!this._objectInstancer) return null;
   return OC ? OC.resolve(this._objectInstancer, x, z, opts) : null;
+};
+
+//WHAT A RAY MEETS FIRST: the ground or a placed object. origin {x,y,z}, dir {x,y,z} (any length), maxDist in
+//metres (default 150). → { x, y, z, distance, kind: 'terrain' | 'object', normal?, assetId?, instanceId? } or null
+//when it meets nothing that far (the sky, or ground that has not streamed in).
+//What a visitor points at: a torch, a look, a thrown thing. The ground is the smooth heightfield (getHeightAt),
+//marched with steps that grow with distance and then bisected, so it is good to a few centimetres near and a
+//step's width at a grazing far hill. Objects are their COLLISION shapes (ObjectPhysics), so only what collides is
+//met; the first call starts that engine's download and until it is up only the ground answers.
+ALand.runtime.director.TerrainDirector.prototype.raycast = function(origin, dir, maxDist){
+  var o = origin, n = Math.hypot(dir.x, dir.y, dir.z);
+  if(!o || !(n > 0)) return null;
+  var d = { x: dir.x / n, y: dir.y / n, z: dir.z / n };
+  var max = maxDist > 0 ? maxDist : 150, hit = null;
+  var t0 = 0, t = 0.5;
+  while(t0 < max){
+    if(t > max) t = max;
+    var h = this.getHeightAt(o.x + d.x * t, o.z + d.z * t, NaN);
+    if(isFinite(h) && o.y + d.y * t < h){
+      for(var i = 0; i < 8; i++){
+        var tm = (t0 + t) / 2, hm = this.getHeightAt(o.x + d.x * tm, o.z + d.z * tm, NaN);
+        if(isFinite(hm) && o.y + d.y * tm < hm) t = tm; else t0 = tm;
+      }
+      hit = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t, distance: t, kind: 'terrain' };
+      break;
+    }
+    if(t >= max) break;
+    t0 = t; t += Math.max(0.4, t * 0.06);
+  }
+  var OP = ALand.runtime.ObjectPhysics;
+  if(OP && OP.enabled && (this._objectInstancer || this._routeMeshGroup)){
+    if(!OP.isReady()) OP.ready();
+    else if(OP.raycast){
+      var k = OP.raycast(this._objectInstancer || null, o, d, hit ? hit.distance : max);
+      if(k) hit = { x: o.x + d.x * k.distance, y: o.y + d.y * k.distance, z: o.z + d.z * k.distance, distance: k.distance,
+                    kind: 'object', normal: k.normal, assetId: k.assetId, instanceId: k.instanceId };
+    }
+  }
+  return hit;
 };
 
 //Sound (echo-engine) hook. Return the painted material COVERAGE at a world point as

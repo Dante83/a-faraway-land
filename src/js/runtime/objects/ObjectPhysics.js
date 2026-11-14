@@ -632,6 +632,32 @@ ALand.runtime.ObjectPhysics = (function(){
     return best;
   }
 
+  //The first placed object a ray meets: from `o` along the UNIT direction `d`, no further than maxDist (m).
+  //{ distance, normal: {x, y, z}, assetId, instanceId } or null. What a visitor's torch is pointed at (a trunk, a
+  //rock, a wall): only what COLLIDES is seen, so a canopy of leaves is not.
+  //The ray is walked in RAY_STEP_M pieces, nearest first, so a long ray over a forest only wakes the colliders
+  //along the part of it that is travelled before something is hit.
+  var RAY_STEP_M = 12, _ray3 = null;
+  function raycast(instancer, o, d, maxDist){
+    if(!R || !(maxDist > 0)) return null;
+    _ray3 = _ray3 || new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
+    _ray3.origin.x = o.x; _ray3.origin.y = o.y; _ray3.origin.z = o.z;
+    _ray3.dir.x = d.x; _ray3.dir.y = d.y; _ray3.dir.z = d.z;
+    for(var t0 = 0; t0 < maxDist; t0 += RAY_STEP_M){
+      var t1 = Math.min(maxDist, t0 + RAY_STEP_M), best = null;
+      var ax = o.x + d.x * t0, az = o.z + d.z * t0, bx = o.x + d.x * t1, bz = o.z + d.z * t1;
+      _each(instancer, Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), 0, function(col, entry, i){
+        var h = col.castRayAndGetNormal(_ray3, t1, true);
+        if(!h || (best && h.timeOfImpact >= best.distance)) return;
+        var inst = entry.insts[i];
+        best = { distance: h.timeOfImpact, normal: { x: h.normal.x, y: h.normal.y, z: h.normal.z },
+                 assetId: entry.assetId, instanceId: inst && inst.id != null ? inst.id : null };
+      });
+      if(best) return best;
+    }
+    return null;
+  }
+
   //ObjectColliders.resolve's contract, answered in 3D. The body is a capsule from
   //feet + stepUpM (anything lower is stepped onto — getGroundAt's business) to the head.
   //A contact whose face is walkable (n.y ≥ cos walkSlope) CARRIES and is ignored here, as is
@@ -717,6 +743,7 @@ ALand.runtime.ObjectPhysics = (function(){
     overlapCapsule: overlapCapsule,
     sweepCapsule: sweepCapsule,
     groundAt: groundAt,
+    raycast: raycast,
     describe: describe,
     //The shape an asset WOULD get under a (draft) config, in the instancer's local frame — what
     //the Collision tab draws. Same describe(), fed protos measured off the asset's scene.

@@ -177,6 +177,13 @@ const atToe = (deg) => BODY.stepUpM / Math.tan(deg * Math.PI / 180);
   const hit = OP.sweepCapsule(W, { x: 5, y: 1, z: 0 }, { x: -5, y: 1, z: 0 }, 0.3, 0.4);
   check(hit && near(hit.toi, (5 - 1 - 0.3) / 10, 2e-3) && near(hit.nx, 1, 1e-3),
         `sweepCapsule stops at the first face (toi ${hit && hit.toi.toFixed(3)})`);
+  //what a visitor points a torch at: the first collision shape along a ray, however far it starts
+  const ray = OP.raycast(W, { x: 30, y: 1, z: 0 }, { x: -1, y: 0, z: 0 }, 50);
+  check(ray && near(ray.distance, 29, 2e-3) && near(ray.normal.x, 1, 1e-3) && ray.assetId === 'rock',
+        `raycast meets the first face (at ${ray && ray.distance.toFixed(3)} m, several steps along)`);
+  check(!OP.raycast(W, { x: 30, y: 1, z: 0 }, { x: -1, y: 0, z: 0 }, 20), 'raycast: no further than asked');
+  check(!OP.raycast(W, { x: 30, y: 1, z: 0 }, { x: 0, y: 1, z: 0 }, 50) && !OP.raycast(W, { x: 30, y: 1, z: 5 }, { x: -1, y: 0, z: 0 }, 50),
+        'raycast: the sky, and a ray that passes beside it, meet nothing');
 }
 
 //--- 4b. grass, and footing ----------------------------------------------------------------------------

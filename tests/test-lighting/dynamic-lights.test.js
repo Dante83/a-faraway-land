@@ -65,6 +65,39 @@ ok(DL.writeCookie(tex, { size: 4, data: new Uint8Array(3) }) === false && tex[0]
 ok(DL.airScatter(null) === DL.AIR_MIN && DL.airScatter({ density: 0.03 }) === 0.03 && Math.abs(DL.airScatter({ far: 100 }) - 0.03) < 1e-12 && DL.airScatter({ density: 1e-5 }) === DL.AIR_MIN,
   'the air: the fog\'s density, never clearer than a clear night');
 ok(c.configure({ cookie: { size: 2, data: new Uint8Array(4) }, beam: 0 }) === true && count() === built, 'a cookie and a beam setting change no count (and nothing breaks without textures)');
+//--- the torch spot: the one spot with the cookie and the shadow --------------------------------
+{
+  class ShadowSpot extends SpotLight { constructor(){ super(); this.isLight = true; this.castShadow = false;
+    this.shadow = { mapSize: { set(x, y){ this.x = x; this.y = y; } }, camera: { near: 0.5 }, autoUpdate: true, needsUpdate: false, intensity: 1 }; } }
+  class Tex { constructor(d, w, h){ this.image = { data: d, width: w, height: h }; } dispose(){} }
+  const T2 = { Group: Obj, PointLight, SpotLight: ShadowSpot, DataTexture: Tex };
+  const sc2 = new Obj(), rend = { shadowMap: { enabled: true, autoUpdate: false, needsUpdate: false } };
+  const lamp = new ShadowSpot(); lamp.castShadow = true; sc2.add(lamp);                  //a placed lamp of the world's
+  const p2 = DL.create(T2, sc2, { spot: 2, point: 0, shadows: true, renderer: () => rend });
+  const plain = p2.acquire({ type: 'spot' });
+  ok(plain && !plain.torch && !plain.light.map && !plain.light.castShadow, 'a plain request is kept off the torch spot while a plain spot is free');
+  const torch = p2.acquire({ type: 'spot', cookie: { size: 1, data: new Uint8Array([128]) }, on: false });
+  ok(torch && torch.torch && torch.shadows && torch.light.map && torch.light.castShadow && torch.light.map.image.data[0] === 128, 'a request with a cookie gets it: its pattern, and a shadow');
+  ok(p2.stats().shadows && torch.light.shadow.mapSize.x === DL.SHADOW_SIZE && torch.light.shadow.autoUpdate === false, 'its shadow map is its own to redraw');
+  ok(torch.light.shadow.intensity === 0 && rend.shadowMap.needsUpdate === false && lamp.shadow.autoUpdate === true, 'switched off it asks for nothing and leaves the world\'s lamps alone');
+  torch.setOn(true);
+  ok(torch.light.shadow.intensity === 1 && torch.light.shadow.needsUpdate && rend.shadowMap.needsUpdate, 'on: a shadow pass is asked for');
+  ok(lamp.shadow.autoUpdate === false && lamp.shadow.needsUpdate === true, 'the placed lamp\'s map is drawn once more, then held still');
+  lamp.shadow.needsUpdate = false; rend.shadowMap.needsUpdate = false; torch.light.shadow.needsUpdate = false;
+  torch.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 });
+  ok(rend.shadowMap.needsUpdate && torch.light.shadow.needsUpdate && lamp.shadow.needsUpdate === false, 'every frame: the torch\'s map again, not the lamp\'s');
+  p2.othersDirty();
+  ok(lamp.shadow.needsUpdate === true, 'the world\'s casters changed: the lamp\'s map is due');
+  torch.configure({ shadow: false });
+  ok(torch.light.shadow.intensity === 0 && torch.light.castShadow === true, 'shadow: false is intensity 0, never castShadow off (a recompile)');
+  torch.release();
+  const next = p2.acquire({ type: 'spot' });
+  ok(next && next.torch && next.light.map.image.data[0] === 255, 'no plain spot left: the torch spot is lent plain, its cookie white again');
+  const p3 = DL.create(T2, new Obj(), { spot: 1, point: 0, shadows: false, renderer: () => rend });
+  const dark = p3.acquire({ type: 'spot', shadow: true });
+  ok(dark && dark.torch && !dark.shadows && !dark.light.castShadow && dark.light.map, 'a world that forbids torch shadows: the cookie, no shadow');
+}
+
 const st = pool.stats();
 ok(st.spot.size === 2 && st.spot.lent === 2 && st.point.lent === 1 && st.point.on === 1 && count() === built, 'stats: ' + JSON.stringify(st));
 

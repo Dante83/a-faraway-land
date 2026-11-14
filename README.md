@@ -48,7 +48,10 @@ A visitor's torch or lantern borrows its light from the world: `land-terrain`'s 
 'spot', candela, angle, kelvin })` lends one from a small fixed pool, so switching it on never makes the
 world's materials recompile. A lent spot can carry the visitor's own beam pattern (`cookie: { size, data }`,
 plain bytes: a torch's hotspot, spill and rings) and draws a shaft of light in the air, faint on a clear night
-and solid in fog (`beam` scales it, 0 for none). Worlds (and a-starry-sky) can also tell a visitor's eyes about the world with a
+and solid in fog (`beam` scales it, 0 for none). One spot of the pool is the torch's: it carries the pattern and
+casts shadows from placed objects, redrawn every frame while it is on (`dynamic-shadows="false"` on
+`<a-land-terrain>` forbids that). `api.raycast(origin, dir, maxDist)` answers what a ray meets first, the ground
+or a placed object's collision shape, which is how a torch is pointed at a tree. Worlds (and a-starry-sky) can also tell a visitor's eyes about the world with a
 plain event, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`; nothing answers it, so it
 reveals nothing about who is visiting.
 
@@ -152,6 +155,7 @@ ones you set on the tag, and they are all optional.
 | --- | --- | --- |
 | `src` | `''` | URL of the world's `map.json`. |
 | `lod-bands` | `20, 40, 80, … 5120` | Max distance in metres for each level of detail, nearest first, strictly ascending. Extend the list for a larger world or a farther view. |
+| `dynamic-shadows` | `true` | Whether a visitor's torch may cast shadows from placed objects: one 1024 px shadow map, redrawn every frame while such a torch is on. |
 | `min-lod` | `-4` | Finest detail level. Each step down halves the near-camera vertex spacing (and costs triangles). If you lower it, prepend a band to `lod-bands` so only the near field densifies. |
 | `patch-resolution` | `128` | Vertex grid per terrain patch. Global: only the first terrain on the page can set it. |
 | `sun` | `auto` | `auto` builds a sun and ambient light from `map.json` when nothing else authors one, and stands down if `<a-starry-sky>` does. `off` never touches the lights. |

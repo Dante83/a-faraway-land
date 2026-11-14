@@ -8,6 +8,9 @@ var EMPTY_SOURCES = Object.freeze([]);
 
 AFRAME.registerComponent('land-terrain', {
   schema: {
+    //May a visitor's torch cast shadows? One 1024 px shadow map, redrawn every frame while such a torch is on
+    //(runtime/objects/DynamicLights.js, SHADOWS). Read once, when the first light is lent.
+    dynamicShadows: {type: 'boolean', default: true},
     src: {type: 'string', default: ''},
     //LOD tuning. minLod: finest quadtree level (negative = sub-tile nodes;
     //each step halves near-camera vertex spacing). lodBands: max distance
@@ -410,9 +413,18 @@ AFRAME.registerComponent('land-terrain', {
         addDynamicLight: function(opts){
           var DL = ALand.runtime.DynamicLights, sc = self.el.sceneEl;
           if(!DL || !sc || typeof THREE === 'undefined') return null;
-          if(!self._dynamicLights) self._dynamicLights = DL.create(THREE, sc.object3D);
+          if(!self._dynamicLights){
+            self._enableShadowMaps();
+            self._dynamicLights = DL.create(THREE, sc.object3D, { shadows: self.data.dynamicShadows,
+              renderer: function(){ return sc.renderer; } });
+            self.director.onLightShadowsDirty = function(){ if(self._dynamicLights) self._dynamicLights.othersDirty(); };
+          }
           return self._dynamicLights.acquire(opts);
         },
+        //WHAT A RAY MEETS FIRST, the ground or a placed object's collision shape (what a visitor points a torch
+        //at): origin, dir {x,y,z}, maxDist m → { x, y, z, distance, kind: 'terrain' | 'object', ... } | null.
+        //See TerrainDirector.raycast.
+        raycast: function(origin, dir, maxDist){ return self.director.raycast(origin, dir, maxDist); },
         dynamicLightStats: function(){ return self._dynamicLights ? self._dynamicLights.stats() : null; },
         addShadowCaster: function(mesh){ return self.director.addShadowCaster(mesh); },
         removeShadowCaster: function(mesh){ return self.director.removeShadowCaster(mesh); },

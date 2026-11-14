@@ -483,8 +483,13 @@
 * Added **beam patterns and a visible beam** to the lights a visitor carries
   (`api.addDynamicLight`): a lent spot takes the visitor's own cookie as bytes (`cookie: { size,
   data }`) and draws a shaft of light in the air, as bright as the scene's fog scatters it
-  (`beam` scales it). Every pooled spot is born with a plain cookie, so bringing one never
-  recompiles the world's materials.
+  (`beam` scales it). One spot of the pool is the torch's, born with a plain cookie, so bringing
+  a pattern never recompiles the world's materials.
+* Added **torch shadows**: that spot casts shadows from placed objects, redrawn every frame while
+  it is on, and holds the placed lamps' own shadow maps still meanwhile so they are not redrawn
+  with it. `dynamic-shadows="false"` turns it off.
+* Added **`api.raycast(origin, dir, maxDist)`**: the first thing a ray meets, the ground or a
+  placed object's collision shape (`ObjectPhysics.raycast`).
 
 **Wind and weather**
 

@@ -26611,6 +26611,9 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     this._lightShadowsDirty = false;
     var rend = this.sceneEl && this.sceneEl.renderer;
     if(rend && rend.shadowMap && rend.shadowMap.enabled) rend.shadowMap.needsUpdate = true;
+    //(a visitor's shadow-casting torch asks for a pass every frame, and holds the placed lights' own maps
+    //still between these: runtime/objects/DynamicLights.js, SHADOWS)
+    if(this.onLightShadowsDirty) this.onLightShadowsDirty();
   }
 
   //Impression window uniforms track the avatar every frame while a field is live
@@ -27544,6 +27547,45 @@ ALand.runtime.director.TerrainDirector.prototype.resolveBody = function(x, z, op
   }
   if(!this._objectInstancer) return null;
   return OC ? OC.resolve(this._objectInstancer, x, z, opts) : null;
+};
+
+//WHAT A RAY MEETS FIRST: the ground or a placed object. origin {x,y,z}, dir {x,y,z} (any length), maxDist in
+//metres (default 150). → { x, y, z, distance, kind: 'terrain' | 'object', normal?, assetId?, instanceId? } or null
+//when it meets nothing that far (the sky, or ground that has not streamed in).
+//What a visitor points at: a torch, a look, a thrown thing. The ground is the smooth heightfield (getHeightAt),
+//marched with steps that grow with distance and then bisected, so it is good to a few centimetres near and a
+//step's width at a grazing far hill. Objects are their COLLISION shapes (ObjectPhysics), so only what collides is
+//met; the first call starts that engine's download and until it is up only the ground answers.
+ALand.runtime.director.TerrainDirector.prototype.raycast = function(origin, dir, maxDist){
+  var o = origin, n = Math.hypot(dir.x, dir.y, dir.z);
+  if(!o || !(n > 0)) return null;
+  var d = { x: dir.x / n, y: dir.y / n, z: dir.z / n };
+  var max = maxDist > 0 ? maxDist : 150, hit = null;
+  var t0 = 0, t = 0.5;
+  while(t0 < max){
+    if(t > max) t = max;
+    var h = this.getHeightAt(o.x + d.x * t, o.z + d.z * t, NaN);
+    if(isFinite(h) && o.y + d.y * t < h){
+      for(var i = 0; i < 8; i++){
+        var tm = (t0 + t) / 2, hm = this.getHeightAt(o.x + d.x * tm, o.z + d.z * tm, NaN);
+        if(isFinite(hm) && o.y + d.y * tm < hm) t = tm; else t0 = tm;
+      }
+      hit = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t, distance: t, kind: 'terrain' };
+      break;
+    }
+    if(t >= max) break;
+    t0 = t; t += Math.max(0.4, t * 0.06);
+  }
+  var OP = ALand.runtime.ObjectPhysics;
+  if(OP && OP.enabled && (this._objectInstancer || this._routeMeshGroup)){
+    if(!OP.isReady()) OP.ready();
+    else if(OP.raycast){
+      var k = OP.raycast(this._objectInstancer || null, o, d, hit ? hit.distance : max);
+      if(k) hit = { x: o.x + d.x * k.distance, y: o.y + d.y * k.distance, z: o.z + d.z * k.distance, distance: k.distance,
+                    kind: 'object', normal: k.normal, assetId: k.assetId, instanceId: k.instanceId };
+    }
+  }
+  return hit;
 };
 
 //Sound (echo-engine) hook. Return the painted material COVERAGE at a world point as
@@ -33291,6 +33333,32 @@ ALand.runtime.ObjectPhysics = (function(){
     return best;
   }
 
+  //The first placed object a ray meets: from `o` along the UNIT direction `d`, no further than maxDist (m).
+  //{ distance, normal: {x, y, z}, assetId, instanceId } or null. What a visitor's torch is pointed at (a trunk, a
+  //rock, a wall): only what COLLIDES is seen, so a canopy of leaves is not.
+  //The ray is walked in RAY_STEP_M pieces, nearest first, so a long ray over a forest only wakes the colliders
+  //along the part of it that is travelled before something is hit.
+  var RAY_STEP_M = 12, _ray3 = null;
+  function raycast(instancer, o, d, maxDist){
+    if(!R || !(maxDist > 0)) return null;
+    _ray3 = _ray3 || new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 });
+    _ray3.origin.x = o.x; _ray3.origin.y = o.y; _ray3.origin.z = o.z;
+    _ray3.dir.x = d.x; _ray3.dir.y = d.y; _ray3.dir.z = d.z;
+    for(var t0 = 0; t0 < maxDist; t0 += RAY_STEP_M){
+      var t1 = Math.min(maxDist, t0 + RAY_STEP_M), best = null;
+      var ax = o.x + d.x * t0, az = o.z + d.z * t0, bx = o.x + d.x * t1, bz = o.z + d.z * t1;
+      _each(instancer, Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), 0, function(col, entry, i){
+        var h = col.castRayAndGetNormal(_ray3, t1, true);
+        if(!h || (best && h.timeOfImpact >= best.distance)) return;
+        var inst = entry.insts[i];
+        best = { distance: h.timeOfImpact, normal: { x: h.normal.x, y: h.normal.y, z: h.normal.z },
+                 assetId: entry.assetId, instanceId: inst && inst.id != null ? inst.id : null };
+      });
+      if(best) return best;
+    }
+    return null;
+  }
+
   //ObjectColliders.resolve's contract, answered in 3D. The body is a capsule from
   //feet + stepUpM (anything lower is stepped onto — getGroundAt's business) to the head.
   //A contact whose face is walkable (n.y ≥ cos walkSlope) CARRIES and is ignored here, as is
@@ -33376,6 +33444,7 @@ ALand.runtime.ObjectPhysics = (function(){
     overlapCapsule: overlapCapsule,
     sweepCapsule: sweepCapsule,
     groundAt: groundAt,
+    raycast: raycast,
     describe: describe,
     //The shape an asset WOULD get under a (draft) config, in the instancer's local frame — what
     //the Collision tab draws. Same describe(), fed protos measured off the asset's scene.
@@ -41909,9 +41978,14 @@ ALand.runtime = ALand.runtime || {};
 //No shadows from these yet (a moving shadow-casting spot re-renders its map every frame: the budget decision is
 //the world's, later).
 //
-//COOKIES (a spot's projection texture: a torch's hotspot, spill and rings). Every pooled spot is BORN with one, plain
-//white, for the same reason the count is fixed: the number of spot maps is compiled into every lit material too. A
-//visitor brings its own pattern as bytes (configure({ cookie: { size, data } }): size * size luminance, or RGBA),
+//THE TORCH SPOT. One spot of the pool (the first) is a torch's: it alone has a cookie and casts shadows. Both are
+//compiled into every lit material as counts, like the lights themselves, and each costs every such material a
+//texture unit (the terrain's shader is short of them), so there is one of each, there from the start, and no
+//more. acquire() gives it to whoever asks for a `cookie` or `shadow` (while it is free) and keeps it back from
+//those who do not while a plain spot is left.
+//
+//COOKIES (a spot's projection texture: a torch's hotspot, spill and rings). The torch spot is BORN with one, plain
+//white. A visitor brings its own pattern as bytes (configure({ cookie: { size, data } }): size * size luminance, or RGBA),
 //copied into the spot's own texture, so no texture object crosses from the visitor's code into the world's renderer.
 //The circle inscribed in the square is the cone's edge.
 //
@@ -41919,9 +41993,18 @@ ALand.runtime = ALand.runtime || {};
 //scatters (the scene's fog, never less than a clear night's haze: AIR_MIN) and the light is strong (candela, so a
 //tight beam shows further than a flood), falling off along its length. `beam` scales it (0: none).
 //
-//  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2 });
+//SHADOWS. The torch spot casts them (opts.shadows !== false and a renderer to ask: land-terrain's
+//dynamic-shadows): three's own shadow map, SHADOW_SIZE square, of the placed objects (the casters placed lamps
+//have; the terrain cannot cast, its heights are the vertex shader's). A torch moves, so its map is redrawn EVERY
+//frame it is on, which the world's placed lamps never needed: their maps are drawn on demand (land-terrain
+//_enableShadowMaps). So that a torch does not drag those along every frame, while one is on the pool holds each
+//other shadow light's map still (shadow.autoUpdate = false) and redraws it only when the world says its casters
+//changed (othersDirty(), from the director's own signal). `shadow: false` on a light switches its shadow off
+//(shadow.intensity 0: castShadow itself never changes, that is a recompile).
+//
+//  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2, shadows: true, renderer: function(){ return r; } });
 //  var h = pool.acquire({ type: 'spot', candela: 1500, color: 0xfff1e0 | kelvin: 5600, range: 30, angle: 0.35,
-//                         penumbra: 0.4, beam: 1, cookie: { size, data } | null })
+//                         penumbra: 0.4, beam: 1, cookie: { size, data } | null, shadow: true })
 //                                                     -> handle | null (none of that type left)
 //  h.setPose({x,y,z}, {x,y,z} direction)   h.setOn(true|false)   h.configure({...the acquire options})   h.release()
 //  pool.stats() -> { spot: { size, lent, on }, point: {...}, built }
@@ -41933,6 +42016,8 @@ ALand.runtime = ALand.runtime || {};
   var DEFAULT_SIZE = { spot: 2, point: 2 };
   var MAX_CANDELA = 2e5;   //a searchlight; anything brighter is a typo
   var COOKIE_SIZE = 128;   //texels across a spot's cookie
+  var SHADOW_SIZE = 1024;  //texels across the torch spot's shadow map
+  var RESCAN_FRAMES = 120; //how often the scene is looked through for other shadow lights while a torch is on
   var AIR_MIN = 0.004;     //1/m: what a clear night's air scatters back out of a beam (haze, dust, midges)
   var BEAM_MAX_M = 60;     //the shaft is drawn this far at most (it has faded long before)
 
@@ -42002,8 +42087,11 @@ ALand.runtime = ALand.runtime || {};
           l.name = 'aland-dynamic-' + type + '-' + i;
           group.add(l);
           if(l.target) group.add(l.target);
-          var slot = { light: l, lent: false, on: false, candela: 0, token: 0, cookie: null, beam: null, beamK: 1 };
-          if(type === 'spot'){ slot.cookie = makeCookie(l); slot.beam = makeBeam(i); }
+          var slot = { light: l, lent: false, on: false, candela: 0, token: 0, cookie: null, beam: null, beamK: 1, torch: false, shadow: false, shadowOn: true };
+          if(type === 'spot'){
+            slot.beam = makeBeam(i);
+            if(i === 0){ slot.torch = true; slot.cookie = makeCookie(l); slot.shadow = makeShadow(l); }
+          }
           slots[type].push(slot);
         }
       });
@@ -42022,6 +42110,43 @@ ALand.runtime = ALand.runtime || {};
       light.map = tex;
       return tex;
     }
+    //The torch spot's shadow (see SHADOWS above). False when this pool, or this three, has none.
+    function makeShadow(light){
+      if(opts.shadows === false || typeof opts.renderer !== 'function' || !light.shadow) return false;
+      var sh = light.shadow;
+      light.castShadow = true;
+      if(sh.mapSize && sh.mapSize.set) sh.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+      if(sh.camera) sh.camera.near = 0.12;          //from just past the hand (the cookie is projected by this camera too)
+      sh.bias = -0.0008; sh.normalBias = 0.02;
+      sh.autoUpdate = false; sh.needsUpdate = true; //drawn once now, then only while it is lit
+      sh.intensity = 0;
+      return true;
+    }
+    //Other lights' shadow maps, held still while a torch asks for a pass every frame.
+    var others = [], rescanIn = 0, mine = null;
+    function gateOthers(){
+      if(--rescanIn > 0) return;
+      rescanIn = RESCAN_FRAMES;
+      if(!mine){ mine = []; slots.spot.concat(slots.point).forEach(function(sl){ mine.push(sl.light); }); }
+      others.length = 0;
+      scene.traverse(function(o){
+        if(!o.isLight || !o.castShadow || !o.shadow || mine.indexOf(o) !== -1) return;
+        if(o.shadow.autoUpdate !== false){ o.shadow.autoUpdate = false; o.shadow.needsUpdate = true; }
+        others.push(o);
+      });
+    }
+    function shadowFrame(slot){
+      if(!slot.shadow) return;
+      var sh = slot.light.shadow, live = slot.lent && slot.on && slot.shadowOn && slot.candela > 0;
+      sh.intensity = live ? 1 : 0;
+      if(!live) return;
+      var r = opts.renderer(), sm = r && r.shadowMap;
+      if(!sm || !sm.enabled) return;
+      gateOthers();
+      sh.needsUpdate = true;
+      sm.needsUpdate = true;
+    }
+
     //A spot's shaft: a unit cone along +Z from its apex, scaled and turned to the light every pose.
     function makeBeam(i){
       if(!THREE.ConeGeometry || !THREE.ShaderMaterial || !THREE.Mesh){ return null; }
@@ -42081,7 +42206,8 @@ ALand.runtime = ALand.runtime || {};
       l.intensity = slot.on ? slot.candela : 0;
       if('cookie' in o && slot.cookie){ writeCookie(slot.cookie.image.data, o.cookie); slot.cookie.needsUpdate = true; }
       if(o.beam != null){ slot.beamK = Math.max(0, Math.min(10, Number(o.beam) || 0)); }
-      beamFrame(slot);
+      if(o.shadow != null){ slot.shadowOn = !!o.shadow; }
+      beamFrame(slot); shadowFrame(slot);
     }
 
     function handleFor(slot){
@@ -42098,10 +42224,12 @@ ALand.runtime = ALand.runtime || {};
             l.target.position.set(l.position.x + dir.x / n, l.position.y + dir.y / n, l.position.z + dir.z / n);
             l.target.updateMatrixWorld();
           }
-          beamFrame(slot);
+          beamFrame(slot); shadowFrame(slot);
           return true;
         },
-        setOn: function(on){ if(!live()) return false; slot.on = !!on; slot.light.intensity = slot.on ? slot.candela : 0; beamFrame(slot); return true; },
+        setOn: function(on){ if(!live()) return false; slot.on = !!on; slot.light.intensity = slot.on ? slot.candela : 0; beamFrame(slot); shadowFrame(slot); return true; },
+        get torch(){ return live() && slot.torch; },          //the spot with the cookie and the shadow
+        get shadows(){ return live() && !!slot.shadow; },
         configure: function(o){ if(!live()) return false; configure(slot, o || {}); return true; },
         get on(){ return live() && slot.on; },
         get light(){ return live() ? slot.light : null; },   //read-only use (a gizmo, a test); never remove it from the scene
@@ -42110,7 +42238,8 @@ ALand.runtime = ALand.runtime || {};
           slot.lent = false; slot.on = false; slot.token++;
           slot.light.intensity = 0;
           if(slot.cookie){ writeCookie(slot.cookie.image.data, null); slot.cookie.needsUpdate = true; }   //the next borrower starts plain
-          beamFrame(slot);
+          slot.shadowOn = true;
+          beamFrame(slot); shadowFrame(slot);
         }
       };
     }
@@ -42120,8 +42249,13 @@ ALand.runtime = ALand.runtime || {};
         o = o || {};
         var type = o.type === 'point' ? 'point' : 'spot';
         build();
-        var slot = null;
-        for(var i = 0; i < slots[type].length && !slot; i++) if(!slots[type][i].lent) slot = slots[type][i];
+        //the torch spot goes to who asks for what only it has; the others take a plain one while there is one
+        var slot = null, wantsTorch = !!(o.cookie || o.shadow), list = slots[type], pass, i;
+        for(pass = 0; pass < 2 && !slot; pass++){
+          for(i = 0; i < list.length && !slot; i++){
+            if(!list[i].lent && (pass === 1 || list[i].torch === wantsTorch)) slot = list[i];
+          }
+        }
         if(!slot) return null;
         slot.lent = true; slot.on = o.on !== false; slot.token++;
         slot.candela = 0;
@@ -42130,12 +42264,18 @@ ALand.runtime = ALand.runtime || {};
           range: o.range != null ? o.range : (type === 'spot' ? 40 : 15),
           angle: o.angle != null ? o.angle : 0.35, penumbra: o.penumbra != null ? o.penumbra : 0.4,
           color: o.color != null ? o.color : 0xfff4e6, kelvin: o.kelvin,
-          cookie: o.cookie || null, beam: o.beam != null ? o.beam : 1
+          cookie: o.cookie || null, beam: o.beam != null ? o.beam : 1, shadow: o.shadow !== false
         });
         return handleFor(slot);
       },
+      //The world's casters changed (the director's invalidateLightShadows): the other shadow lights' maps,
+      //which a torch holds still, are due one redraw.
+      othersDirty: function(){
+        for(var i = 0; i < others.length; i++) if(others[i].shadow) others[i].shadow.needsUpdate = true;
+        rescanIn = 0;
+      },
       stats: function(){
-        var s = { built: !!group };
+        var s = { built: !!group, shadows: !!(slots.spot[0] && slots.spot[0].shadow) };
         ['spot', 'point'].forEach(function(t){
           s[t] = { size: size[t], lent: slots[t].filter(function(x){ return x.lent; }).length, on: slots[t].filter(function(x){ return x.lent && x.on; }).length };
         });
@@ -42155,7 +42295,7 @@ ALand.runtime = ALand.runtime || {};
   }
 
   ALand.runtime.DynamicLights = { create: create, DEFAULT_SIZE: DEFAULT_SIZE, MAX_CANDELA: MAX_CANDELA,
-    COOKIE_SIZE: COOKIE_SIZE, AIR_MIN: AIR_MIN, airScatter: airScatter, writeCookie: writeCookie };
+    COOKIE_SIZE: COOKIE_SIZE, SHADOW_SIZE: SHADOW_SIZE, AIR_MIN: AIR_MIN, airScatter: airScatter, writeCookie: writeCookie };
 })();
 
 ;
@@ -42169,6 +42309,9 @@ var EMPTY_SOURCES = Object.freeze([]);
 
 AFRAME.registerComponent('land-terrain', {
   schema: {
+    //May a visitor's torch cast shadows? One 1024 px shadow map, redrawn every frame while such a torch is on
+    //(runtime/objects/DynamicLights.js, SHADOWS). Read once, when the first light is lent.
+    dynamicShadows: {type: 'boolean', default: true},
     src: {type: 'string', default: ''},
     //LOD tuning. minLod: finest quadtree level (negative = sub-tile nodes;
     //each step halves near-camera vertex spacing). lodBands: max distance
@@ -42571,9 +42714,18 @@ AFRAME.registerComponent('land-terrain', {
         addDynamicLight: function(opts){
           var DL = ALand.runtime.DynamicLights, sc = self.el.sceneEl;
           if(!DL || !sc || typeof THREE === 'undefined') return null;
-          if(!self._dynamicLights) self._dynamicLights = DL.create(THREE, sc.object3D);
+          if(!self._dynamicLights){
+            self._enableShadowMaps();
+            self._dynamicLights = DL.create(THREE, sc.object3D, { shadows: self.data.dynamicShadows,
+              renderer: function(){ return sc.renderer; } });
+            self.director.onLightShadowsDirty = function(){ if(self._dynamicLights) self._dynamicLights.othersDirty(); };
+          }
           return self._dynamicLights.acquire(opts);
         },
+        //WHAT A RAY MEETS FIRST, the ground or a placed object's collision shape (what a visitor points a torch
+        //at): origin, dir {x,y,z}, maxDist m → { x, y, z, distance, kind: 'terrain' | 'object', ... } | null.
+        //See TerrainDirector.raycast.
+        raycast: function(origin, dir, maxDist){ return self.director.raycast(origin, dir, maxDist); },
         dynamicLightStats: function(){ return self._dynamicLights ? self._dynamicLights.stats() : null; },
         addShadowCaster: function(mesh){ return self.director.addShadowCaster(mesh); },
         removeShadowCaster: function(mesh){ return self.director.removeShadowCaster(mesh); },
@@ -43877,6 +44029,7 @@ AFRAME.registerPrimitive('a-land-terrain', AFRAME.utils.extendDeep({}, AFRAME.pr
     src: 'land-terrain.src',
     'min-lod': 'land-terrain.minLod',
     'lod-bands': 'land-terrain.lodBands',
+    'dynamic-shadows': 'land-terrain.dynamicShadows',
     'patch-resolution': 'land-terrain.patchResolution',
     sun: 'land-terrain.sun',
     'detail-fade': 'land-terrain.detailFade',

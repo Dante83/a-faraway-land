@@ -39,7 +39,7 @@ ALand.runtime = ALand.runtime || {};
   var DEFAULT_SIZE = { spot: 2, point: 2 };
   var MAX_CANDELA = 2e5;   //a searchlight; anything brighter is a typo
   var COOKIE_SIZE = 128;   //texels across a spot's cookie
-  var AIR_MIN = 0.006;     //1/m: what a clear night's air scatters back out of a beam (haze, dust, midges)
+  var AIR_MIN = 0.004;     //1/m: what a clear night's air scatters back out of a beam (haze, dust, midges)
   var BEAM_MAX_M = 60;     //the shaft is drawn this far at most (it has faded long before)
 
   //How much the air scatters, per metre, from the scene's fog (FogExp2's density; a linear fog's far end as ~3 / far).

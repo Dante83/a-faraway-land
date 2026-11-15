@@ -41,20 +41,20 @@
 //
 //EXPOSURE. The world meters itself from the sun and the moon, so on a moonlit night the exposure is wide open, and
 //what a torch then lights is thousands of times brighter than anything the meter knows of: a white-out. An eye
-//(or a camera) closes down to what the torch lights instead, and the night round it goes black. exposureFloorEV()
-//is that, for the brightest spot that is on, by how bright a mid-grey surface is where it lands (setPose's `reach`,
-//metres from the light to what it is aimed at). land-terrain will not meter below it.
-//BUT ONLY HALF WAY (ADAPT). A meter that follows the torch all the way makes every torch look the same: ten
-//times the candela and the exposure closes ten times, so the beam is no brighter and only the night is darker;
-//focus a zoom torch and the picture just dims (David: "candelas aren't being respected", "when I focus the beam
-//it gets dimmer"). An eye does not do that either. So an ordinary pocket torch (REF_CANDELA on something REACH_M
-//off) is exposed well, and a torch brighter or dimmer than that there moves the exposure by HALF its stops: ten
-//times the candela is three times the brightness on screen, and a third of the night round it.
-//DISTANCE IS NOT CANDELA (NEAR). What the torch is aimed at being NEAR is followed nearly all the way: the patch
-//is big in the view and an eye does close to it, and at half way a wall at arm's length was a white-out. And
-//aiming FAR never opens the exposure again: the beam still crosses the ground at the feet, and that, not the far
-//hill, is the brightest thing in view; opened for the hill, the near ground burned (David: "close up it seems
-//like the light is too strong versus the distance"). A far thing lit by a pocket torch is simply dim.
+//(or a camera's matrix meter) closes down to the AVERAGE of what it sees, and the lit patch is part of that average
+//by its size in the view. exposureEV() is the torch's share of that average, as an EV100: land-terrain ADDS it to
+//the sky's meter (in light, not in stops), so the eye closes as far as the torch's light fills the view and no
+//further.
+//WHY FLUX AND NOT CANDELA. The patch's luminance is I / d^2 and its size in the view is (angle-cone area d^2) / D^2,
+//D the eye's distance from it: their product is the LUMENS in the beam over D^2, and the candela has gone. So a zoom
+//torch focused to a spot has the same lumens (a little fewer: the head swallows some) and the eye does not close
+//to it: the hotspot is a blaze and a flood is a dim wash, as on a real one. Metering on the peak candela (as this
+//did at first, half way) closed the eye for the spot and opened it for the flood, and the two looked nearly the
+//same (David: "if I change the focus, brightness isn't conserved"). And a small patch does not black out the
+//moonlit night round it ("the flashlight on kills lighting from the moon"): only a beam that fills the view does.
+//The eye sits CAM_M behind the light (a third-person camera, or the head over the hand), so a wall at arm's length
+//fills the view and closes it hard, and a far patch barely moves it. ATTENTION > 1 weights the lit patch over
+//the rest (the eye is on what the torch is aimed at: centre-weighted metering). All of it in EXPOSURE, live-editable.
 //Points (glow sticks, rings) are left out: they light a hand's breadth.
 //
 //  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2, shadows: true, renderer: function(){ return r; } });
@@ -75,10 +75,16 @@ ALand.runtime = ALand.runtime || {};
   var RESCAN_FRAMES = 120; //how often the scene is looked through for other shadow lights while a torch is on
   var AIR_MIN = 0.0006;    //1/m: what a clear night's air scatters back out of a beam (a light haze: ~6 km visibility)
   var REACH_M = 6;         //how far off a spot is taken to land when its borrower does not say (setPose's third argument)
-  var REF_CANDELA = 1500;  //the torch the exposure is right for: a pocket torch, as made
-  var ADAPT = 0.5;         //the share of a brighter (or dimmer) torch's stops the exposure follows
-  var NEAR = 0.85;         //and of the stops a NEARER aim than REACH_M adds
-  var HEADROOM_EV = 1.2;   //the lit patch sits this far over mid-grey: lit, not grey
+  //See EXPOSURE above. Exported and read every call, so a live edit lands.
+  var EXPOSURE = {
+    CAM_M: 2.5,            //the eye's distance behind the light
+    VIEW_SR: 0.9,          //the solid angle the view takes in (a 50 degree, 16:9 camera)
+    ALBEDO: 0.2,           //what the lit ground sends back (mid-grey)
+    ATTENTION: 1.5,        //the lit patch's weight in the meter over the rest of the view
+    K_METER: 12.5,         //a reflected-light meter's calibration (ISO 100), as SkyPhotometry
+    LOCAL: 1               //land-terrain: the share of the torch's closing it keeps. Under 1 is an eye's local
+                           //adaptation: the moonlit night round the beam stays brighter, the beam itself gets hotter
+  };
   var BEAM_MAX_M = 60;     //the shaft is drawn this far at most (it has faded long before)
 
   //How much the air scatters, per metre, from the scene's fog (FogExp2's density; a linear fog's far end as ~3 / far).
@@ -95,15 +101,18 @@ ALand.runtime = ALand.runtime || {};
     var n = COOKIE_SIZE, i;
     var size = c && c.size > 0 ? Math.floor(c.size) : 0, data = c && c.data;
     var ch = size && data ? (data.length >= size * size * 4 ? 4 : data.length >= size * size ? 1 : 0) : 0;
-    if(!ch){ for(i = 0; i < out.length; i++){ out[i] = 255; } return false; }
+    if(!ch){ for(i = 0; i < out.length; i++){ out[i] = 255; } return 1; }
+    var sum = 0, w = 0;
     for(var y = 0; y < n; y++){
       var sy = Math.min(size - 1, Math.floor((y + 0.5) / n * size));
       for(var x = 0; x < n; x++){
         var sx = Math.min(size - 1, Math.floor((x + 0.5) / n * size)), s = (sy * size + sx) * ch, o = (y * n + x) * 4;
         out[o] = data[s]; out[o + 1] = ch === 4 ? data[s + 1] : data[s]; out[o + 2] = ch === 4 ? data[s + 2] : data[s]; out[o + 3] = 255;
+        var u = (x + 0.5) / n * 2 - 1, v = (y + 0.5) / n * 2 - 1;
+        if(u * u + v * v < 1){ sum += (0.2126 * out[o] + 0.7152 * out[o + 1] + 0.0722 * out[o + 2]) / 255; w++; }
       }
     }
-    return true;
+    return w ? sum / w : 1;   //the share of a plain cone's light the pattern lets through (the cone: the inscribed circle)
   }
 
   var BEAM_VERT = [
@@ -264,7 +273,7 @@ ALand.runtime = ALand.runtime || {};
       }
       colorOf(o, l);
       l.intensity = slot.on ? slot.candela : 0;
-      if('cookie' in o && slot.cookie){ writeCookie(slot.cookie.image.data, o.cookie); slot.cookie.needsUpdate = true; }
+      if('cookie' in o && slot.cookie){ slot.cookieMean = writeCookie(slot.cookie.image.data, o.cookie); slot.cookie.needsUpdate = true; }
       if(o.beam != null){ slot.beamK = Math.max(0, Math.min(10, Number(o.beam) || 0)); }
       if(o.shadow != null){ slot.shadowOn = !!o.shadow; }
       beamFrame(slot); shadowFrame(slot);
@@ -335,18 +344,20 @@ ALand.runtime = ALand.runtime || {};
         for(var i = 0; i < others.length; i++) if(others[i].shadow) others[i].shadow.needsUpdate = true;
         rescanIn = 0;
       },
-      //See EXPOSURE above. null when no spot is on.
-      exposureFloorEV: function(){
-        var best = null;
+      //See EXPOSURE above: the torches' share of the eye's meter, an EV100 to be added in light. null when no spot is on.
+      exposureEV: function(){
+        var E = EXPOSURE, lum = 0, any = false;
         for(var i = 0; i < slots.spot.length; i++){
           var sl = slots.spot[i];
           if(!sl.lent || !sl.on || !(sl.candela > 0)) continue;
-          var d = Math.min(sl.reach || REACH_M, REACH_M);
-          var ref = Math.log(8 * REF_CANDELA / (REACH_M * REACH_M) * 0.2 / Math.PI) / Math.LN2;   //a mid-grey surface, well exposed
-          var ev = ref + ADAPT * Math.log(sl.candela / REF_CANDELA) / Math.LN2 + NEAR * 2 * Math.log(REACH_M / d) / Math.LN2 - HEADROOM_EV;
-          if(best === null || ev > best) best = ev;
+          any = true;
+          var d = sl.reach || REACH_M, D = d + E.CAM_M, a = sl.light.angle;
+          var cone = 2 * Math.PI * (1 - Math.cos(a)), mean = sl.cookie && sl.cookieMean > 0 ? sl.cookieMean : 1;
+          var patch = E.ALBEDO / Math.PI * sl.candela * mean / (d * d);                //the lit patch's mean luminance
+          var share = Math.min(1, cone * d * d / (D * D) / E.VIEW_SR) * E.ATTENTION;    //its weight in the view
+          lum += patch * Math.min(1, share);
         }
-        return best;
+        return any ? Math.log(Math.max(lum, 1e-9) * 100 / E.K_METER) / Math.LN2 : null;
       },
       stats: function(){
         var s = { built: !!group, shadows: !!(slots.spot[0] && slots.spot[0].shadow) };
@@ -369,5 +380,5 @@ ALand.runtime = ALand.runtime || {};
   }
 
   ALand.runtime.DynamicLights = { create: create, DEFAULT_SIZE: DEFAULT_SIZE, MAX_CANDELA: MAX_CANDELA,
-    REACH_M: REACH_M, COOKIE_SIZE: COOKIE_SIZE, SHADOW_SIZE: SHADOW_SIZE, AIR_MIN: AIR_MIN, airScatter: airScatter, writeCookie: writeCookie };
+    REACH_M: REACH_M, EXPOSURE: EXPOSURE, COOKIE_SIZE: COOKIE_SIZE, SHADOW_SIZE: SHADOW_SIZE, AIR_MIN: AIR_MIN, airScatter: airScatter, writeCookie: writeCookie };
 })();

@@ -57,11 +57,11 @@ p.configure({ candela: 80 }); p.setOn(true);
 ok(p.light.intensity === 80, 'configure then on');
 //cookies and the air: pure helpers (the textures and the shaft themselves need a renderer: see the header)
 const tex = new Uint8Array(DL.COOKIE_SIZE * DL.COOKIE_SIZE * 4);
-ok(DL.writeCookie(tex, null) === false && tex.every((v) => v === 255), 'no pattern: plain white');
-ok(DL.writeCookie(tex, { size: 2, data: new Uint8Array([0, 50, 100, 200]) }) && tex[0] === 0 && tex[3] === 255 && tex[(DL.COOKIE_SIZE - 1) * 4] === 50
+ok(DL.writeCookie(tex, null) === 1 && tex.every((v) => v === 255), 'no pattern: plain white, all the light through (1)');
+ok(DL.writeCookie(tex, { size: 2, data: new Uint8Array([0, 50, 100, 200]) }) > 0 && tex[0] === 0 && tex[3] === 255 && tex[(DL.COOKIE_SIZE - 1) * 4] === 50
   && tex[tex.length - 4] === 200 && tex[tex.length - 3] === 200, 'a luminance pattern is spread over the square, grey in all three channels');
 ok(DL.writeCookie(tex, { size: 1, data: new Uint8Array([10, 20, 30, 40]) }) && tex[0] === 10 && tex[1] === 20 && tex[2] === 30 && tex[3] === 255, 'RGBA keeps its colour');
-ok(DL.writeCookie(tex, { size: 4, data: new Uint8Array(3) }) === false && tex[0] === 255, 'too few bytes: white, not garbage');
+ok(DL.writeCookie(tex, { size: 4, data: new Uint8Array(3) }) === 1 && tex[0] === 255, 'too few bytes: white, not garbage');
 ok(DL.airScatter(null) === DL.AIR_MIN && DL.airScatter({ density: 0.03 }) === 0.03 && Math.abs(DL.airScatter({ far: 100 }) - 0.03) < 1e-12 && DL.airScatter({ density: 1e-5 }) === DL.AIR_MIN,
   'the air: the fog\'s density, never clearer than a clear night');
 ok(c.configure({ cookie: { size: 2, data: new Uint8Array(4) }, beam: 0 }) === true && count() === built, 'a cookie and a beam setting change no count (and nothing breaks without textures)');
@@ -98,33 +98,35 @@ ok(c.configure({ cookie: { size: 2, data: new Uint8Array(4) }, beam: 0 }) === tr
   ok(dark && dark.torch && !dark.shadows && !dark.light.castShadow && dark.light.map, 'a world that forbids torch shadows: the cookie, no shadow');
 }
 
-//--- exposure: what a torch lights sets how far the eye closes --------------------------------
+//--- exposure: the torch's light, by how much of the view it fills, is added to the eye's meter ---------------
 {
   const p4 = DL.create(THREE, new Obj(), { spot: 2, point: 1 });
-  ok(p4.exposureFloorEV() === null, 'no torch: the meter is the sky\'s alone');
+  ok(p4.exposureEV() === null, 'no torch: the meter is the sky\'s alone');
   const t = p4.acquire({ type: 'spot', candela: 1500, angle: 0.3 });
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 });
-  const ev = p4.exposureFloorEV();
-  ok(ev > 2.5 && ev < 4, 'a pocket torch on what is ' + DL.REACH_M + ' m off: about EV ' + ev.toFixed(2) + ' (a moonlit night meters near -3)');
-  //what is SEEN of the lit patch is its luminance over 2^EV: it must grow with the candela, not stay put
-  const seen = (cd, reach) => cd / (reach * reach) / Math.pow(2, p4.exposureFloorEV());
-  const base = seen(1500, 6);
-  t.configure({ candela: 15000 });
-  const d10 = p4.exposureFloorEV() - ev, bright = seen(15000, 6) / base;
-  ok(Math.abs(d10 - 0.5 * Math.log2(10)) < 1e-9 && bright > 3 && bright < 3.3, 'ten times the candela: the eye closes half its stops, the beam is ' + bright.toFixed(2) + 'x brighter on screen');
-  t.configure({ candela: 150 });
-  ok(seen(150, 6) / base < 0.34, 'a tenth of it: dimmer on screen, and the night round it comes back');
+  const ev = p4.exposureEV();
+  ok(ev > 1 && ev < 3, 'a pocket torch on what is ' + DL.REACH_M + ' m off: about EV ' + ev.toFixed(2) + ' (a moonlit night meters near -3)');
+  //a zoom torch keeps its lumens: focused to a quarter of the cone's solid angle the candela is four times, and the eye barely moves
+  const omega = a => 2 * Math.PI * (1 - Math.cos(a));
+  const a2 = Math.acos(1 - omega(0.3) / 4 / (2 * Math.PI));
+  t.configure({ candela: 6000, angle: a2 });
+  const dFocus = p4.exposureEV() - ev, seenSpot = 6000 / Math.pow(2, p4.exposureEV()), seenWide = 1500 / Math.pow(2, ev);
+  ok(Math.abs(dFocus) < 0.05 && seenSpot / seenWide > 3.8, 'focused (same lumens): the eye stays put (' + dFocus.toFixed(3) + ' EV) and the hotspot is ' + (seenSpot / seenWide).toFixed(1) + 'x brighter on screen');
+  t.configure({ candela: 15000, angle: 0.3 });
+  ok(Math.abs(p4.exposureEV() - ev - Math.log2(10)) < 1e-9, 'ten times the light: ten times the share in the meter (land-terrain adds it to the sky\'s)');
   t.configure({ candela: 1500 });
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 2);
-  const near2 = seen(1500, 2) / base;
-  ok(p4.exposureFloorEV() > ev + 2.5 && near2 > 1 && near2 < 1.5, 'on something 2 m off the eye closes nearly all the way: it looks a little brighter (' + near2.toFixed(2) + 'x), not nine times');
+  ok(p4.exposureEV() > ev + 1, 'on something 2 m off it fills more of the view: the eye closes further');
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 40);
-  ok(p4.exposureFloorEV() === ev, 'thrown 40 m: the exposure does NOT open again (the ground at the feet is still lit), so the far hill is dim');
+  ok(p4.exposureEV() < ev - 2, 'thrown 40 m: a small far patch, the eye opens for the night round it');
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 6);
+  const plain = p4.exposureEV(), half = new Uint8Array(16 * 16).fill(128);
+  t.configure({ cookie: { size: 16, data: half } });
+  ok(!t.torch || Math.abs(p4.exposureEV() - plain + 1) < 0.05, 'a cookie that lets half the light through is half the share');
   t.setOn(false);
-  ok(p4.exposureFloorEV() === null, 'switched off: the sky\'s again');
+  ok(p4.exposureEV() === null, 'switched off: the sky\'s again');
   const g = p4.acquire({ type: 'point', candela: 60 });
-  ok(g && p4.exposureFloorEV() === null, 'a glow stick does not close the eye');
+  ok(g && p4.exposureEV() === null, 'a glow stick does not close the eye');
 }
 
 const st = pool.stats();

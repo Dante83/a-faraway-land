@@ -493,6 +493,13 @@
   eye does, by how bright the beam is where it lands, so a brighter or tighter beam still
   looks brighter. Aiming it far no longer opens the exposure again (the beam's spill at the feet
   burned), and aiming it at something near closes it nearly all the way. The beam's shaft in clear air is much fainter.
+* Changed **the torch's exposure** to meter its light by how much of the view it fills: the lit
+  patch's luminance times its share of the view, which is the beam's lumens over the eye's
+  distance squared, ADDED to the sky's meter. Focusing a zoom torch no longer moves the
+  exposure, so the hotspot really is brighter and a flood really is dimmer, and a small or far
+  patch leaves the moonlit night round it. `DynamicLights.EXPOSURE` holds the knobs (`LOCAL`
+  under 1 keeps more of the night, at the cost of a hotter beam). `exposureFloorEV()` is
+  replaced by `exposureEV()`.
 * Added **`api.raycast(origin, dir, maxDist)`**: the first thing a ray meets, the ground or a
   placed object's collision shape (`ObjectPhysics.raycast`).
 

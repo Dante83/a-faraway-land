@@ -129,6 +129,17 @@ ok(c.configure({ cookie: { size: 2, data: new Uint8Array(4) }, beam: 0 }) === tr
   ok(g && p4.exposureEV() === null, 'a glow stick does not close the eye');
 }
 
+//--- prepare: the lights are in the scene before anything is lent (so nothing recompiles when a torch goes on) ----
+{
+  const sc6 = new Obj(), p6 = DL.create(THREE, sc6, { spot: 2, point: 1 });
+  ok(!p6.stats().built && sc6.children.length === 0, 'a pool nobody has asked of: nothing in the scene');
+  p6.prepare();
+  const n = sc6.children[0] ? sc6.children[0].children.filter((c) => c instanceof Light).length : 0;
+  ok(p6.stats().built && n === 3 && p6.stats().spot.lent === 0, 'prepared: all ' + n + ' lights in the scene, none lent, all dark');
+  p6.prepare(); p6.acquire({ type: 'spot' });
+  ok(sc6.children.length === 1 && sc6.children[0].children.filter((c) => c instanceof Light).length === 3, 'prepared again, then lent: the same lights, none added');
+}
+
 //--- perceived: under a night sky the torch is drawn as an adapted eye sees it ------------------------------------
 {
   const p5 = DL.create(THREE, new Obj(), { spot: 1, point: 0 });

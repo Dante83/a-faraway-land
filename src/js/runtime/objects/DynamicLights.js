@@ -355,6 +355,9 @@ ALand.runtime = ALand.runtime || {};
         for(var i = 0; i < others.length; i++) if(others[i].shadow) others[i].shadow.needsUpdate = true;
         rescanIn = 0;
       },
+      //The lights in the scene now, none lent: so the world's shaders are compiled with them from the start
+      //(land-terrain's dynamicLights). acquire() builds them anyway, but on that frame every lit material recompiles.
+      prepare: function(){ build(); },
       //See PERCEIVED above. ev: the sky's exposure (EV100) this frame; null draws every light as it is.
       adapt: function(ev){
         var E = EXPOSURE, La = ev != null && isFinite(ev) ? Math.pow(2, ev) * E.K_METER / 100 : 0, g = E.PERCEIVE;

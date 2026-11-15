@@ -1592,6 +1592,10 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     this._objectInstancer.tickLod(this._tmpCamPos, this.camera);
   }
 
+  //Collision shapes, ahead of the first visitor's first step (ObjectPhysics.warm: a few ms a frame, nothing once done).
+  var OPw = ALand.runtime.ObjectPhysics;
+  if(OPw && OPw.enabled && OPw.warm && (this._objectInstancer || this._routeMeshGroup)) OPw.warm(this._objectInstancer || null, 4);
+
   //Spend a shadow-map pass only when something asked for one (invalidateLightShadows). Three
   //clears needsUpdate itself once it has rendered, so setting it is the whole handoff — but do
   //it AFTER tickLod, which is one of the things that can dirty it.

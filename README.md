@@ -50,7 +50,9 @@ world's materials recompile. A lent spot can carry the visitor's own beam patter
 plain bytes: a torch's hotspot, spill and rings) and draws a shaft of light in the air, faint on a clear night
 and solid in fog (`beam` scales it, 0 for none). One spot of the pool is the torch's: it carries the pattern and
 casts shadows from placed objects, redrawn every frame while it is on (`dynamic-shadows="false"` on
-`<a-land-terrain>` forbids that). While a torch is on, its light is part of what the world's exposure meters, by how much of the
+`<a-land-terrain>` forbids that). The pool's lights are in the scene from the start (`dynamic-lights`, default true), so the
+world's shaders compile with them once and a torch switched on recompiles nothing; `dynamic-lights="false"` builds them on
+the first request instead. While a torch is on, its light is part of what the world's exposure meters, by how much of the
 view the lit patch fills (its lumens, not its peak), so a focused hotspot is a blaze, a flood is a dim wash, and a small
 patch does not black out the moonlit night round it. Under a night sky the torch is also DRAWN as an adapted eye
 sees it, brightness as a power of luminance (`EXPOSURE.PERCEIVE`, 0.35), so a 1500 cd torch is a bright patch in a

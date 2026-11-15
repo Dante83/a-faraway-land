@@ -71,6 +71,17 @@ function world(assets){
 }
 const BODY = { radius: 0.3, fromY: 0, height: 1.7, stepUpM: 0.35 };
 
+//--- 0. warm: the shapes are described ahead of the first query, one asset type within a budget -----------------
+{
+  const W = world([{ id: 'rockA', pts: boxPts(-1, 1, 0, 1.5, -1, 1), at: [[10, 0, 10, 0]] },
+                   { id: 'rockB', pts: boxPts(-1, 1, 0, 1.5, -1, 1), at: [[30, 0, 30, 0]] }]);
+  check(OP.warm(W, 1e-9) === false && !!W._byAsset.rockA._phys !== !!W._byAsset.rockB._phys, 'warm with no time left: one asset type described, the other left for the next frame');
+  check(OP.warm(W, 1000) === true && W._byAsset.rockA._phys && W._byAsset.rockB._phys, 'and the next: the rest, and it says it is done');
+  const P = W._byAsset.rockA._phys;
+  check(OP.warm(W, 1000) === true && W._byAsset.rockA._phys === P, 'done is done: nothing described again');
+  check(OP.resolve(W, 11.1, 10, BODY).hit, 'and a warmed asset collides as before');
+}
+
 //--- 1. parity on trunks; the REAL face on Auto ---------------------------------------------------
 {
   const W = world([{ id: 'rock', pts: boxPts(-1, 1, 0, 1.5, -1, 1), at: [[10, 0, 10, 0]] }]);

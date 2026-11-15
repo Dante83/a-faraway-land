@@ -11,6 +11,11 @@ AFRAME.registerComponent('land-terrain', {
     //May a visitor's torch cast shadows? One 1024 px shadow map, redrawn every frame while such a torch is on
     //(runtime/objects/DynamicLights.js, SHADOWS). Read once, when the first light is lent.
     dynamicShadows: {type: 'boolean', default: true},
+    //Make room for visitors' lights (DynamicLights) FROM THE START, before the world's shaders first compile. Built on
+    //the first torch instead, the new lights (and the shadow map they bring) changed every lit material's program at
+    //once: the whole world recompiled on the frame the torch went on, seconds of frozen page in Firefox. Off: the
+    //pool is built on the first request, as before (a world that will never host a torch pays nothing).
+    dynamicLights: {type: 'boolean', default: true},
     src: {type: 'string', default: ''},
     //LOD tuning. minLod: finest quadtree level (negative = sub-tile nodes;
     //each step halves near-camera vertex spacing). lodBands: max distance
@@ -413,13 +418,7 @@ AFRAME.registerComponent('land-terrain', {
         addDynamicLight: function(opts){
           var DL = ALand.runtime.DynamicLights, sc = self.el.sceneEl;
           if(!DL || !sc || typeof THREE === 'undefined') return null;
-          if(!self._dynamicLights){
-            self._enableShadowMaps();
-            self._dynamicLights = DL.create(THREE, sc.object3D, { shadows: self.data.dynamicShadows,
-              renderer: function(){ return sc.renderer; } });
-            self.director.onLightShadowsDirty = function(){ if(self._dynamicLights) self._dynamicLights.othersDirty(); };
-          }
-          return self._dynamicLights.acquire(opts);
+          return self._ensureDynamicLights() ? self._dynamicLights.acquire(opts) : null;
         },
         //WHAT A RAY MEETS FIRST, the ground or a placed object's collision shape (what a visitor points a torch
         //at): origin, dir {x,y,z}, maxDist m → { x, y, z, distance, kind: 'terrain' | 'object', ... } | null.
@@ -813,6 +812,19 @@ AFRAME.registerComponent('land-terrain', {
   //culling deliberately off, into up to two shadow lights (a PointLight being six cube faces).
   //Nothing in an a-land scene animates, and the director already has the invalidation signals
   //TerrainSunCSM needed for exactly the same reason.
+  //The visitors' light pool, built (lights in the scene, shadow maps on). See the dynamicLights property.
+  _ensureDynamicLights: function(){
+    var DL = ALand.runtime.DynamicLights, sc = this.el.sceneEl, self = this;
+    if(this._dynamicLights) return this._dynamicLights;
+    if(!DL || !sc || !sc.renderer || !this.director || typeof THREE === 'undefined') return null;
+    this._enableShadowMaps();
+    this._dynamicLights = DL.create(THREE, sc.object3D, { shadows: this.data.dynamicShadows,
+      renderer: function(){ return sc.renderer; } });
+    this._dynamicLights.prepare();
+    this.director.onLightShadowsDirty = function(){ if(self._dynamicLights) self._dynamicLights.othersDirty(); };
+    return this._dynamicLights;
+  },
+
   _enableShadowMaps: function(){
     var sceneEl = this.el.sceneEl;
     var r = sceneEl && sceneEl.renderer;
@@ -1239,6 +1251,7 @@ AFRAME.registerComponent('land-terrain', {
   },
 
   tick: function(time, timeDelta){
+    if(this.data.dynamicLights && !this._dynamicLights && this.director) this._ensureDynamicLights();
     if(this.director) this.director.tick(time, timeDelta);
     this._tickWind(time);
     this._tickWaterLight();

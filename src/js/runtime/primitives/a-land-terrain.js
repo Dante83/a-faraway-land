@@ -12,6 +12,7 @@ AFRAME.registerPrimitive('a-land-terrain', AFRAME.utils.extendDeep({}, AFRAME.pr
     'min-lod': 'land-terrain.minLod',
     'lod-bands': 'land-terrain.lodBands',
     'dynamic-shadows': 'land-terrain.dynamicShadows',
+    'dynamic-lights': 'land-terrain.dynamicLights',
     'patch-resolution': 'land-terrain.patchResolution',
     sun: 'land-terrain.sun',
     'detail-fade': 'land-terrain.detailFade',

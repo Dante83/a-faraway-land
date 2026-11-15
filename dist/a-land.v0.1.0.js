@@ -26604,6 +26604,10 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     this._objectInstancer.tickLod(this._tmpCamPos, this.camera);
   }
 
+  //Collision shapes, ahead of the first visitor's first step (ObjectPhysics.warm: a few ms a frame, nothing once done).
+  var OPw = ALand.runtime.ObjectPhysics;
+  if(OPw && OPw.enabled && OPw.warm && (this._objectInstancer || this._routeMeshGroup)) OPw.warm(this._objectInstancer || null, 4);
+
   //Spend a shadow-map pass only when something asked for one (invalidateLightShadows). Three
   //clears needsUpdate itself once it has rendered, so setting it is the whole handoff — but do
   //it AFTER tickLod, which is one of the things that can dirty it.
@@ -33432,9 +33436,36 @@ ALand.runtime.ObjectPhysics = (function(){
     return out;
   }
 
+  //AHEAD OF NEED, a little a frame (the director calls it every tick). Without it the first query paid for
+  //everything at once: a visitor's first step (resolveBody) started the engine, and the next one described every
+  //placed asset's collision shapes (convex hulls) and built every route's triangle mesh, in one frame: the page
+  //froze on the first move (David). Now the engine starts as soon as there are objects, and each asset type is
+  //described in its own frame, within budgetMs. true once nothing is left to do.
+  var _now = function(){ return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); };
+  function warm(instancer, budgetMs){
+    if(!R){
+      if(!loading && !failed && ENGINE_URL && typeof document !== 'undefined') ready();
+      return false;
+    }
+    var t0 = _now(), budget = budgetMs > 0 ? budgetMs : 4;
+    if(routeMeshes.dirty){ _ensureRoutes(); if(_now() - t0 > budget) return false; }
+    var by = instancer && instancer._byAsset;
+    if(!by) return true;
+    for(var aid in by){
+      if(!by.hasOwnProperty(aid)) continue;
+      var e = by[aid], P = e._phys, asset = e.assetRef;
+      if(!e.insts || !e.insts.length || !e.xf) continue;
+      if(P && P.asset === asset && P.insts === e.insts && P.protos === e.protos && P.scene === (asset && asset._colliderScene)) continue;
+      _prepare(e);
+      if(_now() - t0 > budget) return false;
+    }
+    return true;
+  }
+
   return {
     WALK_SLOPE_DEG: WALK_SLOPE_DEG,
     ready: ready,
+    warm: warm,
     isReady: function(){ return !!R; },
     //false = never try (an embedder opting out of the download); ObjectColliders answers instead.
     enabled: true,
@@ -42318,6 +42349,9 @@ ALand.runtime = ALand.runtime || {};
         for(var i = 0; i < others.length; i++) if(others[i].shadow) others[i].shadow.needsUpdate = true;
         rescanIn = 0;
       },
+      //The lights in the scene now, none lent: so the world's shaders are compiled with them from the start
+      //(land-terrain's dynamicLights). acquire() builds them anyway, but on that frame every lit material recompiles.
+      prepare: function(){ build(); },
       //See PERCEIVED above. ev: the sky's exposure (EV100) this frame; null draws every light as it is.
       adapt: function(ev){
         var E = EXPOSURE, La = ev != null && isFinite(ev) ? Math.pow(2, ev) * E.K_METER / 100 : 0, g = E.PERCEIVE;
@@ -42384,6 +42418,11 @@ AFRAME.registerComponent('land-terrain', {
     //May a visitor's torch cast shadows? One 1024 px shadow map, redrawn every frame while such a torch is on
     //(runtime/objects/DynamicLights.js, SHADOWS). Read once, when the first light is lent.
     dynamicShadows: {type: 'boolean', default: true},
+    //Make room for visitors' lights (DynamicLights) FROM THE START, before the world's shaders first compile. Built on
+    //the first torch instead, the new lights (and the shadow map they bring) changed every lit material's program at
+    //once: the whole world recompiled on the frame the torch went on, seconds of frozen page in Firefox. Off: the
+    //pool is built on the first request, as before (a world that will never host a torch pays nothing).
+    dynamicLights: {type: 'boolean', default: true},
     src: {type: 'string', default: ''},
     //LOD tuning. minLod: finest quadtree level (negative = sub-tile nodes;
     //each step halves near-camera vertex spacing). lodBands: max distance
@@ -42786,13 +42825,7 @@ AFRAME.registerComponent('land-terrain', {
         addDynamicLight: function(opts){
           var DL = ALand.runtime.DynamicLights, sc = self.el.sceneEl;
           if(!DL || !sc || typeof THREE === 'undefined') return null;
-          if(!self._dynamicLights){
-            self._enableShadowMaps();
-            self._dynamicLights = DL.create(THREE, sc.object3D, { shadows: self.data.dynamicShadows,
-              renderer: function(){ return sc.renderer; } });
-            self.director.onLightShadowsDirty = function(){ if(self._dynamicLights) self._dynamicLights.othersDirty(); };
-          }
-          return self._dynamicLights.acquire(opts);
+          return self._ensureDynamicLights() ? self._dynamicLights.acquire(opts) : null;
         },
         //WHAT A RAY MEETS FIRST, the ground or a placed object's collision shape (what a visitor points a torch
         //at): origin, dir {x,y,z}, maxDist m → { x, y, z, distance, kind: 'terrain' | 'object', ... } | null.
@@ -43186,6 +43219,19 @@ AFRAME.registerComponent('land-terrain', {
   //culling deliberately off, into up to two shadow lights (a PointLight being six cube faces).
   //Nothing in an a-land scene animates, and the director already has the invalidation signals
   //TerrainSunCSM needed for exactly the same reason.
+  //The visitors' light pool, built (lights in the scene, shadow maps on). See the dynamicLights property.
+  _ensureDynamicLights: function(){
+    var DL = ALand.runtime.DynamicLights, sc = this.el.sceneEl, self = this;
+    if(this._dynamicLights) return this._dynamicLights;
+    if(!DL || !sc || !sc.renderer || !this.director || typeof THREE === 'undefined') return null;
+    this._enableShadowMaps();
+    this._dynamicLights = DL.create(THREE, sc.object3D, { shadows: this.data.dynamicShadows,
+      renderer: function(){ return sc.renderer; } });
+    this._dynamicLights.prepare();
+    this.director.onLightShadowsDirty = function(){ if(self._dynamicLights) self._dynamicLights.othersDirty(); };
+    return this._dynamicLights;
+  },
+
   _enableShadowMaps: function(){
     var sceneEl = this.el.sceneEl;
     var r = sceneEl && sceneEl.renderer;
@@ -43612,6 +43658,7 @@ AFRAME.registerComponent('land-terrain', {
   },
 
   tick: function(time, timeDelta){
+    if(this.data.dynamicLights && !this._dynamicLights && this.director) this._ensureDynamicLights();
     if(this.director) this.director.tick(time, timeDelta);
     this._tickWind(time);
     this._tickWaterLight();
@@ -44113,6 +44160,7 @@ AFRAME.registerPrimitive('a-land-terrain', AFRAME.utils.extendDeep({}, AFRAME.pr
     'min-lod': 'land-terrain.minLod',
     'lod-bands': 'land-terrain.lodBands',
     'dynamic-shadows': 'land-terrain.dynamicShadows',
+    'dynamic-lights': 'land-terrain.dynamicLights',
     'patch-resolution': 'land-terrain.patchResolution',
     sun: 'land-terrain.sun',
     'detail-fade': 'land-terrain.detailFade',

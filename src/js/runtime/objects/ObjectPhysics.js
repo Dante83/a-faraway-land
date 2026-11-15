@@ -731,9 +731,36 @@ ALand.runtime.ObjectPhysics = (function(){
     return out;
   }
 
+  //AHEAD OF NEED, a little a frame (the director calls it every tick). Without it the first query paid for
+  //everything at once: a visitor's first step (resolveBody) started the engine, and the next one described every
+  //placed asset's collision shapes (convex hulls) and built every route's triangle mesh, in one frame: the page
+  //froze on the first move (David). Now the engine starts as soon as there are objects, and each asset type is
+  //described in its own frame, within budgetMs. true once nothing is left to do.
+  var _now = function(){ return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); };
+  function warm(instancer, budgetMs){
+    if(!R){
+      if(!loading && !failed && ENGINE_URL && typeof document !== 'undefined') ready();
+      return false;
+    }
+    var t0 = _now(), budget = budgetMs > 0 ? budgetMs : 4;
+    if(routeMeshes.dirty){ _ensureRoutes(); if(_now() - t0 > budget) return false; }
+    var by = instancer && instancer._byAsset;
+    if(!by) return true;
+    for(var aid in by){
+      if(!by.hasOwnProperty(aid)) continue;
+      var e = by[aid], P = e._phys, asset = e.assetRef;
+      if(!e.insts || !e.insts.length || !e.xf) continue;
+      if(P && P.asset === asset && P.insts === e.insts && P.protos === e.protos && P.scene === (asset && asset._colliderScene)) continue;
+      _prepare(e);
+      if(_now() - t0 > budget) return false;
+    }
+    return true;
+  }
+
   return {
     WALK_SLOPE_DEG: WALK_SLOPE_DEG,
     ready: ready,
+    warm: warm,
     isReady: function(){ return !!R; },
     //false = never try (an embedder opting out of the download); ObjectColliders answers instead.
     enabled: true,

@@ -508,6 +508,15 @@
   farther than 6 m. Ten times the candela is still more than twice as bright, and a focused
   spot still a blaze beside the flood; by day, or for a torch dimmer than the night, nothing
   changes.
+* Fixed **the freeze when a torch is first switched on**: the visitors' light pool was built on
+  the first request, and new lights (and the shadow maps they turn on) change every lit
+  material's program, so the whole world recompiled on that frame. It is now built on the
+  terrain's first tick, before the world's shaders compile (`dynamic-lights`, default true;
+  `false` keeps the old lazy build).
+* Fixed **the freeze on a visitor's first step**: the first collision query started the physics
+  engine, and the next described every placed asset's collision shapes and built every route
+  mesh at once. `ObjectPhysics.warm(instancer, ms)` now does that ahead of need, a few
+  milliseconds a frame, from the director's tick.
 * Added **`api.raycast(origin, dir, maxDist)`**: the first thing a ray meets, the ground or a
   placed object's collision shape (`ObjectPhysics.raycast`).
 

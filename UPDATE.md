@@ -500,6 +500,14 @@
   patch leaves the moonlit night round it. `DynamicLights.EXPOSURE` holds the knobs (`LOCAL`
   under 1 keeps more of the night, at the cost of a hotter beam). `exposureFloorEV()` is
   replaced by `exposureEV()`.
+* Added **the torch as an eye sees it**: under a night sky a pocket torch's patch is hundreds of
+  times the moonlit ground, more than one exposure can show (only about 1 cd looked balanced).
+  land-terrain now hands the pool the sky's exposure each frame (`adapt(ev)`) and each spot is
+  drawn at a compressed intensity: its patch is the night's mid-grey times (real luminance over
+  that) ^ `EXPOSURE.PERCEIVE` (0.35, about Stevens' brightness law), taken at the aim but no
+  farther than 6 m. Ten times the candela is still more than twice as bright, and a focused
+  spot still a blaze beside the flood; by day, or for a torch dimmer than the night, nothing
+  changes.
 * Added **`api.raycast(origin, dir, maxDist)`**: the first thing a ray meets, the ground or a
   placed object's collision shape (`ObjectPhysics.raycast`).
 

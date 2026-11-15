@@ -1423,6 +1423,8 @@ AFRAME.registerComponent('land-terrain', {
     //A visitor's torch is part of what the eye sees (DynamicLights, EXPOSURE): its light is ADDED to the sky's in the
     //meter, by how much of the view it fills. A small bright patch barely closes the eye and the moonlit night round
     //it stays; a beam that fills the view closes it, or everything in it is white.
+    //First the torch is drawn as an eye adapted to this night sees it (DynamicLights, PERCEIVED), then metered as drawn.
+    if(this._dynamicLights && this._dynamicLights.adapt) this._dynamicLights.adapt(target);
     var torchEV = this._dynamicLights && this._dynamicLights.exposureEV ? this._dynamicLights.exposureEV() : null;
     if(torchEV !== null && isFinite(torchEV)){
       var DLX = ALand.runtime.DynamicLights && ALand.runtime.DynamicLights.EXPOSURE, keep = DLX && DLX.LOCAL >= 0 ? DLX.LOCAL : 1;

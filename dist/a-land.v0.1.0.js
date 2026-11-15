@@ -42018,6 +42018,15 @@ ALand.runtime = ALand.runtime || {};
 //The eye sits CAM_M behind the light (a third-person camera, or the head over the hand), so a wall at arm's length
 //fills the view and closes it hard, and a far patch barely moves it. ATTENTION > 1 weights the lit patch over
 //the rest (the eye is on what the torch is aimed at: centre-weighted metering). All of it in EXPOSURE, live-editable.
+//PERCEIVED, NOT RAW (adapt). Even metered right, one exposure cannot hold a moonlit field (0.17 lux) and a pocket
+//torch's patch (1500 cd at 6 m: 42 lux, 250 times it) at once: either the night is black or the patch is white
+//(David: "the only way to get a reasonable light level is 1 cd"). An eye can: it adapts locally, and it sees
+//brightness as a power of luminance (Stevens), not luminance. So land-terrain hands the pool its sky's exposure
+//each frame and the pool DRAWS each spot at a compressed intensity: the patch where it lands is the sky's mid-grey
+//times (its real luminance over that) ^ PERCEIVE. Candela still order everything (ten times the candela is
+//2.5 times as bright; a focused spot is a blaze beside the flood) and the moonlit night stays. Taken at the aim, but
+//no farther than REACH_M: the spill at the feet does not burn, and a far patch is dimmer, as it should be.
+//Without adapt() (no photometry) the light is drawn as it is.
 //Points (glow sticks, rings) are left out: they light a hand's breadth.
 //
 //  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2, shadows: true, renderer: function(){ return r; } });
@@ -42045,6 +42054,8 @@ ALand.runtime = ALand.runtime || {};
     ALBEDO: 0.2,           //what the lit ground sends back (mid-grey)
     ATTENTION: 1.5,        //the lit patch's weight in the meter over the rest of the view
     K_METER: 12.5,         //a reflected-light meter's calibration (ISO 100), as SkyPhotometry
+    PERCEIVE: 0.35,        //adapt(): the eye's brightness exponent. 1 draws a torch's light as it is (a pocket torch
+                           //is then hundreds of times the moonlit ground: a white-out); Stevens' law is about 0.33
     LOCAL: 1               //land-terrain: the share of the torch's closing it keeps. Under 1 is an eye's local
                            //adaptation: the moonlit night round the beam stays brighter, the beam itself gets hotter
   };
@@ -42119,7 +42130,7 @@ ALand.runtime = ALand.runtime || {};
           l.name = 'aland-dynamic-' + type + '-' + i;
           group.add(l);
           if(l.target) group.add(l.target);
-          var slot = { light: l, lent: false, on: false, candela: 0, token: 0, cookie: null, beam: null, beamK: 1, torch: false, shadow: false, shadowOn: true };
+          var slot = { light: l, lent: false, on: false, candela: 0, k: 1, token: 0, cookie: null, beam: null, beamK: 1, torch: false, shadow: false, shadowOn: true };
           if(type === 'spot'){
             slot.beam = makeBeam(i);
             if(i === 0){ slot.torch = true; slot.cookie = makeCookie(l); slot.shadow = makeShadow(l); }
@@ -42213,7 +42224,7 @@ ALand.runtime = ALand.runtime || {};
       var u = b.material.uniforms;
       u.uColor.value.copy(l.color);
       u.uLen.value = len;
-      u.uK.value = slot.beamK * airScatter(scene.fog) * slot.candela * 2 * t / (4 * Math.PI);
+      u.uK.value = slot.beamK * airScatter(scene.fog) * slot.candela * slot.k * 2 * t / (4 * Math.PI);
     }
 
     function colorOf(o, light){
@@ -42235,7 +42246,7 @@ ALand.runtime = ALand.runtime || {};
         if(o.penumbra != null) l.penumbra = Math.max(0, Math.min(1, Number(o.penumbra)));
       }
       colorOf(o, l);
-      l.intensity = slot.on ? slot.candela : 0;
+      l.intensity = slot.on ? slot.candela * slot.k : 0;
       if('cookie' in o && slot.cookie){ slot.cookieMean = writeCookie(slot.cookie.image.data, o.cookie); slot.cookie.needsUpdate = true; }
       if(o.beam != null){ slot.beamK = Math.max(0, Math.min(10, Number(o.beam) || 0)); }
       if(o.shadow != null){ slot.shadowOn = !!o.shadow; }
@@ -42260,7 +42271,7 @@ ALand.runtime = ALand.runtime || {};
           beamFrame(slot); shadowFrame(slot);
           return true;
         },
-        setOn: function(on){ if(!live()) return false; slot.on = !!on; slot.light.intensity = slot.on ? slot.candela : 0; beamFrame(slot); shadowFrame(slot); return true; },
+        setOn: function(on){ if(!live()) return false; slot.on = !!on; slot.light.intensity = slot.on ? slot.candela * slot.k : 0; beamFrame(slot); shadowFrame(slot); return true; },
         get torch(){ return live() && slot.torch; },          //the spot with the cookie and the shadow
         get shadows(){ return live() && !!slot.shadow; },
         configure: function(o){ if(!live()) return false; configure(slot, o || {}); return true; },
@@ -42291,7 +42302,7 @@ ALand.runtime = ALand.runtime || {};
         }
         if(!slot) return null;
         slot.lent = true; slot.on = o.on !== false; slot.token++;
-        slot.candela = 0;
+        slot.candela = 0; slot.k = 1;
         configure(slot, {
           candela: o.candela != null ? o.candela : (type === 'spot' ? 1500 : 60),
           range: o.range != null ? o.range : (type === 'spot' ? 40 : 15),
@@ -42307,6 +42318,19 @@ ALand.runtime = ALand.runtime || {};
         for(var i = 0; i < others.length; i++) if(others[i].shadow) others[i].shadow.needsUpdate = true;
         rescanIn = 0;
       },
+      //See PERCEIVED above. ev: the sky's exposure (EV100) this frame; null draws every light as it is.
+      adapt: function(ev){
+        var E = EXPOSURE, La = ev != null && isFinite(ev) ? Math.pow(2, ev) * E.K_METER / 100 : 0, g = E.PERCEIVE;
+        for(var i = 0; i < slots.spot.length; i++){
+          var sl = slots.spot[i], k = 1;
+          if(La > 0 && sl.lent && sl.candela > 0 && g > 0 && g < 1){
+            var d = Math.min(sl.reach || REACH_M, REACH_M), mean = sl.cookie && sl.cookieMean > 0 ? sl.cookieMean : 1;
+            var r = E.ALBEDO / Math.PI * sl.candela * mean / (d * d) / La;
+            if(r > 1){ k = Math.pow(r, g - 1); }                              //(a torch dimmer than the night is left alone)
+          }
+          if(k !== sl.k){ sl.k = k; sl.light.intensity = sl.lent && sl.on ? sl.candela * k : 0; beamFrame(sl); }
+        }
+      },
       //See EXPOSURE above: the torches' share of the eye's meter, an EV100 to be added in light. null when no spot is on.
       exposureEV: function(){
         var E = EXPOSURE, lum = 0, any = false;
@@ -42316,7 +42340,7 @@ ALand.runtime = ALand.runtime || {};
           any = true;
           var d = sl.reach || REACH_M, D = d + E.CAM_M, a = sl.light.angle;
           var cone = 2 * Math.PI * (1 - Math.cos(a)), mean = sl.cookie && sl.cookieMean > 0 ? sl.cookieMean : 1;
-          var patch = E.ALBEDO / Math.PI * sl.candela * mean / (d * d);                //the lit patch's mean luminance
+          var patch = E.ALBEDO / Math.PI * sl.candela * sl.k * mean / (d * d);         //the lit patch's mean luminance, as drawn
           var share = Math.min(1, cone * d * d / (D * D) / E.VIEW_SR) * E.ATTENTION;    //its weight in the view
           lum += patch * Math.min(1, share);
         }
@@ -43772,6 +43796,8 @@ AFRAME.registerComponent('land-terrain', {
     //A visitor's torch is part of what the eye sees (DynamicLights, EXPOSURE): its light is ADDED to the sky's in the
     //meter, by how much of the view it fills. A small bright patch barely closes the eye and the moonlit night round
     //it stays; a beam that fills the view closes it, or everything in it is white.
+    //First the torch is drawn as an eye adapted to this night sees it (DynamicLights, PERCEIVED), then metered as drawn.
+    if(this._dynamicLights && this._dynamicLights.adapt) this._dynamicLights.adapt(target);
     var torchEV = this._dynamicLights && this._dynamicLights.exposureEV ? this._dynamicLights.exposureEV() : null;
     if(torchEV !== null && isFinite(torchEV)){
       var DLX = ALand.runtime.DynamicLights && ALand.runtime.DynamicLights.EXPOSURE, keep = DLX && DLX.LOCAL >= 0 ? DLX.LOCAL : 1;

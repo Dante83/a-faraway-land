@@ -129,6 +129,32 @@ ok(c.configure({ cookie: { size: 2, data: new Uint8Array(4) }, beam: 0 }) === tr
   ok(g && p4.exposureEV() === null, 'a glow stick does not close the eye');
 }
 
+//--- perceived: under a night sky the torch is drawn as an adapted eye sees it ------------------------------------
+{
+  const p5 = DL.create(THREE, new Obj(), { spot: 1, point: 0 });
+  const t = p5.acquire({ type: 'spot', candela: 1500, angle: 0.3 });
+  t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 6);
+  p5.adapt(null);
+  ok(t.light.intensity === 1500, 'no sky to adapt to: drawn as it is');
+  const g = DL.EXPOSURE.PERCEIVE, La = Math.pow(2, -2) * DL.EXPOSURE.K_METER / 100, patch = (cd, d) => DL.EXPOSURE.ALBEDO / Math.PI * cd / (d * d);
+  p5.adapt(-2);
+  const i1 = t.light.intensity, over = Math.log2(patch(i1, 6) / La);
+  ok(i1 < 1500 && Math.abs(over - g * Math.log2(patch(1500, 6) / La)) < 1e-6, 'a moonlit night: a pocket torch at 6 m is drawn ' + over.toFixed(1) + ' stops over the night\'s mid-grey, not ' + Math.log2(patch(1500, 6) / La).toFixed(1));
+  t.configure({ candela: 15000 }); p5.adapt(-2);
+  const r10 = t.light.intensity / i1;
+  ok(Math.abs(r10 - Math.pow(10, g)) < 1e-6, 'ten times the candela: ' + r10.toFixed(2) + 'x as bright, still brighter');
+  t.configure({ candela: 1500 }); t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 2); p5.adapt(-2);
+  ok(t.light.intensity < i1, 'aimed at something near: drawn dimmer still, so the near patch is not a white-out');
+  t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 40); p5.adapt(-2);
+  ok(t.light.intensity === i1, 'thrown far: no brighter than at ' + DL.REACH_M + ' m (a far patch is dimmer, as it is)');
+  t.configure({ candela: 0.001 }); p5.adapt(-2);
+  ok(t.light.intensity === 0.001, 'a torch dimmer than the night is left alone');
+  t.configure({ candela: 1500 }); t.setOn(false); p5.adapt(-2);
+  ok(t.light.intensity === 0, 'off stays off');
+  t.setOn(true); p5.adapt(14);
+  ok(t.light.intensity === 1500, 'by day: drawn as it is (it is dimmer than the day)');
+}
+
 const st = pool.stats();
 ok(st.spot.size === 2 && st.spot.lent === 2 && st.point.lent === 1 && st.point.on === 1 && count() === built, 'stats: ' + JSON.stringify(st));
 

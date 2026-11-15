@@ -52,7 +52,9 @@ and solid in fog (`beam` scales it, 0 for none). One spot of the pool is the tor
 casts shadows from placed objects, redrawn every frame while it is on (`dynamic-shadows="false"` on
 `<a-land-terrain>` forbids that). While a torch is on, its light is part of what the world's exposure meters, by how much of the
 view the lit patch fills (its lumens, not its peak), so a focused hotspot is a blaze, a flood is a dim wash, and a small
-patch does not black out the moonlit night round it (`DynamicLights.EXPOSURE`, live-editable). `api.raycast(origin, dir, maxDist)` answers what a ray meets first, the ground
+patch does not black out the moonlit night round it. Under a night sky the torch is also DRAWN as an adapted eye
+sees it, brightness as a power of luminance (`EXPOSURE.PERCEIVE`, 0.35), so a 1500 cd torch is a bright patch in a
+moonlit field instead of a white-out that puts the moon out (`DynamicLights.EXPOSURE`, live-editable). `api.raycast(origin, dir, maxDist)` answers what a ray meets first, the ground
 or a placed object's collision shape, which is how a torch is pointed at a tree. Worlds (and a-starry-sky) can also tell a visitor's eyes about the world with a
 plain event, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`; nothing answers it, so it
 reveals nothing about who is visiting.

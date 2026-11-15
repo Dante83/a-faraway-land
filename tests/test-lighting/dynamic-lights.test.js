@@ -116,9 +116,10 @@ ok(c.configure({ cookie: { size: 2, data: new Uint8Array(4) }, beam: 0 }) === tr
   ok(seen(150, 6) / base < 0.34, 'a tenth of it: dimmer on screen, and the night round it comes back');
   t.configure({ candela: 1500 });
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 2);
-  ok(p4.exposureFloorEV() > ev + 1.5 && seen(1500, 2) / base > 2.9, 'on something 2 m off it is brighter there: the eye closes some, and it still looks brighter');
+  const near2 = seen(1500, 2) / base;
+  ok(p4.exposureFloorEV() > ev + 2.5 && near2 > 1 && near2 < 1.5, 'on something 2 m off the eye closes nearly all the way: it looks a little brighter (' + near2.toFixed(2) + 'x), not nine times');
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 40);
-  ok(p4.exposureFloorEV() < ev - 2.5, 'thrown 40 m: dim where it lands, the eye opens again');
+  ok(p4.exposureFloorEV() === ev, 'thrown 40 m: the exposure does NOT open again (the ground at the feet is still lit), so the far hill is dim');
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 6);
   t.setOn(false);
   ok(p4.exposureFloorEV() === null, 'switched off: the sky\'s again');

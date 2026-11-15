@@ -491,7 +491,8 @@
 * Added **exposure that follows a torch**: the night's exposure no longer stays wide open on
   what a visitor's torch lights (a white-out); it closes part of the way down to that, as an
   eye does, by how bright the beam is where it lands, so a brighter or tighter beam still
-  looks brighter. The beam's shaft in clear air is much fainter.
+  looks brighter. Aiming it far no longer opens the exposure again (the beam's spill at the feet
+  burned), and aiming it at something near closes it nearly all the way. The beam's shaft in clear air is much fainter.
 * Added **`api.raycast(origin, dir, maxDist)`**: the first thing a ray meets, the ground or a
   placed object's collision shape (`ObjectPhysics.raycast`).
 

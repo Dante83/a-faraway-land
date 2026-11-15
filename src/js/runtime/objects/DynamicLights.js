@@ -50,6 +50,11 @@
 //it gets dimmer"). An eye does not do that either. So an ordinary pocket torch (REF_CANDELA on something REACH_M
 //off) is exposed well, and a torch brighter or dimmer than that there moves the exposure by HALF its stops: ten
 //times the candela is three times the brightness on screen, and a third of the night round it.
+//DISTANCE IS NOT CANDELA (NEAR). What the torch is aimed at being NEAR is followed nearly all the way: the patch
+//is big in the view and an eye does close to it, and at half way a wall at arm's length was a white-out. And
+//aiming FAR never opens the exposure again: the beam still crosses the ground at the feet, and that, not the far
+//hill, is the brightest thing in view; opened for the hill, the near ground burned (David: "close up it seems
+//like the light is too strong versus the distance"). A far thing lit by a pocket torch is simply dim.
 //Points (glow sticks, rings) are left out: they light a hand's breadth.
 //
 //  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2, shadows: true, renderer: function(){ return r; } });
@@ -72,6 +77,7 @@ ALand.runtime = ALand.runtime || {};
   var REACH_M = 6;         //how far off a spot is taken to land when its borrower does not say (setPose's third argument)
   var REF_CANDELA = 1500;  //the torch the exposure is right for: a pocket torch, as made
   var ADAPT = 0.5;         //the share of a brighter (or dimmer) torch's stops the exposure follows
+  var NEAR = 0.85;         //and of the stops a NEARER aim than REACH_M adds
   var HEADROOM_EV = 1.2;   //the lit patch sits this far over mid-grey: lit, not grey
   var BEAM_MAX_M = 60;     //the shaft is drawn this far at most (it has faded long before)
 
@@ -335,9 +341,9 @@ ALand.runtime = ALand.runtime || {};
         for(var i = 0; i < slots.spot.length; i++){
           var sl = slots.spot[i];
           if(!sl.lent || !sl.on || !(sl.candela > 0)) continue;
-          var d = sl.reach || REACH_M, lum = sl.candela / (d * d) * 0.2 / Math.PI;        //a mid-grey surface, cd/m2
-          var ref = Math.log(8 * REF_CANDELA / (REACH_M * REACH_M) * 0.2 / Math.PI) / Math.LN2;
-          var ev = ref + ADAPT * (Math.log(8 * lum) / Math.LN2 - ref) - HEADROOM_EV;
+          var d = Math.min(sl.reach || REACH_M, REACH_M);
+          var ref = Math.log(8 * REF_CANDELA / (REACH_M * REACH_M) * 0.2 / Math.PI) / Math.LN2;   //a mid-grey surface, well exposed
+          var ev = ref + ADAPT * Math.log(sl.candela / REF_CANDELA) / Math.LN2 + NEAR * 2 * Math.log(REACH_M / d) / Math.LN2 - HEADROOM_EV;
           if(best === null || ev > best) best = ev;
         }
         return best;

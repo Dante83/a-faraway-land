@@ -42,10 +42,15 @@
 //EXPOSURE. The world meters itself from the sun and the moon, so on a moonlit night the exposure is wide open, and
 //what a torch then lights is thousands of times brighter than anything the meter knows of: a white-out. An eye
 //(or a camera) closes down to what the torch lights instead, and the night round it goes black. exposureFloorEV()
-//is that: the EV100 at which a mid-grey surface lit by the brightest spot that is on, where it lands (setPose's
-//`reach`, metres from the light to what it is aimed at), is well exposed; a narrow beam fills less of the view, so
-//it closes the eye less. land-terrain will not meter below it. Points (glow sticks, rings) are left out: they light
-//a hand's breadth.
+//is that, for the brightest spot that is on, by how bright a mid-grey surface is where it lands (setPose's `reach`,
+//metres from the light to what it is aimed at). land-terrain will not meter below it.
+//BUT ONLY HALF WAY (ADAPT). A meter that follows the torch all the way makes every torch look the same: ten
+//times the candela and the exposure closes ten times, so the beam is no brighter and only the night is darker;
+//focus a zoom torch and the picture just dims (David: "candelas aren't being respected", "when I focus the beam
+//it gets dimmer"). An eye does not do that either. So an ordinary pocket torch (REF_CANDELA on something REACH_M
+//off) is exposed well, and a torch brighter or dimmer than that there moves the exposure by HALF its stops: ten
+//times the candela is three times the brightness on screen, and a third of the night round it.
+//Points (glow sticks, rings) are left out: they light a hand's breadth.
 //
 //  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2, shadows: true, renderer: function(){ return r; } });
 //  var h = pool.acquire({ type: 'spot', candela: 1500, color: 0xfff1e0 | kelvin: 5600, range: 30, angle: 0.35,
@@ -65,6 +70,9 @@ ALand.runtime = ALand.runtime || {};
   var RESCAN_FRAMES = 120; //how often the scene is looked through for other shadow lights while a torch is on
   var AIR_MIN = 0.0006;    //1/m: what a clear night's air scatters back out of a beam (a light haze: ~6 km visibility)
   var REACH_M = 6;         //how far off a spot is taken to land when its borrower does not say (setPose's third argument)
+  var REF_CANDELA = 1500;  //the torch the exposure is right for: a pocket torch, as made
+  var ADAPT = 0.5;         //the share of a brighter (or dimmer) torch's stops the exposure follows
+  var HEADROOM_EV = 1.2;   //the lit patch sits this far over mid-grey: lit, not grey
   var BEAM_MAX_M = 60;     //the shaft is drawn this far at most (it has faded long before)
 
   //How much the air scatters, per metre, from the scene's fog (FogExp2's density; a linear fog's far end as ~3 / far).
@@ -328,7 +336,8 @@ ALand.runtime = ALand.runtime || {};
           var sl = slots.spot[i];
           if(!sl.lent || !sl.on || !(sl.candela > 0)) continue;
           var d = sl.reach || REACH_M, lum = sl.candela / (d * d) * 0.2 / Math.PI;        //a mid-grey surface, cd/m2
-          var ev = Math.log(8 * lum) / Math.LN2 - (0.5 + 2 * (1 - Math.min(1, sl.light.angle / 0.6)));
+          var ref = Math.log(8 * REF_CANDELA / (REACH_M * REACH_M) * 0.2 / Math.PI) / Math.LN2;
+          var ev = ref + ADAPT * (Math.log(8 * lum) / Math.LN2 - ref) - HEADROOM_EV;
           if(best === null || ev > best) best = ev;
         }
         return best;

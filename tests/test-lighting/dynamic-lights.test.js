@@ -105,15 +105,21 @@ ok(c.configure({ cookie: { size: 2, data: new Uint8Array(4) }, beam: 0 }) === tr
   const t = p4.acquire({ type: 'spot', candela: 1500, angle: 0.3 });
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 });
   const ev = p4.exposureFloorEV();
-  ok(ev > 2 && ev < 4, 'a pocket torch on what is ' + DL.REACH_M + ' m off: about EV ' + ev.toFixed(2) + ' (a moonlit night meters near -3)');
+  ok(ev > 2.5 && ev < 4, 'a pocket torch on what is ' + DL.REACH_M + ' m off: about EV ' + ev.toFixed(2) + ' (a moonlit night meters near -3)');
+  //what is SEEN of the lit patch is its luminance over 2^EV: it must grow with the candela, not stay put
+  const seen = (cd, reach) => cd / (reach * reach) / Math.pow(2, p4.exposureFloorEV());
+  const base = seen(1500, 6);
+  t.configure({ candela: 15000 });
+  const d10 = p4.exposureFloorEV() - ev, bright = seen(15000, 6) / base;
+  ok(Math.abs(d10 - 0.5 * Math.log2(10)) < 1e-9 && bright > 3 && bright < 3.3, 'ten times the candela: the eye closes half its stops, the beam is ' + bright.toFixed(2) + 'x brighter on screen');
+  t.configure({ candela: 150 });
+  ok(seen(150, 6) / base < 0.34, 'a tenth of it: dimmer on screen, and the night round it comes back');
+  t.configure({ candela: 1500 });
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 2);
-  ok(p4.exposureFloorEV() > ev + 2.5, 'on something 2 m off it is far brighter there: the eye closes further');
+  ok(p4.exposureFloorEV() > ev + 1.5 && seen(1500, 2) / base > 2.9, 'on something 2 m off it is brighter there: the eye closes some, and it still looks brighter');
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 40);
-  ok(p4.exposureFloorEV() < ev - 4, 'thrown 40 m: dim where it lands, the eye opens again');
+  ok(p4.exposureFloorEV() < ev - 2.5, 'thrown 40 m: dim where it lands, the eye opens again');
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 6);
-  t.configure({ candela: 15000, angle: 0.1 });
-  const tight = p4.exposureFloorEV();
-  ok(tight > ev && tight < ev + Math.log2(10), 'a tight beam is brighter but fills less of the view: closed less than its candela says');
   t.setOn(false);
   ok(p4.exposureFloorEV() === null, 'switched off: the sky\'s again');
   const g = p4.acquire({ type: 'point', candela: 60 });

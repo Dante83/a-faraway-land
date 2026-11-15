@@ -10,7 +10,7 @@
 //and a light that is lent out, switched off or handed back only changes its intensity. One recompile, at the
 //moment a visitor first switches a torch on, and never again.
 //
-//Physical units, as everywhere in a-land: intensity IS candela (three r155+, decay locked to 2), so the exposure
+//Physical units, as everywhere in a-land: intensity IS candela (three r155+, decay 2; see PERCEIVED for the one exception), so the exposure
 //meter reads a torch beside the sun correctly. A pocket LED torch is ~1,000-5,000 cd on its beam; a candle ~1.
 //No shadows from these yet (a moving shadow-casting spot re-renders its map every frame: the budget decision is
 //the world's, later).
@@ -59,11 +59,15 @@
 //torch's patch (1500 cd at 6 m: 42 lux, 250 times it) at once: either the night is black or the patch is white
 //(David: "the only way to get a reasonable light level is 1 cd"). An eye can: it adapts locally, and it sees
 //brightness as a power of luminance (Stevens), not luminance. So land-terrain hands the pool its sky's exposure
-//each frame and the pool DRAWS each spot at a compressed intensity: the patch where it lands is the sky's mid-grey
-//times (its real luminance over that) ^ PERCEIVE. Candela still order everything (ten times the candela is
-//2.5 times as bright; a focused spot is a blaze beside the flood) and the moonlit night stays. Taken at the aim, but
-//no farther than REACH_M: the spill at the feet does not burn, and a far patch is dimmer, as it should be.
-//Without adapt() (no photometry) the light is drawn as it is.
+//each frame, and under a night sky each spot is DRAWN so that what it lights, at EVERY distance, is the sky's
+//mid-grey times (its real luminance over that) ^ PERCEIVE. Worked through, that is a light whose fall-off is
+//d^-(2 PERCEIVE) instead of d^-2 (three's own `decay`), at an intensity set by the candela ^ PERCEIVE: so it is
+//per pixel, and nothing in it depends on where the torch is aimed. (The first cut took ONE factor from the aim
+//point: aimed at a column 1.5 m off the whole beam was dimmed, aimed just past it at the far floor it was not, and
+//the column blazed; aimed far, the near ground went white: David, "it acts like I dramatically changed the
+//distance".) Candela still order everything (ten times the candela is 2.2 times as bright), the cookie's hotspot
+//keeps its own contrast (a focused spot is a blaze beside the flood), and the moonlit night stays.
+//Without adapt() (no photometry), by day, or for a torch dimmer than the night at a metre, drawn as it is.
 //Points (glow sticks, rings) are left out: they light a hand's breadth.
 //
 //  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2, shadows: true, renderer: function(){ return r; } });
@@ -135,16 +139,16 @@ ALand.runtime = ALand.runtime || {};
     '  gl_Position = projectionMatrix * mv;',
     '}'].join('\n');
   //Single scattering, seen from the side: the air along the line of sight through the cone (2 r tan(angle) of it) is
-  //lit at I / r^2 and sends beta / 4pi of that toward the eye, so the shaft is about uK / r nits, uK = beta I 2 tan / 4pi.
+  //lit at I / r^2 and sends beta / 4pi of that toward the eye, so the shaft is about uK / r nits (uK r^(1 - decay) when PERCEIVED), uK = beta I 2 tan / 4pi.
   //Grazing the cone's side there is less air to look through: the edge fades.
   var BEAM_FRAG = [
-    'uniform vec3 uColor; uniform float uK; uniform float uLen;',
+    'uniform vec3 uColor; uniform float uK; uniform float uLen; uniform float uDecay;',
     'varying float vAlong; varying vec3 vN; varying vec3 vV;',
     'void main(){',
     '  float r = max(vAlong * uLen, 0.2);',
     '  float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.5);',
     '  float fade = 1.0 - smoothstep(0.5, 1.0, vAlong);',
-    '  gl_FragColor = vec4(uColor * (uK / r) * edge * fade, 1.0);',
+    '  gl_FragColor = vec4(uColor * uK * pow(r, 1.0 - uDecay) * edge * fade, 1.0);',   //(lit at I / r^decay: PERCEIVED)
     '  #include <tonemapping_fragment>',
     '  #include <colorspace_fragment>',
     '}'].join('\n');
@@ -167,7 +171,7 @@ ALand.runtime = ALand.runtime || {};
           l.name = 'aland-dynamic-' + type + '-' + i;
           group.add(l);
           if(l.target) group.add(l.target);
-          var slot = { light: l, lent: false, on: false, candela: 0, k: 1, token: 0, cookie: null, beam: null, beamK: 1, torch: false, shadow: false, shadowOn: true };
+          var slot = { light: l, lent: false, on: false, candela: 0, k: 1, decay: 2, token: 0, cookie: null, beam: null, beamK: 1, torch: false, shadow: false, shadowOn: true };
           if(type === 'spot'){
             slot.beam = makeBeam(i);
             if(i === 0){ slot.torch = true; slot.cookie = makeCookie(l); slot.shadow = makeShadow(l); }
@@ -233,7 +237,7 @@ ALand.runtime = ALand.runtime || {};
       var geo = new THREE.ConeGeometry(1, 1, 64, 1, true);
       geo.translate(0, -0.5, 0); geo.rotateX(-Math.PI / 2);
       var mat = new THREE.ShaderMaterial({
-        uniforms: { uColor: { value: new THREE.Color(1, 1, 1) }, uK: { value: 0 }, uLen: { value: 1 } },
+        uniforms: { uColor: { value: new THREE.Color(1, 1, 1) }, uK: { value: 0 }, uLen: { value: 1 }, uDecay: { value: 2 } },
         vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG,
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false
       });
@@ -261,6 +265,7 @@ ALand.runtime = ALand.runtime || {};
       var u = b.material.uniforms;
       u.uColor.value.copy(l.color);
       u.uLen.value = len;
+      u.uDecay.value = slot.decay || 2;
       u.uK.value = slot.beamK * airScatter(scene.fog) * slot.candela * slot.k * 2 * t / (4 * Math.PI);
     }
 
@@ -339,7 +344,7 @@ ALand.runtime = ALand.runtime || {};
         }
         if(!slot) return null;
         slot.lent = true; slot.on = o.on !== false; slot.token++;
-        slot.candela = 0; slot.k = 1;
+        slot.candela = 0; slot.k = 1; slot.decay = 2; slot.light.decay = 2;
         configure(slot, {
           candela: o.candela != null ? o.candela : (type === 'spot' ? 1500 : 60),
           range: o.range != null ? o.range : (type === 'spot' ? 40 : 15),
@@ -362,13 +367,19 @@ ALand.runtime = ALand.runtime || {};
       adapt: function(ev){
         var E = EXPOSURE, La = ev != null && isFinite(ev) ? Math.pow(2, ev) * E.K_METER / 100 : 0, g = E.PERCEIVE;
         for(var i = 0; i < slots.spot.length; i++){
-          var sl = slots.spot[i], k = 1;
+          var sl = slots.spot[i], k = 1, decay = 2;
           if(La > 0 && sl.lent && sl.candela > 0 && g > 0 && g < 1){
-            var d = Math.min(sl.reach || REACH_M, REACH_M), mean = sl.cookie && sl.cookieMean > 0 ? sl.cookieMean : 1;
-            var r = E.ALBEDO / Math.PI * sl.candela * mean / (d * d) / La;
-            if(r > 1){ k = Math.pow(r, g - 1); }                              //(a torch dimmer than the night is left alone)
+            var mean = sl.cookie && sl.cookieMean > 0 ? sl.cookieMean : 1, A = E.ALBEDO / Math.PI * mean;
+            if(A * sl.candela > La){
+              //drawn: A I' / d^(2g) = La (A I / d^2 / La)^g, for every d
+              k = Math.pow(La, 1 - g) * Math.pow(A * sl.candela, g) / (A * sl.candela);
+              decay = 2 * g;
+            }
           }
-          if(k !== sl.k){ sl.k = k; sl.light.intensity = sl.lent && sl.on ? sl.candela * k : 0; beamFrame(sl); }
+          if(k !== sl.k || decay !== sl.decay){
+            sl.k = k; sl.decay = decay; sl.light.decay = decay;
+            sl.light.intensity = sl.lent && sl.on ? sl.candela * k : 0; beamFrame(sl);
+          }
         }
       },
       //See EXPOSURE above: the torches' share of the eye's meter, an EV100 to be added in light. null when no spot is on.
@@ -380,7 +391,7 @@ ALand.runtime = ALand.runtime || {};
           any = true;
           var d = sl.reach || REACH_M, D = d + E.CAM_M, a = sl.light.angle;
           var cone = 2 * Math.PI * (1 - Math.cos(a)), mean = sl.cookie && sl.cookieMean > 0 ? sl.cookieMean : 1;
-          var patch = E.ALBEDO / Math.PI * sl.candela * sl.k * mean / (d * d);         //the lit patch's mean luminance, as drawn
+          var patch = E.ALBEDO / Math.PI * sl.candela * sl.k * mean / Math.pow(d, sl.decay || 2);   //the lit patch's mean luminance, as drawn
           var share = Math.min(1, cone * d * d / (D * D) / E.VIEW_SR) * E.ATTENTION;    //its weight in the view
           lum += patch * Math.min(1, share);
         }

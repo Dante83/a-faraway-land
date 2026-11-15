@@ -140,30 +140,38 @@ ok(c.configure({ cookie: { size: 2, data: new Uint8Array(4) }, beam: 0 }) === tr
   ok(sc6.children.length === 1 && sc6.children[0].children.filter((c) => c instanceof Light).length === 3, 'prepared again, then lent: the same lights, none added');
 }
 
-//--- perceived: under a night sky the torch is drawn as an adapted eye sees it ------------------------------------
+//--- perceived: under a night sky the torch is drawn as an adapted eye sees it, per pixel -----------------------
 {
   const p5 = DL.create(THREE, new Obj(), { spot: 1, point: 0 });
   const t = p5.acquire({ type: 'spot', candela: 1500, angle: 0.3 });
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 6);
   p5.adapt(null);
-  ok(t.light.intensity === 1500, 'no sky to adapt to: drawn as it is');
-  const g = DL.EXPOSURE.PERCEIVE, La = Math.pow(2, -2) * DL.EXPOSURE.K_METER / 100, patch = (cd, d) => DL.EXPOSURE.ALBEDO / Math.PI * cd / (d * d);
+  ok(t.light.intensity === 1500 && t.light.decay === 2, 'no sky to adapt to: drawn as it is');
+  const g = DL.EXPOSURE.PERCEIVE, A = DL.EXPOSURE.ALBEDO / Math.PI, La = Math.pow(2, -2) * DL.EXPOSURE.K_METER / 100;
+  const drawn = (d) => A * t.light.intensity / Math.pow(d, t.light.decay);          //what the light puts on grey at d
+  const want = (cd, d) => La * Math.pow(A * cd / (d * d) / La, g);
   p5.adapt(-2);
-  const i1 = t.light.intensity, over = Math.log2(patch(i1, 6) / La);
-  ok(i1 < 1500 && Math.abs(over - g * Math.log2(patch(1500, 6) / La)) < 1e-6, 'a moonlit night: a pocket torch at 6 m is drawn ' + over.toFixed(1) + ' stops over the night\'s mid-grey, not ' + Math.log2(patch(1500, 6) / La).toFixed(1));
-  t.configure({ candela: 15000 }); p5.adapt(-2);
-  const r10 = t.light.intensity / i1;
-  ok(Math.abs(r10 - Math.pow(10, g)) < 1e-6, 'ten times the candela: ' + r10.toFixed(2) + 'x as bright, still brighter');
-  t.configure({ candela: 1500 }); t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 2); p5.adapt(-2);
-  ok(t.light.intensity < i1, 'aimed at something near: drawn dimmer still, so the near patch is not a white-out');
+  ok(Math.abs(t.light.decay - 2 * g) < 1e-12, 'a moonlit night: the fall-off is d^-' + (2 * g).toFixed(2) + ', not d^-2');
+  ok([0.7, 1.5, 6, 20, 60].every((d) => Math.abs(drawn(d) / want(1500, d) - 1) < 1e-9),
+    'at every distance the ground is the night\'s grey times its real brightness over that, ^' + g + ' (at 6 m: ' + Math.log2(drawn(6) / La).toFixed(1) + ' stops over, not ' + Math.log2(A * 1500 / 36 / La).toFixed(1) + ')');
+  const near = drawn(1.5) / drawn(6);
+  ok(near > 2 && near < 3.5, 'the ground at the feet is ' + near.toFixed(1) + 'x the patch at 6 m, not 16x');
+  const i6 = t.light.intensity;
+  t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 1.5); p5.adapt(-2);
+  const i15 = t.light.intensity;
   t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 40); p5.adapt(-2);
-  ok(t.light.intensity === i1, 'thrown far: no brighter than at ' + DL.REACH_M + ' m (a far patch is dimmer, as it is)');
+  ok(i15 === i6 && t.light.intensity === i6, 'where it is AIMED changes nothing: a column 1.5 m off and the floor past it are lit as they are');
+  t.configure({ candela: 15000 }); p5.adapt(-2);
+  ok(Math.abs(t.light.intensity / i6 - Math.pow(10, g)) < 1e-9, 'ten times the candela: ' + Math.pow(10, g).toFixed(2) + 'x as bright, still brighter');
   t.configure({ candela: 0.001 }); p5.adapt(-2);
-  ok(t.light.intensity === 0.001, 'a torch dimmer than the night is left alone');
+  ok(t.light.intensity === 0.001 && t.light.decay === 2, 'a torch dimmer than the night at a metre is left alone');
   t.configure({ candela: 1500 }); t.setOn(false); p5.adapt(-2);
   ok(t.light.intensity === 0, 'off stays off');
   t.setOn(true); p5.adapt(14);
-  ok(t.light.intensity === 1500, 'by day: drawn as it is (it is dimmer than the day)');
+  ok(t.light.intensity === 1500 && t.light.decay === 2, 'by day: drawn as it is');
+  p5.adapt(-2); t.release();
+  const again = p5.acquire({ type: 'spot', candela: 1500 });
+  ok(again.light.decay === 2, 'lent again: physical until the next adapt');
 }
 
 const st = pool.stats();

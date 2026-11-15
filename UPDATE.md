@@ -504,8 +504,10 @@
   times the moonlit ground, more than one exposure can show (only about 1 cd looked balanced).
   land-terrain now hands the pool the sky's exposure each frame (`adapt(ev)`) and each spot is
   drawn at a compressed intensity: its patch is the night's mid-grey times (real luminance over
-  that) ^ `EXPOSURE.PERCEIVE` (0.35, about Stevens' brightness law), taken at the aim but no
-  farther than 6 m. Ten times the candela is still more than twice as bright, and a focused
+  that) ^ `EXPOSURE.PERCEIVE` (0.35, about Stevens' brightness law), at every distance: the
+  light's fall-off is drawn as d^-0.7 instead of d^-2 (three's `decay`), so nothing depends on
+  where the torch is aimed (a first cut took one factor from the aim point, and a column 1.5 m
+  off lit very differently with the pointer on it or just past it). Ten times the candela is still more than twice as bright, and a focused
   spot still a blaze beside the flood; by day, or for a torch dimmer than the night, nothing
   changes.
 * Fixed **the freeze when a torch is first switched on**: the visitors' light pool was built on

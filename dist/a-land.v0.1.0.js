@@ -42002,11 +42002,19 @@ ALand.runtime = ALand.runtime || {};
 //changed (othersDirty(), from the director's own signal). `shadow: false` on a light switches its shadow off
 //(shadow.intensity 0: castShadow itself never changes, that is a recompile).
 //
+//EXPOSURE. The world meters itself from the sun and the moon, so on a moonlit night the exposure is wide open, and
+//what a torch then lights is thousands of times brighter than anything the meter knows of: a white-out. An eye
+//(or a camera) closes down to what the torch lights instead, and the night round it goes black. exposureFloorEV()
+//is that: the EV100 at which a mid-grey surface lit by the brightest spot that is on, where it lands (setPose's
+//`reach`, metres from the light to what it is aimed at), is well exposed; a narrow beam fills less of the view, so
+//it closes the eye less. land-terrain will not meter below it. Points (glow sticks, rings) are left out: they light
+//a hand's breadth.
+//
 //  var pool = DynamicLights.create(THREE, scene, { spot: 2, point: 2, shadows: true, renderer: function(){ return r; } });
 //  var h = pool.acquire({ type: 'spot', candela: 1500, color: 0xfff1e0 | kelvin: 5600, range: 30, angle: 0.35,
 //                         penumbra: 0.4, beam: 1, cookie: { size, data } | null, shadow: true })
 //                                                     -> handle | null (none of that type left)
-//  h.setPose({x,y,z}, {x,y,z} direction)   h.setOn(true|false)   h.configure({...the acquire options})   h.release()
+//  h.setPose({x,y,z}, {x,y,z} direction, reach?)   h.setOn(true|false)   h.configure({...the acquire options})   h.release()
 //  pool.stats() -> { spot: { size, lent, on }, point: {...}, built }
 //
 //Classic ES5, dist-clean (no editor globals). Deps: THREE, optionally ALand.core.lights for kelvin.
@@ -42018,7 +42026,8 @@ ALand.runtime = ALand.runtime || {};
   var COOKIE_SIZE = 128;   //texels across a spot's cookie
   var SHADOW_SIZE = 1024;  //texels across the torch spot's shadow map
   var RESCAN_FRAMES = 120; //how often the scene is looked through for other shadow lights while a torch is on
-  var AIR_MIN = 0.004;     //1/m: what a clear night's air scatters back out of a beam (haze, dust, midges)
+  var AIR_MIN = 0.0006;    //1/m: what a clear night's air scatters back out of a beam (a light haze: ~6 km visibility)
+  var REACH_M = 6;         //how far off a spot is taken to land when its borrower does not say (setPose's third argument)
   var BEAM_MAX_M = 60;     //the shaft is drawn this far at most (it has faded long before)
 
   //How much the air scatters, per metre, from the scene's fog (FogExp2's density; a linear fog's far end as ~3 / far).
@@ -42215,8 +42224,9 @@ ALand.runtime = ALand.runtime || {};
       var live = function(){ return slot.lent && slot.token === token; };
       return {
         type: slot.light.isSpotLight ? 'spot' : 'point',
-        setPose: function(p, dir){
+        setPose: function(p, dir, reach){
           if(!live()) return false;
+          slot.reach = reach > 0 ? Math.max(1.5, Math.min(60, reach)) : REACH_M;
           var l = slot.light;
           if(p) l.position.set(p.x, p.y, p.z);
           if(dir && l.target){
@@ -42274,6 +42284,18 @@ ALand.runtime = ALand.runtime || {};
         for(var i = 0; i < others.length; i++) if(others[i].shadow) others[i].shadow.needsUpdate = true;
         rescanIn = 0;
       },
+      //See EXPOSURE above. null when no spot is on.
+      exposureFloorEV: function(){
+        var best = null;
+        for(var i = 0; i < slots.spot.length; i++){
+          var sl = slots.spot[i];
+          if(!sl.lent || !sl.on || !(sl.candela > 0)) continue;
+          var d = sl.reach || REACH_M, lum = sl.candela / (d * d) * 0.2 / Math.PI;        //a mid-grey surface, cd/m2
+          var ev = Math.log(8 * lum) / Math.LN2 - (0.5 + 2 * (1 - Math.min(1, sl.light.angle / 0.6)));
+          if(best === null || ev > best) best = ev;
+        }
+        return best;
+      },
       stats: function(){
         var s = { built: !!group, shadows: !!(slots.spot[0] && slots.spot[0].shadow) };
         ['spot', 'point'].forEach(function(t){
@@ -42295,7 +42317,7 @@ ALand.runtime = ALand.runtime || {};
   }
 
   ALand.runtime.DynamicLights = { create: create, DEFAULT_SIZE: DEFAULT_SIZE, MAX_CANDELA: MAX_CANDELA,
-    COOKIE_SIZE: COOKIE_SIZE, SHADOW_SIZE: SHADOW_SIZE, AIR_MIN: AIR_MIN, airScatter: airScatter, writeCookie: writeCookie };
+    REACH_M: REACH_M, COOKIE_SIZE: COOKIE_SIZE, SHADOW_SIZE: SHADOW_SIZE, AIR_MIN: AIR_MIN, airScatter: airScatter, writeCookie: writeCookie };
 })();
 
 ;
@@ -43721,6 +43743,11 @@ AFRAME.registerComponent('land-terrain', {
       if(floorEV !== null && target < floorEV) target = floorEV;
       this._skyMatchEV = floorEV;
     }
+    //A visitor's torch closes the eye down to what it lights (DynamicLights, EXPOSURE): never meter below that,
+    //or the moonlit exposure turns everything in the beam white.
+    var torchEV = this._dynamicLights && this._dynamicLights.exposureFloorEV ? this._dynamicLights.exposureFloorEV() : null;
+    if(torchEV !== null && isFinite(torchEV) && target < torchEV) target = torchEV;
+    this._torchEV = torchEV;
     this._evTarget = target;
     if(typeof this._evShown !== 'number' || !isFinite(this._evShown) || this._curtain) this._evShown = target;
     else this._evShown += (target - this._evShown) * 0.08;

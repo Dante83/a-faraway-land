@@ -1420,6 +1420,11 @@ AFRAME.registerComponent('land-terrain', {
       if(floorEV !== null && target < floorEV) target = floorEV;
       this._skyMatchEV = floorEV;
     }
+    //A visitor's torch closes the eye down to what it lights (DynamicLights, EXPOSURE): never meter below that,
+    //or the moonlit exposure turns everything in the beam white.
+    var torchEV = this._dynamicLights && this._dynamicLights.exposureFloorEV ? this._dynamicLights.exposureFloorEV() : null;
+    if(torchEV !== null && isFinite(torchEV) && target < torchEV) target = torchEV;
+    this._torchEV = torchEV;
     this._evTarget = target;
     if(typeof this._evShown !== 'number' || !isFinite(this._evShown) || this._curtain) this._evShown = target;
     else this._evShown += (target - this._evShown) * 0.08;

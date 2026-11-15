@@ -98,6 +98,28 @@ ok(c.configure({ cookie: { size: 2, data: new Uint8Array(4) }, beam: 0 }) === tr
   ok(dark && dark.torch && !dark.shadows && !dark.light.castShadow && dark.light.map, 'a world that forbids torch shadows: the cookie, no shadow');
 }
 
+//--- exposure: what a torch lights sets how far the eye closes --------------------------------
+{
+  const p4 = DL.create(THREE, new Obj(), { spot: 2, point: 1 });
+  ok(p4.exposureFloorEV() === null, 'no torch: the meter is the sky\'s alone');
+  const t = p4.acquire({ type: 'spot', candela: 1500, angle: 0.3 });
+  t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 });
+  const ev = p4.exposureFloorEV();
+  ok(ev > 2 && ev < 4, 'a pocket torch on what is ' + DL.REACH_M + ' m off: about EV ' + ev.toFixed(2) + ' (a moonlit night meters near -3)');
+  t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 2);
+  ok(p4.exposureFloorEV() > ev + 2.5, 'on something 2 m off it is far brighter there: the eye closes further');
+  t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 40);
+  ok(p4.exposureFloorEV() < ev - 4, 'thrown 40 m: dim where it lands, the eye opens again');
+  t.setPose({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 6);
+  t.configure({ candela: 15000, angle: 0.1 });
+  const tight = p4.exposureFloorEV();
+  ok(tight > ev && tight < ev + Math.log2(10), 'a tight beam is brighter but fills less of the view: closed less than its candela says');
+  t.setOn(false);
+  ok(p4.exposureFloorEV() === null, 'switched off: the sky\'s again');
+  const g = p4.acquire({ type: 'point', candela: 60 });
+  ok(g && p4.exposureFloorEV() === null, 'a glow stick does not close the eye');
+}
+
 const st = pool.stats();
 ok(st.spot.size === 2 && st.spot.lent === 2 && st.point.lent === 1 && st.point.on === 1 && count() === built, 'stats: ' + JSON.stringify(st));
 

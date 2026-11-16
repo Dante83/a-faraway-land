@@ -21,6 +21,9 @@ const path = require('path');
 const vm = require('vm');
 const C = require('./common');
 
+//The real MaterialLibrary of the most recent loadSave(), for makeDirector's load stamp.
+let lastML = null;
+
 function loadSave(){
   const writes = {};
   const sandbox = {
@@ -78,6 +81,7 @@ function loadSave(){
   }
   const B = sandbox.window.ALandEditor;
   B._writes = writes;
+  lastML = sandbox.ALand.runtime.MaterialLibrary;
   return B;
 }
 
@@ -103,6 +107,9 @@ function withSources(mats, res){
 //the atlas no longer decides what reaches disk.
 function makeDirector(mats, mapMaterials, res = 8, atlas = 4){
   const bpl = atlas * atlas * 4;
+  //map.json entries arrive through the MaterialLibrary constructor, which records what disk
+  //held (_diskSnap) — the baseline saveMaterials compares edits against. Model that load.
+  (mapMaterials || []).forEach((e) => { if(e && e._diskSnap === undefined) e._diskSnap = lastML.entrySnapshot(e); });
   const n = mats.length;
   const fill = (byte) => { const a = new Uint8Array(bpl * n); a.fill(byte); return a; };
   return {
@@ -253,7 +260,8 @@ function round4(){
     const e0 = d.mapJson.materials[0], e1 = d.mapJson.materials[1];
     C.eq(e0.albedo, 'materials/shared-rock/albedo.png', "a '../' path is replaced by a project-relative one");
     C.eq(e1.albedo, 'materials/remote/albedo.png', 'an http URL is replaced by a project-relative one');
-    const all = JSON.stringify(d.mapJson.materials);
+    //As persisted: cleanMapJson drops runtime keys (_diskSnap still remembers the OLD paths).
+    const all = JSON.stringify(B.cleanMapJson(d.mapJson.materials));
     C.check(all.indexOf('../') < 0, 'no path escapes the project any more');
     C.check(all.indexOf('http') < 0, 'no remote URL remains');
     return round5();
@@ -349,7 +357,50 @@ function round9(){
     return B2.saveMaterials(d).then(() => {
       C.check(Object.keys(B2._writes).every((p) => !/materials\/ghost\//.test(p)),
         'a material with no retained source images writes no PNGs');
-      C.finish();
+      return round10();
     });
+  });
+}
+
+function round10(){
+  //--- 10. a credit / params-only edit reaches disk IN THE REAL EDITOR'S SHAPE ----------
+  //"Textures don't seem to have saved URLs" — the credit link typed into a material came back
+  //empty after save + reopen. In the editor the library's material list IS mapJson.materials
+  //(TerrainDirector hands the array straight over), so saveMaterials' "is the entry stale?"
+  //compared every field of a material WITH ITSELF, always saw no change, and wrote no map.json
+  //for any edit that didn't also touch pixels. The other rounds use two separate lists, which
+  //is exactly why they never saw it.
+  const B = loadSave();
+  const mats = [{ name: 'rock', albedo: 'materials/rock/albedo.png', normal: 'materials/rock/normal.png',
+                  orm: 'materials/rock/orm.png', tiling: 8 }];
+  const d = makeDirector(mats, mats);   //ONE array, as in the editor
+  const mapPath = 'test-world/map.json';
+  const mapOnDisk = () => B._writes[mapPath] ? JSON.parse(Buffer.from(B._writes[mapPath], 'base64').toString('utf8')) : null;
+  return B.saveMaterials(d).then(() => {
+    C.check(!mapOnDisk(), 'reopening and saving an untouched material writes nothing');
+    mats[0].credit = { authors: ['Jane'], url: 'https://example.com/rock', license: 'CC0' };
+    return B.saveMaterials(d);
+  }).then(() => {
+    const m = mapOnDisk();
+    C.check(!!m, 'adding a credit to an existing material writes map.json');
+    C.eq(m && m.materials[0].credit && m.materials[0].credit.url, 'https://example.com/rock',
+      'and the credit URL is in it');
+    delete B._writes[mapPath];
+    mats[0].tiling = 12;
+    return B.saveMaterials(d);
+  }).then(() => {
+    const m = mapOnDisk();
+    C.eq(m && m.materials[0].tiling, 12, 'a tiling-only edit reaches disk too');
+    delete B._writes[mapPath];
+    return B.saveMaterials(d);
+  }).then(() => {
+    C.check(!mapOnDisk(), 'and a save with nothing changed still writes nothing');
+    //The preview ball is a PNG data URL cached on the same object; it must never be persisted.
+    mats[0].thumb = 'data:image/png;base64,' + 'A'.repeat(2000);
+    return B.saveMaterials(d);
+  }).then(() => {
+    const m = mapOnDisk();
+    C.check(!m || !('thumb' in m.materials[0]), 'a legacy/stray preview thumbnail is not written to map.json');
+    C.finish();
   });
 }

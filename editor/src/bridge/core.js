@@ -975,7 +975,7 @@ window.ALandEditor = window.ALandEditor || {};
         normalFlipY: !!m._normalFlipY, ormRouting: m._ormRouting || null,
         surfaceType: m.surfaceType || null, acoustic: m.acoustic || null,
         credit: m.credit || null,
-        thumb: m.thumb || null
+        thumb: m._thumb || null
       };
     });
   };
@@ -1496,14 +1496,29 @@ window.ALandEditor = window.ALandEditor || {};
   //
   //A material index is written into every splat texel that paints with it, on disk and at
   //every LOD, so deleting one is a WHOLE-WORLD rewrite, not a list edit. The sequence:
-  //  1. the library compacts itself and hands back an old→new id map (255 = gone);
+  //  1. compute the old→new id map (255 = gone) WITHOUT touching the library;
   //  2. every splat index tile in the world is fetched, remapped, and written back — with
   //     the matching weight halves renormalized wherever a slot went empty;
-  //  3. map.json's material list and any layer naming the dead material are updated.
+  //  3. only then: the library compacts, map.json's material list and any layer naming the
+  //     dead material are updated, the caches are dropped and the patches re-bound — all in
+  //     one synchronous step.
   //
   //Step 2 sweeps the DENSE pyramid, not just resident tiles: an untouched tile still holds
   //ids that are about to mean something else. It must not be interrupted — a half-remapped
   //world repaints itself. `onProgress(done, total)` drives the caller's popover.
+  //
+  //THREE THINGS THIS USED TO GET WRONG, which together blacked out every texture in the world
+  //on deleting one that was never painted anywhere:
+  //  * The sweep round-tripped every tile through a 2D canvas. A canvas premultiplies, and a
+  //    splat WEIGHT tile keeps its 4th weight in alpha — 0 almost everywhere — so R/G/B were
+  //    written back as 0: every texel lost all of its weight and drew the fallback colour.
+  //    Damaged on disk, for every tile, whatever was deleted. Tiles now go through the same
+  //    byte-exact PNG reader/writer as save.js (decodePngRGBA / _encodePngRGBA).
+  //  * lib.materials IS mapJson.materials (the director hands the array straight to the
+  //    library), so splicing both removed TWO materials from the list.
+  //  * The library was compacted (old arrays disposed, new ones built) BEFORE the sweep, and
+  //    the patches were only re-bound after it — minutes of the old textures being re-uploaded
+  //    beside the new ones, on a world whose atlas may already be near the GPU's limit.
   //
   //Returns { name, index, tiles } or null.
   B.removeMaterial = function(index, onProgress){
@@ -1520,9 +1535,9 @@ window.ALandEditor = window.ALandEditor || {};
                    '(the world has no per-texel material ids yet)');
       return Promise.resolve(null);
     }
-    var name = mat.name;
-    var res = lib.removeMaterial(index);
-    if(!res) return Promise.resolve(null);
+    var ML = ALand.runtime.MaterialLibrary;
+    var name = mat.name, count = lib.materials.length;
+    var map = ML.removalMap(count, index);
 
     //Every tile of the dense index pyramid — same enumeration compile.js and save.js use.
     var coords = [], size = mapJson.bounds.size;
@@ -1533,21 +1548,40 @@ window.ALandEditor = window.ALandEditor || {};
       for(var y = 0; y < ny; y++) for(var x = 0; x < nx; x++) coords.push([lod, x, y]);
     }
 
-    var ML = ALand.runtime.MaterialLibrary;
-    var chain = Promise.resolve(), n = 0;
-    coords.forEach(function(c){
-      chain = chain.then(function(){
-        return B.remapSplatIndexTile(c[0], c[1], c[2], res.map).then(function(){
-          n++;
-          if(onProgress) onProgress(n, coords.length);
+    //TWO PASSES. The first only reads: every tile must decode as byte-exact RGBA with all four
+    //halves before ANY is rewritten, so a tile the sweep can't handle (re-saved by another tool
+    //as palette/RGB, half missing) stops the delete with the world untouched rather than half
+    //renumbered. The second pass writes. Progress spans both.
+    var chain = Promise.resolve(), n = 0, skipped = 0, total = coords.length * 2, step = 0;
+    var pass = function(dryRun){
+      coords.forEach(function(c){
+        chain = chain.then(function(){
+          return B.remapSplatIndexTile(c[0], c[1], c[2], map, { dryRun: dryRun }).then(function(found){
+            step++;
+            if(!dryRun){ n++; if(!found) skipped++; }
+            if(onProgress) onProgress(step, total);
+          });
         });
       });
-    });
+    };
+    pass(true);
+    pass(false);
 
     return chain.then(function(){
-      //map.json: drop the material, and drop any legacy channelMap entry naming it (a stale
-      //name there would fail schema validation on the next load).
-      if(mapJson.materials) mapJson.materials.splice(index, 1);
+      //The map was built for THIS list. If it moved under the sweep (an import mid-delete), the
+      //tiles are renumbered for a library that no longer exists — say so loudly, don't guess.
+      if(lib.materials[index] !== mat || lib.materials.length !== count){
+        throw new Error('material list changed during the delete of "' + name + '"');
+      }
+      lib.removeMaterial(index);
+      //Usually the SAME array as lib.materials, already compacted by the line above. Only a
+      //distinct list (a mapJson replaced after load) still needs the entry dropped, by name.
+      var list = mapJson.materials;
+      if(list && list !== lib.materials){
+        for(var i = 0; i < list.length; i++){ if(list[i] && list[i].name === name){ list.splice(i, 1); break; } }
+      }
+      //Drop any legacy channelMap entry naming it (a stale name there would fail schema
+      //validation on the next load).
       (mapJson.layers || []).forEach(function(l){
         if(!l.channelMap) return;
         Object.keys(l.channelMap).forEach(function(k){ if(l.channelMap[k] === name) delete l.channelMap[k]; });
@@ -1562,25 +1596,43 @@ window.ALandEditor = window.ALandEditor || {};
       if(_TC && _TC.dropCoverageCaches) _TC.dropCoverageCaches(d);
       d.refreshMaterials();
       if(B.onChange) B.onChange();
-      console.info('[a-faraway-land editor] removed material "' + name + '"; remapped ' + n + ' index tiles');
-      return { name: name, index: index, tiles: n };
+      console.info('[a-faraway-land editor] removed material "' + name + '"; remapped ' + (n - skipped) +
+                   ' index tiles' + (skipped ? ' (' + skipped + ' not on disk)' : ''));
+      return { name: name, index: index, tiles: n - skipped };
     });
   };
 
   //Fetch one splat index tile pair from disk, apply an old→new id map, renormalize the
   //matching weight halves where slots went empty, and write all four back. Shared by
-  //removeMaterial; broken out so the sweep is one testable step.
-  B.remapSplatIndexTile = function(lod, x, y, map){
+  //removeMaterial; broken out so the sweep is one testable step. Resolves true when written,
+  //false when the tile is not on disk (nothing to renumber; a sparse pyramid is not an error).
+  //
+  //BYTE-EXACT BOTH WAYS — decodePngRGBA in, _encodePngRGBA out, never a canvas. Weight tiles
+  //carry a WEIGHT in alpha, mostly 0, and a canvas premultiplies: R/G/B came back as 0 and the
+  //whole world lost its textures. See removeMaterial.
+  //
+  //opts.dryRun: fetch and decode only, write nothing — removeMaterial's validation pass.
+  B.remapSplatIndexTile = function(lod, x, y, map, opts){
+    var dryRun = !!(opts && opts.dryRun);
     var d = B.director, ML = ALand.runtime.MaterialLibrary;
-    var url = function(name){ return d._urlForTile(name, lod, x, y); };
+    var dec = ALand.runtime.streaming && ALand.runtime.streaming.decodePngRGBA;
+    if(!dec || !B._encodePngRGBA){
+      return Promise.reject(new Error('remapSplatIndexTile: byte-exact PNG codec unavailable'));
+    }
     var get = function(name){
-      return fetch(url(name)).then(function(r){
+      return fetch(d._urlForTile(name, lod, x, y)).then(function(r){
+        if(r.status === 404) return null;
         if(!r.ok) throw new Error(name + ' ' + lod + '/' + x + '_' + y + ': HTTP ' + r.status);
-        return r.blob();
-      }).then(_pngToRgba);
+        return r.arrayBuffer().then(function(buf){ return dec(new Uint8Array(buf)); });
+      });
     };
     return Promise.all([get('splatIdx'), get('splatIdx2'), get('splat'), get('splat2')])
       .then(function(g){
+        if(!g[0] && !g[1] && !g[2] && !g[3]) return false;
+        //Half a tile on disk is a broken world, not a sparse one — refuse rather than invent
+        //the missing halves.
+        if(!g[0] || !g[1] || !g[2] || !g[3]) throw new Error('splat tile ' + lod + '/' + x + '_' + y + ' is missing a half');
+        if(dryRun) return true;
         var idx = g[0], idx2 = g[1], w = g[2], w2 = g[3];
         ML.remapIndexBytes(idx.data, map);
         ML.remapIndexBytes(idx2.data, map);
@@ -1590,56 +1642,14 @@ window.ALandEditor = window.ALandEditor || {};
           _putTilePng('tiles/splat-idx2', lod, x, y, idx2),
           _putTilePng('tiles/splat',      lod, x, y, w),
           _putTilePng('tiles/splat2',     lod, x, y, w2)
-        ]);
+        ]).then(function(){ return true; });
       });
   };
 
-  //PNG blob → { data:Uint8ClampedArray RGBA, width, height }. premultiplyAlpha:'none'
-  //matters here for the same reason it does in SplatmapDecoder: splat alpha is a WEIGHT,
-  //and the canvas premultiply round-trip destroys RGB wherever it is zero.
-  function _pngToRgba(blob){
-    return createImageBitmap(blob, {premultiplyAlpha: 'none', colorSpaceConversion: 'none'})
-      .then(function(bmp){
-        var cv = document.createElement('canvas');
-        cv.width = bmp.width; cv.height = bmp.height;
-        var cx = cv.getContext('2d', {willReadFrequently: true});
-        cx.drawImage(bmp, 0, 0);
-        var img = cx.getImageData(0, 0, bmp.width, bmp.height);
-        bmp.close && bmp.close();
-        return {data: img.data, width: bmp.width, height: bmp.height};
-      });
-  }
-
+  //{ data: RGBA bytes, w, h } → PNG on disk, through save.js's byte-exact writer.
   function _putTilePng(base, lod, x, y, img){
-    var cv = document.createElement('canvas');
-    cv.width = img.width; cv.height = img.height;
-    var cx = cv.getContext('2d');
-    var out = cx.createImageData(img.width, img.height);
-    out.data.set(img.data);
-    cx.putImageData(out, 0, 0);
-    return new Promise(function(resolve, reject){
-      cv.toBlob(function(b){ b ? resolve(b) : reject(new Error('toBlob returned null')); }, 'image/png');
-    }).then(function(blob){
-      return new Promise(function(resolve, reject){
-        var r = new FileReader();
-        r.onerror = function(){ reject(r.error); };
-        r.onload = function(){
-          var s = r.result, comma = s.indexOf(',');
-          resolve(comma >= 0 ? s.slice(comma + 1) : s);
-        };
-        r.readAsDataURL(blob);
-      });
-    }).then(function(b64){
-      return fetch('/editor-api/write-file', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          path: B.projectPath(base + '/' + lod + '/' + x + '_' + y + '.png'),
-          base64: b64, root: B.projectWriteRoot
-        })
-      }).then(function(r){
-        if(!r.ok) return r.text().then(function(t){ throw new Error(base + ': HTTP ' + r.status + ' ' + t); });
-      });
+    return B._encodePngRGBA(img.data, img.w, img.h).then(function(png){
+      return B._postFile(B.projectPath(base + '/' + lod + '/' + x + '_' + y + '.png'), B._bytesToBase64(png));
     });
   }
 

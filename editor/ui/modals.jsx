@@ -225,8 +225,8 @@ function ImportModal({ onClose, layerId }) {
   const DANGER = "var(--danger, #d9655f)";
 
   // Material delete. The library's ids are baked into every splat texel, so removing one
-  // renumbers the world: B.removeMaterial compacts the library and then rewrites every
-  // index tile at every LOD. That sweep must not be interrupted, hence the hard confirm and
+  // renumbers the world: B.removeMaterial rewrites every index tile at every LOD and only
+  // then compacts the library. That sweep must not be interrupted, hence the hard confirm and
   // the busy lock (delBusy holds a "n/total" progress string while it runs).
   const [delBusy, setDelBusy] = useState(null);
   const removeSelected = (m) => {

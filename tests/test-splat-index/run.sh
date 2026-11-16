@@ -28,6 +28,9 @@ echo
 echo "=== check-remap ==="
 node check-remap.js
 echo
+echo "=== check-remove-sweep ==="
+node check-remove-sweep.js
+echo
 echo "=== check-invariants ==="
 node check-invariants.js
 

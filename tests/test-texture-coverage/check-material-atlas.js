@@ -186,7 +186,8 @@ function round4(){
     eq(lib.materials.length, 2, 'both materials are present');
     eq(lib.tiling[0], 8, 'the incumbent keeps its params through the resize');
 
-    //Shrinking must never happen implicitly: a SMALLER import leaves the atlas alone.
+    //A smaller import never shrinks the atlas (the budget can; see round 8 — that is the
+    //only thing that may).
     lib.addMaterial({ name: 'Small' }, { albedo: flat(32, 32, 5), normal: flat(32, 32), orm: flat(32, 32) });
     eq(lib._w, 1024, 'a smaller import does not shrink the atlas');
     return round5();
@@ -229,8 +230,62 @@ function round6(){
     return dead.load().then(() => {
       check(dead.ready, 'a library whose every map 404s still resolves rather than rejecting');
       eq(dead._w, 1, 'and falls back to a 1x1 neutral atlas');
-      finish();
+      return round8();
     });
+  });
+}
+
+function round8(){
+  //--- 8. the atlas fits a GPU BYTE budget, not just an edge ceiling -------------
+  //"The 32nd texture broke the page." Each of the four arrays is ONE texture of w*h*4*n bytes,
+  //and a browser refuses a single texture past a fixed size (Chromium/ANGLE: 1 GiB of level 0,
+  //measured; D3D11 up to 2 GiB). One 4K map makes every layer 4K, and 4096² x 4 x 32 is exactly
+  //2 GiB — the import failed the whole array, which samples black or loses the context.
+  const allow = ML._arrayAllowance();
+  check(allow <= 1024 * 1024 * 1024 * 3 / 4, 'one array plus its mip tail stays under the 1 GiB browser cap');
+
+  const big = ML._fitAtlas(4096, 4096, 32);
+  check(big.limited, '32 materials at 4096² do not fit as-is');
+  check(big.w * big.h * 4 * 32 <= allow, 'the fitted atlas does (' + big.w + 'x' + big.h + ')');
+  eq(big.w % 64, 0, 'a scaled edge snaps to a multiple of 64');
+  eq(big.w, big.h, 'and keeps the aspect');
+
+  const ok31 = ML._fitAtlas(2048, 2048, 31);
+  check(!ok31.limited && ok31.w === 2048, 'a world that already worked (31 x 2048²) keeps full resolution');
+  check(!ML._fitAtlas(2048, 2048, 36).limited, '36 materials at 2048² fit the default budget');
+  check(ML._fitAtlas(2048, 2048, 37).limited, 'the 37th is where it starts to scale');
+  check(ML.vramEstimateMB(big.w, big.h, 32) <= ML.ATLAS_BUDGET_MB, 'the fitted total respects ATLAS_BUDGET_MB');
+
+  const wide = ML._fitAtlas(4096, 2048, 64);
+  check(Math.abs(wide.w - 2 * wide.h) <= 64, 'a non-square atlas keeps its 2:1 aspect, to one 64-texel snap (' + wide.w + 'x' + wide.h + ')');
+
+  //Live: shrink the ceiling so three 64² layers fit and four do not, rather than allocating
+  //gigabytes in a test.
+  const saved = ML.MAX_ARRAY_BYTES;
+  ML.MAX_ARRAY_BYTES = 64 * 64 * 4 * 3;
+  const images = {};
+  const mats = [];
+  for(let i = 0; i < 3; i++){
+    images['a' + i] = flat(64, 64, 10 + i); images['n' + i] = flat(64, 64); images['o' + i] = flat(64, 64);
+    mats.push({ name: 'm' + i, albedo: 'a' + i, normal: 'n' + i, orm: 'o' + i });
+  }
+  const lib = makeLib(ML, mats, images);
+  return lib.load().then(() => {
+    eq(lib._w, 64, 'three 64² materials load at full size inside the budget');
+    const idx = lib.addMaterial({ name: 'fourth' }, { albedo: flat(64, 64, 99), normal: flat(64, 64), orm: flat(64, 64) });
+    eq(idx, 3, 'the import that tips the budget still lands');
+    check(lib._w < 64 && lib._w * lib._h * 4 * 4 <= ML.MAX_ARRAY_BYTES, 'and the atlas shrinks to fit (' + lib._w + ')');
+    eq(lib._albedoData.length, lib._w * lib._h * 4 * 4, 'all four layers are packed at the fitted size');
+    eq(lib.albedoArray.image.depth, 4, 'the GPU array holds every material');
+    eq(lib._albedoData[0], 10, 'material 0 is re-rasterized from its own source');
+    eq(lib._albedoData[lib._w * lib._h * 4 * 3], 99, 'the new material is in its own layer');
+    eq(lib.paramsTex.image.width, 4, 'the param table covers the new material');
+
+    lib.removeMaterial(1);
+    eq(lib._w, 64, 'deleting a material gives the survivors their resolution back');
+    eq(lib._albedoData[lib._w * lib._h * 4 * 2], 99, 'and the survivors are in their compacted layers');
+    ML.MAX_ARRAY_BYTES = saved;
+    finish();
   });
 }
 

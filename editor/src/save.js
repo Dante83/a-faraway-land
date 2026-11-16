@@ -1487,7 +1487,11 @@ window.ALandEditor = window.ALandEditor || {};
     return chain.then(function(){
       if(!changed) return 0;
       //The paths only exist once map.json carries them.
-      return B.writeMapJson(d).then(function(){ return written; });
+      return B.writeMapJson(d).then(function(){
+        //Only after the write landed: a failed write must leave every entry "changed".
+        list.forEach(function(e){ if(e) e._savedSnap = _entrySnapshot(e); });
+        return written;
+      });
     });
   };
 
@@ -1542,7 +1546,23 @@ window.ALandEditor = window.ALandEditor || {};
     //re-decodes it and thinks the relief is back.
     if(ML && !ML.hasHeightImage(mat) && entry.height !== undefined){ delete entry.height; changed = true; }
     if(ML && !ML.hasEmissiveImage(mat) && entry.emissive !== undefined){ delete entry.emissive; changed = true; }
+    //The preview ball is cached as _thumb now; a `thumb` here is a data-URL PNG an older
+    //editor persisted into map.json. Drop it.
+    if(entry.thumb !== undefined){ delete entry.thumb; changed = true; }
+    //THE ENTRY IS USUALLY THE MATERIAL. lib.materials is mapJson.materials in the live editor,
+    //so every `set` above compares a field with ITSELF and never reports a change — a credit,
+    //tiling or folder edit that didn't also touch pixels wrote no map.json and came back gone
+    //on reopen. What actually answers "does disk differ?" is the entry as disk last saw it:
+    //_savedSnap (stamped by saveMaterials after a successful write) or else _diskSnap (taken by
+    //MaterialLibrary when it was built from map.json). Neither = an entry new this session.
+    var onDisk = (entry._savedSnap !== undefined) ? entry._savedSnap : entry._diskSnap;
+    if(onDisk !== _entrySnapshot(entry)) changed = true;
     return changed;
+  }
+
+  //What map.json holds for this entry — the library's definition, so the two can't disagree.
+  function _entrySnapshot(entry){
+    return ALand.runtime.MaterialLibrary.entrySnapshot(entry);
   }
 
   //Export the parked solve as the water tile stack + rewrite map.json's sources and
@@ -3083,4 +3103,8 @@ window.ALandEditor = window.ALandEditor || {};
   //same dev-server endpoint (e.g. Project Properties patching map.json's bounds).
   window.ALandEditor._postFile = postTile;
   window.ALandEditor._jsonToBase64 = jsonToBase64;
+  //The byte-exact data-tile writer, for bridge code that rewrites tiles outside a save (the
+  //material-delete id sweep). A canvas encode premultiplies and wipes RGB wherever alpha is 0.
+  window.ALandEditor._encodePngRGBA = _encodePngRGBA;
+  window.ALandEditor._bytesToBase64 = _bytesToBase64;
 })();

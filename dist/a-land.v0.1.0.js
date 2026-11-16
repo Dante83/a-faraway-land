@@ -11892,6 +11892,11 @@ ALand.runtime.MaterialLibrary = function(materials, baseUrl){
   for(var hi0 = 0; hi0 < this.materials.length; hi0++) this.heightHi[hi0] = 1;
   for(var j = 0; j < this.materials.length; j++){
     var mj = this.materials[j];
+    //What disk holds for this entry, taken before anything here or in the editor touches it.
+    //The material object IS its map.json entry, so without this the editor's save has nothing
+    //to compare an edit against and cannot tell a credit/tiling edit from no edit at all
+    //(save.js _syncMaterialEntry).
+    if(mj._diskSnap === undefined) mj._diskSnap = ALand.runtime.MaterialLibrary.entrySnapshot(mj);
     if(mj.heightBlend !== undefined && mj.heightBlend !== null) mj._hbExplicit = true;
     //Authoring state that used to live ONLY on underscore fields, which cleanMapJson strips
     //on the way out — so a DX→GL flip or an ORM channel routing set in the material editor
@@ -11914,6 +11919,12 @@ ALand.runtime.MaterialLibrary = function(materials, baseUrl){
   //force a shader recompile on every import.
   this.paramsTex = null;
   this._buildParamsTex();
+};
+
+//A material entry as map.json would hold it: JSON with every underscore (runtime) key dropped,
+//the same rule as the editor's cleanMapJson. Compared, never parsed.
+ALand.runtime.MaterialLibrary.entrySnapshot = function(entry){
+  return JSON.stringify(entry, function(k, v){ return (k && k.charAt(0) === '_') ? undefined : v; });
 };
 
 //Height blending is ON by default for any material that shipped a height map — its
@@ -12128,8 +12139,13 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
     if(w > cap || h > cap){
       console.warn('[a-land] MaterialLibrary: clamping atlas ' + w + 'x' + h + ' to the ' +
                    cap + ' ceiling (MAX_ATLAS_RESOLUTION)');
-      w = Math.min(w, cap); h = Math.min(h, cap);
     }
+    //Fitted to the material count — see ATLAS_BUDGET_MB. A world saved with more materials than
+    //its maps' size allows would otherwise fail to open at all.
+    var fit = ML._fitAtlas(w, h, n);
+    fit.naturalW = Math.min(w, cap); fit.naturalH = Math.min(h, cap); fit.n = n;
+    ML._reportFit(fit);
+    w = fit.w; h = fit.h;
 
     var bytesPerLayer = w * h * 4;
     var albedoData = new Uint8Array(bytesPerLayer * n);
@@ -12209,6 +12225,89 @@ ALand.runtime.MaterialLibrary._maxAnisotropy = 16;
 //across all four arrays. 4096 is a deliberate "you almost certainly did not mean this"
 //backstop, not a quality target; raise it if a project genuinely needs 8K ground.
 ALand.runtime.MaterialLibrary.MAX_ATLAS_RESOLUTION = 4096;
+
+//THE ATLAS HAS A BYTE BUDGET, NOT JUST AN EDGE CEILING.
+//
+//Each of the four arrays is ONE GPU texture of w*h*4 bytes per layer, one layer per material,
+//and a browser will not create a single texture past a fixed size. Measured on Chromium/ANGLE:
+//"Texture total allocation size is too large" at exactly 1 GiB of level 0 — 16 layers at 4096²,
+//64 at 2048². On Windows/D3D11 the cap is a function of the card's VRAM, up to 2 GiB. Past it
+//texImage3D fails, the array is incomplete and samples BLACK, or the context is lost outright.
+//
+//That is the "the 32nd texture broke the page" report: one 4K map made every layer 4K (the atlas
+//takes the largest map), and 4096² x 4 B x 32 layers is exactly 2 GiB — per array, x4 arrays,
+//+1/3 for mips, ~11 GB of VRAM in total. Nothing about 32 was special except where it sat.
+//
+//So the atlas edge is now FITTED to the material count: as long as w*h*4*n fits the per-array
+//allowance the atlas takes the largest map as before; past it every layer is scaled down
+//together, by the smallest factor that fits. Only the GPU copy shrinks — the editor saves each
+//material from its retained native source (save.js saveMaterials), never from the atlas, and
+//deleting materials gives the resolution back.
+//
+//ATLAS_BUDGET_MB is all four arrays INCLUDING mips (3 GB: 36 materials at 2048², 9 at 4096²).
+//MAX_ARRAY_BYTES is the per-array level-0 ceiling, set so that one array with its mip tail stays
+//inside the smallest browser cap measured (768 MiB x 4/3 = 1 GiB). Raise the budget for a big
+//card; the ceiling is not the card's to raise.
+ALand.runtime.MaterialLibrary.ATLAS_BUDGET_MB = 3072;
+ALand.runtime.MaterialLibrary.MAX_ARRAY_BYTES = 768 * 1024 * 1024;
+
+//Level-0 bytes ONE array may hold, from the two limits above.
+ALand.runtime.MaterialLibrary._arrayAllowance = function(){
+  var ML = ALand.runtime.MaterialLibrary;
+  var fromBudget = ML.ATLAS_BUDGET_MB * 1024 * 1024 / 4 * 3 / 4;   //four arrays, mips +1/3
+  return Math.min(fromBudget, ML.MAX_ARRAY_BYTES);
+};
+
+//The atlas size for `n` materials whose largest map is w x h: { w, h, limited }. Aspect is kept;
+//a scaled edge is rounded DOWN to a multiple of 64 (a clean mip chain), never up past the fit.
+ALand.runtime.MaterialLibrary._fitAtlas = function(w, h, n){
+  var ML = ALand.runtime.MaterialLibrary;
+  var cap = ML.MAX_ATLAS_RESOLUTION;
+  w = Math.max(1, Math.min(w | 0, cap));
+  h = Math.max(1, Math.min(h | 0, cap));
+  n = Math.max(1, n | 0);
+  var allow = ML._arrayAllowance();
+  if(w * h * 4 * n <= allow) return { w: w, h: h, limited: false };
+  var s = Math.sqrt(allow / (w * h * 4 * n));
+  var snap = function(v){ v = Math.floor(v); return v >= 128 ? v - (v % 64) : Math.max(1, v); };
+  return { w: snap(w * s), h: snap(h * s), limited: true };
+};
+
+//The size the atlas WANTS: the largest retained source across every material (optionally with
+//material `index` seen as `set` instead, and/or one more `extra` set about to be appended),
+//fitted to the count. Null when no material has a decodable source.
+ALand.runtime.MaterialLibrary.prototype._targetAtlas = function(opts){
+  opts = opts || {};
+  var ML = ALand.runtime.MaterialLibrary;
+  var w = 0, h = 0, n = this.materials.length;
+  var take = function(set){
+    var s = ML._maxSize(set);
+    if(!s) return;
+    if(s.w > w) w = s.w;
+    if(s.h > h) h = s.h;
+  };
+  for(var i = 0; i < n; i++){
+    take((opts.index === i && opts.set) ? opts.set : (this.materials[i] && this.materials[i]._sources));
+  }
+  if(opts.extra){ take(opts.extra); n++; }
+  if(!w || !h) return null;
+  var fit = ML._fitAtlas(w, h, n);
+  fit.naturalW = Math.min(w, ML.MAX_ATLAS_RESOLUTION);
+  fit.naturalH = Math.min(h, ML.MAX_ATLAS_RESOLUTION);
+  fit.n = n;
+  return fit;
+};
+
+//Say so when the budget, not the maps, decided the atlas size — otherwise "my textures got
+//blurry when I added one more" has no explanation anywhere.
+ALand.runtime.MaterialLibrary._reportFit = function(fit){
+  if(!fit || !fit.limited) return;
+  var ML = ALand.runtime.MaterialLibrary;
+  console.warn('[a-land] MaterialLibrary: ' + fit.n + ' materials at ' + fit.naturalW + 'x' + fit.naturalH +
+               ' would not fit the GPU texture budget; the atlas is held to ' + fit.w + 'x' + fit.h +
+               ' (files on disk keep full resolution). Raise MaterialLibrary.ATLAS_BUDGET_MB (now ' +
+               ML.ATLAS_BUDGET_MB + ') on a card with VRAM to spare, or use fewer/smaller maps.');
+};
 
 //Approximate GPU cost of the four RGBA8 arrays at (w,h,depth), including the ~1.33x mip
 //tail. Reported on load/append so a project that quietly asks for a gigabyte says so.
@@ -12490,16 +12589,16 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   //high-res material keeps its pixels instead of being crushed to whatever the incumbent
   //placeholders happened to be. Growing re-rasterizes the existing layers first (from their
   //own sources, so they gain back any detail the old atlas was clipping).
-  var incoming = ALand.runtime.MaterialLibrary._maxSize(images);
-  if(!this._w && !incoming) throw new Error('a-land addMaterial: need at least one map image');
-  var w = this._w || 0, h = this._h || 0;
-  if(incoming && (incoming.w > w || incoming.h > h)){
-    var growW = Math.max(w, incoming.w), growH = Math.max(h, incoming.h);
-    if(this._w) this._resizeAtlas(growW, growH);
-    else { w = Math.min(growW, ALand.runtime.MaterialLibrary.MAX_ATLAS_RESOLUTION);
-           h = Math.min(growH, ALand.runtime.MaterialLibrary.MAX_ATLAS_RESOLUTION); }
-  }
-  if(this._w){ w = this._w; h = this._h; }
+  //...fitted to the GPU budget for the NEW count (see ATLAS_BUDGET_MB): the one import that
+  //tips the library over it shrinks every layer a little rather than failing all of them.
+  var ML = ALand.runtime.MaterialLibrary;
+  var target = this._targetAtlas({ extra: images });
+  if(!this._w && !target) throw new Error('a-land addMaterial: need at least one map image');
+  var w = target ? target.w : this._w, h = target ? target.h : this._h;
+  //Size changed → every layer is re-rasterized from its source once the new material is in
+  //the list (below). Copying the old layers into an n+1 buffer first would be wasted work and,
+  //right at the budget, a second full-size allocation.
+  var resize = !!this._w && (w !== this._w || h !== this._h);
   var bytesPerLayer = w * h * 4;
 
   var lay = this._rasterizeLayer(images, opts, w, h);
@@ -12508,37 +12607,39 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
 
   var n = this.materials.length;
   var newN = n + 1;
-  var albedoData = new Uint8Array(bytesPerLayer * newN);
-  var normalData = new Uint8Array(bytesPerLayer * newN);
-  var ormData    = new Uint8Array(bytesPerLayer * newN);
-  var heightData = new Uint8Array(bytesPerLayer * newN);
-  if(n > 0 && this._albedoData){
-    albedoData.set(this._albedoData.subarray(0, bytesPerLayer * n), 0);
-    normalData.set(this._normalData.subarray(0, bytesPerLayer * n), 0);
-    ormData.set(   this._ormData.subarray(   0, bytesPerLayer * n), 0);
-    heightData.set(this._heightData.subarray(0, bytesPerLayer * n), 0);
+  if(!resize){
+    var albedoData = new Uint8Array(bytesPerLayer * newN);
+    var normalData = new Uint8Array(bytesPerLayer * newN);
+    var ormData    = new Uint8Array(bytesPerLayer * newN);
+    var heightData = new Uint8Array(bytesPerLayer * newN);
+    if(n > 0 && this._albedoData){
+      albedoData.set(this._albedoData.subarray(0, bytesPerLayer * n), 0);
+      normalData.set(this._normalData.subarray(0, bytesPerLayer * n), 0);
+      ormData.set(   this._ormData.subarray(   0, bytesPerLayer * n), 0);
+      heightData.set(this._heightData.subarray(0, bytesPerLayer * n), 0);
+    }
+    albedoData.set(aData, n * bytesPerLayer);
+    normalData.set(nData, n * bytesPerLayer);
+    ormData.set(   oData, n * bytesPerLayer);
+    heightData.set(hData, n * bytesPerLayer);
+
+    //Swap the array textures (depth is immutable → rebuild + dispose old).
+    if(this.albedoArray) this.albedoArray.dispose();
+    if(this.normalArray) this.normalArray.dispose();
+    if(this.ormArray)    this.ormArray.dispose();
+    if(this.heightArray) this.heightArray.dispose();
+    this.albedoArray = ML._makeArrayTex(albedoData, w, h, newN);
+    this.albedoArray.colorSpace = THREE.SRGBColorSpace;
+    this.normalArray = ML._makeArrayTex(normalData, w, h, newN);
+    this.ormArray    = ML._makeArrayTex(ormData,    w, h, newN);
+    this.heightArray = ML._makeArrayTex(heightData, w, h, newN);
+
+    this._w = w; this._h = h;
+    this._albedoData = albedoData;
+    this._normalData = normalData;
+    this._ormData    = ormData;
+    this._heightData = heightData;
   }
-  albedoData.set(aData, n * bytesPerLayer);
-  normalData.set(nData, n * bytesPerLayer);
-  ormData.set(   oData, n * bytesPerLayer);
-  heightData.set(hData, n * bytesPerLayer);
-
-  //Swap the array textures (depth is immutable → rebuild + dispose old).
-  if(this.albedoArray) this.albedoArray.dispose();
-  if(this.normalArray) this.normalArray.dispose();
-  if(this.ormArray)    this.ormArray.dispose();
-  if(this.heightArray) this.heightArray.dispose();
-  this.albedoArray = ALand.runtime.MaterialLibrary._makeArrayTex(albedoData, w, h, newN);
-  this.albedoArray.colorSpace = THREE.SRGBColorSpace;
-  this.normalArray = ALand.runtime.MaterialLibrary._makeArrayTex(normalData, w, h, newN);
-  this.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(ormData,    w, h, newN);
-  this.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(heightData, w, h, newN);
-
-  this._w = w; this._h = h;
-  this._albedoData = albedoData;
-  this._normalData = normalData;
-  this._ormData    = ormData;
-  this._heightData = heightData;
 
   //Uniquify the name so getIndex stays unambiguous.
   var name = spec.name || ('material_' + n);
@@ -12602,7 +12703,11 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   var hl = new Float32Array(newN); hl.set(this.heightLo); this.heightLo = hl;
   var hg = new Float32Array(newN); hg.set(this.heightHi); this.heightHi = hg;
   this._setHeightRange(n, lay);
-  this._buildParamsTex();
+  //_resizeAtlas re-rasterizes all newN layers (this one included, from mat._sources) and
+  //republishes the param table itself.
+  if(resize) this._resizeAtlas(w, h);
+  else this._buildParamsTex();
+  ML._reportFit(target);
 
   this.ready = true;
   console.info('[a-land] MaterialLibrary.addMaterial "' + name + '" → index ' + n +
@@ -12645,10 +12750,13 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   //"Update" would be a second way to silently downsample an import. _resizeAtlas re-rasterizes
   //from _sources, so this must run BEFORE _sources is replaced with `merged` below, and w/h
   //must be re-read from the (possibly new) atlas afterwards.
-  var incoming = ALand.runtime.MaterialLibrary._maxSize(merged);
-  if(incoming && (incoming.w > w || incoming.h > h)){
-    this._resizeAtlas(Math.max(w, incoming.w), Math.max(h, incoming.h));
+  //The target is fitted to the budget like everywhere else, and may also SHRINK: replacing the
+  //library's only 4K map with a 1K one hands the other layers their memory back.
+  var target = this._targetAtlas({ index: index, set: merged });
+  if(target && (target.w !== w || target.h !== h)){
+    this._resizeAtlas(target.w, target.h);
     w = this._w; h = this._h; bytesPerLayer = w * h * 4;
+    ALand.runtime.MaterialLibrary._reportFit(target);
   }
 
   var lay = this._rasterizeLayer(merged, { normalFlipY: flipY, ormRouting: routing }, w, h);
@@ -12708,7 +12816,7 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   //Mirror onto plain fields so cleanMapJson doesn't strip them on the way to disk.
   mat.normalFlipY = flipY;
   if(routing) mat.ormRouting = routing; else delete mat.ormRouting;
-  mat.thumb = null;   //invalidate cached preview ball
+  mat._thumb = null;   //invalidate cached preview ball (underscore: never persisted to map.json)
   //The atlas layer changed, so whatever is on disk for this material is now stale. The
   //editor's save re-encodes only materials flagged here (see save.js saveMaterials), so
   //without this an Edit would keep painting the new texture while the project on disk
@@ -12738,13 +12846,7 @@ ALand.runtime.MaterialLibrary.prototype.removeMaterial = function(index){
     return null;
   }
   var removed = this.materials[index];
-  var EMPTY = 255;
-  var map = new Uint8Array(256);
-  for(var i = 0; i < 256; i++) map[i] = EMPTY;      //anything unaccounted for → empty slot
-  for(var k = 0; k < n; k++){
-    if(k === index) continue;                        //deleted → empty
-    map[k] = (k < index) ? k : (k - 1);
-  }
+  var map = ALand.runtime.MaterialLibrary.removalMap(n, index);
 
   //Atlas bytes: shift every layer above `index` down one, then rebuild the array textures
   //(DataArrayTexture depth is immutable, same as addMaterial).
@@ -12789,9 +12891,31 @@ ALand.runtime.MaterialLibrary.prototype.removeMaterial = function(index){
   for(var m = 0; m < this.materials.length; m++) this.indexByName[this.materials[m].name] = m;
   this._buildParamsTex();
 
+  //One material fewer may be the one the budget was squeezing for (or the only big map):
+  //re-fit, which hands the survivors their resolution back.
+  if(this._w && this.materials.length){
+    var target = this._targetAtlas();
+    if(target && (target.w !== this._w || target.h !== this._h)) this._resizeAtlas(target.w, target.h);
+  }
+
   console.info('[a-land] MaterialLibrary.removeMaterial "' + removed.name + '" (was index ' +
                index + '); ' + this.materials.length + ' remain, ids above it shifted down 1');
   return { map: map, removed: removed };
+};
+
+//The old→new id map removeMaterial(index) WILL return for a library of n materials, without
+//touching the library. The editor rewrites the tiles on disk with this FIRST and only then
+//compacts the live library, so the GPU arrays never change under patches still drawing the old
+//ids (and a sweep that fails part-way leaves the library as it was).
+ALand.runtime.MaterialLibrary.removalMap = function(n, index){
+  var EMPTY = 255;
+  var map = new Uint8Array(256);
+  for(var i = 0; i < 256; i++) map[i] = EMPTY;      //anything unaccounted for → empty slot
+  for(var k = 0; k < n; k++){
+    if(k === index) continue;                        //deleted → empty
+    map[k] = (k < index) ? k : (k - 1);
+  }
+  return map;
 };
 
 //Apply an old→new id map to one index tile's RGBA bytes, in place. Slots whose material was
@@ -12824,19 +12948,20 @@ ALand.runtime.MaterialLibrary.renormalizeAfterRemap = function(w, w2, idx, idx2)
 };
 
 //Lazily render this material's preview "ball" to a PNG data-URL and cache it on the record
-//(mat.thumb). Uses the retained source images; returns null if they're unavailable (e.g. a
+//(mat._thumb — underscored because the material IS its map.json entry, and a data-URL PNG
+//does not belong in map.json). Uses the retained source images; returns null if they're unavailable (e.g. a
 //material added before sources were retained) or THREE is missing. Cheap to call per card.
 ALand.runtime.MaterialLibrary.prototype.ensureThumb = function(index){
   var mat = this.materials[index];
   if(!mat) return null;
-  if(mat.thumb) return mat.thumb;
+  if(mat._thumb) return mat._thumb;
   var s = mat._sources;
   if(!s || (!s.albedo && !s.normal && !s.orm && !s.height)) return null;
   var png = ALand.runtime.MaterialLibrary.renderPreview(
     { albedo: s.albedo, normal: s.normal, orm: s.orm, height: s.height, emissive: s.emissive },
     { normalFlipY: !!mat._normalFlipY });
-  if(png) mat.thumb = png;
-  return mat.thumb || null;
+  if(png) mat._thumb = png;
+  return mat._thumb || null;
 };
 
 //Render a lit PBR sphere from a set of map images → PNG data-URL, for the New Material

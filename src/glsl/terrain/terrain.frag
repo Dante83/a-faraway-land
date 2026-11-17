@@ -139,12 +139,41 @@ uniform int u_debugView;
 // LTC area-light integral) plus the indirect bounce of every static light.
 // u_lightBake is 0 when no bake exists and the whole path compiles out to a
 // couple of dead multiplies.
-// Runtime body impressions (ImpressionField, shared with terrain.vert): fragment-side
-// shade of the dents — see the block ahead of the baked-lighting fetch.
-uniform sampler2D u_impressionTex;
+// Runtime body impressions (ImpressionField, the same windows and helpers as terrain.vert):
+// fragment-side shade of the prints — see the FOOTPRINTS block after alandWetState in main().
+uniform sampler2D u_impressionTex;      // near window (ImpressionField: 1 cm)
 uniform vec2 u_impressionOrigin;
 uniform vec2 u_impressionExtent;
-uniform float u_impressionOn;
+uniform sampler2D u_impressionFarTex;   // far window (4 cm): the trail behind
+uniform vec2 u_impressionFarOrigin;
+uniform vec2 u_impressionFarExtent;
+uniform float u_impressionOn;           // 0 off, 1 the near window, 2 near + far
+
+float alandImpFeather(vec2 uv) {
+  vec2 e = min(uv, vec2(1.0) - uv);
+  return smoothstep(0.0, 0.05, min(e.x, e.y));
+}
+bool alandImpInside(vec2 uv) {
+  return all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
+}
+// (dent m down, water 0..1, rim m up) at a world point: the near window where it reaches,
+// the far one beyond it, feathered over each window's outer 5% so a moving window never
+// pops a seam. textureLod: read in branches, and the windows have no mips.
+vec3 alandImpression(vec2 xz) {
+  vec2 un = (xz - u_impressionOrigin) / u_impressionExtent;
+  float kn = alandImpInside(un) ? alandImpFeather(un) : 0.0;
+  vec3 n = kn > 0.0 ? textureLod(u_impressionTex, un, 0.0).rgb : vec3(0.0);
+  vec3 f = vec3(0.0);
+  if (u_impressionOn > 1.5 && kn < 1.0) {
+    vec2 uf = (xz - u_impressionFarOrigin) / u_impressionFarExtent;
+    if (alandImpInside(uf)) f = textureLod(u_impressionFarTex, uf, 0.0).rgb * alandImpFeather(uf);
+  }
+  return mix(f, n, kn);
+}
+// How far the ground moves DOWN: the dent, or the heaped rim (up) where nothing is dented.
+float alandImpressionDrop(vec3 v) {
+  return v.x - v.z * (1.0 - smoothstep(0.0, 0.002, v.x));
+}
 
 // Ambience bed regions (editor authoring overlay). Same whole-world, world-XZ-addressed
 // shape as the impression field above. This lives in the TERRAIN material rather than on a
@@ -2160,23 +2189,30 @@ void main() {
   // grains. Roughness and F0 are lit-path only and follow below.
   float wetDamp;
   vec4 wetS = alandWetState(v_worldPos, slotId, slotW, wetDamp);
-  // FOOTPRINTS (ImpressionField: .r dent depth m, .g water a wet sole left). The dent's own
-  // slope bends the shading normal at texel resolution, so a sole's shape (heel, ball, toes)
-  // reads in the light where the vertex dent is too coarse to carry it; and a wet print wets
-  // the ground with the bank's look: darker where porous, glossy where sealed (wet stone).
+  // FOOTPRINTS (ImpressionField: .r dent m, .g water a wet sole left, .b rim m). The print's
+  // own slope bends the shading normal at the window's texel (1 cm near), so a sole's shape
+  // (heel, ball, toes, tread, the heaped rim) reads in the light where the vertex dent is too
+  // coarse to carry it; the slope is capped (~50 degrees) so a wall reads as a wall, not as
+  // a black and a white band. The floor darkens a little (compacted), the rim lightens a
+  // little (loose), and a wet print wets the ground with the bank's look: darker where
+  // porous, glossy where sealed (wet stone).
   if (u_impressionOn > 0.5) {
-    vec2 impUVw = (v_worldXZ - u_impressionOrigin) / u_impressionExtent;
-    if (all(greaterThan(impUVw, vec2(0.0))) && all(lessThan(impUVw, vec2(1.0)))) {
-      vec2 imp = texture(u_impressionTex, impUVw).rg;
-      vec2 impTx = 1.0 / vec2(textureSize(u_impressionTex, 0));
-      float impDX = texture(u_impressionTex, impUVw + vec2(impTx.x, 0.0)).r - texture(u_impressionTex, impUVw - vec2(impTx.x, 0.0)).r;
-      float impDZ = texture(u_impressionTex, impUVw + vec2(0.0, impTx.y)).r - texture(u_impressionTex, impUVw - vec2(0.0, impTx.y)).r;
-      if (abs(impDX) + abs(impDZ) > 1e-5) {
-        vec2 impSpan = 2.0 * u_impressionExtent * impTx;   // metres between the two taps
-        N = normalize(N + vec3(impDX / impSpan.x, 0.0, impDZ / impSpan.y));
-      }
-      if (imp.g > 0.003) {
-        float printWet = clamp(imp.g, 0.0, 1.0);
+    vec3 imp = alandImpression(v_worldXZ);
+    if (imp.x + imp.y + imp.z > 0.0) {
+      vec2 impUn = (v_worldXZ - u_impressionOrigin) / u_impressionExtent;
+      float impE = alandImpInside(impUn) && alandImpFeather(impUn) > 0.5
+        ? u_impressionExtent.x / float(textureSize(u_impressionTex, 0).x)
+        : u_impressionFarExtent.x / float(textureSize(u_impressionFarTex, 0).x);
+      vec2 impG = vec2(
+        alandImpressionDrop(alandImpression(v_worldXZ + vec2(impE, 0.0))) - alandImpressionDrop(alandImpression(v_worldXZ - vec2(impE, 0.0))),
+        alandImpressionDrop(alandImpression(v_worldXZ + vec2(0.0, impE))) - alandImpressionDrop(alandImpression(v_worldXZ - vec2(0.0, impE)))) / (2.0 * impE);
+      float impGL = length(impG);
+      if (impGL > 1.2) impG *= 1.2 / impGL;
+      // the ground is y = -drop: its normal leans along +d(drop)/dx, +d(drop)/dz
+      if (impGL > 1e-4) N = normalize(N + vec3(impG.x, 0.0, impG.y));
+      albedo *= (1.0 - 0.12 * smoothstep(0.0, 0.05, imp.x)) * (1.0 + 0.06 * smoothstep(0.0, 0.01, imp.z));
+      if (imp.y > 0.003) {
+        float printWet = clamp(imp.y, 0.0, 1.0);
         if (u_wetOn < 0.5) wetS.y = alandPorosity(slotId, slotW);
         wetS.x = max(wetS.x, printWet);
         wetDamp = max(wetDamp, printWet);
@@ -2230,18 +2266,6 @@ void main() {
   // inverse for direction vectors. One mat3 build per fragment, reused
   // across every light loop.
   mat3 invViewRot = transpose(mat3(viewMatrix));
-
-  // Body impressions darken the dented ground (damp compressed earth): the vertex dent
-  // is only a few centimetres and coarse near-camera vertex spacing can soften it away —
-  // this fragment-side shade carries the print's SHAPE at full texel resolution. Depth
-  // 10 cm ≈ full effect; gated with the vertex path on u_impressionOn.
-  if (u_impressionOn > 0.5) {
-    vec2 impUV = (v_worldXZ - u_impressionOrigin) / u_impressionExtent;
-    if (all(greaterThan(impUV, vec2(0.0))) && all(lessThan(impUV, vec2(1.0)))) {
-      float impDepth = texture(u_impressionTex, impUV).r;
-      albedo *= 1.0 - 0.35 * clamp(impDepth / 0.1, 0.0, 1.0);
-    }
-  }
 
   // Baked lighting. One texture fetch pair, gated on u_lightBake so an unbaked
   // world pays nothing. skyOcc is the ONE occlusion the sky terms take (dome

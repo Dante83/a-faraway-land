@@ -1,0 +1,147 @@
+<!doctype html>
+<!--
+  A LOOK at footprints, without a world: a 6 x 4 m patch of sand, displaced and shaded by the
+  REAL ImpressionField windows (the GPU draw a-land uses), with terrain.frag's own footprint
+  terms (dent − rim, the capped slope bent into the normal, the darker floor and lighter rim),
+  under a low sun. The trail is a walk of left/right prints from a procedural trainer sole
+  (heel, ball, an inner arch 1.2 cm up, a springing toe, 3 mm tread lugs), a couple faded
+  older prints behind, and one wet print on the rock slab at the end.
+  Open it served from the repo root (tests/test-impression-gpu/preview.mjs saves a PNG).
+  ?ground=sand|snow|mud|soil  ?sun=deg (elevation)  ?cam=close  ?sink=0.5 (scale the table's sink)
+-->
+<html><head><meta charset="utf-8"><title>footprint preview</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
+<body>
+<script type="module">
+import * as THREE from '/tests/test-water-lbm/.cache/three.module.js';
+window.THREE = THREE;
+const out = { errors: [] };
+window.__result = out;
+function loadClassic(src){
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res;
+    s.onerror = () => rej(new Error('load failed: ' + src)); document.head.appendChild(s); });
+}
+try {
+  const q = new URLSearchParams(location.search);
+  const ground = q.get('ground') || 'sand', sunEl = (+q.get('sun') || 28) * Math.PI / 180;
+  window.ALand = { VERSION: 'test', core: {}, runtime: {} };
+  await loadClassic('/src/js/core/movement.js');
+  await loadClassic('/src/js/runtime/terrain/ImpressionField.js');
+  const MV = ALand.core.movement, IF = ALand.runtime.terrain.ImpressionField;
+
+  //--- a trainer sole, 27 x 10 cm at 4 mm, as FootprintBake would hand it over ---------------
+  function trainer(side){
+    const cell = 0.004, L = 0.27, W = 0.10, cols = Math.ceil((W + 0.012) / cell), rows = Math.ceil((L + 0.012) / cell);
+    const n = cols * rows, press = new Float32Array(n), cover = new Float32Array(n), relief = new Float32Array(n).fill(1);
+    const inner = side === 'left' ? 1 : -1;               //+right is the inner side of a left foot
+    for(let r = 0; r < rows; r++) for(let c = 0; c < cols; c++){
+      const x = (c + 0.5) * cell - cols * cell / 2, f = (r + 0.5) * cell - 0.006, u = f / L;
+      if(u < 0 || u > 1) continue;
+      //outline: a narrower heel, a waist, a broad forefoot, rounded ends, the toe box leaning in
+      const shift = inner * 0.012 * Math.max(0, u - 0.55);
+      const half = W / 2 * (u < 0.28 ? 0.78 : (u < 0.55 ? 0.72 + 0.1 * (u - 0.28) / 0.27 : 1)) * Math.sqrt(Math.max(0, 1 - Math.pow(2 * u - 1, 10)));
+      const xx = x - shift;
+      if(Math.abs(xx) > half) continue;
+      const i = r * cols + c;
+      let h = 0;
+      //the inner arch lifts 1.2 cm, fading out to the outer edge
+      const archU = Math.max(0, 1 - Math.abs(u - 0.42) / 0.14), archX = Math.max(0, Math.min(1, 0.5 + inner * xx / half));
+      h += 0.012 * Math.pow(archU, 1.5) * Math.pow(archX, 1.2);
+      //toe spring
+      if(u > 0.88) h += (u - 0.88) * 0.12;
+      //heel bevel
+      if(u < 0.05) h += (0.05 - u) * 0.1;
+      //tread: lugs on a 1.2 cm grid, grooves 3 mm deep, a different pattern at the heel
+      const gx = ((xx / 0.012) % 1 + 1) % 1, gf = ((f / (u < 0.3 ? 0.016 : 0.012)) % 1 + 1) % 1;
+      if(gx < 0.22 || gf < 0.25) h += 0.003;
+      //the rim of the sole: a bevel round the edge
+      const edge = half - Math.abs(xx);
+      if(edge < 0.006) h += (0.006 - edge) * 0.4;
+      relief[i] = h; cover[i] = 1; press[i] = h < 0.012 ? 1 : 0;
+    }
+    return { cols, rows, cellM: cell, originRightM: -cols * cell / 2, originFwdM: -0.06 - 0.006, press, cover, relief, side };
+  }
+  const soles = { left: trainer('left'), right: trainer('right') };
+
+  //--- the field and a walk across it ---------------------------------------------------------
+  const field = new IF({ n: 1536, cellM: 0.005, farN: 512, farCellM: 0.03, maxHoldS: 180 });
+  field.center(0, 0);
+  const man = { massKg: 75, heightM: 1.75, footAreaM2: 0.021, footLenM: 0.26, footWidthM: 0.10, capsuleRadiusM: 0.3 };
+  const mov = MV.resolveMovement({ surfaceType: ground }), rock = MV.resolveMovement({ surfaceType: 'rock' });
+  if(q.get('sink')){ mov.sinkDepthM *= +q.get('sink'); mov.maxSinkM *= +q.get('sink'); }   //try another table depth
+  const yaw = -Math.PI / 2 + 0.08;        //walking toward +X, a touch to the side
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  let x = -2.6, z = 0.3, k = 0;
+  const step = (side, wet, m) => {
+    const s = side === 'left' ? -1 : 1, px = x + rx * s * 0.09, pz = z + rz * s * 0.09;
+    const turn = s * 0.12;                 //feet turn out a little
+    field.stamp({ kind: 'footprint', x: px, z: pz, movement: m || mov, profile: man, foot: side,
+      print: { x: px, z: pz, yawRad: yaw - turn, sole: soles[side], wet: wet || 0 } });
+    x += fx * 0.36; z += fz * 0.36;
+  };
+  for(let i = 0; i < 6; i++){ step(k++ % 2 ? 'right' : 'left'); field.tick(40); }   //older, fading
+  for(let i = 0; i < 8; i++){ step(k++ % 2 ? 'right' : 'left'); field.tick(0.5); }
+  step(k++ % 2 ? 'right' : 'left', 0.8, rock); step(k++ % 2 ? 'right' : 'left', 0.7, rock);
+
+  //--- render ------------------------------------------------------------------------------------
+  const W = +q.get('w') || 1600, H = +q.get('h') || 800;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setSize(W, H); document.body.appendChild(renderer.domElement);
+  const tex = field.ensureTextures(renderer);
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(40, W / H, 0.05, 100);
+  if(q.get('cam') === 'close'){ cam.position.set(-0.55, 0.75, 0.75); cam.lookAt(-0.35, 0, 0.05); }
+  else cam.position.set(-1.2, 1.55, 2.2), cam.lookAt(0.5, 0, -0.1);
+  const seg = 900;
+  const geo = new THREE.PlaneGeometry(6, 4, seg, Math.round(seg * 4 / 6)); geo.rotateX(-Math.PI / 2);
+  const sun = new THREE.Vector3(-Math.cos(sunEl) * 0.8, Math.sin(sunEl), -Math.cos(sunEl) * 0.6).normalize();
+  const mat = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: { u_tex: { value: tex.near }, u_origin: { value: new THREE.Vector2(field.originX, field.originZ) },
+      u_extent: { value: field.extentM }, u_sun: { value: sun }, u_rockX: { value: x - fx * 0.8 },
+      u_albedo: { value: new THREE.Color(ground === 'snow' ? 0xeef2f6 : (ground === 'mud' ? 0x4a3b2c : (ground === 'soil' ? 0x6b5640 : 0xc9b48c))) } },
+    vertexShader: `
+      uniform sampler2D u_tex; uniform vec2 u_origin; uniform float u_extent;
+      out vec2 vXZ;
+      vec3 imp(vec2 xz){ vec2 uv = (xz - u_origin) / u_extent; return textureLod(u_tex, uv, 0.0).rgb; }
+      float drop(vec3 v){ return v.x - v.z * (1.0 - smoothstep(0.0, 0.002, v.x)); }
+      void main(){ vec3 p = position; vXZ = p.xz; p.y -= drop(imp(p.xz));
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
+    fragmentShader: `
+      uniform sampler2D u_tex; uniform vec2 u_origin; uniform float u_extent; uniform vec3 u_sun; uniform vec3 u_albedo; uniform float u_rockX;
+      in vec2 vXZ; out vec4 o;
+      vec3 imp(vec2 xz){ vec2 uv = (xz - u_origin) / u_extent; return textureLod(u_tex, uv, 0.0).rgb; }
+      float drop(vec3 v){ return v.x - v.z * (1.0 - smoothstep(0.0, 0.002, v.x)); }
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+      void main(){
+        // a gently rippled sand normal and grain, standing in for the material
+        float rock = step(u_rockX, vXZ.x);
+        vec2 r = vec2(noise(vXZ * 3.0) - 0.5, noise(vXZ * 3.0 + 7.0) - 0.5) * 0.08 * (1.0 - rock);
+        vec3 N = normalize(vec3(r.x, 1.0, r.y));
+        vec3 albedo = mix(u_albedo, vec3(0.42, 0.41, 0.4), rock) * (0.9 + 0.2 * noise(vXZ * 180.0));
+        // terrain.frag's FOOTPRINTS terms
+        vec3 v = imp(vXZ);
+        float e = u_extent / float(textureSize(u_tex, 0).x);
+        vec2 g = vec2(drop(imp(vXZ + vec2(e, 0.0))) - drop(imp(vXZ - vec2(e, 0.0))),
+                      drop(imp(vXZ + vec2(0.0, e))) - drop(imp(vXZ - vec2(0.0, e)))) / (2.0 * e);
+        float gl = length(g); if (gl > 1.2) g *= 1.2 / gl;
+        if (gl > 1e-4) N = normalize(N + vec3(g.x, 0.0, g.y));
+        albedo *= (1.0 - 0.12 * smoothstep(0.0, 0.05, v.x)) * (1.0 + 0.06 * smoothstep(0.0, 0.01, v.z));
+        float wet = clamp(v.y, 0.0, 1.0);
+        albedo *= mix(1.0, 0.55, wet * mix(0.3, 1.0, 1.0 - rock));
+        float diff = max(dot(N, u_sun), 0.0);
+        vec3 H = normalize(u_sun + vec3(0.3, 0.6, 0.7));
+        float spec = pow(max(dot(N, H), 0.0), mix(8.0, 120.0, wet)) * mix(0.02, 0.6, wet * rock);
+        vec3 c = albedo * (diff * vec3(1.0, 0.95, 0.85) * 1.1 + vec3(0.32, 0.36, 0.45)) + spec;
+        o = vec4(pow(c / (1.0 + c * 0.25), vec3(1.0 / 2.2)), 1.0);
+      }`
+  });
+  scene.add(new THREE.Mesh(geo, mat));
+  renderer.render(scene, cam);
+  out.png = renderer.domElement.toDataURL('image/png');
+  out.prints = field.prints.length;
+} catch(e){ out.errors.push(String(e && e.stack || e)); }
+window.__done = true;
+</script></body></html>

@@ -2491,12 +2491,21 @@ ALand.runtime.director.TerrainDirector.prototype._applyImpressionUniforms = func
   var u = material && material.uniforms;
   if(!u || !u.u_impressionOn) return;            //pre-regen shader: no impression uniforms yet
   var f = this._impressionField;
-  var tex = f ? f.ensureTexture() : null;
-  if(!tex){ u.u_impressionOn.value = 0; return; }
-  u.u_impressionTex.value = tex;
+  //the field draws its windows on the GPU (once per change, however many patches ask)
+  var tex = f ? f.ensureTextures(this.sceneEl && this.sceneEl.renderer) : null;
+  if(!tex || !tex.near){ u.u_impressionOn.value = 0; return; }
+  u.u_impressionTex.value = tex.near;
   u.u_impressionOrigin.value.set(f.originX, f.originZ);
   u.u_impressionExtent.value.set(f.extentM, f.extentM);
-  u.u_impressionOn.value = 1;
+  var far = !!(tex.far && u.u_impressionFarTex);
+  if(far){
+    u.u_impressionFarTex.value = tex.far;
+    u.u_impressionFarOrigin.value.set(f.farOriginX, f.farOriginZ);
+    u.u_impressionFarExtent.value.set(f.farExtentM, f.farExtentM);
+  } else if(u.u_impressionFarTex){
+    u.u_impressionFarTex.value = tex.near;        //never an unbound sampler
+  }
+  u.u_impressionOn.value = far ? 2 : 1;
 };
 
 //The navmesh consumer (live bake field → exported tiles → live derivation). Built

@@ -381,11 +381,14 @@
 * Added an in-editor **debug capsule** with a follow camera and body Mass and Height profiles.
 * Fixed navmesh and roads standing 8 cm above the ground because `surfaceOffsetM` was dropped.
 * Scaffolded footprint **`ImpressionField`** (512 x 512 at 4 cm), built but off by default.
-* Added **footprints** for a visiting avatar: `land-terrain` keeps a 1024 x 1024 `ImpressionField` at 2 cm
-  following the visitor (`footprints`, default on). Prints take the shape of the avatar's own baked soles when it
-  sends them (`print.sole`, a-loveable-avatar's `footprint` contacts), shallow prints showing only where the sole
-  bears and deep ones the whole outline; they fade out behind the visitor within `footprint-hold` (90 s). The dent's
-  slope now bends the terrain's shading normal, so a sole's shape reads where the vertex dent is too coarse.
+* Added **footprints** for a visiting avatar (`footprints`, default on). Each print is one record (up to 4096),
+  drawn on the GPU into a 5 mm window (10 m) and a 3 cm one (61 m) round the visitor, so a trail walked away from
+  is still there on the way back; they fade within `footprint-hold` (300 s). Prints take the shape of the avatar's
+  own baked soles (`print.sole`, a-loveable-avatar's `footprint` contacts): the sole's underside pressed in (heel,
+  ball, arch, tread), the wall slumping out at the slope the ground holds (dry sand ~55°, snow and mud crisp) and
+  the displaced ground heaped into a rim. The print's slope bends the terrain's shading normal (capped, so a wall
+  reads as a wall), the floor darkens a little and the rim lightens. `tests/test-impression-gpu` holds the GPU draw
+  to the CPU law (`check-parity.mjs`) and renders a look at it (`preview.mjs`).
 * Added **wet footprints**: a wet sole leaves water in the field's second channel, even on stone, drawn with the
   bank's wet look (darker where porous, glossy where sealed) and drying in about 25 s.
 

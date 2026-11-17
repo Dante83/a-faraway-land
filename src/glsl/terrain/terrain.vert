@@ -110,14 +110,44 @@ uniform float u_parentDisplacementScale;
 #define SPLAT_SLOTS 8
 
 // Runtime body impressions (ImpressionField): footprints/seat prints pressed into the
-// surface by contact events. A small world-space RG32F window that follows the avatar;
-// .r = depth in metres, SUBTRACTED from the displaced surface (.g, the water a wet sole
-// left, is the fragment stage's). u_impressionOn gates the
-// whole path (0 = costs nothing, and the safe default until the next shader regen).
-uniform sampler2D u_impressionTex;
+// surface by contact events. Two world-space RGBA16F windows that follow the visitor, drawn
+// on the GPU from the field's list of prints: .r = dent (m), SUBTRACTED from the displaced
+// surface, .b = the rim heaped round it (m, added where nothing is dented); .g, the water a
+// wet sole left, is the fragment stage's. u_impressionOn gates the whole path (0 = costs
+// nothing). The same helpers are in terrain.frag.
+uniform sampler2D u_impressionTex;      // near window (ImpressionField: 1 cm)
 uniform vec2 u_impressionOrigin;
 uniform vec2 u_impressionExtent;
-uniform float u_impressionOn;
+uniform sampler2D u_impressionFarTex;   // far window (4 cm): the trail behind
+uniform vec2 u_impressionFarOrigin;
+uniform vec2 u_impressionFarExtent;
+uniform float u_impressionOn;           // 0 off, 1 the near window, 2 near + far
+
+float alandImpFeather(vec2 uv) {
+  vec2 e = min(uv, vec2(1.0) - uv);
+  return smoothstep(0.0, 0.05, min(e.x, e.y));
+}
+bool alandImpInside(vec2 uv) {
+  return all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
+}
+// (dent m down, water 0..1, rim m up) at a world point: the near window where it reaches,
+// the far one beyond it, feathered over each window's outer 5% so a moving window never
+// pops a seam. textureLod: read in branches, and the windows have no mips.
+vec3 alandImpression(vec2 xz) {
+  vec2 un = (xz - u_impressionOrigin) / u_impressionExtent;
+  float kn = alandImpInside(un) ? alandImpFeather(un) : 0.0;
+  vec3 n = kn > 0.0 ? textureLod(u_impressionTex, un, 0.0).rgb : vec3(0.0);
+  vec3 f = vec3(0.0);
+  if (u_impressionOn > 1.5 && kn < 1.0) {
+    vec2 uf = (xz - u_impressionFarOrigin) / u_impressionFarExtent;
+    if (alandImpInside(uf)) f = textureLod(u_impressionFarTex, uf, 0.0).rgb * alandImpFeather(uf);
+  }
+  return mix(f, n, kn);
+}
+// How far the ground moves DOWN: the dent, or the heaped rim (up) where nothing is dented.
+float alandImpressionDrop(vec3 v) {
+  return v.x - v.z * (1.0 - smoothstep(0.0, 0.002, v.x));
+}
 
 // FLOWING WATER FLATTENS THE MATERIAL RELIEF. A sibling ocean's water field (the same
 // shared uniforms terrain.frag clips with; see TerrainMaterial.setWaterField) says where
@@ -445,17 +475,9 @@ void main() {
   }
 
   // Body impressions dent the surface AFTER material displacement (a footprint in mud
-  // presses the mud's own relief down with it). Feathered over the window's outer 5%
-  // so the moving window's edge never pops a seam.
+  // presses the mud's own relief down with it), and heap the rim round it.
   if (u_impressionOn > 0.5) {
-    vec2 impUV = (worldXZ - u_impressionOrigin) / u_impressionExtent;
-    if (all(greaterThan(impUV, vec2(0.0))) && all(lessThan(impUV, vec2(1.0)))) {
-      float impDepth = texture(u_impressionTex, impUV).r;
-      if (impDepth > 0.0) {
-        vec2 fe = min(impUV, vec2(1.0) - impUV);
-        worldY -= impDepth * smoothstep(0.0, 0.05, min(fe.x, fe.y));
-      }
-    }
+    worldY -= alandImpressionDrop(alandImpression(worldXZ));
   }
 
   // Skirt walls SHADE AS THE SURFACE POINT AT THEIR TOP. The wall geometry

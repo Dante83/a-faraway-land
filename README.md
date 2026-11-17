@@ -46,8 +46,10 @@ avatar in is always the visitor's own act.
 
 A visitor leaves **footprints**. Its avatar's contacts (`api.contacts`) press real prints into soft ground, which
 spring back at each material's own pace (grass in seconds, mud and snow slowly) and fade out behind the visitor within
-`footprint-hold` seconds (default 90; 0 keeps each material's own rebound). An avatar system that bakes its soles (a-loveable-avatar
-does, from whatever is on its feet) prints its own shape: a boot's tread, a heel and a ball, bare toes with no arch. A
+`footprint-hold` seconds (default 300; 0 keeps each material's own rebound); a trail you walk away from is still there
+when you come back while it lasts. An avatar system that bakes its soles (a-loveable-avatar does, from whatever is on its
+feet) prints its own shape: a boot's tread, a heel and a ball, bare toes with no arch, the walls slumping as the ground
+does (dry sand flares a little, snow stands crisp) and the displaced ground heaped round it. A
 wet sole leaves water even on stone, darker on porous ground and glossy on sealed, drying in about half a minute.
 `footprints="false"` on `<a-land-terrain>` turns all of it off. The schema is in a-loveable-avatar's
 `docs/a-land-avatar-contract.md` §5a.
@@ -171,7 +173,7 @@ ones you set on the tag, and they are all optional.
 | `lod-bands` | `20, 40, 80, … 5120` | Max distance in metres for each level of detail, nearest first, strictly ascending. Extend the list for a larger world or a farther view. |
 | `dynamic-shadows` | `true` | Whether a visitor's torch may cast shadows from placed objects: one 1024 px shadow map, redrawn every frame while such a torch is on. |
 | `footprints` | `true` | Whether a visitor's contacts leave footprints (and wet soles leave water). |
-| `footprint-hold` | `90` | Seconds a footprint lasts at most before it has faded out behind the visitor. `0` keeps each material's own rebound (snow would hold for an hour). |
+| `footprint-hold` | `300` | Seconds a footprint lasts at most before it has faded out. `0` keeps each material's own rebound (snow would hold for an hour). |
 | `min-lod` | `-4` | Finest detail level. Each step down halves the near-camera vertex spacing (and costs triangles). If you lower it, prepend a band to `lod-bands` so only the near field densifies. |
 | `patch-resolution` | `128` | Vertex grid per terrain patch. Global: only the first terrain on the page can set it. |
 | `sun` | `auto` | `auto` builds a sun and ambient light from `map.json` when nothing else authors one, and stands down if `<a-starry-sky>` does. `off` never touches the lights. |

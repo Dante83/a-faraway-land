@@ -1,0 +1,80 @@
+<!doctype html>
+<!--
+  Do the GPU windows draw what ImpressionField.valuesAt() says? The CPU twin is the law the
+  Node checks hold (tests/test-navmesh/check-impression.js); this page stamps real prints
+  (an avatar sole with relief, a flat sole, an ellipse, a wet print on rock, an old faded
+  one), lets the field draw its near window on the GPU, reads it back and compares texel
+  centres with valuesAt at the same world points. Half-float targets: compared to a few
+  tenths of a millimetre.
+-->
+<html><head><meta charset="utf-8"><title>impression GPU parity</title></head>
+<body>
+<script type="module">
+import * as THREE from '/tests/test-water-lbm/.cache/three.module.js';
+window.THREE = THREE;
+const out = { errors: [] };
+window.__result = out;
+function loadClassic(src){
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res;
+    s.onerror = () => rej(new Error('load failed: ' + src)); document.head.appendChild(s); });
+}
+try {
+  window.ALand = { VERSION: 'test', core: {}, runtime: {} };
+  await loadClassic('/src/js/core/movement.js');
+  await loadClassic('/src/js/runtime/terrain/ImpressionField.js');
+  const MV = ALand.core.movement, IF = ALand.runtime.terrain.ImpressionField;
+  const renderer = new THREE.WebGLRenderer({ canvas: document.createElement('canvas') });
+  const man = { massKg: 80, heightM: 1.8, footAreaM2: 0.021, footLenM: 0.27, footWidthM: 0.1, capsuleRadiusM: 0.3 };
+  //a sole with a heel, a ball, an arch 1.5 cm up and a few tread grooves 4 mm deep
+  const cols = 22, rows = 54, cellM = 0.005, n = cols * rows;
+  const press = new Float32Array(n), cover = new Float32Array(n), relief = new Float32Array(n);
+  for(let r = 0; r < rows; r++) for(let c = 0; c < cols; c++){
+    const u = r / rows, x = (c + 0.5) / cols - 0.5, half = u < 0.3 ? 0.36 : 0.46, i = r * cols + c;
+    if(Math.abs(x) > half){ relief[i] = 1; continue; }
+    const arch = u > 0.32 && u < 0.55, groove = !arch && (r % 6 === 0);
+    cover[i] = 1; press[i] = arch ? 0 : 1; relief[i] = arch ? 0.015 : (groove ? 0.004 : 0);
+  }
+  const sole = { cols, rows, cellM, originRightM: -cols * cellM / 2, originFwdM: -0.06, press, cover, relief };
+  const flat = Object.assign({}, sole, { relief: undefined });
+  const f = new IF({ n: 256, cellM: 0.01, farN: 64, farCellM: 0.08 });
+  f.center(100.3, 200.7);
+  const mv = (t) => MV.resolveMovement({ surfaceType: t });
+  const foot = (t, x, z, yaw, s, wet) => ({ kind: 'footprint', x, z, movement: mv(t), profile: man, foot: 'left',
+    print: { x, z, yawRad: yaw, sole: s, wet: wet || 0 } });
+  const only = new URLSearchParams(location.search).get('only');
+  const S = [() => f.stamp(foot('sand', 100, 200, 0.4, sole)),
+    () => f.stamp(foot('snow', 100.4, 200.3, -1.1, flat)),
+    () => f.stamp({ kind: 'step', x: 99.5, z: 201.2, yawRad: 2.0, movement: mv('mud'), profile: man }),
+    () => f.stamp(foot('rock', 101.0, 199.6, 0.9, sole, 0.7)),
+    () => f.stamp(foot('sand', 99.6, 199.4, 1.6, sole))];
+  S.forEach((fn, k) => { if(only == null || +only === k) fn(); });
+  for(let t = 0; t < 30; t += 0.5) f.tick(0.5);     //everything has faded a while
+  if(only == null || only === '5') f.stamp(foot('sand', 99.9, 199.9, 3.0, sole));   //and one fresh on top
+  const tex = f.ensureTextures(renderer);
+  const N = f.n, buf = new Uint16Array(N * N * 4);
+  renderer.readRenderTargetPixels(f._gpu.near, 0, 0, N, N, buf);
+  const h = THREE.DataUtils.fromHalfFloat;
+  let worst = [0, 0, 0], at = [null, null, null], checked = 0, nonzero = 0, sum = [0, 0, 0];
+  for(let j = 0; j < N; j++) for(let i = 0; i < N; i++){
+    const x = f.originX + (i + 0.5) * f.cellM, z = f.originZ + (j + 0.5) * f.cellM;
+    //a GPU filters a texture with a few bits of sub-texel precision: its value must lie in the
+    //range the CPU law takes over a 1.5 mm neighbourhood (that is all a step can move by)
+    const k = (j * N + i) * 4, g = [h(buf[k]), h(buf[k + 1]), h(buf[k + 2])];
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for(const [ox, oz] of [[0, 0], [0.0015, 0], [-0.0015, 0], [0, 0.0015], [0, -0.0015]]){
+      const v = f.valuesAt(x + ox, z + oz), c = [v.dent, v.wet, v.rim];
+      for(let q = 0; q < 3; q++){ lo[q] = Math.min(lo[q], c[q]); hi[q] = Math.max(hi[q], c[q]); }
+    }
+    if(hi[0] + hi[1] + hi[2] > 0) nonzero++;
+    for(let q = 0; q < 3; q++){
+      const e = g[q] < lo[q] ? lo[q] - g[q] : (g[q] > hi[q] ? g[q] - hi[q] : 0);
+      sum[q] += hi[q];
+      if(e > worst[q]){ worst[q] = e; at[q] = { x, z, gpu: g[q], lo: lo[q], hi: hi[q] }; }
+    }
+    checked++;
+  }
+  out.checked = checked; out.nonzero = nonzero; out.worst = worst; out.at = at; out.sum = sum;
+  out.prints = f.prints.length; out.far = !!tex.far;
+} catch(e){ out.errors.push(String(e && e.stack || e)); }
+window.__done = true;
+</script></body></html>

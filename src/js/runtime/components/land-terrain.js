@@ -22,7 +22,9 @@ AFRAME.registerComponent('land-terrain', {
     footprints: {type: 'boolean', default: true},
     //Seconds a print holds at most before it has faded (the material's own rebound when shorter: grass
     //springs back in ~20 s, mud and snow would hold for the whole visit). 0 = the material's law, uncapped.
-    footprintHold: {type: 'number', default: 90},
+    //Prints are kept as a list (up to 4096) and drawn wherever the visitor is, so a trail walked away
+    //from is still there on the way back while it lasts.
+    footprintHold: {type: 'number', default: 300},
     src: {type: 'string', default: ''},
     //LOD tuning. minLod: finest quadtree level (negative = sub-tile nodes;
     //each step halves near-camera vertex spacing). lodBands: max distance
@@ -1087,8 +1089,8 @@ AFRAME.registerComponent('land-terrain', {
   },
 
   //FOOTPRINTS. The world's own listener on its contact bus (a-land-avatar-contract §5a): one
-  //ImpressionField window, made on the first contact that could print and handed to the director,
-  //following the visitor. Steps without a baked sole press the old ellipse; an avatar that bakes its
+  //ImpressionField (a list of prints, drawn on the GPU into a 5 mm window and a 3 cm one round the
+  //visitor), made on the first contact that could print and handed to the director. Steps without a baked sole press the old ellipse; an avatar that bakes its
   //soles (a-loveable-avatar FootprintBake) sends 'footprint' contacts carrying them, and its wet soles
   //leave water on stone (ImpressionField's banner). Someone else's field on the director (the editor's
   //walk-test capsule brings its own) is left alone.
@@ -1101,15 +1103,13 @@ AFRAME.registerComponent('land-terrain', {
     if(held && held !== f) return;
     if(!f){
       if(!evt.movement && !evt.print) return;
-      f = this._prints = new IF({ n: 1024, cellM: 0.02, maxHoldS: this.data.footprintHold });
+      f = this._prints = new IF({ maxHoldS: this.data.footprintHold });
       f.center(evt.x, evt.z);
     }
     if(!held && this.director.setImpressionField) this.director.setImpressionField(f);
     var px = evt.print && isFinite(evt.print.x) ? evt.print.x : evt.x;
     var pz = evt.print && isFinite(evt.print.z) ? evt.print.z : evt.z;
-    var half = f.extentM / 2, cx = f.originX + half, cz = f.originZ + half;
-    if(Math.abs(px - cx) > half || Math.abs(pz - cz) > half) f.center(px, pz);   //a teleport
-    else f.follow(px, pz);
+    f.follow(px, pz);
     f.stamp(evt);
   },
   //The water under a point, in the contact bus's shape (see `contacts` above). null = dry or

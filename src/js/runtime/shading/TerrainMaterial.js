@@ -354,13 +354,15 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_offscreenTone:      _envUniforms.u_offscreenTone,
 
       //--- body impressions (ImpressionField; null until an avatar walks) -------
-      //A small world-space R32F depth window following the avatar: footprints/seat
-      //prints SUBTRACT from the displaced surface (vertex) and shade the dent (frag).
-      //u_impressionOn stays 0 until the field is live AND the shader regen that carries
-      //the sampling code has landed — the uniforms are harmless to older shaders.
+      //Two world-space RGBA16F windows following the visitor (near 1 cm, far 4 cm), drawn
+      //on the GPU from the field's prints: dent / water / rim. u_impressionOn: 0 off, 1 the
+      //near window only, 2 both (TerrainDirector._applyImpressionUniforms).
       u_impressionTex:      {value: null},
       u_impressionOrigin:   {value: new THREE.Vector2(0, 0)},
       u_impressionExtent:   {value: new THREE.Vector2(1, 1)},
+      u_impressionFarTex:   {value: null},
+      u_impressionFarOrigin:{value: new THREE.Vector2(0, 0)},
+      u_impressionFarExtent:{value: new THREE.Vector2(1, 1)},
       u_impressionOn:       {value: 0.0},
 
       //--- ambience bed regions (editor overlay; null outside the editor) -------

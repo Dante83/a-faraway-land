@@ -6650,8 +6650,20 @@ ALand.runtime.shaders.terrainVert = [
 
       '// Body impressions dent the surface AFTER material displacement (a footprint in mud',
       '// presses the mud\'s own relief down with it), and heap the rim round it.',
+      '// BAND-LIMITED TO THE VERTEX GRID, like the material relief above: near the camera the',
+      '// vertices stand ~6 cm apart and a sole is ~10 cm wide, so a vertex reading the print at',
+      '// its own point turned a 3 cm sole into a jagged pit as wide as its triangles ("like I',
+      '// crashed into it", 2026-11-17). The mesh takes the print averaged over a vertex\'s own',
+      '// spacing (a gentle dip that keeps the print\'s volume); terrain.frag\'s normal draws the',
+      '// sole itself at the window\'s 5 mm.',
       'if (u_impressionOn > 0.5) {',
-        'worldY -= alandImpressionDrop(alandImpression(worldXZ));',
+        'float impSpan = 0.5 * (u_patchSize / u_patchResolution) * (1.0 + morphT) * (1.0 + morphT2);',
+        'float impDrop = 0.5 * alandImpressionDrop(alandImpression(worldXZ))',
+          '+ 0.125 * (alandImpressionDrop(alandImpression(worldXZ + vec2(impSpan, impSpan)))',
+                   '+ alandImpressionDrop(alandImpression(worldXZ + vec2(-impSpan, impSpan)))',
+                   '+ alandImpressionDrop(alandImpression(worldXZ + vec2(impSpan, -impSpan)))',
+                   '+ alandImpressionDrop(alandImpression(worldXZ + vec2(-impSpan, -impSpan))));',
+        'worldY -= impDrop;',
       '}',
 
       '// Skirt walls SHADE AS THE SURFACE POINT AT THEIR TOP. The wall geometry',
@@ -24394,6 +24406,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 //print walked away from is still there when you come back. Every frame something changed
 //(a stamp, a window move, or the slow fade, ~10 Hz), the live prints are drawn as instanced
 //quads into TWO WINDOWS that follow the visitor, MAX-blended per channel:
+//Every print has a LIFETIME (5 rebounds, or maxHoldS when shorter) over which it eases to
+//exactly nothing, on top of the material's relaxation: no print pops out at the end.
 //    near  2048² at 5 mm  ≈ 10 m   the print's shape: heel, ball, toes, tread, the rim
 //    far   2048² at 3 cm  ≈ 61 m   the trail behind you
 //The terrain reads near where it is inside it, far beyond (feathered between). Fading is
@@ -24435,7 +24449,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //cohesive ground holds a crisp wall (snow, mud).
   var WALL_K = { sand: 1.4, gravel: 1.5, leaves: 1.2, soil: 2.0, moss: 1.8, grass: 2.0, foliage: 1.5,
                  ice: 3.0, mud: 2.5, snow: 3.0, 'default': 1.8 };
-  var DENT_EPS = 0.002, WET_EPS = 0.01;
+  //Below these a print is gone (and pruned). Small: the lifetime envelope takes a print to
+  //exactly zero, so the cut is never a visible step (a 2 mm cut popped deep prints out).
+  var DENT_EPS = 0.0005, WET_EPS = 0.003;
+  var RIM_HIDE = 0.002;              //a dent this deep hides any rim under it
   var KIND = { RELIEF: 0, PRESS: 1, ELLIPSE: 2 };
 
   function smooth(t){ t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
@@ -24578,9 +24595,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return moved;
   };
 
-  //A material's rebound, capped by maxHoldS (0 = uncapped).
-  ImpressionField.prototype._hold = function(reboundS){
-    return this.maxHoldS > 0 && reboundS > this.maxHoldS ? this.maxHoldS : reboundS;
+  //A print's LIFETIME, s: it fades smoothly to nothing over it (lifeFade), on top of the
+  //material's own relaxation. 5 rebounds (the relaxation has all but finished), or maxHoldS
+  //when that is shorter: snow's hour-long rebound fades over the hold instead of holding
+  //full depth and then dropping out.
+  ImpressionField.prototype._life = function(reboundS){
+    var life = 5 * reboundS;
+    return this.maxHoldS > 0 && life > this.maxHoldS ? this.maxHoldS : life;
   };
 
   //Stamp one contact event: it becomes one print record (or none). Needs evt.profile and,
@@ -24591,7 +24612,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(!evt || !evt.profile) return false;
     var kind = evt.kind;
     var print = evt.print && typeof evt.print === 'object' ? evt.print : null;
-    if(kind === 'step' && evt.print === false) return false;   //the avatar sends its own 'footprint'
+    if((kind === 'step' || kind === 'land') && evt.print === false) return false;   //the avatar's feet print themselves ('footprint')
     if(kind === 'footprint'){
       if(!print) return false;
       kind = 'step';
@@ -24615,10 +24636,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var depth = soft ? Math.min(depth0, (mov && mov.maxSinkM) || depth0) : 0;
     var rec = {
       kind: KIND.ELLIPSE, x: evt.x, z: evt.z, yaw: evt.yawRad || 0,
-      depth: depth, rebound: soft ? this._hold(mov.reboundTimeS) : 0,
+      depth: depth, rebound: soft ? mov.reboundTimeS : 0, life: soft ? this._life(mov.reboundTimeS) : 0,
+      kindName: evt.kind, tag: (mov && mov.animTag) || null, massKg: prof.massKg || null,
       rimK: soft ? 0.3 * mov.squish : 0,
       wallK: (mov && WALL_K[mov.animTag]) || WALL_K['default'], reach: 0,
-      wet: 0, dryS: this.wetDryS, t0: this.now,
+      wet: 0, dryS: this.wetDryS, wetLife: 4 * this.wetDryS, t0: this.now,
       sole: null, halfW: 0, halfL: 0
     };
 
@@ -24636,6 +24658,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       rec.reach = Math.min(REACH_MAX, rec.depth / rec.wallK);
       //porous ground (it dents) drinks the water in and stays dark longer than stone
       rec.dryS = this.wetDryS * (soft ? 1.6 : 1);
+      rec.wetLife = 4 * rec.dryS;
       return this._add(rec);
     }
     if(!soft) return false;
@@ -24644,8 +24667,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(kind === 'step'){
       lenM = prof.footLenM || 0.26; widM = prof.footWidthM || 0.10;
     } else if(kind === 'land'){
-      lenM = (prof.footLenM || 0.26) * 1.6; widM = (prof.capsuleRadiusM || 0.3) * 2;
-      rec.depth *= Math.min(3, (evt.impactMS || 3) / 3);
+      //both feet coming down side by side, a little deeper for a hard landing (up to twice a
+      //step's at 8 m/s). An avatar whose planted feet print themselves sends land with
+      //print: false (handled above) unless it came down hard. It used to be the whole body's
+      //width and up to three times as deep: a jump left a crater.
+      lenM = (prof.footLenM || 0.26) * 1.3; widM = (prof.footWidthM || 0.10) * 3.5;
+      rec.depth *= Math.min(2, Math.max(1, (evt.impactMS || 4) / 4));
     } else if(kind === 'sit'){
       lenM = 0.45; widM = 0.35; rec.depth *= 0.5;
     } else if(kind === 'slide' || kind === 'tumble'){
@@ -24667,10 +24694,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return true;
   };
 
-  //What a print still holds at an age: { d: dent depth m, w: water 0..1 } (0 under the eps).
+  //The lifetime envelope: 1 when made, easing to exactly 0 at the end of its life.
+  function lifeFade(age, life){ return life > 0 ? 1 - smooth(age / life) : 0; }
+
+  //What a print still holds at an age: { d: dent depth m, w: water 0..1 } (0 under the eps):
+  //the material's relaxation (exp over its rebound / drying time) times the lifetime envelope.
   function live(p, age, out){
-    var d = p.rebound > 0 ? p.depth * Math.exp(-age / p.rebound) : 0;
-    var w = p.wet > 0 ? p.wet * Math.exp(-age / p.dryS) : 0;
+    var d = p.rebound > 0 ? p.depth * Math.exp(-age / p.rebound) * lifeFade(age, p.life) : 0;
+    var w = p.wet > 0 ? p.wet * Math.exp(-age / p.dryS) * lifeFade(age, p.wetLife) : 0;
     out.d = d < DENT_EPS ? 0 : d;
     out.w = w < WET_EPS ? 0 : w;
     return out;
@@ -24752,10 +24783,24 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(_o.wet > res.wet) res.wet = _o.wet;
       if(_o.rim > res.rim) res.rim = _o.rim;
     }
-    res.height = res.dent - res.rim * (1 - smoothstep(0, DENT_EPS, res.dent));
+    res.height = res.dent - res.rim * (1 - smoothstep(0, RIM_HIDE, res.dent));
     return res;
   };
   ImpressionField.prototype.depthAt = function(x, z){ return this.valuesAt(x, z).dent; };
+
+  //The last n prints, newest first, as a person would ask about them (land-terrain's
+  //api.footprints()): what pressed them, on what ground, how deep then and now.
+  ImpressionField.prototype.recent = function(n){
+    var out = [], now = this.now;
+    for(var i = this.prints.length - 1; i >= 0 && out.length < (n || 10); i--){
+      var p = this.prints[i];
+      live(p, now - p.t0, _v);
+      out.push({ kind: p.kindName, ground: p.tag, massKg: p.massKg, sole: p.kind !== KIND.ELLIPSE,
+        depthCm: +(p.depth * 100).toFixed(2), nowCm: +(_v.d * 100).toFixed(2), wet: +_v.w.toFixed(2),
+        ageS: +(now - p.t0).toFixed(1), lifeS: +p.life.toFixed(0) });
+    }
+    return out;
+  };
   ImpressionField.prototype.wetAt = function(x, z){ return this.valuesAt(x, z).wet; };
 
   //Advance the clock (wall-clock dt, any cadence). Prints that have faded to nothing are
@@ -24788,7 +24833,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     'in vec4 iB;   // the quad in the print frame: right0, fwd0, right1, fwd1 (m)',
     'in vec4 iC;   // depth, rebound, t0, rimK',
     'in vec4 iD;   // wet, dryS, halfW, halfL',
-    'in vec4 iE;   // wallK, reach',
+    'in vec4 iE;   // wallK, reach, life, wet life',
     'uniform vec2 u_origin;',
     'uniform float u_extent;',
     'out vec2 vLocal;',
@@ -24821,8 +24866,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     'bool onGrid(vec2 cr) { return !(cr.x < -0.5 || cr.y < -0.5 || cr.x > u_soleGrid.x - 0.5 || cr.y > u_soleGrid.y - 0.5); }',
     'void main() {',
     '  float age = u_now - vC.z;',
-    '  float d = vC.y > 0.0 ? vC.x * exp(-age / vC.y) : 0.0;',
-    '  float w = vD.x > 0.0 ? vD.x * exp(-age / vD.y) : 0.0;',
+    '  float d = vC.y > 0.0 ? vC.x * exp(-age / vC.y) * (vE.z > 0.0 ? 1.0 - smoothstep(0.0, 1.0, age / vE.z) : 0.0) : 0.0;',
+    '  float w = vD.x > 0.0 ? vD.x * exp(-age / vD.y) * (vE.w > 0.0 ? 1.0 - smoothstep(0.0, 1.0, age / vE.w) : 0.0) : 0.0;',
     '  d = d < ' + DENT_EPS.toFixed(4) + ' ? 0.0 : d;',
     '  w = w < ' + WET_EPS.toFixed(4) + ' ? 0.0 : w;',
     '  if (d <= 0.0 && w <= 0.0) discard;',
@@ -24969,7 +25014,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         C[j * 4] = q.depth; C[j * 4 + 1] = q.rebound; C[j * 4 + 2] = q.t0; C[j * 4 + 3] = q.rimK;
         D[j * 4] = q.wet; D[j * 4 + 1] = q.dryS; D[j * 4 + 2] = q.halfW || 1; D[j * 4 + 3] = q.halfL || 1;
         E[j * 4] = q.wallK;
-        E[j * 4 + 1] = q.reach;
+        E[j * 4 + 1] = q.reach; E[j * 4 + 2] = q.life; E[j * 4 + 3] = q.wetLife;
       }
       var geo = quadGeometry();
       geo.setAttribute('iA', new THREE.InstancedBufferAttribute(A, 4));
@@ -43521,6 +43566,10 @@ AFRAME.registerComponent('land-terrain', {
         getSpawnPoints: function(){ var nr = self.director.getNavmesh(); return nr ? nr.getSpawnPoints() : []; },
         getSpawnPoint: function(id){ var nr = self.director.getNavmesh(); return nr ? nr.getSpawnPoint(id) : null; },
         contacts: contacts,
+        //The visitor's last prints, newest first, for the console: what pressed each (step,
+        //footprint, land...), on what ground (its animTag), the body's mass, its depth then and
+        //now in cm, its water, age and lifetime. [] before the first print.
+        footprints: function(n){ return self._prints ? self._prints.recent(n || 10) : []; },
         //Shadow casters a sibling owns. a-land's own casters are all placed and all static;
         //an avatar or a vehicle registers here to appear in the sun's cascades at all, and
         //calls invalidateSunShadowMaps as it moves (the cheap re-render — see the director).

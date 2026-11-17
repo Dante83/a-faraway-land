@@ -24625,7 +24625,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //A wet sole leaves water where it bears, rigid ground included — but not in water (the
     //ground is wet already) nor where the ground soaks the feet itself (mud, a puddle row).
     var wetAmt = 0;
-    if(print && kind === 'step' && print.sole && +print.wet > 0.02){
+    //(a sole barely damp, under 10 %, leaves no mark: on sealed stone the faintest water
+    //reads as a glossy footprint)
+    if(print && kind === 'step' && print.sole && +print.wet > 0.1){
       var inWater = evt.water && evt.water.depth > 0.005;
       var groundWet = mov && mov.wetnessRate >= 0.3;
       if(!inWater && !groundWet) wetAmt = Math.min(1, +print.wet);
@@ -24638,6 +24640,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       kind: KIND.ELLIPSE, x: evt.x, z: evt.z, yaw: evt.yawRad || 0,
       depth: depth, rebound: soft ? mov.reboundTimeS : 0, life: soft ? this._life(mov.reboundTimeS) : 0,
       kindName: evt.kind, tag: (mov && mov.animTag) || null, massKg: prof.massKg || null,
+      soleWet: print && isFinite(+print.wet) ? +print.wet : 0,
       rimK: soft ? 0.3 * mov.squish : 0,
       wallK: (mov && WALL_K[mov.animTag]) || WALL_K['default'], reach: 0,
       wet: 0, dryS: this.wetDryS, wetLife: 4 * this.wetDryS, t0: this.now,
@@ -24796,7 +24799,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var p = this.prints[i];
       live(p, now - p.t0, _v);
       out.push({ kind: p.kindName, ground: p.tag, massKg: p.massKg, sole: p.kind !== KIND.ELLIPSE,
-        depthCm: +(p.depth * 100).toFixed(2), nowCm: +(_v.d * 100).toFixed(2), wet: +_v.w.toFixed(2),
+        depthCm: +(p.depth * 100).toFixed(2), nowCm: +(_v.d * 100).toFixed(2),
+        soleWet: +p.soleWet.toFixed(2), wet: +_v.w.toFixed(2),
         ageS: +(now - p.t0).toFixed(1), lifeS: +p.life.toFixed(0) });
     }
     return out;

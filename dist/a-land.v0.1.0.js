@@ -6284,8 +6284,9 @@ ALand.runtime.shaders.terrainVert = [
     '#define SPLAT_SLOTS 8',
 
     '// Runtime body impressions (ImpressionField): footprints/seat prints pressed into the',
-    '// surface by contact events. A small world-space R32F window that follows the avatar;',
-    '// .r = depth in metres, SUBTRACTED from the displaced surface. u_impressionOn gates the',
+    '// surface by contact events. A small world-space RG32F window that follows the avatar;',
+    '// .r = depth in metres, SUBTRACTED from the displaced surface (.g, the water a wet sole',
+    '// left, is the fragment stage\'s). u_impressionOn gates the',
     '// whole path (0 = costs nothing, and the safe default until the next shader regen).',
     'uniform sampler2D u_impressionTex;',
     'uniform vec2 u_impressionOrigin;',
@@ -7760,6 +7761,18 @@ ALand.runtime.shaders.terrainFrag = [
     '// 0.04 dry; main() lowers it where the wet band puts a film of water on the ground.',
     'float g_dielectricF0 = 0.04;',
 
+    '// The painted materials\' porosity here (matParams2.b, weighted), for wetness that does not',
+    '// come from the water field: a wet sole\'s print (ImpressionField .g) on ground no bank wets.',
+    'float alandPorosity(int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS]) {',
+      'float por = 0.0, wsum = 0.0;',
+      'for (int i = 0; i < SPLAT_SLOTS; i++) {',
+        'if (wts[i] <= 0.001 || ids[i] < 0 || ids[i] >= u_materialCount) continue;',
+        'por  += matParams2(ids[i]).b * wts[i];',
+        'wsum += wts[i];',
+      '}',
+      'return wsum > 0.0 ? por / wsum : 0.6;',
+    '}',
+
     '// Returns (wet, porosity, film, submerged-as-seen-from-underwater), all 0..1, and `damp`: the',
     '// moisture that DARKENS, which reaches past the wet band (see below). Gloss follows `wet` only.',
     'vec4 alandWetState(vec3 worldPos, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS], out float damp) {',
@@ -8839,6 +8852,29 @@ ALand.runtime.shaders.terrainFrag = [
       '// grains. Roughness and F0 are lit-path only and follow below.',
       'float wetDamp;',
       'vec4 wetS = alandWetState(v_worldPos, slotId, slotW, wetDamp);',
+      '// FOOTPRINTS (ImpressionField: .r dent depth m, .g water a wet sole left). The dent\'s own',
+      '// slope bends the shading normal at texel resolution, so a sole\'s shape (heel, ball, toes)',
+      '// reads in the light where the vertex dent is too coarse to carry it; and a wet print wets',
+      '// the ground with the bank\'s look: darker where porous, glossy where sealed (wet stone).',
+      'if (u_impressionOn > 0.5) {',
+        'vec2 impUVw = (v_worldXZ - u_impressionOrigin) / u_impressionExtent;',
+        'if (all(greaterThan(impUVw, vec2(0.0))) && all(lessThan(impUVw, vec2(1.0)))) {',
+          'vec2 imp = texture(u_impressionTex, impUVw).rg;',
+          'vec2 impTx = 1.0 / vec2(textureSize(u_impressionTex, 0));',
+          'float impDX = texture(u_impressionTex, impUVw + vec2(impTx.x, 0.0)).r - texture(u_impressionTex, impUVw - vec2(impTx.x, 0.0)).r;',
+          'float impDZ = texture(u_impressionTex, impUVw + vec2(0.0, impTx.y)).r - texture(u_impressionTex, impUVw - vec2(0.0, impTx.y)).r;',
+          'if (abs(impDX) + abs(impDZ) > 1e-5) {',
+            'vec2 impSpan = 2.0 * u_impressionExtent * impTx;   // metres between the two taps',
+            'N = normalize(N + vec3(impDX / impSpan.x, 0.0, impDZ / impSpan.y));',
+          '}',
+          'if (imp.g > 0.003) {',
+            'float printWet = clamp(imp.g, 0.0, 1.0);',
+            'if (u_wetOn < 0.5) wetS.y = alandPorosity(slotId, slotW);',
+            'wetS.x = max(wetS.x, printWet);',
+            'wetDamp = max(wetDamp, printWet);',
+          '}',
+        '}',
+      '}',
       'if (wetDamp > 0.0) {',
         'float wp = wetDamp * wetS.y;',
         'albedo *= mix(1.0, u_wetLook.x, wp);',
@@ -11136,7 +11172,12 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_waterFieldOn        = _waterFieldUniforms.u_waterFieldOn;
   this.uniforms.u_waterDispFlattenBandM = _waterFieldUniforms.u_waterDispFlattenBandM;
   if(!_waterFieldUniforms.u_wetBand.value) _waterFieldUniforms.u_wetBand.value = new THREE.Vector4(1, 0, 1, 0.05);
-  if(!_waterFieldUniforms.u_wetLook.value) _waterFieldUniforms.u_wetLook.value = new THREE.Vector4(1, 0, 0.5, 0);
+  //The wet LOOK is the world's settings from the start, not a neutral stand-in: a wet sole's footprint
+  //(ImpressionField .g) wets the ground with it before, or without, any sibling's water field binds.
+  if(!_waterFieldUniforms.u_wetLook.value){
+    var wk0 = ALand.runtime.TerrainMaterial.wetness;
+    _waterFieldUniforms.u_wetLook.value = new THREE.Vector4(+wk0.albedoAtFullPorosity, +wk0.saturation, +wk0.filmRoughness, +wk0.filmFlatten);
+  }
   this.uniforms.u_wetOn   = _waterFieldUniforms.u_wetOn;
   this.uniforms.u_wetBand = _waterFieldUniforms.u_wetBand;
   this.uniforms.u_wetLook = _waterFieldUniforms.u_wetLook;
@@ -24313,7 +24354,25 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 //  max-combine: a later, deeper press deepens an existing print — "squish both ways"
 //  (two-way rebound interaction is future work)
 //Relaxation: depth *= exp(−dt/reboundTimeS) per texel (rebound captured AT STAMP TIME
-//from the material), zeroed under 2 mm. Rigid ground (rebound 0) never stamps.
+//from the material, capped at maxHoldS so a trail fades out behind a runner even in snow),
+//zeroed under 2 mm. Rigid ground (rebound 0) never dents.
+//
+//THE AVATAR'S OWN SOLE (2026-11-17). A contact may carry `print`, the avatar's baked sole
+//(a-loveable-avatar runtime/avatar/FootprintBake.js) and where it stood:
+//  print: { x, z, yawRad,               the anchor (under the ankle) and the foot's heading
+//           wet: 0..1,                  how wet that sole is (the avatar's Wetness.sole)
+//           sole: { cols, rows, cellM,  a small grid in the FOOT's frame: columns across (+right),
+//                   originRightM,       rows along (+forward, heel first); the grid's corner
+//                   originFwdM,         relative to the anchor, in metres
+//                   press: [0..1],      where the sole bears on firm ground (heel, ball, toes, tread)
+//                   cover: [0..1] } }   the whole outline the foot sinks through in deep ground
+//A shallow press shows `press` (a heel and a ball, the arch missing); a deep one sinks the
+//whole outline (`cover`), blended by depth. Without a sole it is the ellipse above.
+//  kind 'footprint' — the avatar's planted foot, exactly where its foot IK put it (no sound:
+//                     foley rides the 'step'); a 'step' with print: false defers to those.
+//WET SOLES leave WATER, not a dent, so they print even on rock: the G channel holds a
+//wetness the terrain shades with the same look as the wet bank (darker where porous, a
+//gloss where sealed), drying in wetDryS (longer on porous ground, which drinks it in).
 //
 //The array math is pure (Node tests drive it); THREE texture upkeep is a thin layer.
 
@@ -24330,7 +24389,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this.originX = 0; this.originZ = 0;
     this.depth = new Float32Array(this.n * this.n);      //metres pressed in
     this.rebound = new Float32Array(this.n * this.n);    //per-texel reboundTimeS
+    this.wet = new Float32Array(this.n * this.n);        //0..1 water a wet sole left
+    this.dryS = new Float32Array(this.n * this.n);       //per-texel drying time constant
+    //The longest a print holds, s (0, the default here = the material's own rebound,
+    //uncapped). Snow keeps a print for an hour by its table; land-terrain caps a live trail
+    //(its `footprint-hold`) so it fades out behind a runner.
+    this.maxHoldS = Math.max(0, +opts.maxHoldS || 0);
+    this.wetDryS = +opts.wetDryS > 0 ? +opts.wetDryS : 25;   //sealed ground (stone); porous ×1.6
     this.texture = null;                                  //THREE.DataTexture (browser)
+    this._rg = null;                                      //interleaved upload buffer
     this._dirty = false;
     this._relaxAcc = 0;
   }
@@ -24341,6 +24408,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this.originZ = z - this.extentM / 2;
     this.depth.fill(0);
     this.rebound.fill(0);
+    this.wet.fill(0);
+    this.dryS.fill(0);
     this._dirty = true;
   };
 
@@ -24358,6 +24427,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   ImpressionField.prototype._scroll = function(dx, dz){
     var n = this.n;
     var nd = new Float32Array(n * n), nr = new Float32Array(n * n);
+    var nw = new Float32Array(n * n), ns = new Float32Array(n * n);
     for(var z = 0; z < n; z++){
       var sz = z + dz;
       if(sz < 0 || sz >= n) continue;
@@ -24369,9 +24439,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           nd[z * n + x] = this.depth[si];
           nr[z * n + x] = this.rebound[si];
         }
+        if(this.wet[si] > 0){
+          nw[z * n + x] = this.wet[si];
+          ns[z * n + x] = this.dryS[si];
+        }
       }
     }
-    this.depth = nd; this.rebound = nr;
+    this.depth = nd; this.rebound = nr; this.wet = nw; this.dryS = ns;
     this.originX += dx * this.cellM;
     this.originZ += dz * this.cellM;
     this._dirty = true;
@@ -24379,16 +24453,49 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   //Stamp one contact event. Needs evt.movement (the resolved surface movement the
   //ground query carried) and evt.profile; kinds without a print (rise/wade) no-op.
+  //Returns true when anything was printed (a dent, water, or both).
   ImpressionField.prototype.stamp = function(evt){
     var MV = ALand.core && ALand.core.movement;
-    if(!MV || !evt || !evt.movement || !evt.profile) return false;
-    var mov = evt.movement, prof = evt.profile;
-    if(!(mov.squish > 0) || !(mov.reboundTimeS > 0)) return false;   //rigid ground
-    var depth0 = MV.sinkFor(mov, prof) * mov.squish;
-    if(!(depth0 > 0.001)) return false;
-
+    if(!evt || !evt.profile) return false;
     var kind = evt.kind;
-    var lenM, widM, depth = depth0;
+    var print = evt.print && typeof evt.print === 'object' ? evt.print : null;
+    if(kind === 'step' && evt.print === false) return false;   //the avatar sends its own 'footprint'
+    if(kind === 'footprint'){
+      if(!print) return false;
+      kind = 'step';
+    }
+    var mov = evt.movement;
+    var soft = !!(MV && mov && mov.squish > 0 && mov.reboundTimeS > 0);
+    var depth0 = soft ? MV.sinkFor(mov, evt.profile) * mov.squish : 0;
+    if(!(depth0 > 0.001)) soft = false;
+
+    //A wet sole leaves water where it bears, rigid ground included — but not in water (the
+    //ground is wet already) nor where the ground soaks the feet itself (mud, a puddle row).
+    var wetAmt = 0;
+    if(print && kind === 'step' && print.sole && +print.wet > 0.02){
+      var inWater = evt.water && evt.water.depth > 0.005;
+      var groundWet = mov && mov.wetnessRate >= 0.3;
+      if(!inWater && !groundWet) wetAmt = Math.min(1, +print.wet);
+    }
+    if(!soft && !(wetAmt > 0)) return false;
+
+    var prof = evt.profile;
+    var rebound = soft ? this._hold(mov.reboundTimeS) : 0;
+    var depth = Math.min(depth0, (mov && mov.maxSinkM) || depth0);
+
+    if(kind === 'step' && print && print.sole){
+      var px = isFinite(print.x) ? +print.x : evt.x, pz = isFinite(print.z) ? +print.z : evt.z;
+      var yaw = isFinite(print.yawRad) ? +print.yawRad : (evt.yawRad || 0);
+      //how far the outline sinks in instead of only the bearing parts: all of it by 8 cm
+      var deepK = Math.max(0, Math.min(1, depth / 0.08));
+      //porous ground (it dents) drinks the water in and stays dark longer than stone
+      var dry = this.wetDryS * (soft ? 1.6 : 1);
+      if(evt.stealth) depth *= 0.8;
+      return this._stampSole(px, pz, yaw, print.sole, soft ? depth : 0, rebound, deepK, wetAmt, dry);
+    }
+    if(!soft) return false;
+
+    var lenM, widM;
     if(kind === 'step'){
       lenM = prof.footLenM || 0.26; widM = prof.footWidthM || 0.10;
     } else if(kind === 'land'){
@@ -24405,8 +24512,73 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     } else return false;
 
     this._stampEllipse(evt.x, evt.z, lenM / 2, widM / 2, evt.yawRad || 0,
-                       Math.min(depth, mov.maxSinkM || depth), mov.reboundTimeS);
+                       Math.min(depth, mov.maxSinkM || depth), rebound);
     return true;
+  };
+
+  //A material's rebound, capped by maxHoldS (0 = uncapped).
+  ImpressionField.prototype._hold = function(reboundS){
+    return this.maxHoldS > 0 && reboundS > this.maxHoldS ? this.maxHoldS : reboundS;
+  };
+
+  //Bilinear read of a sole grid at fractional (col, row); 0 off the grid.
+  function soleAt(arr, cols, rows, c, r){
+    if(!arr || c < -0.5 || r < -0.5 || c > cols - 0.5 || r > rows - 0.5) return 0;
+    c = Math.max(0, Math.min(cols - 1, c)); r = Math.max(0, Math.min(rows - 1, r));
+    var c0 = Math.floor(c), r0 = Math.floor(r);
+    var c1 = c0 + 1 < cols ? c0 + 1 : c0, r1 = r0 + 1 < rows ? r0 + 1 : r0;
+    var fc = c - c0, fr = r - r0;
+    var a = arr[r0 * cols + c0], b = arr[r0 * cols + c1], d = arr[r1 * cols + c0], e = arr[r1 * cols + c1];
+    return (a + (b - a) * fc) * (1 - fr) + (d + (e - d) * fc) * fr;
+  }
+  ImpressionField.soleAt = soleAt;
+
+  //The avatar's sole, laid at (wx, wz) heading `yaw` (A-Frame: forward = (−sin, −cos)).
+  //Dent: depth · mix(press, cover, deepK), max-combined. Water: wetAmt where the sole bears.
+  ImpressionField.prototype._stampSole = function(wx, wz, yaw, sole, depth, reboundS, deepK, wetAmt, dryS){
+    var cols = sole.cols | 0, rows = sole.rows | 0, cm = +sole.cellM;
+    if(!(cols > 0 && rows > 0 && cm > 0) || !sole.press) return false;
+    var oR = +sole.originRightM || 0, oF = +sole.originFwdM || 0;
+    var fx = -Math.sin(yaw), fz = -Math.cos(yaw);       //forward
+    var rx = Math.cos(yaw), rz = -Math.sin(yaw);        //right
+    //the grid's world bounding box, from its four corners
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for(var k = 0; k < 4; k++){
+      var cr = oR + ((k & 1) ? cols * cm : 0), cf = oF + ((k & 2) ? rows * cm : 0);
+      var X = wx + rx * cr + fx * cf, Z = wz + rz * cr + fz * cf;
+      if(X < minX) minX = X; if(X > maxX) maxX = X;
+      if(Z < minZ) minZ = Z; if(Z > maxZ) maxZ = Z;
+    }
+    var n = this.n, cellM = this.cellM;
+    var gx0 = Math.floor((minX - this.originX) / cellM), gx1 = Math.ceil((maxX - this.originX) / cellM);
+    var gz0 = Math.floor((minZ - this.originZ) / cellM), gz1 = Math.ceil((maxZ - this.originZ) / cellM);
+    if(gx1 < 0 || gz1 < 0 || gx0 >= n || gz0 >= n) return false;
+    gx0 = Math.max(0, gx0); gz0 = Math.max(0, gz0);
+    gx1 = Math.min(n - 1, gx1); gz1 = Math.min(n - 1, gz1);
+    var press = sole.press, cover = sole.cover || sole.press;
+    var any = false;
+    for(var gz = gz0; gz <= gz1; gz++){
+      for(var gx = gx0; gx <= gx1; gx++){
+        var dx = this.originX + (gx + 0.5) * cellM - wx;
+        var dz = this.originZ + (gz + 0.5) * cellM - wz;
+        var lr = dx * rx + dz * rz, lf = dx * fx + dz * fz;
+        var c = (lr - oR) / cm - 0.5, r = (lf - oF) / cm - 0.5;
+        var p = soleAt(press, cols, rows, c, r);
+        var q = deepK > 0 ? soleAt(cover, cols, rows, c, r) : 0;
+        var i = gz * n + gx;
+        if(depth > 0){
+          var d = depth * (p + (Math.max(p, q) - p) * deepK);
+          if(d > this.depth[i]){ this.depth[i] = d; this.rebound[i] = reboundS; any = true; }
+        }
+        if(wetAmt > 0 && p > 0.3){
+          var t = Math.min(1, (p - 0.3) / 0.45);
+          var w = wetAmt * t * t * (3 - 2 * t);
+          if(w > this.wet[i]){ this.wet[i] = w; this.dryS[i] = dryS; any = true; }
+        }
+      }
+    }
+    if(any) this._dirty = true;
+    return any;
   };
 
   ImpressionField.prototype._stampEllipse = function(wx, wz, halfL, halfW, yaw, depth, reboundS){
@@ -24457,24 +24629,42 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       this.depth[i] = d;
       changed = true;
     }
+    for(var j = 0; j < this.wet.length; j++){
+      var w = this.wet[j];
+      if(w <= 0) continue;
+      w *= Math.exp(-step / (this.dryS[j] > 0 ? this.dryS[j] : this.wetDryS));
+      if(w < 0.01){ w = 0; this.dryS[j] = 0; }
+      this.wet[j] = w;
+      changed = true;
+    }
     if(changed) this._dirty = true;
     return changed;
   };
 
+  //The upload buffer: R = depth (m), G = wetness (0..1), interleaved.
+  ImpressionField.prototype.packRG = function(){
+    var N = this.n * this.n;
+    if(!this._rg || this._rg.length !== N * 2) this._rg = new Float32Array(N * 2);
+    var rg = this._rg, d = this.depth, w = this.wet;
+    for(var i = 0; i < N; i++){ rg[2 * i] = d[i]; rg[2 * i + 1] = w[i]; }
+    return rg;
+  };
+
   //Browser layer: keep a THREE.DataTexture in sync. Returns the texture (or null
-  //headless). uniformsFor() hands the director what the shader wants.
+  //headless). The director pushes the window uniforms each frame.
   ImpressionField.prototype.ensureTexture = function(){
     if(typeof THREE === 'undefined') return null;
     if(!this.texture){
-      this.texture = new THREE.DataTexture(this.depth, this.n, this.n,
-        THREE.RedFormat, THREE.FloatType);
+      this.texture = new THREE.DataTexture(this.packRG(), this.n, this.n,
+        THREE.RGFormat, THREE.FloatType);
+      this._dirty = false;
       this.texture.minFilter = THREE.LinearFilter;
       this.texture.magFilter = THREE.LinearFilter;
       this.texture.wrapS = THREE.ClampToEdgeWrapping;
       this.texture.wrapT = THREE.ClampToEdgeWrapping;
     }
     if(this._dirty){
-      this.texture.image.data = this.depth;      //scroll swaps the array instance
+      this.texture.image.data = this.packRG();
       this.texture.needsUpdate = true;
       this._dirty = false;
     }
@@ -42559,6 +42749,13 @@ AFRAME.registerComponent('land-terrain', {
     //once: the whole world recompiled on the frame the torch went on, seconds of frozen page in Firefox. Off: the
     //pool is built on the first request, as before (a world that will never host a torch pays nothing).
     dynamicLights: {type: 'boolean', default: true},
+    //A visitor's footprints (runtime/terrain/ImpressionField): its contacts press real prints into soft
+    //ground (in the shape of its own soles, when its avatar system bakes them) and a wet sole leaves water
+    //on stone. Off: the contact bus still runs, nothing is printed.
+    footprints: {type: 'boolean', default: true},
+    //Seconds a print holds at most before it has faded (the material's own rebound when shorter: grass
+    //springs back in ~20 s, mud and snow would hold for the whole visit). 0 = the material's law, uncapped.
+    footprintHold: {type: 'number', default: 90},
     src: {type: 'string', default: ''},
     //LOD tuning. minLod: finest quadtree level (negative = sub-tile nodes;
     //each step halves near-camera vertex spacing). lodBands: max distance
@@ -42845,6 +43042,7 @@ AFRAME.registerComponent('land-terrain', {
         off: function(fn){ var i = _contactFns.indexOf(fn); if(i !== -1) _contactFns.splice(i, 1); },
         emit: function(evt){
           if(evt && evt.water === undefined && isFinite(evt.x) && isFinite(evt.z)) evt.water = self._waterUnder(evt.x, evt.z);
+          self._footprint(evt);
           for(var i = 0; i < _contactFns.length; i++){
             try { _contactFns[i](evt); } catch(e){ console.error('[a-land] contact listener failed:', e); }
           }
@@ -43621,6 +43819,32 @@ AFRAME.registerComponent('land-terrain', {
     return voices;
   },
 
+  //FOOTPRINTS. The world's own listener on its contact bus (a-land-avatar-contract §5a): one
+  //ImpressionField window, made on the first contact that could print and handed to the director,
+  //following the visitor. Steps without a baked sole press the old ellipse; an avatar that bakes its
+  //soles (a-loveable-avatar FootprintBake) sends 'footprint' contacts carrying them, and its wet soles
+  //leave water on stone (ImpressionField's banner). Someone else's field on the director (the editor's
+  //walk-test capsule brings its own) is left alone.
+  _footprint: function(evt){
+    if(!evt || !this.data.footprints || !this.director) return;
+    var IF = ALand.runtime.terrain && ALand.runtime.terrain.ImpressionField;
+    if(!IF || !isFinite(evt.x) || !isFinite(evt.z)) return;
+    var f = this._prints;
+    var held = this.director._impressionField;
+    if(held && held !== f) return;
+    if(!f){
+      if(!evt.movement && !evt.print) return;
+      f = this._prints = new IF({ n: 1024, cellM: 0.02, maxHoldS: this.data.footprintHold });
+      f.center(evt.x, evt.z);
+    }
+    if(!held && this.director.setImpressionField) this.director.setImpressionField(f);
+    var px = evt.print && isFinite(evt.print.x) ? evt.print.x : evt.x;
+    var pz = evt.print && isFinite(evt.print.z) ? evt.print.z : evt.z;
+    var half = f.extentM / 2, cx = f.originX + half, cz = f.originZ + half;
+    if(Math.abs(px - cx) > half || Math.abs(pz - cz) > half) f.center(px, pz);   //a teleport
+    else f.follow(px, pz);
+    f.stamp(evt);
+  },
   //The water under a point, in the contact bus's shape (see `contacts` above). null = dry or
   //not streamed yet.
   _waterUnder: function(x, z){
@@ -43796,6 +44020,10 @@ AFRAME.registerComponent('land-terrain', {
   tick: function(time, timeDelta){
     if(this.data.dynamicLights && !this._dynamicLights && this.director) this._ensureDynamicLights();
     if(this.director) this.director.tick(time, timeDelta);
+    if(this._prints){
+      this._prints.maxHoldS = Math.max(0, +this.data.footprintHold || 0);
+      this._prints.tick((timeDelta || 0) / 1000);
+    }
     this._tickWind(time);
     this._tickWaterLight();
 

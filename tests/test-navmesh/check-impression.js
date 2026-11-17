@@ -240,6 +240,7 @@ const foot = (mov, x, z, print, extra) => Object.assign(
 {
   const f = fine();
   assert(!f.stamp(foot(rock, 50, 50)), 'a dry sole on rock leaves nothing');
+  assert(!f.stamp(foot(rock, 50, 50, { wet: 0.08 })), 'nor does a barely damp one (under 10 %)');
   assert(f.stamp(foot(rock, 50, 50, { wet: 0.8 })), 'a wet sole on rock leaves water');
   assert(depthAt(f, 50, 50 - 0.15) === 0 && rimAt(f, 50 + 0.06, 50 - 0.15) === 0, 'but never a dent or a rim');
   near(wetAt(f, 50, 50 - 0.15), 0.8, 1e-6, 'as wet as the sole, where it bears');

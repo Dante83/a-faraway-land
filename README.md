@@ -46,8 +46,10 @@ avatar in is always the visitor's own act.
 
 A visitor leaves **footprints**. Its avatar's contacts (`api.contacts`) press real prints into soft ground, which
 spring back at each material's own pace (grass in seconds, mud and snow slowly) and fade out behind the visitor within
-`footprint-hold` seconds (default 300; 0 keeps each material's own rebound); a trail you walk away from is still there
-when you come back while it lasts. An avatar system that bakes its soles (a-loveable-avatar does, from whatever is on its
+`footprint-hold` seconds (default 300; 0 keeps each material's own rebound), easing out smoothly rather than vanishing;
+a trail you walk away from is still there when you come back while it lasts. How deep a print goes is the ground's own
+law: its material's `surfaceType` (sand, snow, mud...) and any movement overrides, scaled by the visitor's weight over
+its foot area. `api.footprints()` on the terrain lists the last prints, what made them, on what ground and how deep. An avatar system that bakes its soles (a-loveable-avatar does, from whatever is on its
 feet) prints its own shape: a boot's tread, a heel and a ball, bare toes with no arch, the walls slumping as the ground
 does (dry sand flares a little, snow stands crisp) and the displaced ground heaped round it. A
 wet sole leaves water even on stone, darker on porous ground and glossy on sealed, drying in about half a minute.

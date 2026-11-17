@@ -476,8 +476,20 @@ void main() {
 
   // Body impressions dent the surface AFTER material displacement (a footprint in mud
   // presses the mud's own relief down with it), and heap the rim round it.
+  // BAND-LIMITED TO THE VERTEX GRID, like the material relief above: near the camera the
+  // vertices stand ~6 cm apart and a sole is ~10 cm wide, so a vertex reading the print at
+  // its own point turned a 3 cm sole into a jagged pit as wide as its triangles ("like I
+  // crashed into it", 2026-11-17). The mesh takes the print averaged over a vertex's own
+  // spacing (a gentle dip that keeps the print's volume); terrain.frag's normal draws the
+  // sole itself at the window's 5 mm.
   if (u_impressionOn > 0.5) {
-    worldY -= alandImpressionDrop(alandImpression(worldXZ));
+    float impSpan = 0.5 * (u_patchSize / u_patchResolution) * (1.0 + morphT) * (1.0 + morphT2);
+    float impDrop = 0.5 * alandImpressionDrop(alandImpression(worldXZ))
+      + 0.125 * (alandImpressionDrop(alandImpression(worldXZ + vec2(impSpan, impSpan)))
+               + alandImpressionDrop(alandImpression(worldXZ + vec2(-impSpan, impSpan)))
+               + alandImpressionDrop(alandImpression(worldXZ + vec2(impSpan, -impSpan)))
+               + alandImpressionDrop(alandImpression(worldXZ + vec2(-impSpan, -impSpan))));
+    worldY -= impDrop;
   }
 
   // Skirt walls SHADE AS THE SURFACE POINT AT THEIR TOP. The wall geometry

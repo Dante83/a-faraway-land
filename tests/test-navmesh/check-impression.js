@@ -4,8 +4,9 @@
 //     the ellipse print is deepest at centre, soft at the rim
 //  2. kinds: land craters deeper by impact; sit is wide + shallow; slide streaks; a
 //     heavier later press DEEPENS an existing print (max-combine)
-//  3. relaxation: exp decay at the material's rebound, snow holds much longer than grass,
-//     prints vanish under 2 mm and are pruned from the list; maxHoldS caps a trail
+//  3. relaxation: exp decay at the material's rebound times a LIFETIME envelope (5 rebounds,
+//     or maxHoldS when shorter) that eases every print to exactly nothing: no pop at the end;
+//     snow holds much longer than grass; faded prints are pruned from the list
 //  4. the windows follow the visitor by whole texels; prints are KEPT when a window moves
 //     on and are there again when it comes back
 //  5. the avatar's own sole: with relief, the underside's shape pressed in (heel and ball
@@ -41,6 +42,9 @@ const rimAt = (f, x, z) => f.valuesAt(x, z).rim;
 const step = (mov, prof, x, z, extra) => Object.assign(
   { kind: 'step', x, z, yawRad: 0, movement: mov, profile: prof, velocity: { x: 0, y: 0, z: 1 } }, extra);
 const tickFor = (f, s) => { for(let t = 0; t < s; t += 0.5) f.tick(0.5); };
+//the lifetime envelope: 1 when made, easing to exactly 0 at the end of the print's life
+const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+const env = (age, life) => 1 - smooth(age / life);
 
 //--- 1: stamp law ----------------------------------------------------------------------
 {
@@ -82,6 +86,14 @@ const tickFor = (f, s) => { for(let t = 0; t < s; t += 0.5) f.tick(0.5); };
   f4.stamp(step(snow, kid, 50, 50));
   assert(depthAt(f4, 50, 50) > kd, 'a lighter press never UN-presses it');
 
+  //a landing is both feet side by side, at most twice a step's depth: not a body-wide crater
+  const fl = mkField();
+  fl.stamp(step(soil, man, 50, 50, { kind: 'land', impactMS: 20 }));
+  near(depthAt(fl, 50, 50), stepD * 2, 1e-9, 'even a hard landing is no more than twice a step deep');
+  assert(depthAt(fl, 50 + 0.25, 50) === 0, 'and two feet wide, not the body\'s width');
+  const fn = mkField();
+  assert(!fn.stamp(step(soil, man, 50, 50, { kind: 'land', impactMS: 3, print: false })), 'an avatar whose feet print themselves sends land with print: false: no crater');
+
   const f5 = mkField();
   f5.stamp(step(mud, man, 50, 50, { kind: 'slide', velocity: { x: 0, y: 0, z: 4 } }));
   assert(depthAt(f5, 50, 50 + 0.6) > 0, 'a slide streaks long');
@@ -95,17 +107,25 @@ const tickFor = (f, s) => { for(let t = 0; t < s; t += 0.5) f.tick(0.5); };
   fg.stamp(step(grass, man, 50, 50));
   const m0 = depthAt(fm, 50, 50), s0 = depthAt(fs, 50, 50);
   tickFor(fm, 60); tickFor(fs, 60); tickFor(fg, 60);
-  near(depthAt(fm, 50, 50) / m0, Math.exp(-60 / mud.reboundTimeS), 1e-6, 'mud relaxes on its rebound curve');
+  near(depthAt(fm, 50, 50) / m0, Math.exp(-60 / mud.reboundTimeS) * env(60, 5 * mud.reboundTimeS), 1e-6, 'mud relaxes on its rebound curve, under its lifetime');
   assert(depthAt(fs, 50, 50) / s0 > 0.95, 'snow after a minute has barely moved (rebound 3600 s)');
   assert(depthAt(fg, 50, 50) === 0, 'a grass print is already gone (shallow + fast rebound)');
   assert(fg.prints.length === 0, 'and pruned from the list');
   assert(fs.prints.length === 1, 'the snow print is kept');
 
+  //a snow print under a 30 s hold: snow's own rebound is an hour, so the envelope does the
+  //fading, smoothly, to exactly nothing at 30 s
   const fc = mkField({ maxHoldS: 30 });
   fc.stamp(step(snow, man, 50, 50));
   const c0 = depthAt(fc, 50, 50);
-  tickFor(fc, 30);
-  near(depthAt(fc, 50, 50) / c0, Math.exp(-1), 1e-6, 'a capped hold fades a snow print in maxHoldS');
+  tickFor(fc, 15);
+  near(depthAt(fc, 50, 50) / c0, Math.exp(-15 / snow.reboundTimeS) * 0.5, 1e-6, 'half way through its hold a snow print is half gone (a fade, not a hold then a drop)');
+  let last = depthAt(fc, 50, 50), biggestStep = 0;
+  for(let t = 15; t < 30; t += 0.5){ fc.tick(0.5); const d = depthAt(fc, 50, 50); biggestStep = Math.max(biggestStep, last - d); last = d; }
+  assert(last === 0, 'gone at the end of its hold');
+  assert(biggestStep < c0 * 0.06, 'and never a jump on the way: the biggest half-second step is ' + (biggestStep * 1000).toFixed(2) + ' mm of ' + (c0 * 1000).toFixed(0));
+  fc.tick(1);
+  assert(fc.prints.length === 0, 'then pruned');
 
   const fx = mkField({ maxPrints: 10 });
   for(let i = 0; i < 25; i++) fx.stamp(step(snow, man, 50 + i, 50));
@@ -190,7 +210,7 @@ const foot = (mov, x, z, print, extra) => Object.assign(
   //relaxing, the whole shape fades together
   const at = 50 + 0.05 + reachSand / 3, before = depthAt(fsd, at, 50 - 0.15);
   tickFor(fsd, 60);
-  near(depthAt(fsd, at, 50 - 0.15) / before, Math.exp(-60 / sand.reboundTimeS), 1e-6, 'a print relaxes as a whole, walls and all');
+  near(depthAt(fsd, at, 50 - 0.15) / before, Math.exp(-60 / sand.reboundTimeS) * env(60, 5 * sand.reboundTimeS), 1e-6, 'a print relaxes as a whole, walls and all');
 
   //without relief: press on shallow ground, the outline sinks in deep ground
   const fp = fine();
@@ -233,10 +253,21 @@ const foot = (mov, x, z, print, extra) => Object.assign(
   fr.stamp(foot(rock, 50, 50, { wet: 1 }));
   fg.stamp(foot(grass, 50, 50, { wet: 1 }));
   tickFor(fr, 25); tickFor(fg, 25);
-  near(wetAt(fr, 50, 50 - 0.15), Math.exp(-1), 1e-6, 'a wet print on stone dries on wetDryS (25 s)');
+  near(wetAt(fr, 50, 50 - 0.15), Math.exp(-1) * env(25, 100), 1e-6, 'a wet print on stone dries on wetDryS (25 s), easing out over 4 of them');
   assert(wetAt(fg, 50, 50 - 0.15) > wetAt(fr, 50, 50 - 0.15), 'porous ground holds it longer');
   tickFor(fr, 200);
   assert(fr.prints.length === 0, 'and then it is gone');
+}
+
+//--- 7: the readout -------------------------------------------------------------------
+{
+  const f = fine();
+  f.stamp(foot(sand, 50, 50));
+  f.stamp(step(soil, kid, 51, 50));
+  tickFor(f, 10);
+  const r = f.recent(5);
+  assert(r.length === 2 && r[0].kind === 'step' && r[0].ground === 'soil' && r[0].massKg === kid.massKg && !r[0].sole, 'recent(): newest first, kind, ground, mass');
+  assert(r[1].kind === 'footprint' && r[1].sole && r[1].ground === 'sand' && r[1].nowCm < r[1].depthCm && r[1].ageS === 10, 'depth then and now, age: ' + JSON.stringify(r[1]));
 }
 
 finish('check-impression');

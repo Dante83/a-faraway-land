@@ -410,6 +410,10 @@ AFRAME.registerComponent('land-terrain', {
         getSpawnPoints: function(){ var nr = self.director.getNavmesh(); return nr ? nr.getSpawnPoints() : []; },
         getSpawnPoint: function(id){ var nr = self.director.getNavmesh(); return nr ? nr.getSpawnPoint(id) : null; },
         contacts: contacts,
+        //The visitor's last prints, newest first, for the console: what pressed each (step,
+        //footprint, land...), on what ground (its animTag), the body's mass, its depth then and
+        //now in cm, its water, age and lifetime. [] before the first print.
+        footprints: function(n){ return self._prints ? self._prints.recent(n || 10) : []; },
         //Shadow casters a sibling owns. a-land's own casters are all placed and all static;
         //an avatar or a vehicle registers here to appear in the sun's cascades at all, and
         //calls invalidateSunShadowMaps as it moves (the cheap re-render — see the director).

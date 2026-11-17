@@ -7,7 +7,7 @@
   (heel, ball, an inner arch 1.2 cm up, a springing toe, 3 mm tread lugs), a couple faded
   older prints behind, and one wet print on the rock slab at the end.
   Open it served from the repo root (tests/test-impression-gpu/preview.mjs saves a PNG).
-  ?ground=sand|snow|mud|soil  ?sun=deg (elevation)  ?cam=close  ?sink=0.5 (scale the table's sink)
+  ?ground=sand|snow|mud|soil  ?sun=deg (elevation)  ?cam=close  ?sink=0.5 (scale the table's sink)  ?kg=35 (the body's mass)
 -->
 <html><head><meta charset="utf-8"><title>footprint preview</title>
 <style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
@@ -66,7 +66,7 @@ try {
   //--- the field and a walk across it ---------------------------------------------------------
   const field = new IF({ n: 1536, cellM: 0.005, farN: 512, farCellM: 0.03, maxHoldS: 180 });
   field.center(0, 0);
-  const man = { massKg: 75, heightM: 1.75, footAreaM2: 0.021, footLenM: 0.26, footWidthM: 0.10, capsuleRadiusM: 0.3 };
+  const man = { massKg: +q.get('kg') || 75, heightM: 1.75, footAreaM2: 0.021, footLenM: 0.26, footWidthM: 0.10, capsuleRadiusM: 0.3 };
   const mov = MV.resolveMovement({ surfaceType: ground }), rock = MV.resolveMovement({ surfaceType: 'rock' });
   if(q.get('sink')){ mov.sinkDepthM *= +q.get('sink'); mov.maxSinkM *= +q.get('sink'); }   //try another table depth
   const yaw = -Math.PI / 2 + 0.08;        //walking toward +X, a touch to the side

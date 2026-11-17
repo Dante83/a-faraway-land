@@ -574,7 +574,12 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_waterFieldOn        = _waterFieldUniforms.u_waterFieldOn;
   this.uniforms.u_waterDispFlattenBandM = _waterFieldUniforms.u_waterDispFlattenBandM;
   if(!_waterFieldUniforms.u_wetBand.value) _waterFieldUniforms.u_wetBand.value = new THREE.Vector4(1, 0, 1, 0.05);
-  if(!_waterFieldUniforms.u_wetLook.value) _waterFieldUniforms.u_wetLook.value = new THREE.Vector4(1, 0, 0.5, 0);
+  //The wet LOOK is the world's settings from the start, not a neutral stand-in: a wet sole's footprint
+  //(ImpressionField .g) wets the ground with it before, or without, any sibling's water field binds.
+  if(!_waterFieldUniforms.u_wetLook.value){
+    var wk0 = ALand.runtime.TerrainMaterial.wetness;
+    _waterFieldUniforms.u_wetLook.value = new THREE.Vector4(+wk0.albedoAtFullPorosity, +wk0.saturation, +wk0.filmRoughness, +wk0.filmFlatten);
+  }
   this.uniforms.u_wetOn   = _waterFieldUniforms.u_wetOn;
   this.uniforms.u_wetBand = _waterFieldUniforms.u_wetBand;
   this.uniforms.u_wetLook = _waterFieldUniforms.u_wetLook;

@@ -1069,6 +1069,18 @@ float alandSwashWeight(vec4 frame, vec2 xz, out vec2 uv) {
 // 0.04 dry; main() lowers it where the wet band puts a film of water on the ground.
 float g_dielectricF0 = 0.04;
 
+// The painted materials' porosity here (matParams2.b, weighted), for wetness that does not
+// come from the water field: a wet sole's print (ImpressionField .g) on ground no bank wets.
+float alandPorosity(int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS]) {
+  float por = 0.0, wsum = 0.0;
+  for (int i = 0; i < SPLAT_SLOTS; i++) {
+    if (wts[i] <= 0.001 || ids[i] < 0 || ids[i] >= u_materialCount) continue;
+    por  += matParams2(ids[i]).b * wts[i];
+    wsum += wts[i];
+  }
+  return wsum > 0.0 ? por / wsum : 0.6;
+}
+
 // Returns (wet, porosity, film, submerged-as-seen-from-underwater), all 0..1, and `damp`: the
 // moisture that DARKENS, which reaches past the wet band (see below). Gloss follows `wet` only.
 vec4 alandWetState(vec3 worldPos, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS], out float damp) {
@@ -2148,6 +2160,29 @@ void main() {
   // grains. Roughness and F0 are lit-path only and follow below.
   float wetDamp;
   vec4 wetS = alandWetState(v_worldPos, slotId, slotW, wetDamp);
+  // FOOTPRINTS (ImpressionField: .r dent depth m, .g water a wet sole left). The dent's own
+  // slope bends the shading normal at texel resolution, so a sole's shape (heel, ball, toes)
+  // reads in the light where the vertex dent is too coarse to carry it; and a wet print wets
+  // the ground with the bank's look: darker where porous, glossy where sealed (wet stone).
+  if (u_impressionOn > 0.5) {
+    vec2 impUVw = (v_worldXZ - u_impressionOrigin) / u_impressionExtent;
+    if (all(greaterThan(impUVw, vec2(0.0))) && all(lessThan(impUVw, vec2(1.0)))) {
+      vec2 imp = texture(u_impressionTex, impUVw).rg;
+      vec2 impTx = 1.0 / vec2(textureSize(u_impressionTex, 0));
+      float impDX = texture(u_impressionTex, impUVw + vec2(impTx.x, 0.0)).r - texture(u_impressionTex, impUVw - vec2(impTx.x, 0.0)).r;
+      float impDZ = texture(u_impressionTex, impUVw + vec2(0.0, impTx.y)).r - texture(u_impressionTex, impUVw - vec2(0.0, impTx.y)).r;
+      if (abs(impDX) + abs(impDZ) > 1e-5) {
+        vec2 impSpan = 2.0 * u_impressionExtent * impTx;   // metres between the two taps
+        N = normalize(N + vec3(impDX / impSpan.x, 0.0, impDZ / impSpan.y));
+      }
+      if (imp.g > 0.003) {
+        float printWet = clamp(imp.g, 0.0, 1.0);
+        if (u_wetOn < 0.5) wetS.y = alandPorosity(slotId, slotW);
+        wetS.x = max(wetS.x, printWet);
+        wetDamp = max(wetDamp, printWet);
+      }
+    }
+  }
   if (wetDamp > 0.0) {
     float wp = wetDamp * wetS.y;
     albedo *= mix(1.0, u_wetLook.x, wp);

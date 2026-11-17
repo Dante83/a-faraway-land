@@ -110,8 +110,9 @@ uniform float u_parentDisplacementScale;
 #define SPLAT_SLOTS 8
 
 // Runtime body impressions (ImpressionField): footprints/seat prints pressed into the
-// surface by contact events. A small world-space R32F window that follows the avatar;
-// .r = depth in metres, SUBTRACTED from the displaced surface. u_impressionOn gates the
+// surface by contact events. A small world-space RG32F window that follows the avatar;
+// .r = depth in metres, SUBTRACTED from the displaced surface (.g, the water a wet sole
+// left, is the fragment stage's). u_impressionOn gates the
 // whole path (0 = costs nothing, and the safe default until the next shader regen).
 uniform sampler2D u_impressionTex;
 uniform vec2 u_impressionOrigin;

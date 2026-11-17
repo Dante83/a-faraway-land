@@ -16,6 +16,13 @@ AFRAME.registerComponent('land-terrain', {
     //once: the whole world recompiled on the frame the torch went on, seconds of frozen page in Firefox. Off: the
     //pool is built on the first request, as before (a world that will never host a torch pays nothing).
     dynamicLights: {type: 'boolean', default: true},
+    //A visitor's footprints (runtime/terrain/ImpressionField): its contacts press real prints into soft
+    //ground (in the shape of its own soles, when its avatar system bakes them) and a wet sole leaves water
+    //on stone. Off: the contact bus still runs, nothing is printed.
+    footprints: {type: 'boolean', default: true},
+    //Seconds a print holds at most before it has faded (the material's own rebound when shorter: grass
+    //springs back in ~20 s, mud and snow would hold for the whole visit). 0 = the material's law, uncapped.
+    footprintHold: {type: 'number', default: 90},
     src: {type: 'string', default: ''},
     //LOD tuning. minLod: finest quadtree level (negative = sub-tile nodes;
     //each step halves near-camera vertex spacing). lodBands: max distance
@@ -302,6 +309,7 @@ AFRAME.registerComponent('land-terrain', {
         off: function(fn){ var i = _contactFns.indexOf(fn); if(i !== -1) _contactFns.splice(i, 1); },
         emit: function(evt){
           if(evt && evt.water === undefined && isFinite(evt.x) && isFinite(evt.z)) evt.water = self._waterUnder(evt.x, evt.z);
+          self._footprint(evt);
           for(var i = 0; i < _contactFns.length; i++){
             try { _contactFns[i](evt); } catch(e){ console.error('[a-land] contact listener failed:', e); }
           }
@@ -1078,6 +1086,32 @@ AFRAME.registerComponent('land-terrain', {
     return voices;
   },
 
+  //FOOTPRINTS. The world's own listener on its contact bus (a-land-avatar-contract §5a): one
+  //ImpressionField window, made on the first contact that could print and handed to the director,
+  //following the visitor. Steps without a baked sole press the old ellipse; an avatar that bakes its
+  //soles (a-loveable-avatar FootprintBake) sends 'footprint' contacts carrying them, and its wet soles
+  //leave water on stone (ImpressionField's banner). Someone else's field on the director (the editor's
+  //walk-test capsule brings its own) is left alone.
+  _footprint: function(evt){
+    if(!evt || !this.data.footprints || !this.director) return;
+    var IF = ALand.runtime.terrain && ALand.runtime.terrain.ImpressionField;
+    if(!IF || !isFinite(evt.x) || !isFinite(evt.z)) return;
+    var f = this._prints;
+    var held = this.director._impressionField;
+    if(held && held !== f) return;
+    if(!f){
+      if(!evt.movement && !evt.print) return;
+      f = this._prints = new IF({ n: 1024, cellM: 0.02, maxHoldS: this.data.footprintHold });
+      f.center(evt.x, evt.z);
+    }
+    if(!held && this.director.setImpressionField) this.director.setImpressionField(f);
+    var px = evt.print && isFinite(evt.print.x) ? evt.print.x : evt.x;
+    var pz = evt.print && isFinite(evt.print.z) ? evt.print.z : evt.z;
+    var half = f.extentM / 2, cx = f.originX + half, cz = f.originZ + half;
+    if(Math.abs(px - cx) > half || Math.abs(pz - cz) > half) f.center(px, pz);   //a teleport
+    else f.follow(px, pz);
+    f.stamp(evt);
+  },
   //The water under a point, in the contact bus's shape (see `contacts` above). null = dry or
   //not streamed yet.
   _waterUnder: function(x, z){
@@ -1253,6 +1287,10 @@ AFRAME.registerComponent('land-terrain', {
   tick: function(time, timeDelta){
     if(this.data.dynamicLights && !this._dynamicLights && this.director) this._ensureDynamicLights();
     if(this.director) this.director.tick(time, timeDelta);
+    if(this._prints){
+      this._prints.maxHoldS = Math.max(0, +this.data.footprintHold || 0);
+      this._prints.tick((timeDelta || 0) / 1000);
+    }
     this._tickWind(time);
     this._tickWaterLight();
 

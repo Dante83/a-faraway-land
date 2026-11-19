@@ -10229,27 +10229,41 @@ ALand.runtime.shaders.windLib = [
     '//forth along the swell\'s direction, on top of a steady drift. So this is procedural and costs no',
     '//texture fetch, and it works in a world with wind switched off entirely.',
     '//',
-    '//  cur  = (dirX, dirZ, driftMs, surgePeriodS)   the world\'s current (ObjectMaterial.setCurrent)',
-    '//  cur2 = (timeS, surgeMs, on, spare)            the clock, the surge amplitude, the global switch',
+    '//  cur   = (dirX, dirZ, driftMs, surgePeriodS)   the world\'s current (ObjectMaterial.setCurrent)',
+    '//  cur2  = (timeS, surgeMs, on, spare)            the clock, the surge AT THE SURFACE, the switch',
+    '//  water = (known, depthM, vx, vz)                per INSTANCE (ObjectInstancer, aAlandWater):',
+    '//          known  1 = the water over this plant is known: depthM is the surface\'s height above',
+    '//                     the plant\'s base, (vx, vz) the solved flow there (a river\'s push)',
+    '//                -1 = known DRY: no water here, so nothing for the current to move',
+    '//                 0 = not known (no water data yet, or an unbound attribute): treat the plant as',
+    '//                     fully submerged and ignore depth, exactly the behaviour before depth existed',
     '//',
     '//THE SURGE TRAVELS. Its phase advances along the swell\'s direction at the deep-water wavelength',
-    '//for its period (lambda = g T^2 / 2pi), so a bed leans over in a wave rather than in unison —',
-    '//the same coherence argument as the wind field\'s, at the ocean\'s scale.',
+    '//for its period (lambda = g T^2 / 2pi), so a bed leans over in a wave rather than in unison.',
+    '//',
+    '//THE SURGE FADES WITH DEPTH. Linear wave theory: a swell\'s orbital velocity at height z above the',
+    '//bed of water D deep goes as cosh(k z) / cosh(k D) of its surface value. Evaluated at the middle',
+    '//of the submerged plant, that is near 1 in the shallows (kelp in 3 m of water thrashes) and near',
+    '//e^(-k depth) offshore (a sea fan at 40 m barely stirs under the same 8 s swell).',
+    '//',
+    '//THE PLANT ONLY BENDS UNDER WATER. Its bending length is the submerged part, min(height, depth):',
+    '//anything above the surface rides rigidly on the top of the stem rather than continuing to curl,',
+    '//so a frond that reaches the surface leans as a whole instead of corkscrewing into the air.',
     '//',
     '//THE TIP LAGS THE ROOT. A frond is near-neutrally buoyant and carried by the water around it, so',
-    '//its upper part turns a beat behind its holdfast; the phase is delayed with height, which is what',
-    '//turns a stiff pendulum into a whip.',
+    '//its upper part turns a beat behind its holdfast — more so the longer the frond.',
     '//',
     '//THE LEAN SATURATES (~70 degrees), because buoyancy stands a frond back up: kelp in a strong',
-    '//current streams, it does not lie flat. x / sqrt(1 + x^2) rather than tanh so this compiles in the',
-    '//GLSL ES 1.00 dialect the caster passes share.',
+    '//current streams, it does not lie flat. x / sqrt(1 + x^2) rather than tanh, and cosh written out,',
+    '//so this compiles in the GLSL ES 1.00 dialect the caster passes share.',
     '//',
     '//Same rotation as windBendWorld\'s trunk term — about the base, angle growing with the height',
     '//fraction — so it is length-preserving and the stem curves instead of shearing.',
-    'vec3 currentBendW(vec3 wp, vec3 baseW, float H, float flex, vec4 cur, vec4 cur2){',
+    'float currentCosh(float x){ x = min(abs(x), 20.0); return 0.5 * (exp(x) + exp(-x)); }',
+
+    'vec3 currentBendW(vec3 wp, vec3 baseW, float H, float flex, vec4 cur, vec4 cur2, vec4 water){',
         'if(H <= 0.0 || flex <= 0.0 || cur2.z <= 0.5) return wp;',
-        'float f = clamp((wp.y - baseW.y) / H, 0.0, 1.0);',
-        'if(f <= 0.0) return wp;',
+        'if(water.x < -0.5) return wp;                          //known dry',
 
         'float dl = length(cur.xy);',
         'vec2  d  = dl > 1e-5 ? cur.xy / dl : vec2(1.0, 0.0);',
@@ -10257,14 +10271,27 @@ ALand.runtime.shaders.windLib = [
         'float w  = 6.2831853 / T;',
         'float k  = 6.2831853 / (1.5613 * T * T);',
 
+        'float Hs = H, att = 1.0;',
+        'vec2  solved = vec2(0.0);',
+        'if(water.x > 0.5){',
+            'float D = water.y;',
+            'if(D <= 0.0) return wp;                            //the base is above the surface',
+            'Hs  = min(H, D);',
+            'att = currentCosh(0.5 * k * Hs) / currentCosh(k * D);',
+            'solved = water.zw;',
+        '}',
+        'float f = clamp((wp.y - baseW.y) / Hs, 0.0, 1.0);',
+        'if(f <= 0.0) return wp;',
+
         '//Per-plant jitter, small enough that the bed still reads as one swell.',
         'float j  = fract(sin(dot(baseW.xz, vec2(12.9898, 78.233))) * 43758.5453);',
         'float ph = w * cur2.x - k * dot(baseW.xz, d) + j * 0.6;',
-        'float lag = 1.4 * f;',
+        'float lag = clamp(0.7 * Hs, 0.4, 2.5) * f;',
 
-        'float along = cur.z + cur2.y * sin(ph - lag);',
-        'float side  = 0.3 * cur2.y * sin(0.61 * w * cur2.x + j * 6.2831853 - lag);',
-        'vec2  flow  = d * along + vec2(-d.y, d.x) * side;',
+        'float surge = cur2.y * att;',
+        'float along = cur.z + surge * sin(ph - lag);',
+        'float side  = 0.3 * surge * sin(0.61 * w * cur2.x + j * 6.2831853 - lag);',
+        'vec2  flow  = d * along + vec2(-d.y, d.x) * side + solved;',
         'float m = length(flow);',
         'if(m <= 1e-5) return wp;',
 
@@ -14173,7 +14200,12 @@ ALand.runtime = ALand.runtime || {};
     //default is 0, which means "no branch" — the safe answer, and the same reasoning as
     //aAlandFadeCut encoding "cut" rather than "keep".
     'attribute vec4 aAlandWindSeg0;',
-    'attribute vec4 aAlandWindSeg1;'
+    'attribute vec4 aAlandWindSeg1;',
+    //THE WATER OVER THIS INSTANCE, per instance (ObjectInstancer._writeWaterCache), for the
+    //underwater current: (known, depthM above the base, flow vx, vz). Only bound for assets with
+    //config.current. Unbound it reads (0,0,0,1) — known = 0, "assume submerged", and the stray
+    //w is ignored because the solved flow is only read when known is 1.
+    'attribute vec4 aAlandWater;'
   ].join('\n');
 
   //THE SAME BEND, FOR A PASS THAT BUILDS gl_Position BY HAND.
@@ -14199,7 +14231,7 @@ ALand.runtime = ALand.runtime || {};
     //The current first and independently: it needs no baked field, so it must not sit behind
     //u_alandWindOn — a world with wind off still has a sea.
     '  if (u_alandWindPlant2.y > 0.5)',
-    '    wp = currentBendW(wp, wBase, wH, u_alandWindPlant2.z, u_alandCurrent, u_alandCurrent2);',
+    '    wp = currentBendW(wp, wBase, wH, u_alandWindPlant2.z, u_alandCurrent, u_alandCurrent2, aAlandWater);',
     '  if (u_alandWindOn <= 0.5 || u_alandWindPlant.w <= 0.5) return wp;',
     '  vec4  wSeg0 = vec4(aAlandWindSeg0.x * wS, (cm * vec4(aAlandWindSeg0.yzw, 1.0)).xyz);',
     '  vec4  wSeg1 = vec4(aAlandWindSeg1.x * wS, (cm * vec4(aAlandWindSeg1.yzw, 1.0)).xyz);',
@@ -14272,7 +14304,7 @@ ALand.runtime = ALand.runtime || {};
     '    vec3 cWP  = (cCM * vec4(transformed, 1.0)).xyz;',
     '    vec3 cBase = vec3(cCM[3].x, cCM[3].y + u_alandWindPlant.x * cS, cCM[3].z);',
     '    vec3 cD = currentBendW(cWP, cBase, u_alandWindPlant.y * cS, u_alandWindPlant2.z,',
-    '                           u_alandCurrent, u_alandCurrent2) - cWP;',
+    '                           u_alandCurrent, u_alandCurrent2, aAlandWater) - cWP;',
     '    transformed += vec3(dot(cCM[0].xyz, cD), dot(cCM[1].xyz, cD), dot(cCM[2].xyz, cD))',
     '                   / max(cS2, 1e-8);',
     '  }',
@@ -16653,7 +16685,9 @@ ALand.runtime = ALand.runtime || {};
     //The world's current, for every asset with config.current at once. All fields optional:
     //  dirDeg        compass bearing the water flows TOWARD (0 = +Z, 90 = +X)
     //  driftMs       steady drift, m/s (0.15 — a gentle coastal current)
-    //  surgeMs       peak back-and-forth swell surge at the bed, m/s (0.35)
+    //  surgeMs       peak back-and-forth swell surge NEAR THE SURFACE, m/s (0.35). Each plant
+    //                feels less of it the deeper it stands (linear wave theory, see currentBendW),
+    //                when the instancer knows the water over it.
     //  surgePeriodS  swell period, s (8 — an ordinary ocean swell; 4 for a lake chop)
     //  enabled       false freezes every underwater plant where it stands
     //Returns the live values, so `setCurrent()` with no argument is a read.
@@ -29692,10 +29726,19 @@ function _alForkRecord(asset, level, matKey){
 //depend on what the maps contain. Every level is done on every change because inheritance means
 //an edit at level 0 can change what level 2 renders.
 function _alApplyMatCfg(self, asset){
+  if(!_alApplyMatCfgCore(self._objTexCache || (self._objTexCache = {}), asset)) return;
+  _alRenderThumb(self, asset, null);
+  self._changed();
+}
+
+//The part of applying an asset's Materials-tab record that needs no library: the editor's
+//_alApplyMatCfg wraps it with a thumbnail and a change event, and a compiled world's ObjectScene
+//calls it through applyMaterialConfigFrom below. One copy, so the build cannot render a
+//material differently from the editor that authored it. `cache` maps persist name → Texture.
+function _alApplyMatCfgCore(cache, asset){
   var OM = ALand.runtime.ObjectMaterial;
-  if(!OM || !asset) return;
+  if(!OM || !asset) return false;
   var cfg = asset.config || (asset.config = {});
-  var cache = self._objTexCache || (self._objTexCache = {});
   var resolve = function(name){ return cache[name] || null; };
   var levels = 1 + ((asset._lodScenes || []).length);
   for(var L = 0; L < levels; L++){
@@ -29713,9 +29756,70 @@ function _alApplyMatCfg(self, asset){
   //without re-running it the asset keeps crate-shaped shadows forever.
   cfg._autoCutoutDone = false;
   OM.autoCutout(asset);
-  _alRenderThumb(self, asset, null);
-  self._changed();
+  return true;
 }
+
+//Every texture FILE an asset's Materials-tab record names, across all levels, deduped. Only the
+//map channels are filenames: the same record holds the ORM routing flags, the normal Y-flip, the
+//face-sidedness (a STRING, indistinguishable from a filename by type) and the numeric overrides.
+//null is "the user cleared this channel" and names no file. Used by the editor's reload, by
+//Compile Land (to ship the files) and by the compiled runtime (to fetch them).
+ALand.runtime.ObjectLibrary.materialTextureNames = function(cfg){
+  cfg = cfg || {};
+  var OM = ALand.runtime.ObjectMaterial;
+  var CH = (OM && OM.TEX_CHANNELS) || [];
+  var lod = cfg.lodMaterialTextures || {};
+  var stores = [cfg.materialTextures].concat(Object.keys(lod).map(function(k){ return lod[k]; }));
+  var seen = {}, out = [];
+  stores.forEach(function(mt){
+    if(!mt) return;
+    Object.keys(mt).forEach(function(matKey){
+      var rec = mt[matKey] || {};
+      CH.forEach(function(c){
+        var n = rec[c.key];
+        if(typeof n === 'string' && n && !seen[n]){ seen[n] = true; out.push(n); }
+      });
+    });
+  });
+  return out;
+};
+
+//Does this config carry a Materials-tab record at all? Cleared channels and the scalar overrides
+//need no file, so a record with zero filenames still has to be applied.
+ALand.runtime.ObjectLibrary.hasMaterialConfig = function(cfg){
+  cfg = cfg || {};
+  return !!(cfg.materialTextures || (cfg.lodMaterialTextures && Object.keys(cfg.lodMaterialTextures).length));
+};
+
+//FOR A COMPILED WORLD: apply an asset's Materials-tab record to a freshly loaded GLB.
+//
+//⚠ WITHOUT THIS A BUILD SHOWED A DIFFERENT OBJECT FROM THE EDITOR. Hand-assigned maps live as
+//loose files under objects/textures/ and the routing/overrides only in config — the GLB often
+//carries neither (it is copied as imported, never re-exported). The editor re-applied them on
+//every load; the runtime never did, and Compile Land never shipped the files. So in a build an
+//albedo assigned in the tab was simply absent (the bare base colour: solid WHITE), and an ORM
+//routed to "no metal" fell back to three reading blue as metalness (chrome with nothing to
+//reflect: solid BLACK). `asset` is {scene, config}; `urlFor(name)` resolves a persist name to a
+//URL. cb() always runs, after the textures have landed or failed.
+ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb){
+  var done = function(){ if(cb) cb(); };
+  var OL = ALand.runtime.ObjectLibrary;
+  if(!asset || !asset.scene || !OL.hasMaterialConfig(asset.config) ||
+     typeof THREE === 'undefined' || !THREE.TextureLoader){ done(); return; }
+  var names = OL.materialTextureNames(asset.config), cache = {}, left = names.length;
+  var finish = function(){ _alApplyMatCfgCore(cache, asset); done(); };
+  if(!left){ finish(); return; }
+  var loader = new THREE.TextureLoader();
+  names.forEach(function(n){
+    loader.load(urlFor(n), function(t){
+      cache[n] = t;
+      if(--left === 0) finish();
+    }, undefined, function(){
+      console.warn('[a-land] missing object texture ' + n + ' — the build will not match the editor');
+      if(--left === 0) finish();
+    });
+  });
+};
 
 //The material slots the inspector lists for one level, one row per slot. See
 //ObjectMaterial.materialSlots for why the key is stamped into userData rather than re-derived.
@@ -31017,6 +31121,25 @@ ALand.runtime.ObjectInstancer = function(director){
   //pivot 'bottom' AND foliage authored with pivot 'center', so local Y is not reliably the
   //stem. Both numbers come off a Box3 taken after the upAxis correction, from LEVEL 0 for every
   //level, which is also what stops a plant hopping when it swaps LOD.
+  function _wantsWater(entry){
+    var c = entry && entry.assetRef && entry.assetRef.config;
+    return !!(c && c.current);
+  }
+
+  //The world's sea level in metres, or null. The editor publishes it NORMALIZED on the director
+  //(layer-bridge/terrain _syncSeaLevelN, live with the Project Properties slider); a compiled world
+  //has only map.json, whose ocean body carries it in metres (ShoreVoices.seaLevelOf).
+  function _seaLevelM(d){
+    var C = ALand.core || {};
+    if(d._seaLevelN != null && d.mapJson && C.heightEncoding){
+      var vr = C.heightEncoding(d.mapJson);
+      return d._seaLevelN * (vr[1] - vr[0]) + vr[0];
+    }
+    var SV = C.ShoreVoices;
+    var s = (SV && SV.seaLevelOf && d.mapJson) ? SV.seaLevelOf(d.mapJson) : null;
+    return (s === null || !isFinite(s)) ? null : s;
+  }
+
   function _windPlant(material, entry, cfg){
     if(Array.isArray(material)){
       for(var i = 0; i < material.length; i++) _windPlant(material[i], entry, cfg);
@@ -31322,6 +31445,10 @@ ALand.runtime.ObjectInstancer = function(director){
         //The skeleton checkbox is inspector-editable too. Latched on the level, so ticking it
         //costs one pass and unticking it drops the attributes — no rebuild either way.
         _windSkeleton(entry, entry.levels[lw], asset && asset.config);
+        //…and the underwater toggle, whose per-instance water attribute is bound the same way.
+        //Instances it has no water for yet are filled on their next placement (_place).
+        var lvw = entry.levels[lw];
+        this._syncWaterAttr(entry, lvw, lvw.attrF ? lvw.attrF.count : 0);
       }
       //Switch thresholds are edited in the inspector without the asset identity changing, so
       //refresh them here rather than forcing a full rebuild for a number.
@@ -31360,7 +31487,7 @@ ALand.runtime.ObjectInstancer = function(director){
     //re-conform at the moment it swapped — the one thing a LOD system must never do.
     var dropped = { curves: 0, empty: 0 };
     var levels = [{ protos: _protosOf(asset && asset.scene, cMat, dropped, maskNode), screen: 100,
-                    meshes: [], attrH: null, attrP: null, attrF: null, count: 0, slotInst: [] }];
+                    meshes: [], attrH: null, attrP: null, attrF: null, attrW: null, count: 0, slotInst: [] }];
     var lodScenes = (asset && asset._lodScenes) || [];
     var lodCfg = (asset && asset.config && asset.config.customLods) || [];
     for(var li = 0; li < lodScenes.length; li++){
@@ -31368,7 +31495,7 @@ ALand.runtime.ObjectInstancer = function(director){
       var e = lodCfg[li] || {};
       levels.push({ protos: _protosOf(lodScenes[li], cMat, dropped, maskNode),
                     screen: (typeof e.screen === 'number' && e.screen > 0) ? e.screen : Math.max(1, 45 >> li),
-                    meshes: [], attrH: null, attrP: null, attrF: null, count: 0, slotInst: [] });
+                    meshes: [], attrH: null, attrP: null, attrF: null, attrW: null, count: 0, slotInst: [] });
     }
     _warnDropped(asset, dropped);
 
@@ -31466,6 +31593,7 @@ ALand.runtime.ObjectInstancer = function(director){
       if(!lv.protos.length) continue;
       this._ensureConformAttrs(entry, lv, cap);
       this._ensureFadeAttr(lv, cap);
+      this._syncWaterAttr(entry, lv, cap, true);
       //Once for the whole level, before the per-proto loop binds it — a tree's branches live in
       //one sub-mesh and its leaf cards in another, so the skeleton has to see both.
       _windSkeleton(entry, lv, entry.assetRef && entry.assetRef.config);
@@ -31500,6 +31628,7 @@ ALand.runtime.ObjectInstancer = function(director){
         //once with opposite cuts. Binding this to the shared `p.geometry` would have every level
         //overwrite the last one's fades.
         p.geo.setAttribute('aAlandFadeCut', lv.attrF);
+        if(lv.attrW) p.geo.setAttribute('aAlandWater', lv.attrW);
         //Always the view geometry now — it is where the fade attribute lives, and it is a view
         //over the same buffers, so this is the same draw the plain geometry gave.
         var im = new THREE.InstancedMesh(p.geo, p.material, cap);
@@ -31799,10 +31928,12 @@ ALand.runtime.ObjectInstancer = function(director){
     var cap = Math.max(n, 64);
     var xf = new Float32Array(cap * 16), sph = new Float32Array(cap * 4), hgt = new Float32Array(cap);
     var cq = new Float32Array(cap * 8);
+    var wq = new Float32Array(cap * 4);   //(known, depthM, vx, vz) — see _writeWaterCache
     if(entry.xf){
       xf.set(entry.xf); sph.set(entry.sph); hgt.set(entry.hgt); cq.set(entry.cq);
+      if(entry.wq) wq.set(entry.wq);
     }
-    entry.xf = xf; entry.sph = sph; entry.hgt = hgt; entry.cq = cq;
+    entry.xf = xf; entry.sph = sph; entry.hgt = hgt; entry.cq = cq; entry.wq = wq;
     entry.xfCap = cap;
     if(!entry._xfSrc) entry._xfSrc = [];
   }
@@ -31911,6 +32042,9 @@ ALand.runtime.ObjectInstancer = function(director){
       hgt[i] = hY;
 
       if(entry.conform.on) this._writeConformCache(entry, i, inst, sXZ);
+      //The instance moved (or is new): whatever water we knew about is stale.
+      if(_wantsWater(entry)) this._writeWaterCache(entry, i, inst);
+      else entry.wq[i * 4] = 0;
     }
     //Only when the pass actually reached the end — truncating a short cache to `n` would claim
     //the fill was finished and strand every instance the budget cut off at a zero matrix.
@@ -32197,6 +32331,16 @@ ALand.runtime.ObjectInstancer = function(director){
       lv.meshes[pi].setMatrixAt(slot, _m);
     }
     if(lv.attrF) lv.attrF.array[slot] = cut;
+    if(lv.attrW){
+      var wq = entry.wq, wo = i * 4, ws = slot * 4;
+      //Not known yet (water tiles still streaming, or the toggle was ticked after the transforms
+      //were cached): ask again now. A lookup in a warm cache, and only ever for current assets.
+      if(wq[wo] === 0) this._writeWaterCache(entry, i, inst);
+      lv.attrW.array[ws]     = wq[wo];
+      lv.attrW.array[ws + 1] = wq[wo + 1];
+      lv.attrW.array[ws + 2] = wq[wo + 2];
+      lv.attrW.array[ws + 3] = wq[wo + 3];
+    }
     if(lv.attrH){
       var cq = entry.cq, so = slot * 4, co = i * 8;
       lv.attrH.array[so]     = cq[co];
@@ -32228,6 +32372,7 @@ ALand.runtime.ObjectInstancer = function(director){
         if(lv.count) _markRange(im.instanceMatrix, 0, lv.count * 16);
       }
       if(lv.attrF && lv.count) _markRange(lv.attrF, 0, lv.count);
+      if(lv.attrW && lv.count) _markRange(lv.attrW, 0, lv.count * 4);
       if(lv.attrH && lv.count){
         _markRange(lv.attrH, 0, lv.count * 4);
         _markRange(lv.attrP, 0, lv.count * 4);
@@ -32461,6 +32606,66 @@ ALand.runtime.ObjectInstancer = function(director){
   //One float per slot: how much of this instance to throw away (see ObjectMaterial's FADE_DECL
   //for why it is "cut" and not "keep"). Unconditional, unlike the conform pair — every asset can
   //reach the draw distance, and four bytes per instance is not a thing to make conditional.
+  //THE WATER OVER EACH INSTANCE, for the underwater current (glsl/wind/wind.glsl currentBendW).
+  //Only for assets with config.current: everything else carries no attribute and pays nothing.
+  //Per level, like the fade cut, because an instance sits in a different slot in each level.
+  //`build` is true while the level's meshes are being made (they bind it themselves); otherwise
+  //the live inspector path binds or drops it on the existing view geometries.
+  P._syncWaterAttr = function(entry, lv, n, build){
+    var want = _wantsWater(entry) && typeof THREE !== 'undefined' && n > 0;
+    var pi;
+    if(!want){
+      if(lv.attrW){
+        lv.attrW = null;
+        for(pi = 0; pi < lv.protos.length; pi++)
+          if(lv.protos[pi].geo && lv.protos[pi].geo.attributes.aAlandWater) lv.protos[pi].geo.deleteAttribute('aAlandWater');
+      }
+      return;
+    }
+    if(!lv.attrW || lv.attrW.count < n){
+      lv.attrW = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+      lv.attrW.setUsage(THREE.DynamicDrawUsage);
+      if(!build) for(pi = 0; pi < lv.protos.length; pi++)
+        if(lv.protos[pi].geo) lv.protos[pi].geo.setAttribute('aAlandWater', lv.attrW);
+      //A fresh buffer is all zeros = "unknown", which _place refills as instances are placed.
+      if(!build && entry.wq) for(var k = 0; k < entry.wq.length; k += 4) entry.wq[k] = 0;
+    }
+  };
+
+  //Sample the water over instance `i` into entry.wq: (known, depthM, vx, vz).
+  //  1  known wet: depthM = the surface's height above the plant's BASE, in metres
+  // -1  known dry: no water here, so the current has nothing to move
+  //  0  not known: no water data has reached this point yet — retried on the next placement
+  //
+  //DEPTH RELATIVE TO THE BASE, not a world Y: the base and the surface are both read in the
+  //terrain's frame here (the cached transform was dropped onto getHeightAt), so the difference is
+  //right whatever offset the terrain entity sits at, and the shader adds it to its own base.
+  //
+  //Sources, best first: the exported water solve (director.getWaterAt — sea, lakes and rivers,
+  //with the solved flow, and the same water a-restless-ocean draws), then the world's sea level.
+  P._writeWaterCache = function(entry, i, inst){
+    var wq = entry.wq, o = i * 4, d = this.director;
+    wq[o] = 0; wq[o + 1] = 0; wq[o + 2] = 0; wq[o + 3] = 0;
+    if(!d || !inst || !(entry.spanY > 0)) return;
+    var sY = entry.hgt[i] / entry.spanY;
+    var baseY = entry.xf[i * 16 + 13] + entry.minY * (sY > 0 ? sY : 1);
+    var w = d.getWaterAt ? d.getWaterAt(inst.x, inst.z) : null;
+    if(w && isFinite(w.level)){
+      var dep = w.level - baseY;
+      wq[o] = dep > 0 ? 1 : -1; wq[o + 1] = dep;
+      wq[o + 2] = isFinite(w.vx) ? w.vx : 0; wq[o + 3] = isFinite(w.vz) ? w.vz : 0;
+      return;
+    }
+    //Known dry to the solve. Only trusted when the solve exists AND has streamed this point —
+    //waterKnownAt is false for "not loaded yet", which must not read as dry.
+    if(d.waterKnownAt && d.waterKnownAt(inst.x, inst.z)){ wq[o] = -1; return; }
+    var sea = _seaLevelM(d);
+    if(sea !== null){
+      var ds = sea - baseY;
+      wq[o] = ds > 0 ? 1 : -1; wq[o + 1] = ds;
+    }
+  };
+
   P._ensureFadeAttr = function(lv, n){
     if(typeof THREE === 'undefined') { lv.attrF = null; return; }
     if(!lv.attrF || lv.attrF.count < n){
@@ -35454,6 +35659,20 @@ ALand.runtime = ALand.runtime || {};
             //`.scene` plus the `.config` that decides up-axis, ground conform, wind, cutout
             //and LOD. Carried through the build verbatim so a placed object looks the same
             //in a dist page as it did in the editor.
+            var rec0 = {id: id, name: a.name || id, scene: gltf.scene,
+                        config: a.config || {}, size: a.size || null};
+            //The Materials tab's hand-assigned maps and overrides, BEFORE the instancer sees the
+            //asset: it clones and adopts these materials, so applying afterwards would miss them.
+            var OL = ALand.runtime.ObjectLibrary;
+            if(OL && OL.applyMaterialConfigFrom && OL.hasMaterialConfig(rec0.config)){
+              return new Promise(function(res){
+                OL.applyMaterialConfigFrom(rec0, function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); }, res);
+              }).then(function(){ return gltf; });
+            }
+            return gltf;
+          }).then(function(gltf){
+            if(!gltf) return;
+            var a = table[id];
             byId[id] = {id: id, name: a.name || id, scene: gltf.scene,
                         config: a.config || {}, size: a.size || null};
             //The uploaded collision mesh, when there is one. Not awaited: colliders fall back

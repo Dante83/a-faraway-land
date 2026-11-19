@@ -1338,9 +1338,20 @@ function _alParseObjWithMaterials(objFile, mtlFile, imagesByName, onLoad, onErro
 //emits MeshStandardMaterial) so every format is equally eligible for ObjectMaterial.adopt()
 //— see ObjectMaterial.js's normalizeScene for why this matters (FBX/OBJ default to Phong,
 //which would otherwise silently skip the whole shading pipeline).
-function _alFinishImportedAsset(self, asset, result){
-  asset.scene = result.scene || null;
-  if(!asset.scene){ self._changed(); return; }
+//THE MATERIAL HALF OF FINISHING A LOADED MODEL, shared by the editor's import/reload and a
+//compiled world's ObjectScene. `settled` says the scene's texture loads are done (glTF: always,
+//GLTFLoader resolves them first), which is when dead maps can be told from slow ones.
+//
+//⚠ A BUILD USED TO SKIP ALL OF THIS, and rendered objects the editor showed fine as SOLID BLACK:
+//  · an unlit (KHR_materials_unlit → MeshBasicMaterial) or Phong/Lambert material was never
+//    coerced to PBR, so ObjectMaterial.adopt() skipped it — no SI photometry under an exposure
+//    set for ~100,000 lux sun, i.e. black;
+//  · a map whose image never arrived stayed on the material, and a texture with no pixels
+//    samples black (dropDeadTextures);
+//  · plus array materials left unexploded and no cutout detection.
+//One function, so the editor and the build cannot finish a model differently again.
+ALand.runtime.ObjectLibrary.prepareLoadedScene = function(asset, settled){
+  if(!asset || !asset.scene) return;
   //BEFORE anything else touches the materials: no mesh downstream of this line has an array
   //material. See explodeMultiMaterial for the four bugs that fact removes.
   var ex = ALand.runtime.ObjectLibrary.explodeMultiMaterial(asset.scene);
@@ -1350,13 +1361,24 @@ function _alFinishImportedAsset(self, asset, result){
       'which faces use which, so only the first is kept. Re-export it with per-material groups ' +
       'if parts are missing.');
   }
-  if(ALand.runtime.ObjectMaterial){
-    ALand.runtime.ObjectMaterial.normalizeScene(asset.scene);
-    //Stamp each material's stable slot key NOW, before save.js can re-export this scene to GLB.
-    //The stamp lives in userData, which the exporter serializes — so a hand-assigned texture
-    //still finds its material after a reload has replaced every material object.
-    ALand.runtime.ObjectMaterial.materialSlots(asset.scene);
+  var OM = ALand.runtime.ObjectMaterial;
+  if(!OM) return;
+  OM.normalizeScene(asset.scene);
+  //Stamp each material's stable slot key NOW, before save.js can re-export this scene to GLB.
+  //The stamp lives in userData, which the exporter serializes — so a hand-assigned texture
+  //still finds its material after a reload has replaced every material object.
+  OM.materialSlots(asset.scene);
+  if(settled){
+    OM.dropDeadTextures(asset.scene);
+    OM.autoCutout(asset);
   }
+};
+
+function _alFinishImportedAsset(self, asset, result){
+  asset.scene = result.scene || null;
+  if(!asset.scene){ self._changed(); return; }
+  //Texture-dependent steps wait for the end of this function (they need asset.format).
+  ALand.runtime.ObjectLibrary.prepareLoadedScene(asset, false);
   var box = new THREE.Box3().setFromObject(asset.scene);
   var size = new THREE.Vector3(); box.getSize(size);
   asset.size = { x: size.x, y: size.y, z: size.z };

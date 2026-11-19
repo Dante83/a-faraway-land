@@ -81,4 +81,33 @@ function sceneOf(m){
   C.check(called && requested.length === before && m.map === null, 'no record: no fetch, nothing touched');
 }
 
+//--- 5. a build finishes a model exactly as the editor does -----------------------------------------
+//The firepit case: no Materials-tab record at all, solid black in the build only. The editor
+//coerces unlit/Phong materials to PBR (or adopt() skips them: no SI photometry, black) and drops
+//maps whose image never arrived (a texture with no pixels samples black). ObjectScene now runs
+//the same ObjectLibrary.prepareLoadedScene.
+{
+  let made = 0;
+  C.THREE.MeshStandardMaterial = function(spec){
+    made++; this.isMeshStandardMaterial = true; this.userData = {};
+    for(const k in spec) this[k] = spec[k];
+  };
+  C.THREE.Color = C.THREE.Color || function(){ this.clone = function(){ return this; }; };
+  const unlit = { isMeshBasicMaterial: true, name: 'Embers', userData: {}, map: null,
+                  color: { clone(){ return this; } }, dispose(){}, side: 0, opacity: 1 };
+  const deadMap = { isTexture: true, image: { width: 0, height: 0 } };
+  const broken = mat('Stone'); broken.isMeshStandardMaterial = true; broken.map = deadMap;
+  const meshes = [
+    { isMesh: true, name: 'fire', material: unlit, geometry: { attributes: { position: { count: 3 } }, groups: [] } },
+    { isMesh: true, name: 'ring', material: broken, geometry: { attributes: { position: { count: 3 } }, groups: [] } }];
+  const asset = { name: 'firepit', config: { occlusion: 'solid' },
+                  scene: { traverse(fn){ meshes.forEach(fn); } } };
+  OL.prepareLoadedScene(asset, true);
+  C.check(meshes[0].material.isMeshStandardMaterial && made >= 1,
+          'an unlit (MeshBasicMaterial) material is coerced to PBR, so adopt() lights it instead of skipping it');
+  C.check(meshes[1].material.map === null, 'a map whose image never arrived is dropped (it would sample black)');
+  C.check(typeof meshes[0].material.userData.alandMatKey === 'string',
+          'material slot keys are stamped, so Materials-tab records find their material in the build');
+}
+
 C.finish('the build applies the Materials tab');

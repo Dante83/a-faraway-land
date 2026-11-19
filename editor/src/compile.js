@@ -1188,6 +1188,15 @@
               //worth shouting about, because TileStreamer will negative-cache it forever.
               ledger.missing.push({phase: ph.name, file: f.job, error: f.error});
             });
+            if(ph.name === 'objects'){
+              var texAll = ph.files.filter(function(f){ return f.indexOf('objects/textures/') === 0; });
+              var texBad = res.failed.filter(function(f){ return String(f.job).indexOf('objects/textures/') === 0; });
+              if(texAll.length) console.info('[a-faraway-land compile] object textures: ' +
+                (texAll.length - texBad.length) + ' of ' + texAll.length + ' shipped (Materials tab maps)');
+              if(texBad.length) console.warn('[a-faraway-land compile] these Materials-tab textures could not be ' +
+                'copied, so those objects will not match the editor in the build: ' +
+                texBad.map(function(f){ return f.job; }).join(', '));
+            }
             if(res.failed.length && ph.dense){
               console.warn('[a-faraway-land compile] ' + ph.name + ': ' + res.failed.length +
                            ' of ' + ph.files.length + ' files could not be copied — see dist.json.missing');

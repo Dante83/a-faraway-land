@@ -224,6 +224,11 @@ ALand.runtime = ALand.runtime || {};
             //in a dist page as it did in the editor.
             var rec0 = {id: id, name: a.name || id, scene: gltf.scene,
                         config: a.config || {}, size: a.size || null};
+            //Finish the model exactly as the editor does on load (PBR coercion, dead maps,
+            //multi-material split, cutout). Skipping this is what turned unlit or texture-broken
+            //assets solid black in a build while the editor showed them fine.
+            var OLp = ALand.runtime.ObjectLibrary;
+            if(OLp && OLp.prepareLoadedScene) OLp.prepareLoadedScene(rec0, true);
             //The Materials tab's hand-assigned maps and overrides, BEFORE the instancer sees the
             //asset: it clones and adopts these materials, so applying afterwards would miss them.
             var OL = ALand.runtime.ObjectLibrary;

@@ -274,6 +274,26 @@ const foot = (mov, x, z, print, extra) => Object.assign(
   near(depthAt(fx, 50, 50), depthAt(f1, 50, 50) * 2, 1e-9, 'clamped at 2');
 }
 
+//--- 6c: how hard the foot came down (forceN) and where on it (print.lean) ------------------
+{
+  const g = 9.81, W = man.massKg * g;
+  const load = (k, extra) => Object.assign({ forceN: W * k }, extra);
+  const fw = fine(), fs = fine(), fr = fine(), fn = fine();
+  fw.stamp(foot(soil, 50, 50, {}, load(1.25)));                 //a walking step: the reference
+  fn.stamp(foot(soil, 50, 50));                                  //no forceN: presses as a walking step
+  fs.stamp(foot(soil, 50, 50, {}, load(1.0)));                   //settling the weight, standing still
+  fr.stamp(foot(soil, 50, 50, {}, load(2.4)));                   //pushing off from a run
+  const at = (f) => depthAt(f, 50, 50 + 0.02);
+  near(at(fw), at(fn), 1e-12, 'a walking step presses exactly as a step without a force did (the depth worlds are tuned at)');
+  near(at(fs), at(fw) * 0.8, 1e-9, 'settling the weight presses 0.8 of a walking step');
+  near(at(fr), at(fw) * 2.4 / 1.25, 1e-9, 'a run\'s push-off presses ~1.9 of one');
+  const fx = fine(); fx.stamp(foot(soil, 50, 50, {}, load(9)));
+  near(at(fx), at(fw) * 2.2, 1e-9, 'clamped at 2.2');
+  //lean: a runner's weight on the ball tips the floor toward the toe
+  const fl = fine(); fl.stamp(foot(soil, 50, 50, { lean: 1 }, load(1.25)));
+  assert(depthAt(fl, 50, 50 - 0.15) > depthAt(fw, 50, 50 - 0.15) && depthAt(fl, 50, 50 + 0.02) < depthAt(fw, 50, 50 + 0.02), 'lean +1: the ball deeper, the heel shallower');
+}
+
 //--- 7: the readout -------------------------------------------------------------------
 {
   const f = fine();

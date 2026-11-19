@@ -46,7 +46,8 @@ try {
     () => f.stamp(foot('snow', 100.4, 200.3, -1.1, flat)),
     () => f.stamp({ kind: 'step', x: 99.5, z: 201.2, yawRad: 2.0, movement: mv('mud'), profile: man }),
     () => f.stamp(foot('rock', 101.0, 199.6, 0.9, sole, 0.7)),
-    () => f.stamp(foot('sand', 99.6, 199.4, 1.6, sole))];
+    () => f.stamp(foot('sand', 99.6, 199.4, 1.6, sole)),
+    () => { const e = foot('soil', 100.5, 199.2, -0.3, sole); e.forceN = man.massKg * 9.81 * 2.4; e.print.lean = 0.55; f.stamp(e); }];   //a run's push-off
   S.forEach((fn, k) => { if(only == null || +only === k) fn(); });
   for(let t = 0; t < 30; t += 0.5) f.tick(0.5);     //everything has faded a while
   if(only == null || only === '5') f.stamp(foot('sand', 99.9, 199.9, 3.0, sole));   //and one fresh on top

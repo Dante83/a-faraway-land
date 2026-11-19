@@ -59,6 +59,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //exactly zero, so the cut is never a visible step (a 2 mm cut popped deep prints out).
   var DENT_EPS = 0.0005, WET_EPS = 0.003;
   var RIM_HIDE = 0.002;              //a dent this deep hides any rim under it
+  //HOW HARD A STEP CAME DOWN: evt.forceN over the body's weight, against a walking step's (WALK_LOAD x its weight,
+  //the reference every material's depth is tuned at): settling the weight standing still presses ~0.8 of a walking
+  //step, a run's push-off up to ~1.9, clamped LOAD_MIN..LOAD_MAX. A contact without forceN presses as a walking step.
+  var WALK_LOAD = 1.25, LOAD_MIN = 0.5, LOAD_MAX = 2.2;
+  //print.lean (-1 heel .. +1 toe: a runner pushes off the ball) tips the floor along the foot by up to LEAN_K
+  var LEAN_K = 0.4;
+  function loadOf(evt){
+    var m = evt.profile && evt.profile.massKg, f = +evt.forceN;
+    if(!(m > 0) || !(f > 0)) return 1;
+    return Math.max(LOAD_MIN, Math.min(LOAD_MAX, f / (m * 9.81) / WALK_LOAD));
+  }
   var KIND = { RELIEF: 0, PRESS: 1, ELLIPSE: 2 };
 
   function smooth(t){ t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
@@ -253,7 +264,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       rimK: soft ? 0.3 * mov.squish : 0,
       wallK: (mov && WALL_K[mov.animTag]) || WALL_K['default'], reach: 0,
       wet: 0, dryS: this.wetDryS, wetLife: 4 * this.wetDryS, t0: this.now,
-      sole: null, halfW: 0, halfL: 0
+      sole: null, halfW: 0, halfL: 0, lean: 0
     };
 
     if(kind === 'step' && print && print.sole && print.sole.press){
@@ -264,7 +275,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       rec.x = isFinite(print.x) ? +print.x : evt.x;
       rec.z = isFinite(print.z) ? +print.z : evt.z;
       rec.yaw = isFinite(print.yawRad) ? +print.yawRad : (evt.yawRad || 0);
-      if(evt.stealth) rec.depth *= 0.8;
+      //the step's own force (a weight shift barely presses, a run's push-off presses hard), or the old stealth cut
+      rec.depth *= evt.forceN > 0 ? loadOf(evt) : (evt.stealth ? 0.8 : 1);
+      if(mov && mov.maxSinkM > 0) rec.depth = Math.min(rec.depth, mov.maxSinkM * mov.squish * pScale);
+      rec.lean = isFinite(+print.lean) ? Math.max(-1, Math.min(1, +print.lean)) : 0;
       rec.wet = wetAmt;
       //how far out the slumped wall reaches before it meets the surface
       rec.reach = Math.min(REACH_MAX, rec.depth / rec.wallK);
@@ -278,6 +292,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var lenM, widM;
     if(kind === 'step'){
       lenM = prof.footLenM || 0.26; widM = prof.footWidthM || 0.10;
+      rec.depth *= loadOf(evt);
     } else if(kind === 'land'){
       //both feet coming down side by side, a little deeper for a hard landing (up to twice a
       //step's at 8 m/s). An avatar whose planted feet print themselves sends land with
@@ -370,8 +385,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       sd = sdfAt(P, cols, rows, cm, c, r);
       //the floor: the sole's shape pressed in (read at the nearest grid point: outside the
       //outline, what the floor's edge holds, for the wall to start from)
-      if(p.kind === KIND.RELIEF) base = Math.max(0, d - soleAt(P.relief, cols, rows, cc, rc));
-      else{ var floor = 0.6 * Math.min(1, d / 0.08); base = d * (floor + (1 - floor) * soleAt(P.pressOut, cols, rows, cc, rc)); }
+      //the lean tips the floor: deeper toward the toe for a runner's push-off (fn: -1 heel .. +1 toe)
+      var fn = 2 * Math.max(0, Math.min(1, (_l.f - S.originFwdM) / (rows * cm))) - 1, dl = d * (1 + LEAN_K * p.lean * fn);
+      if(p.kind === KIND.RELIEF) base = Math.max(0, dl - soleAt(P.relief, cols, rows, cc, rc));
+      else{ var floor = 0.6 * Math.min(1, dl / 0.08); base = dl * (floor + (1 - floor) * soleAt(P.pressOut, cols, rows, cc, rc)); }
       //inside, the floor; outside, the wall slumps out from its edge to the surface over reach
       out.dent = sd <= 0 ? base : (reach > 0 ? base * (1 - smooth(sd / reach)) : 0);
       out.wet = w * smoothstep(0.3, 0.75, soleAt(P.press, cols, rows, c, r));
@@ -447,16 +464,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     'in vec4 iC;   // depth, rebound, t0, rimK',
     'in vec4 iD;   // wet, dryS, halfW, halfL',
     'in vec4 iE;   // wallK, reach, life, wet life',
+    'in vec4 iF;   // lean',
     'uniform vec2 u_origin;',
     'uniform float u_extent;',
     'out vec2 vLocal;',
-    'out vec4 vA; out vec4 vC; out vec4 vD; out vec4 vE;',
+    'out vec4 vA; out vec4 vC; out vec4 vD; out vec4 vE; out vec4 vF;',
     'void main() {',
     '  vec2 lf = mix(iB.xy, iB.zw, position.xy);',
     '  float s = sin(iA.z), c = cos(iA.z);',
     '  // relative to the window first: world metres in the thousands lose the centimetres',
     '  vec2 w = (iA.xy - u_origin) + vec2(c, -s) * lf.x + vec2(-s, -c) * lf.y;',
-    '  vLocal = lf; vA = iA; vC = iC; vD = iD; vE = iE;',
+    '  vLocal = lf; vA = iA; vC = iC; vD = iD; vE = iE; vF = iF;',
     '  gl_Position = vec4(w / u_extent * 2.0 - 1.0, 0.0, 1.0);',
     '}'
   ].join('\n');
@@ -469,7 +487,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     'uniform vec2 u_soleOrigin;  // originRightM, originFwdM',
     'uniform float u_now;',
     'in vec2 vLocal;',
-    'in vec4 vA; in vec4 vC; in vec4 vD; in vec4 vE;',
+    'in vec4 vA; in vec4 vC; in vec4 vD; in vec4 vE; in vec4 vF;',
     'out vec4 fragColor;',
     'const float RIM_M = ' + RIM_M.toFixed(4) + ';',
     'float rimBump(float m) {',
@@ -498,8 +516,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '    vec2 cc = clamp(cr, vec2(0.0), u_soleGrid.xy - 1.0);',
     '    vec4 s = texture(u_sole, soleUV(cc));',
     '    sd = s.a + length(cr - cc) * u_soleGrid.z;',
-    '    if (vA.w < 0.5) base = max(0.0, d - s.r);',
-    '    else { float fl = 0.6 * min(1.0, d / 0.08); base = d * (fl + (1.0 - fl) * s.g); }',
+    '    float fn = 2.0 * clamp((vLocal.y - u_soleOrigin.y) / (u_soleGrid.y * u_soleGrid.z), 0.0, 1.0) - 1.0;',
+    '    float dl = d * (1.0 + ' + LEAN_K.toFixed(3) + ' * vF.x * fn);',
+    '    if (vA.w < 0.5) base = max(0.0, dl - s.r);',
+    '    else { float fl = 0.6 * min(1.0, dl / 0.08); base = dl * (fl + (1.0 - fl) * s.g); }',
     '    dent = sd <= 0.0 ? base : (reach > 0.0 ? base * (1.0 - smoothstep(0.0, 1.0, sd / reach)) : 0.0);',
     '    float pr = onGrid(cr) ? texture(u_sole2, soleUV(cc)).r : 0.0;',
     '    wet = w * smoothstep(0.3, 0.75, pr);',
@@ -619,14 +639,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(!g){ g = makeGroup(gpu, key === 'ellipse' ? null : key); gpu.groups.set(key, g); }
       var n = items.length;
       var A = new Float32Array(n * 4), B = new Float32Array(n * 4), C = new Float32Array(n * 4), D = new Float32Array(n * 4);
-      var E = new Float32Array(n * 4);
+      var E = new Float32Array(n * 4), F = new Float32Array(n * 4);
       for(var j = 0; j < n; j++){
         var q = items[j], b = quadOf(q);
         A[j * 4] = q.x; A[j * 4 + 1] = q.z; A[j * 4 + 2] = q.yaw; A[j * 4 + 3] = q.kind;
         B[j * 4] = b[0]; B[j * 4 + 1] = b[1]; B[j * 4 + 2] = b[2]; B[j * 4 + 3] = b[3];
         C[j * 4] = q.depth; C[j * 4 + 1] = q.rebound; C[j * 4 + 2] = q.t0; C[j * 4 + 3] = q.rimK;
         D[j * 4] = q.wet; D[j * 4 + 1] = q.dryS; D[j * 4 + 2] = q.halfW || 1; D[j * 4 + 3] = q.halfL || 1;
-        E[j * 4] = q.wallK;
+        E[j * 4] = q.wallK; F[j * 4] = q.lean || 0;
         E[j * 4 + 1] = q.reach; E[j * 4 + 2] = q.life; E[j * 4 + 3] = q.wetLife;
       }
       var geo = quadGeometry();
@@ -635,6 +655,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       geo.setAttribute('iC', new THREE.InstancedBufferAttribute(C, 4));
       geo.setAttribute('iD', new THREE.InstancedBufferAttribute(D, 4));
       geo.setAttribute('iE', new THREE.InstancedBufferAttribute(E, 4));
+      geo.setAttribute('iF', new THREE.InstancedBufferAttribute(F, 4));
       geo.instanceCount = n;
       g.mesh.geometry.dispose();
       g.mesh.geometry = geo;

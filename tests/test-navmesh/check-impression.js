@@ -260,6 +260,20 @@ const foot = (mov, x, z, print, extra) => Object.assign(
   assert(fr.prints.length === 0, 'and then it is gone');
 }
 
+//--- 6b: the visitor's own Footprint depth (profile.printScale), prints only -------------
+{
+  const f1 = mkField(), fh = mkField(), f0 = mkField();
+  f1.stamp(step(soil, man, 50, 50));
+  fh.stamp(step(soil, Object.assign({}, man, { printScale: 0.5 }), 50, 50));
+  near(depthAt(fh, 50, 50), depthAt(f1, 50, 50) * 0.5, 1e-9, 'printScale 0.5: half as deep');
+  assert(!f0.stamp(step(soil, Object.assign({}, man, { printScale: 0 }), 50, 50)), 'printScale 0: no dent at all');
+  const fw = fine();
+  assert(fw.stamp(foot(rock, 50, 50, { wet: 0.8 }, { profile: Object.assign({}, man, { printScale: 0 }) })), 'but a wet sole still leaves water');
+  const fx = mkField();
+  fx.stamp(step(soil, Object.assign({}, man, { printScale: 9 }), 50, 50));
+  near(depthAt(fx, 50, 50), depthAt(f1, 50, 50) * 2, 1e-9, 'clamped at 2');
+}
+
 //--- 7: the readout -------------------------------------------------------------------
 {
   const f = fine();

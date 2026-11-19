@@ -389,6 +389,9 @@
   the displaced ground heaped into a rim. The print's slope bends the terrain's shading normal (capped, so a wall
   reads as a wall), the floor darkens a little and the rim lightens. `tests/test-impression-gpu` holds the GPU draw
   to the CPU law (`check-parity.mjs`) and renders a look at it (`preview.mjs`).
+* Changed **sand** to sink 3 cm for the reference adult (`sinkDepthM` 0.03, `maxSinkM` 0.075), as ordinary dry beach
+  sand takes a footprint; it was a soft dune's 8 cm, and every visitor left a trench. Walking in sand slows a body
+  less to match. A world with real dunes sets `movement.sinkDepthM` on its own sand material.
 * Added **wet footprints**: a wet sole leaves water in the field's second channel, even on stone, drawn with the
   bank's wet look (darker where porous, glossy where sealed) and drying in about 25 s.
 

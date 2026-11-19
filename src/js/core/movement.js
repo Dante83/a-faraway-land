@@ -43,7 +43,10 @@ ALand.core.movement = {
     //            μs     μk    sinkM  maxM   drag  suct  rest  squish rebound  wet    soil   tag
     rock:    _mv(0.95, 0.75, 0.000, 0.00, 0.0, 0.0, 0.35, 0.00,    0, 0.00,  0.00, 'rock'),
     stone:   _mv(0.90, 0.70, 0.000, 0.00, 0.0, 0.0, 0.40, 0.00,    0, 0.00,  0.00, 'stone'),
-    sand:    _mv(0.60, 0.50, 0.080, 0.20, 0.5, 0.1, 0.05, 0.80,  300, 0.01,  0.15, 'sand'),
+    //sand: 3 cm for the reference adult, as ordinary dry beach sand takes a footprint (1-3 cm). It
+    //was 8 cm, a soft dune's, and every visitor left a trench (David, 2026-11-19); a world with
+    //real dunes says so per material (movement.sinkDepthM).
+    sand:    _mv(0.60, 0.50, 0.030, 0.075, 0.5, 0.1, 0.05, 0.80,  300, 0.01,  0.15, 'sand'),
     soil:    _mv(0.80, 0.60, 0.030, 0.10, 0.2, 0.1, 0.10, 0.50,  120, 0.05,  0.10, 'soil'),
     grass:   _mv(0.85, 0.65, 0.015, 0.05, 0.1, 0.0, 0.15, 0.30,   20, 0.02, -0.02, 'grass'),
     moss:    _mv(0.65, 0.50, 0.060, 0.15, 0.3, 0.2, 0.05, 0.60,   60, 0.10,  0.05, 'moss'),

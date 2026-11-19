@@ -225,7 +225,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     }
     var mov = evt.movement;
     var soft = !!(MV && mov && mov.squish > 0 && mov.reboundTimeS > 0);
-    var depth0 = soft ? MV.sinkFor(mov, evt.profile) * mov.squish : 0;
+    //profile.printScale: the visitor's own say over how deep its prints go (a-loveable-avatar's
+    //Footprint depth, 0..2; absent = 1). Prints only: the ground's drag stays the world's law.
+    var ps = evt.profile.printScale, pScale = ps != null && isFinite(+ps) ? Math.max(0, Math.min(2, +ps)) : 1;
+    var depth0 = soft ? MV.sinkFor(mov, evt.profile) * mov.squish * pScale : 0;
     if(!(depth0 > DENT_EPS)) soft = false;
 
     //A wet sole leaves water where it bears, rigid ground included — but not in water (the

@@ -222,6 +222,20 @@ ALand.runtime = ALand.runtime || {};
             //`.scene` plus the `.config` that decides up-axis, ground conform, wind, cutout
             //and LOD. Carried through the build verbatim so a placed object looks the same
             //in a dist page as it did in the editor.
+            var rec0 = {id: id, name: a.name || id, scene: gltf.scene,
+                        config: a.config || {}, size: a.size || null};
+            //The Materials tab's hand-assigned maps and overrides, BEFORE the instancer sees the
+            //asset: it clones and adopts these materials, so applying afterwards would miss them.
+            var OL = ALand.runtime.ObjectLibrary;
+            if(OL && OL.applyMaterialConfigFrom && OL.hasMaterialConfig(rec0.config)){
+              return new Promise(function(res){
+                OL.applyMaterialConfigFrom(rec0, function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); }, res);
+              }).then(function(){ return gltf; });
+            }
+            return gltf;
+          }).then(function(gltf){
+            if(!gltf) return;
+            var a = table[id];
             byId[id] = {id: id, name: a.name || id, scene: gltf.scene,
                         config: a.config || {}, size: a.size || null};
             //The uploaded collision mesh, when there is one. Not awaited: colliders fall back

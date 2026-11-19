@@ -68,6 +68,9 @@ echo
 echo "=== check-material-levels ==="
 node check-material-levels.js
 echo
+echo "=== check-build-materials ==="
+node check-build-materials.js
+echo
 echo "=== check-export-userdata ==="
 node check-export-userdata.js
 echo

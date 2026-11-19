@@ -932,7 +932,12 @@ ALand.runtime = ALand.runtime || {};
     //default is 0, which means "no branch" — the safe answer, and the same reasoning as
     //aAlandFadeCut encoding "cut" rather than "keep".
     'attribute vec4 aAlandWindSeg0;',
-    'attribute vec4 aAlandWindSeg1;'
+    'attribute vec4 aAlandWindSeg1;',
+    //THE WATER OVER THIS INSTANCE, per instance (ObjectInstancer._writeWaterCache), for the
+    //underwater current: (known, depthM above the base, flow vx, vz). Only bound for assets with
+    //config.current. Unbound it reads (0,0,0,1) — known = 0, "assume submerged", and the stray
+    //w is ignored because the solved flow is only read when known is 1.
+    'attribute vec4 aAlandWater;'
   ].join('\n');
 
   //THE SAME BEND, FOR A PASS THAT BUILDS gl_Position BY HAND.
@@ -958,7 +963,7 @@ ALand.runtime = ALand.runtime || {};
     //The current first and independently: it needs no baked field, so it must not sit behind
     //u_alandWindOn — a world with wind off still has a sea.
     '  if (u_alandWindPlant2.y > 0.5)',
-    '    wp = currentBendW(wp, wBase, wH, u_alandWindPlant2.z, u_alandCurrent, u_alandCurrent2);',
+    '    wp = currentBendW(wp, wBase, wH, u_alandWindPlant2.z, u_alandCurrent, u_alandCurrent2, aAlandWater);',
     '  if (u_alandWindOn <= 0.5 || u_alandWindPlant.w <= 0.5) return wp;',
     '  vec4  wSeg0 = vec4(aAlandWindSeg0.x * wS, (cm * vec4(aAlandWindSeg0.yzw, 1.0)).xyz);',
     '  vec4  wSeg1 = vec4(aAlandWindSeg1.x * wS, (cm * vec4(aAlandWindSeg1.yzw, 1.0)).xyz);',
@@ -1031,7 +1036,7 @@ ALand.runtime = ALand.runtime || {};
     '    vec3 cWP  = (cCM * vec4(transformed, 1.0)).xyz;',
     '    vec3 cBase = vec3(cCM[3].x, cCM[3].y + u_alandWindPlant.x * cS, cCM[3].z);',
     '    vec3 cD = currentBendW(cWP, cBase, u_alandWindPlant.y * cS, u_alandWindPlant2.z,',
-    '                           u_alandCurrent, u_alandCurrent2) - cWP;',
+    '                           u_alandCurrent, u_alandCurrent2, aAlandWater) - cWP;',
     '    transformed += vec3(dot(cCM[0].xyz, cD), dot(cCM[1].xyz, cD), dot(cCM[2].xyz, cD))',
     '                   / max(cS2, 1e-8);',
     '  }',
@@ -3412,7 +3417,9 @@ ALand.runtime = ALand.runtime || {};
     //The world's current, for every asset with config.current at once. All fields optional:
     //  dirDeg        compass bearing the water flows TOWARD (0 = +Z, 90 = +X)
     //  driftMs       steady drift, m/s (0.15 — a gentle coastal current)
-    //  surgeMs       peak back-and-forth swell surge at the bed, m/s (0.35)
+    //  surgeMs       peak back-and-forth swell surge NEAR THE SURFACE, m/s (0.35). Each plant
+    //                feels less of it the deeper it stands (linear wave theory, see currentBendW),
+    //                when the instancer knows the water over it.
     //  surgePeriodS  swell period, s (8 — an ordinary ocean swell; 4 for a lake chop)
     //  enabled       false freezes every underwater plant where it stands
     //Returns the live values, so `setCurrent()` with no argument is a read.

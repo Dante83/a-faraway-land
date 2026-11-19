@@ -342,10 +342,17 @@
   tip trailing the root. It needs no wind bake and works with wind off. A **Current
   flexibility** slider scales it per asset (`config.current`, `config.currentFlex`), and
   `ObjectMaterial.setCurrent({dirDeg, driftMs, surgeMs, surgePeriodS, enabled})` sets the
-  world's current. Shadows sway with it.
+  world's current. Shadows sway with it. Each plant reads the water over it (the exported water
+  solve, else the sea level): the swell fades with depth, the part above the surface stops
+  bending, plants on dry ground stay still, and a river's solved flow streams weed downstream.
 * Fixed objects near a bright lamp turning white or black after Compile Land: the shipped
   probe file wrote over-range light as +Infinity (the editor clamped it), and a NaN probe
   blacked out every object within a cell of it. Both now clamp or scrub to finite values.
+* Fixed objects rendering solid white or solid black in a compiled world but not in the editor:
+  Materials-tab maps (kept as loose files beside the GLB) were never shipped, and the build never
+  applied the tab's maps, ORM routing or overrides, so it showed the bare GLB (white base colour,
+  or an ORM's blue read as metalness: chrome-black). Compile Land now ships them and the runtime
+  applies them through the same code as the editor.
 
 **Paths, roads and bridges**
 

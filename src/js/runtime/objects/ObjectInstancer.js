@@ -207,6 +207,25 @@ ALand.runtime.ObjectInstancer = function(director){
   //pivot 'bottom' AND foliage authored with pivot 'center', so local Y is not reliably the
   //stem. Both numbers come off a Box3 taken after the upAxis correction, from LEVEL 0 for every
   //level, which is also what stops a plant hopping when it swaps LOD.
+  function _wantsWater(entry){
+    var c = entry && entry.assetRef && entry.assetRef.config;
+    return !!(c && c.current);
+  }
+
+  //The world's sea level in metres, or null. The editor publishes it NORMALIZED on the director
+  //(layer-bridge/terrain _syncSeaLevelN, live with the Project Properties slider); a compiled world
+  //has only map.json, whose ocean body carries it in metres (ShoreVoices.seaLevelOf).
+  function _seaLevelM(d){
+    var C = ALand.core || {};
+    if(d._seaLevelN != null && d.mapJson && C.heightEncoding){
+      var vr = C.heightEncoding(d.mapJson);
+      return d._seaLevelN * (vr[1] - vr[0]) + vr[0];
+    }
+    var SV = C.ShoreVoices;
+    var s = (SV && SV.seaLevelOf && d.mapJson) ? SV.seaLevelOf(d.mapJson) : null;
+    return (s === null || !isFinite(s)) ? null : s;
+  }
+
   function _windPlant(material, entry, cfg){
     if(Array.isArray(material)){
       for(var i = 0; i < material.length; i++) _windPlant(material[i], entry, cfg);
@@ -512,6 +531,10 @@ ALand.runtime.ObjectInstancer = function(director){
         //The skeleton checkbox is inspector-editable too. Latched on the level, so ticking it
         //costs one pass and unticking it drops the attributes — no rebuild either way.
         _windSkeleton(entry, entry.levels[lw], asset && asset.config);
+        //…and the underwater toggle, whose per-instance water attribute is bound the same way.
+        //Instances it has no water for yet are filled on their next placement (_place).
+        var lvw = entry.levels[lw];
+        this._syncWaterAttr(entry, lvw, lvw.attrF ? lvw.attrF.count : 0);
       }
       //Switch thresholds are edited in the inspector without the asset identity changing, so
       //refresh them here rather than forcing a full rebuild for a number.
@@ -550,7 +573,7 @@ ALand.runtime.ObjectInstancer = function(director){
     //re-conform at the moment it swapped — the one thing a LOD system must never do.
     var dropped = { curves: 0, empty: 0 };
     var levels = [{ protos: _protosOf(asset && asset.scene, cMat, dropped, maskNode), screen: 100,
-                    meshes: [], attrH: null, attrP: null, attrF: null, count: 0, slotInst: [] }];
+                    meshes: [], attrH: null, attrP: null, attrF: null, attrW: null, count: 0, slotInst: [] }];
     var lodScenes = (asset && asset._lodScenes) || [];
     var lodCfg = (asset && asset.config && asset.config.customLods) || [];
     for(var li = 0; li < lodScenes.length; li++){
@@ -558,7 +581,7 @@ ALand.runtime.ObjectInstancer = function(director){
       var e = lodCfg[li] || {};
       levels.push({ protos: _protosOf(lodScenes[li], cMat, dropped, maskNode),
                     screen: (typeof e.screen === 'number' && e.screen > 0) ? e.screen : Math.max(1, 45 >> li),
-                    meshes: [], attrH: null, attrP: null, attrF: null, count: 0, slotInst: [] });
+                    meshes: [], attrH: null, attrP: null, attrF: null, attrW: null, count: 0, slotInst: [] });
     }
     _warnDropped(asset, dropped);
 
@@ -656,6 +679,7 @@ ALand.runtime.ObjectInstancer = function(director){
       if(!lv.protos.length) continue;
       this._ensureConformAttrs(entry, lv, cap);
       this._ensureFadeAttr(lv, cap);
+      this._syncWaterAttr(entry, lv, cap, true);
       //Once for the whole level, before the per-proto loop binds it — a tree's branches live in
       //one sub-mesh and its leaf cards in another, so the skeleton has to see both.
       _windSkeleton(entry, lv, entry.assetRef && entry.assetRef.config);
@@ -690,6 +714,7 @@ ALand.runtime.ObjectInstancer = function(director){
         //once with opposite cuts. Binding this to the shared `p.geometry` would have every level
         //overwrite the last one's fades.
         p.geo.setAttribute('aAlandFadeCut', lv.attrF);
+        if(lv.attrW) p.geo.setAttribute('aAlandWater', lv.attrW);
         //Always the view geometry now — it is where the fade attribute lives, and it is a view
         //over the same buffers, so this is the same draw the plain geometry gave.
         var im = new THREE.InstancedMesh(p.geo, p.material, cap);
@@ -989,10 +1014,12 @@ ALand.runtime.ObjectInstancer = function(director){
     var cap = Math.max(n, 64);
     var xf = new Float32Array(cap * 16), sph = new Float32Array(cap * 4), hgt = new Float32Array(cap);
     var cq = new Float32Array(cap * 8);
+    var wq = new Float32Array(cap * 4);   //(known, depthM, vx, vz) — see _writeWaterCache
     if(entry.xf){
       xf.set(entry.xf); sph.set(entry.sph); hgt.set(entry.hgt); cq.set(entry.cq);
+      if(entry.wq) wq.set(entry.wq);
     }
-    entry.xf = xf; entry.sph = sph; entry.hgt = hgt; entry.cq = cq;
+    entry.xf = xf; entry.sph = sph; entry.hgt = hgt; entry.cq = cq; entry.wq = wq;
     entry.xfCap = cap;
     if(!entry._xfSrc) entry._xfSrc = [];
   }
@@ -1101,6 +1128,9 @@ ALand.runtime.ObjectInstancer = function(director){
       hgt[i] = hY;
 
       if(entry.conform.on) this._writeConformCache(entry, i, inst, sXZ);
+      //The instance moved (or is new): whatever water we knew about is stale.
+      if(_wantsWater(entry)) this._writeWaterCache(entry, i, inst);
+      else entry.wq[i * 4] = 0;
     }
     //Only when the pass actually reached the end — truncating a short cache to `n` would claim
     //the fill was finished and strand every instance the budget cut off at a zero matrix.
@@ -1387,6 +1417,16 @@ ALand.runtime.ObjectInstancer = function(director){
       lv.meshes[pi].setMatrixAt(slot, _m);
     }
     if(lv.attrF) lv.attrF.array[slot] = cut;
+    if(lv.attrW){
+      var wq = entry.wq, wo = i * 4, ws = slot * 4;
+      //Not known yet (water tiles still streaming, or the toggle was ticked after the transforms
+      //were cached): ask again now. A lookup in a warm cache, and only ever for current assets.
+      if(wq[wo] === 0) this._writeWaterCache(entry, i, inst);
+      lv.attrW.array[ws]     = wq[wo];
+      lv.attrW.array[ws + 1] = wq[wo + 1];
+      lv.attrW.array[ws + 2] = wq[wo + 2];
+      lv.attrW.array[ws + 3] = wq[wo + 3];
+    }
     if(lv.attrH){
       var cq = entry.cq, so = slot * 4, co = i * 8;
       lv.attrH.array[so]     = cq[co];
@@ -1418,6 +1458,7 @@ ALand.runtime.ObjectInstancer = function(director){
         if(lv.count) _markRange(im.instanceMatrix, 0, lv.count * 16);
       }
       if(lv.attrF && lv.count) _markRange(lv.attrF, 0, lv.count);
+      if(lv.attrW && lv.count) _markRange(lv.attrW, 0, lv.count * 4);
       if(lv.attrH && lv.count){
         _markRange(lv.attrH, 0, lv.count * 4);
         _markRange(lv.attrP, 0, lv.count * 4);
@@ -1651,6 +1692,66 @@ ALand.runtime.ObjectInstancer = function(director){
   //One float per slot: how much of this instance to throw away (see ObjectMaterial's FADE_DECL
   //for why it is "cut" and not "keep"). Unconditional, unlike the conform pair — every asset can
   //reach the draw distance, and four bytes per instance is not a thing to make conditional.
+  //THE WATER OVER EACH INSTANCE, for the underwater current (glsl/wind/wind.glsl currentBendW).
+  //Only for assets with config.current: everything else carries no attribute and pays nothing.
+  //Per level, like the fade cut, because an instance sits in a different slot in each level.
+  //`build` is true while the level's meshes are being made (they bind it themselves); otherwise
+  //the live inspector path binds or drops it on the existing view geometries.
+  P._syncWaterAttr = function(entry, lv, n, build){
+    var want = _wantsWater(entry) && typeof THREE !== 'undefined' && n > 0;
+    var pi;
+    if(!want){
+      if(lv.attrW){
+        lv.attrW = null;
+        for(pi = 0; pi < lv.protos.length; pi++)
+          if(lv.protos[pi].geo && lv.protos[pi].geo.attributes.aAlandWater) lv.protos[pi].geo.deleteAttribute('aAlandWater');
+      }
+      return;
+    }
+    if(!lv.attrW || lv.attrW.count < n){
+      lv.attrW = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+      lv.attrW.setUsage(THREE.DynamicDrawUsage);
+      if(!build) for(pi = 0; pi < lv.protos.length; pi++)
+        if(lv.protos[pi].geo) lv.protos[pi].geo.setAttribute('aAlandWater', lv.attrW);
+      //A fresh buffer is all zeros = "unknown", which _place refills as instances are placed.
+      if(!build && entry.wq) for(var k = 0; k < entry.wq.length; k += 4) entry.wq[k] = 0;
+    }
+  };
+
+  //Sample the water over instance `i` into entry.wq: (known, depthM, vx, vz).
+  //  1  known wet: depthM = the surface's height above the plant's BASE, in metres
+  // -1  known dry: no water here, so the current has nothing to move
+  //  0  not known: no water data has reached this point yet — retried on the next placement
+  //
+  //DEPTH RELATIVE TO THE BASE, not a world Y: the base and the surface are both read in the
+  //terrain's frame here (the cached transform was dropped onto getHeightAt), so the difference is
+  //right whatever offset the terrain entity sits at, and the shader adds it to its own base.
+  //
+  //Sources, best first: the exported water solve (director.getWaterAt — sea, lakes and rivers,
+  //with the solved flow, and the same water a-restless-ocean draws), then the world's sea level.
+  P._writeWaterCache = function(entry, i, inst){
+    var wq = entry.wq, o = i * 4, d = this.director;
+    wq[o] = 0; wq[o + 1] = 0; wq[o + 2] = 0; wq[o + 3] = 0;
+    if(!d || !inst || !(entry.spanY > 0)) return;
+    var sY = entry.hgt[i] / entry.spanY;
+    var baseY = entry.xf[i * 16 + 13] + entry.minY * (sY > 0 ? sY : 1);
+    var w = d.getWaterAt ? d.getWaterAt(inst.x, inst.z) : null;
+    if(w && isFinite(w.level)){
+      var dep = w.level - baseY;
+      wq[o] = dep > 0 ? 1 : -1; wq[o + 1] = dep;
+      wq[o + 2] = isFinite(w.vx) ? w.vx : 0; wq[o + 3] = isFinite(w.vz) ? w.vz : 0;
+      return;
+    }
+    //Known dry to the solve. Only trusted when the solve exists AND has streamed this point —
+    //waterKnownAt is false for "not loaded yet", which must not read as dry.
+    if(d.waterKnownAt && d.waterKnownAt(inst.x, inst.z)){ wq[o] = -1; return; }
+    var sea = _seaLevelM(d);
+    if(sea !== null){
+      var ds = sea - baseY;
+      wq[o] = ds > 0 ? 1 : -1; wq[o + 1] = ds;
+    }
+  };
+
   P._ensureFadeAttr = function(lv, n){
     if(typeof THREE === 'undefined') { lv.attrF = null; return; }
     if(!lv.attrF || lv.attrF.count < n){

@@ -26,6 +26,14 @@ try {
     ok(r.flexZero && Math.abs(r.flexZero.x) < 0.1, 'flex 0 holds it straight');
     ok(r.disabled && Math.abs(r.disabled.x) < 0.1, 'setCurrent({enabled:false}) freezes it upright');
     ok(r.afterWindEdit && Math.abs(r.afterWindEdit.x - xs[2]) < 0.05, 'a later setWindPlant does not switch the current off');
+    const g = (o) => o ? `${f(o.min)}..${f(o.max)} (range ${f(o.range)})` : 'null';
+    console.log('       depth: shallow ' + g(r.shallow) + ' | deep ' + g(r.deep) + ' | river ' + g(r.river));
+    ok(r.shallow.range > 0.3, 'in 3 m of water the swell swings it hard (' + f(r.shallow.range) + ' m)');
+    ok(r.deep.range < r.shallow.range * 0.25, 'at 60 m the same swell barely stirs it (' + f(r.deep.range) + ' m) — surge fades with depth');
+    ok(r.dry.range < 0.02 && Math.abs(r.dry.max) < 0.1, 'known dry: no water, no sway');
+    ok(r.aboveSurface.range < 0.02, 'a base above the waterline does not sway in the current');
+    ok(r.river.min > 0.3 && r.river.range < 0.02, 'a river\'s solved flow streams it downstream, steadily (+x ' + f(r.river.min) + ' m)');
+    ok(r.riverBack.max < -0.3, '…and the other way when the river runs the other way (' + f(r.riverBack.max) + ' m)');
   }
   if (!r.ok) console.log(logs.join('\n'));
 } finally { server.close(); }

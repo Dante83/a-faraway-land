@@ -582,10 +582,19 @@ function _alForkRecord(asset, level, matKey){
 //depend on what the maps contain. Every level is done on every change because inheritance means
 //an edit at level 0 can change what level 2 renders.
 function _alApplyMatCfg(self, asset){
+  if(!_alApplyMatCfgCore(self._objTexCache || (self._objTexCache = {}), asset)) return;
+  _alRenderThumb(self, asset, null);
+  self._changed();
+}
+
+//The part of applying an asset's Materials-tab record that needs no library: the editor's
+//_alApplyMatCfg wraps it with a thumbnail and a change event, and a compiled world's ObjectScene
+//calls it through applyMaterialConfigFrom below. One copy, so the build cannot render a
+//material differently from the editor that authored it. `cache` maps persist name → Texture.
+function _alApplyMatCfgCore(cache, asset){
   var OM = ALand.runtime.ObjectMaterial;
-  if(!OM || !asset) return;
+  if(!OM || !asset) return false;
   var cfg = asset.config || (asset.config = {});
-  var cache = self._objTexCache || (self._objTexCache = {});
   var resolve = function(name){ return cache[name] || null; };
   var levels = 1 + ((asset._lodScenes || []).length);
   for(var L = 0; L < levels; L++){
@@ -603,9 +612,70 @@ function _alApplyMatCfg(self, asset){
   //without re-running it the asset keeps crate-shaped shadows forever.
   cfg._autoCutoutDone = false;
   OM.autoCutout(asset);
-  _alRenderThumb(self, asset, null);
-  self._changed();
+  return true;
 }
+
+//Every texture FILE an asset's Materials-tab record names, across all levels, deduped. Only the
+//map channels are filenames: the same record holds the ORM routing flags, the normal Y-flip, the
+//face-sidedness (a STRING, indistinguishable from a filename by type) and the numeric overrides.
+//null is "the user cleared this channel" and names no file. Used by the editor's reload, by
+//Compile Land (to ship the files) and by the compiled runtime (to fetch them).
+ALand.runtime.ObjectLibrary.materialTextureNames = function(cfg){
+  cfg = cfg || {};
+  var OM = ALand.runtime.ObjectMaterial;
+  var CH = (OM && OM.TEX_CHANNELS) || [];
+  var lod = cfg.lodMaterialTextures || {};
+  var stores = [cfg.materialTextures].concat(Object.keys(lod).map(function(k){ return lod[k]; }));
+  var seen = {}, out = [];
+  stores.forEach(function(mt){
+    if(!mt) return;
+    Object.keys(mt).forEach(function(matKey){
+      var rec = mt[matKey] || {};
+      CH.forEach(function(c){
+        var n = rec[c.key];
+        if(typeof n === 'string' && n && !seen[n]){ seen[n] = true; out.push(n); }
+      });
+    });
+  });
+  return out;
+};
+
+//Does this config carry a Materials-tab record at all? Cleared channels and the scalar overrides
+//need no file, so a record with zero filenames still has to be applied.
+ALand.runtime.ObjectLibrary.hasMaterialConfig = function(cfg){
+  cfg = cfg || {};
+  return !!(cfg.materialTextures || (cfg.lodMaterialTextures && Object.keys(cfg.lodMaterialTextures).length));
+};
+
+//FOR A COMPILED WORLD: apply an asset's Materials-tab record to a freshly loaded GLB.
+//
+//⚠ WITHOUT THIS A BUILD SHOWED A DIFFERENT OBJECT FROM THE EDITOR. Hand-assigned maps live as
+//loose files under objects/textures/ and the routing/overrides only in config — the GLB often
+//carries neither (it is copied as imported, never re-exported). The editor re-applied them on
+//every load; the runtime never did, and Compile Land never shipped the files. So in a build an
+//albedo assigned in the tab was simply absent (the bare base colour: solid WHITE), and an ORM
+//routed to "no metal" fell back to three reading blue as metalness (chrome with nothing to
+//reflect: solid BLACK). `asset` is {scene, config}; `urlFor(name)` resolves a persist name to a
+//URL. cb() always runs, after the textures have landed or failed.
+ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb){
+  var done = function(){ if(cb) cb(); };
+  var OL = ALand.runtime.ObjectLibrary;
+  if(!asset || !asset.scene || !OL.hasMaterialConfig(asset.config) ||
+     typeof THREE === 'undefined' || !THREE.TextureLoader){ done(); return; }
+  var names = OL.materialTextureNames(asset.config), cache = {}, left = names.length;
+  var finish = function(){ _alApplyMatCfgCore(cache, asset); done(); };
+  if(!left){ finish(); return; }
+  var loader = new THREE.TextureLoader();
+  names.forEach(function(n){
+    loader.load(urlFor(n), function(t){
+      cache[n] = t;
+      if(--left === 0) finish();
+    }, undefined, function(){
+      console.warn('[a-land] missing object texture ' + n + ' — the build will not match the editor');
+      if(--left === 0) finish();
+    });
+  });
+};
 
 //The material slots the inspector lists for one level, one row per slot. See
 //ObjectMaterial.materialSlots for why the key is stamped into userData rather than re-derived.

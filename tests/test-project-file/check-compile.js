@@ -205,6 +205,23 @@ function syntheticMap(){
   const op = withObjs.find(p => p.name === 'objects');
   assert(op && op.remap['objects/obj-2.glb'] === 'objects/obj-2/lod0.glb',
     'objects ship as objects/<id>/lod0.glb so lods[] becomes real data');
+
+  //The Materials tab's loose maps ride along at the same path. Without them a build rendered the
+  //bare GLB — white where an albedo had been assigned, chrome-black where an ORM lost its routing.
+  //compile.js names them through ObjectLibrary.materialTextureNames (the editor always has it).
+  ALand.runtime = {ObjectMaterial: {TEX_CHANNELS: [{key: 'albedo'}, {key: 'normal'}, {key: 'orm'}, {key: 'emissive'}]}};
+  new Function('ALand', fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/objects/ObjectLibrary.js'), 'utf8'))(ALand);
+  const texd = B._planFiles(m, {objects: {assets: [
+    {id: 'obj-3', file: 'obj-3.glb', config: {materialTextures: {Bark: {albedo: 'obj-3_L0_Bark_albedo.png', orm: 'shared.png', sides: 'double'}}}},
+    {id: 'obj-4', file: 'obj-4.glb', config: {materialTextures: {Leaf: {orm: 'shared.png', ormMetal: false}}}}]}})
+    .find(p => p.name === 'objects');
+  assert(texd && texd.files.includes('objects/textures/obj-3_L0_Bark_albedo.png') && texd.files.includes('objects/textures/shared.png'),
+    'hand-assigned object textures ship under objects/textures/');
+  assert(texd.files.filter(f => f === 'objects/textures/shared.png').length === 1 && !texd.files.some(f => /double/.test(f)),
+    '…once each, and never a flag value mistaken for a file');
+  assert(!texd.remap['objects/textures/shared.png'] && !(texd.optimize || {})['objects/textures/shared.png'],
+    '…at the same path the runtime fetches, untouched by the GLB size pass');
+  delete ALand.runtime;
 }
 
 //--- 5: the shipped runtime excludes bake-time code ------------------------------------------------

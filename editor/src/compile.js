@@ -489,8 +489,15 @@
       //The uploaded collision mesh rides beside it: the runtime's colliders read it.
       var cf = a.config && a.config.collider === 'mesh' && a.config.colliderFile;
       if(cf){ objs.push('objects/' + cf); remap['objects/' + cf] = 'objects/' + a.id + '/collider.glb'; }
+      //The Materials tab's hand-assigned maps. They live as loose files beside the GLBs, NOT
+      //inside them, and the compiled runtime applies them from here (ObjectLibrary.
+      //applyMaterialConfigFrom). Left behind, every such asset rendered its bare base colour —
+      //solid white — or, with its ORM routing gone, chrome: solid black. Same path in dist.
+      var OL = ALand.runtime && ALand.runtime.ObjectLibrary;
+      if(OL && OL.materialTextureNames)
+        OL.materialTextureNames(a.config).forEach(function(n){ objs.push('objects/textures/' + n); });
     });
-    if(objs.length) phases.push({name: 'objects', files: objs, remap: remap, optimize: optim, dense: true});
+    if(objs.length) phases.push({name: 'objects', files: dedupe(objs), remap: remap, optimize: optim, dense: true});
 
     //Lossless clips (WAV/FLAC) ship as Ogg Opus: same name, new extension. The remap is read
     //back after the copy (soundscape.json's urls follow it), and an optimize that is not

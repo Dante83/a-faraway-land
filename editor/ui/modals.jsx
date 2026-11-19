@@ -2383,7 +2383,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                            onChange={(e) => setCfg("currentFlex", +e.target.value / 100)} />
                     {cur && (
                       <span style={{ fontSize: 9.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
-                        {t("Leans up to {deg}° at the tip, surging every {period} s.", { deg, period: cur.surgePeriodS.toFixed(1) })}
+                        {t("Leans up to {deg}° at the tip in shallow water, surging every {period} s. Deeper plants feel less of the swell; a river's flow streams them downstream.", { deg, period: cur.surgePeriodS.toFixed(1) })}
                       </span>
                     )}
                   </div>

@@ -87,6 +87,24 @@ try {
   //A later wind edit must not switch the current off (setWindPlant used to zero the whole vec4).
   OM.setCurrent({ enabled: true }); OM.setWindPlant(mat, 0, 2, 1, false, 0.12); OM.setCurrentTime(2);
   out.afterWindEdit = tip();
+  //DEPTH (aAlandWater = known, depthM, vx, vz). Swing range over one period, at a given water.
+  const water = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
+  geo.setAttribute('aAlandWater', water);
+  function setWater(k, d, vx, vz){ water.array.set([k, d, vx, vz]); water.needsUpdate = true; }
+  function swing(){
+    const xs = [];
+    for (let t = 0; t < 8; t += 0.5) { OM.setCurrentTime(t); const p = tip(); xs.push(p ? p.x : NaN); }
+    return { min: Math.min(...xs), max: Math.max(...xs), range: Math.max(...xs) - Math.min(...xs) };
+  }
+  OM.setCurrent({ dirDeg: 90, driftMs: 0, surgeMs: 0.5, surgePeriodS: 8 });
+  setWater(1, 3, 0, 0);  out.shallow = swing();
+  setWater(1, 60, 0, 0); out.deep = swing();
+  setWater(-1, 0, 0, 0); out.dry = swing();
+  setWater(1, -0.5, 0, 0); out.aboveSurface = swing();
+  OM.setCurrent({ surgeMs: 0 });
+  setWater(1, 5, 0.5, 0); out.river = swing();
+  setWater(1, 5, -0.5, 0); out.riverBack = swing();
+  geo.deleteAttribute('aAlandWater');
   out.ok = true;
 } catch (e) { out.errors.push(String(e && e.stack || e)); }
 out.done = true;

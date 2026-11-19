@@ -506,26 +506,12 @@ window.ALandEditor = window.ALandEditor || {};
   //which is why this runs whenever materialTextures exists at all.
   function _loadMaterialTextures(lib, entry){
     var cfg = entry.config || {};
-    var lodMt = cfg.lodMaterialTextures || {};
-    var stores = [cfg.materialTextures].concat(Object.keys(lodMt).map(function(k){ return lodMt[k]; }));
-    if(!stores.some(Boolean) || !lib.applyMaterialTextures) return Promise.resolve();
-    //ONLY the map channels are filenames. The same record also holds the channel-routing flags,
-    //the normal Y-flip, the face-sidedness (a STRING — indistinguishable from a filename by type
-    //alone) and the numeric roughness/metalness overrides; fetching any of those would 404 on
-    //every reload.
-    var CH = (ALand.runtime.ObjectMaterial && ALand.runtime.ObjectMaterial.TEX_CHANNELS) || [];
+    var OL = ALand.runtime.ObjectLibrary;
+    if(!OL.hasMaterialConfig(cfg) || !lib.applyMaterialTextures) return Promise.resolve();
+    //ONLY the map channels are filenames (see ObjectLibrary.materialTextureNames) — the same
+    //collector Compile Land ships from and a compiled world fetches with.
     var urls = {};
-    stores.forEach(function(mt){
-      if(!mt) return;
-      Object.keys(mt).forEach(function(matKey){
-        var rec = mt[matKey] || {};
-        CH.forEach(function(c){
-          var name = rec[c.key];
-          if(typeof name !== 'string' || !name) return;   //absent, or null = the user cleared it
-          urls[name] = OBJECTS_DIR_URL + '/textures/' + name;
-        });
-      });
-    });
+    OL.materialTextureNames(cfg).forEach(function(name){ urls[name] = OBJECTS_DIR_URL + '/textures/' + name; });
     return new Promise(function(resolve){ lib.applyMaterialTextures(entry.id, urls, resolve); });
   }
 

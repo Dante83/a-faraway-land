@@ -111,6 +111,13 @@ ALand.runtime = ALand.runtime || {};
     u_alandWindBandRatio:   {value: 4.0},
     u_alandWindInvRes:      {value: 1 / 512},
     u_alandWindOn:          {value: 0},
+    //THE UNDERWATER CURRENT (see currentBendW in glsl/wind/wind.glsl). Procedural, so it is ON
+    //from the start and needs no bake: an asset opts in with config.current, and every other
+    //asset pays one dynamically-uniform compare. setCurrent() edits these in place.
+    //  u_alandCurrent  = (dirX, dirZ, driftMs, surgePeriodS)
+    //  u_alandCurrent2 = (timeS, surgeMs, on, spare) — x is written by setCurrentTime each frame
+    u_alandCurrent:         {value: _v4(1, 0, 0.15, 8)},
+    u_alandCurrent2:        {value: _v4(0, 0.35, 1, 0)},
     //THE HERO CASCADE — one character's own self-shadow (core/csm.DEFAULTS.hero). Present on
     //the bus for everybody, DECLARED in GLSL only under ALAND_HERO, and therefore read only by
     //the material that asked for it. A uniform nothing declares costs a null location lookup.
@@ -909,9 +916,13 @@ ALand.runtime = ALand.runtime || {};
     'uniform float u_alandWindInvRes;',
     'uniform float u_alandWindOn;',
     'uniform vec4  u_alandWindPlant;',
-    //(spanXZ, 0, 0, 0) in the MESH'S OWN units. Kept as a vec4 so the next per-asset number
-    //does not cost another uniform.
+    //(spanXZ, currentOn, currentFlex, 0) in the MESH'S OWN units. Kept as a vec4 so the next
+    //per-asset number does not cost another uniform — the underwater current took .y and .z.
     'uniform vec4  u_alandWindPlant2;',
+    //The world's current. Per-ASSET opt-in rides u_alandWindPlant2.yz = (on, flex), so the
+    //depth twins and the sun caster, which already share that vector by reference, follow it.
+    'uniform vec4  u_alandCurrent;',
+    'uniform vec4  u_alandCurrent2;',
     //THE SKELETON, from core/plant-skeleton.js, attached per GEOMETRY by ObjectInstancer when
     //the asset has "Branches move separately" ticked. (length, pivotX, pivotY, pivotZ) in the
     //mesh's own space — seg0 is this vertex's own branch, seg1 the branch that carries it.
@@ -941,10 +952,14 @@ ALand.runtime = ALand.runtime || {};
   var WIND_CASTER = [
     '#ifdef USE_INSTANCING',
     'vec3 alandWindCaster(vec3 wp, mat4 cm){',
-    '  if (u_alandWindOn <= 0.5 || u_alandWindPlant.w <= 0.5) return wp;',
     '  float wS = sqrt(max(dot(cm[1].xyz, cm[1].xyz), 1e-12));',
     '  vec3  wBase = vec3(cm[3].x, cm[3].y + u_alandWindPlant.x * wS, cm[3].z);',
     '  float wH    = u_alandWindPlant.y * wS;',
+    //The current first and independently: it needs no baked field, so it must not sit behind
+    //u_alandWindOn — a world with wind off still has a sea.
+    '  if (u_alandWindPlant2.y > 0.5)',
+    '    wp = currentBendW(wp, wBase, wH, u_alandWindPlant2.z, u_alandCurrent, u_alandCurrent2);',
+    '  if (u_alandWindOn <= 0.5 || u_alandWindPlant.w <= 0.5) return wp;',
     '  vec4  wSeg0 = vec4(aAlandWindSeg0.x * wS, (cm * vec4(aAlandWindSeg0.yzw, 1.0)).xyz);',
     '  vec4  wSeg1 = vec4(aAlandWindSeg1.x * wS, (cm * vec4(aAlandWindSeg1.yzw, 1.0)).xyz);',
     '  return windBendPlantW(u_alandWindBend, wp, wBase, wH, wSeg0, wSeg1,',
@@ -1005,6 +1020,20 @@ ALand.runtime = ALand.runtime || {};
     '    vec3 wD = wBent - wWP;',
     '    transformed += vec3(dot(wCM[0].xyz, wD), dot(wCM[1].xyz, wD), dot(wCM[2].xyz, wD))',
     '                   / max(wS2, 1e-8);',
+    '  }',
+    //THE UNDERWATER CURRENT. Its own gate, NOT behind u_alandWindOn: it is procedural and needs
+    //no baked field. Same base, height and mesh-space round trip as the wind above, so the
+    //caster (alandWindCaster) and this pass bend about the same pivot and cannot separate.
+    '  if (u_alandCurrent2.z > 0.5 && u_alandWindPlant2.y > 0.5 && u_alandWindPlant.y > 0.0) {',
+    '    mat4 cCM = modelMatrix * instanceMatrix;',
+    '    float cS2 = dot(cCM[1].xyz, cCM[1].xyz);',
+    '    float cS  = sqrt(max(cS2, 1e-12));',
+    '    vec3 cWP  = (cCM * vec4(transformed, 1.0)).xyz;',
+    '    vec3 cBase = vec3(cCM[3].x, cCM[3].y + u_alandWindPlant.x * cS, cCM[3].z);',
+    '    vec3 cD = currentBendW(cWP, cBase, u_alandWindPlant.y * cS, u_alandWindPlant2.z,',
+    '                           u_alandCurrent, u_alandCurrent2) - cWP;',
+    '    transformed += vec3(dot(cCM[0].xyz, cD), dot(cCM[1].xyz, cD), dot(cCM[2].xyz, cD))',
+    '                   / max(cS2, 1e-8);',
     '  }',
     '}',
     '#endif'
@@ -1168,9 +1197,8 @@ ALand.runtime = ALand.runtime || {};
 
     //Get-or-create a material's plant vectors, so a pass that cannot call setWindPlant can still
     //hold the SAME Vector4s by reference and follow them as the inspector mutates them.
-    //⚠ windPlant2Of is (spanXZ,0,0,0) and NOTHING READS IT TODAY — WIND_DECL declares it and no
-    //shader body uses it, so it is bound only to keep the declaration honest. Wire it or delete
-    //the declaration; do not assume from the name that leafiness is implemented.
+    //windPlant2Of is (spanXZ, currentOn, currentFlex, 0). .x is still unread by any shader body
+    //(do not assume from the name that leafiness is implemented); .y/.z drive currentBendW.
     windPlantOf:  function(material){ return material ? _windPlantOf(material)  : _v4(0, 0, 1, 0); },
     windPlant2Of: function(material){ return material ? _windPlant2Of(material) : _v4(0, 0, 0, 0); },
 
@@ -1217,7 +1245,24 @@ ALand.runtime = ALand.runtime || {};
             (on && spanY > 0) ? 1 : 0);
       //spanXZ is what turns "how far is this vertex from the stem" into a 0..1 leafiness, and
       //so it is what decides whether a tree's crown flutters independently of its trunk.
-      _windPlant2Of(material).set(spanXZ || 0, 0, 0, 0);
+      //.x only: .y/.z belong to setCurrentPlant and must survive a wind edit.
+      _windPlant2Of(material).x = spanXZ || 0;
+      return material;
+    },
+
+    //UNDERWATER SWAY for one asset's material: (on, flex) into u_alandWindPlant2.yz. Mutated in
+    //place for the same reason as setWindPlant — the inspector toggle applies live, and the
+    //shadow twins holding this vector by reference follow it. Uses the minY/spanY setWindPlant
+    //already wrote, so call it after setWindPlant (ObjectInstancer._windPlant does both).
+    setCurrentPlant: function(material, on, flex){
+      if(Array.isArray(material)){
+        for(var i = 0; i < material.length; i++) this.setCurrentPlant(material[i], on, flex);
+        return material;
+      }
+      if(!material) return material;
+      var v = _windPlant2Of(material);
+      v.y = on ? 1 : 0;
+      v.z = (flex == null || !(flex >= 0)) ? 1 : +flex;
       return material;
     },
 
@@ -2776,6 +2821,10 @@ ALand.runtime = ALand.runtime || {};
               continue;
             }
             L.shPackL1(L2, pi * L.PROBE_STRIDE_L2, packed);
+            //three's toHalfFloat clamps ±Inf to ±65504 but passes NaN straight through, and one
+            //NaN probe blacks out every object within a cell of it. Scrub it to "no bounce",
+            //the same answer lights.encodeProbeFile writes into the shipped file.
+            for(var pc = 0; pc < 12; pc++) if(packed[pc] !== packed[pc]) packed[pc] = 0;
             for(var c = 0; c < 4; c++){
               dr[dst + c] = half(packed[c]);
               dg[dst + c] = half(packed[4 + c]);
@@ -3354,6 +3403,33 @@ ALand.runtime = ALand.runtime || {};
 
     //Frame tick: the one animated uniform every chunk can rely on.
     setTime: function(t){ _bus.u_alandTime.value = t; },
+
+    //THE UNDERWATER CURRENT'S CLOCK, in seconds. land-terrain's tick writes it every frame.
+    //Kept apart from setTime/u_alandTime on purpose: WIND_DECL is spliced into passes that
+    //already declare u_alandTime and passes that do not, so the clock rides u_alandCurrent2.x.
+    setCurrentTime: function(t){ _bus.u_alandCurrent2.value.x = +t || 0; },
+
+    //The world's current, for every asset with config.current at once. All fields optional:
+    //  dirDeg        compass bearing the water flows TOWARD (0 = +Z, 90 = +X)
+    //  driftMs       steady drift, m/s (0.15 — a gentle coastal current)
+    //  surgeMs       peak back-and-forth swell surge at the bed, m/s (0.35)
+    //  surgePeriodS  swell period, s (8 — an ordinary ocean swell; 4 for a lake chop)
+    //  enabled       false freezes every underwater plant where it stands
+    //Returns the live values, so `setCurrent()` with no argument is a read.
+    setCurrent: function(o){
+      var c = _bus.u_alandCurrent.value, c2 = _bus.u_alandCurrent2.value;
+      o = o || {};
+      if(o.dirDeg != null && isFinite(o.dirDeg)){
+        var r = +o.dirDeg * Math.PI / 180;
+        c.x = Math.sin(r); c.y = Math.cos(r);
+      }
+      if(o.driftMs != null && +o.driftMs >= 0) c.z = +o.driftMs;
+      if(o.surgePeriodS != null && +o.surgePeriodS > 0) c.w = +o.surgePeriodS;
+      if(o.surgeMs != null && +o.surgeMs >= 0) c2.y = +o.surgeMs;
+      if(o.enabled != null) c2.z = o.enabled ? 1 : 0;
+      return {dirDeg: (Math.atan2(c.x, c.y) * 180 / Math.PI + 360) % 360, driftMs: c.z,
+              surgeMs: c2.y, surgePeriodS: c.w, enabled: c2.z > 0.5};
+    },
 
     //FOR A SIBLING (a-water's foam, waterfall curtain and mist, 2026-10-02): the land's light
     //occlusion, exactly as objects receive it, so white water standing in a canyon is shadowed

@@ -1296,6 +1296,10 @@ AFRAME.registerComponent('land-terrain', {
       this._prints.tick((timeDelta || 0) / 1000);
     }
     this._tickWind(time);
+    //The underwater current's clock (ObjectMaterial.setCurrent). Not behind data.wind: kelp
+    //sways in a world with the wind switched off.
+    var OMc = ALand.runtime.ObjectMaterial;
+    if(OMc && OMc.setCurrentTime) OMc.setCurrentTime((time || 0) / 1000);
     this._tickWaterLight();
 
     //Keep the reflected sky in step with the real one. SkyEnvironment finds a sibling's sky

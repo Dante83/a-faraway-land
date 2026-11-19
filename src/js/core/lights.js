@@ -468,10 +468,19 @@ ALand.core.lights = {
     return s * Math.pow(2, e - 15) * (1 + m / 1024);
   },
   //float → IEEE half, round-to-nearest-even. Mirror of halfToFloat so the editor's save and
-  //Node tests share one encoder (three's toHalfFloat is the same contract).
+  //Node tests share one encoder.
+  //
+  //⚠ CLAMPED TO ±65504, LIKE three's toHalfFloat — and it has to be the same contract or the
+  //editor and the build disagree about a bright probe. The live bake reaches the GPU through
+  //three (clamped); the shipped file came through here, which used to write anything past
+  //65504 as +Infinity. A probe beside a strong lamp then looked right in the editor and, after
+  //Compile Land, turned nearby objects WHITE (infinite irradiance) and BLACK wherever the
+  //trilinear blend weighted it by zero (Inf × 0 = NaN). NaN still encodes as NaN here; the
+  //probe writer (encodeProbeFile) scrubs it before it gets this far.
   floatToHalf: (function(){
     var f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
     return function(v){
+      if(v > 65504) v = 65504; else if(v < -65504) v = -65504;
       f32[0] = v;
       var x = u32[0], sign = (x >>> 16) & 0x8000, e = (x >>> 23) & 0xff, m = x & 0x7fffff;
       if(e === 0xff) return sign | 0x7c00 | (m ? 0x200 : 0);
@@ -508,7 +517,12 @@ ALand.core.lights = {
     var u16 = new Uint16Array(buf, 0, N * 12);
     for(var i = 0; i < N; i++){
       this.shPackL1(vol.probes, i * this.PROBE_STRIDE_L2, packed);
-      for(var c = 0; c < 12; c++) u16[i * 12 + c] = this.floatToHalf(packed[c]);
+      //A non-finite coefficient is one bad probe; written as NaN it is a black smear across
+      //every object within a probe cell of it. 0 is the honest stand-in: no bounce.
+      for(var c = 0; c < 12; c++){
+        var pv = packed[c];
+        u16[i * 12 + c] = this.floatToHalf(pv === pv ? pv : 0);
+      }
     }
     if(terrain) new Float32Array(buf, baseOffset, d.nx * d.nz).set(vol.base);
     var manifest = {

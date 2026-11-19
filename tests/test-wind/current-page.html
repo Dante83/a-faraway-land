@@ -1,0 +1,93 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>current check</title>
+<body>
+<!-- check-current.mjs drives this page. One instanced kelp strip, 2 m tall, rendered from the
+     side by an orthographic camera; the result is where its TIP lands in pixels with the current
+     off, on, and at two instants of the swell — plus three's own compile errors for the lit
+     pass, a depth twin (attachWind) and a hand-built caster that calls alandWindCaster the way
+     TerrainSunCSM's EVSM pass does. -->
+<script type="module">
+import * as THREE from '/tests/test-water-lbm/.cache/three.module.js';
+window.THREE = THREE;
+const out = { ok: false, stage: 'start', errors: [] };
+window.__result = out;
+const load = (src) => new Promise((res, rej) => { const s = document.createElement('script');
+  s.src = src; s.onload = res; s.onerror = () => rej(new Error('load failed: ' + src)); document.head.appendChild(s); });
+try {
+  window.ALand = { VERSION: 'test', core: {}, runtime: {} };
+  await load('/src/js/core/material-extensions.js');
+  await load('/src/js/runtime/shading/shaders.js');
+  await load('/src/js/runtime/shading/TerrainMaterial.js');
+  await load('/src/js/runtime/shading/wind-shaders.js');
+  await load('/src/js/runtime/shading/ObjectMaterial.js');
+  const OM = ALand.runtime.ObjectMaterial;
+  const realError = console.error.bind(console);
+  console.error = (...a) => { out.errors.push(a.map(String).join(' ')); realError(...a); };
+  const realWarn = console.warn.bind(console);
+  console.warn = (...a) => { const m = a.map(String).join(' '); if (/shader|glsl|program/i.test(m)) out.errors.push(m); realWarn(...a); };
+
+  const W = 128, H = 128;
+  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+  renderer.setClearColor(0x00ff00, 1);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 1));
+  //x in [-2, 2], y in [-0.5, 3.5]: 32 px per metre, the kelp root at pixel (64, 112).
+  const cam = new THREE.OrthographicCamera(-2, 2, 3.5, -0.5, 0.1, 50);
+  cam.position.set(0, 0, 10); cam.lookAt(0, 0, 0);
+
+  const geo = new THREE.PlaneGeometry(0.12, 2, 1, 24); geo.translate(0, 1, 0);   //root at y = 0
+  const mat = new THREE.MeshStandardMaterial({ color: 0x000000, side: THREE.DoubleSide });
+  OM.adopt(mat);
+  const kelp = new THREE.InstancedMesh(geo, mat, 1);
+  kelp.setMatrixAt(0, new THREE.Matrix4()); kelp.frustumCulled = false;
+  scene.add(kelp);
+  OM.setWindPlant(mat, 0, 2, 1, false, 0.12);
+  OM.setCurrent({ dirDeg: 90, driftMs: 0.3, surgeMs: 0.3, surgePeriodS: 8, enabled: true });
+
+  //The depth twin and a TerrainSunCSM-style caster, compiled alongside (not measured).
+  const depth = new THREE.MeshDepthMaterial(); OM.attachWind(depth, mat);
+  const twin = new THREE.InstancedMesh(geo, depth, 1); twin.setMatrixAt(0, new THREE.Matrix4());
+  twin.position.set(100, 0, 0); scene.add(twin);
+  const casterUniforms = {}; for (const k in OM.uniforms) casterUniforms[k] = OM.uniforms[k];
+  casterUniforms.u_alandWindPlant = { value: OM.windPlantOf(mat) };
+  casterUniforms.u_alandWindPlant2 = { value: OM.windPlant2Of(mat) };
+  const caster = new THREE.ShaderMaterial({ uniforms: casterUniforms, glslVersion: THREE.GLSL3,
+    vertexShader: OM.WIND_DECL + '\n' + OM.windLib() + '\n' + OM.WIND_CASTER + '\n' +
+      'void main(){ mat4 cm = modelMatrix * instanceMatrix; vec4 wp = cm * vec4(position, 1.0);\n' +
+      '#ifdef USE_INSTANCING\n wp.xyz = alandWindCaster(wp.xyz, cm);\n#endif\n' +
+      ' gl_Position = projectionMatrix * viewMatrix * wp; }',
+    fragmentShader: 'out vec4 o; void main(){ o = vec4(1.0); }' });
+  const cmesh = new THREE.InstancedMesh(geo, caster, 1); cmesh.setMatrixAt(0, new THREE.Matrix4());
+  cmesh.position.set(-100, 0, 0); scene.add(cmesh);
+
+  const px = new Uint8Array(W * H * 4);
+  const gl = renderer.getContext();
+  //Highest non-background row and the mean x of its non-background pixels, in metres.
+  function tip(){
+    renderer.render(scene, cam);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    for (let y = H - 1; y >= 0; y--) {
+      let n = 0, sx = 0;
+      for (let x = 0; x < W; x++) { const i = (y * W + x) * 4;
+        if (!(px[i] < 40 && px[i + 1] > 200 && px[i + 2] < 40)) { n++; sx += x; } }
+      if (n) return { x: (sx / n + 0.5) / W * 4 - 2, y: (y + 0.5) / H * 4 - 0.5 };
+    }
+    return null;
+  }
+  out.stage = 'render';
+  OM.setCurrentPlant(mat, false, 1); OM.setCurrentTime(0);
+  out.off = tip();
+  OM.setCurrentPlant(mat, true, 1);
+  out.samples = [];
+  for (const t of [0, 1, 2, 3, 4, 5, 6, 7]) { OM.setCurrentTime(t); out.samples.push(tip()); }
+  OM.setCurrentPlant(mat, true, 0); OM.setCurrentTime(2); out.flexZero = tip();
+  OM.setCurrentPlant(mat, true, 1); OM.setCurrent({ enabled: false }); out.disabled = tip();
+  //A later wind edit must not switch the current off (setWindPlant used to zero the whole vec4).
+  OM.setCurrent({ enabled: true }); OM.setWindPlant(mat, 0, 2, 1, false, 0.12); OM.setCurrentTime(2);
+  out.afterWindEdit = tip();
+  out.ok = true;
+} catch (e) { out.errors.push(String(e && e.stack || e)); }
+out.done = true;
+</script>

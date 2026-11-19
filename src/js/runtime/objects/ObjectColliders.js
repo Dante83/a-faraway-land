@@ -64,7 +64,7 @@ ALand.runtime.ObjectColliders = (function(){
     if(c.collider === 'trunk' || c.collider === 'capsule') return 'trunk';
     if(c.collider === 'parts' && partsOf(c)) return 'box';   //primitives placed on the Collision tab
     var OL = ALand.runtime.ObjectLibrary;
-    var foliage = OL && OL.occlusionOf ? OL.occlusionOf(c) === 'foliage' : !!c.wind;
+    var foliage = OL && OL.occlusionOf ? OL.occlusionOf(c) === 'foliage' : !!(c.wind || c.current);
     return foliage ? 'trunk' : 'box';
   }
 
@@ -444,7 +444,7 @@ ALand.runtime.ObjectColliders = (function(){
   function _prepare(entry){
     var asset = entry.assetRef, cfg = (asset && asset.config) || {};
     var rule = ruleOf(asset, cfg);
-    var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '', entry.baseScale || 1, rule, partsSig(cfg), seeThroughSig(entry.protos)].join('|');
+    var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.current ? 1 : 0, cfg.occlusion || '', entry.baseScale || 1, rule, partsSig(cfg), seeThroughSig(entry.protos)].join('|');
     var C = entry._colliders;
     if(!C || C.asset !== asset || C.sig !== sig){
       C = entry._colliders = { asset: asset, sig: sig, shape: measure(entry.protos, cfg, entry.baseScale, rule), insts: null, cells: null };
@@ -594,7 +594,7 @@ ALand.runtime.ObjectColliders = (function(){
       var c = cfg || asset.config || {};
       var rule = ruleOf(asset, c);
       var protos = protosOf(asset, c);
-      var key = [c.collider || '', c.colliderRadiusM || 0, c.wind ? 1 : 0, c.occlusion || '', c.scale || 1, c.upAxis || 'y', rule, partsSig(c), seeThroughSig(protos)].join('|');
+      var key = [c.collider || '', c.colliderRadiusM || 0, c.wind ? 1 : 0, c.current ? 1 : 0, c.occlusion || '', c.scale || 1, c.upAxis || 'y', rule, partsSig(c), seeThroughSig(protos)].join('|');
       if(asset._colMeasure && asset._colMeasure.scene === asset.scene && asset._colMeasure.key === key) return asset._colMeasure.shape;
       var shape = measure(protos, c, c.scale || 1, rule);
       asset._colMeasure = { scene: asset.scene, key: key, shape: shape };

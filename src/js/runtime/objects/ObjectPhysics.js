@@ -425,7 +425,7 @@ ALand.runtime.ObjectPhysics = (function(){
   //mesh or the instance list change (the instance matrices are checked per query instead).
   function _prepare(entry){
     var asset = entry.assetRef, cfg = (asset && asset.config) || {};
-    var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '',
+    var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.current ? 1 : 0, cfg.occlusion || '',
                cfg.upAxis || 'y', cfg.walkSlopeDeg || 0, cfg.walkOn === false ? 0 : 1, entry.baseScale || 1,
                ALand.runtime.ObjectColliders ? ALand.runtime.ObjectColliders.ruleOf(asset, cfg) : '',
                ALand.runtime.ObjectColliders ? ALand.runtime.ObjectColliders.partsSig(cfg) : '',

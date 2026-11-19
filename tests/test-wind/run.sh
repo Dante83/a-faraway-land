@@ -22,6 +22,12 @@ echo "=== check-wind-clock ==="
 node check-wind-clock.js
 echo
 
+# The underwater current in a real browser (headless Chrome; SWIFTSHADER=1 without a GPU). Like the
+# other GPU checks it needs three.js in tests/test-water-lbm/.cache (fetched on first run).
+echo "=== check-current ==="
+node check-current.mjs
+echo
+
 # LAST on purpose, and it fails when src/glsl/wind/wind.glsl is AHEAD of the generated
 # wind-shaders.js — a pending manual `create-shader.py` run, not a broken build. Shared with
 # test-lighting, which runs it for the terrain shaders in the same spirit.

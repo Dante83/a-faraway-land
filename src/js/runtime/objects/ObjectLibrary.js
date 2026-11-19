@@ -31,7 +31,8 @@ ALand.runtime.ObjectLibrary.prototype.getAssets = function(){ return this.assets
 
 //What an asset is made of, as far as LIGHT is concerned: 'solid' (masonry — stops a ray),
 //'foliage' (a medium — a ray passes through it, dimmed), or 'none' (invisible to light).
-//The default reads `wind`, which foliage already sets: if it sways, it's leaves.
+//The default reads `wind` (or `current`, for kelp), which foliage already sets: if it sways,
+//it's leaves.
 //
 //ONE definition, because two consumers must agree or a tree lies about itself: the light
 //BAKE traces foliage as a medium (LightBake._collect), and the real-time SHADOW MAP has to
@@ -40,7 +41,7 @@ ALand.runtime.ObjectLibrary.prototype.getAssets = function(){ return this.assets
 ALand.runtime.ObjectLibrary.occlusionOf = function(cfg){
   var c = cfg || {};
   if(c.occlusion === 'foliage' || c.occlusion === 'none' || c.occlusion === 'solid') return c.occlusion;
-  return c.wind ? 'foliage' : 'solid';
+  return (c.wind || c.current) ? 'foliage' : 'solid';
 };
 
 //HOW THIS ASSET'S ALPHA CHANNEL SHOULD BE READ. Same one-definition rule as occlusionOf, and
@@ -1555,7 +1556,7 @@ ALand.runtime.ObjectLibrary.prototype.importFiles = function(fileList, opts){
       //working with no migration.
       //upAxis defaults to 'z' for FBX (conventionally Z-up) — ObjectInstancer/RouteMeshBuilder
       //already apply the -90°-about-X correction whenever this is 'z'.
-      config: { collider: 'box', pivot: 'center', upAxis: (fmt === 'fbx' ? 'z' : 'y'), useLOD: true, wind: false },
+      config: { collider: 'box', pivot: 'center', upAxis: (fmt === 'fbx' ? 'z' : 'y'), useLOD: true, wind: false, current: false },
       _failed: false
     };
     self.assets.push(asset);

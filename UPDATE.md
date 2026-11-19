@@ -337,6 +337,15 @@
 * Fixed objects vanishing when the camera turned (the cull read the local quaternion), objects
   blown out to fog colour, and floating trees caused by a coarse height tile cached forever
   (3.41 m of error down to 0.05 m).
+* Added **Underwater · current** to the object inspector, the wind toggle's twin for kelp and
+  seagrass: the plant leans with a steady drift and swings with a travelling swell surge, the
+  tip trailing the root. It needs no wind bake and works with wind off. A **Current
+  flexibility** slider scales it per asset (`config.current`, `config.currentFlex`), and
+  `ObjectMaterial.setCurrent({dirDeg, driftMs, surgeMs, surgePeriodS, enabled})` sets the
+  world's current. Shadows sway with it.
+* Fixed objects near a bright lamp turning white or black after Compile Land: the shipped
+  probe file wrote over-range light as +Infinity (the editor clamped it), and a NaN probe
+  blacked out every object within a cell of it. Both now clamp or scrub to finite values.
 
 **Paths, roads and bridges**
 

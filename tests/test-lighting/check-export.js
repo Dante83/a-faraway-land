@@ -491,6 +491,23 @@ const wrote = {};
     let badH = 0;
     for(let h = 0; h < 0x7c00; h++){ if(LIGHTS.floatToHalf(LIGHTS.halfToFloat(h)) !== h) badH++; }
     assert(badH === 0, 'floatToHalf ∘ halfToFloat is the identity on every finite half');
+    //…and past the half range it CLAMPS, as three's toHalfFloat does on the editor's live path.
+    //It used to write +Infinity, so a probe beside a bright lamp shipped as Inf and turned the
+    //objects near it white (and black where the trilerp weighted it by zero: Inf × 0 = NaN).
+    assert(LIGHTS.halfToFloat(LIGHTS.floatToHalf(1e6)) === 65504 &&
+           LIGHTS.halfToFloat(LIGHTS.floatToHalf(-1e6)) === -65504 &&
+           LIGHTS.halfToFloat(LIGHTS.floatToHalf(Infinity)) === 65504,
+           'floatToHalf clamps out-of-range values to ±65504 instead of writing ±Infinity');
+    {
+      const hot = {dims: {nx: 1, ny: 1, nz: 1}, layout: 'box',
+                   bounds: {min: {x: 0, y: 0, z: 0}, max: {x: 1, y: 1, z: 1}},
+                   probes: new Float32Array(LIGHTS.PROBE_STRIDE_L2)};
+      hot.probes[0] = 5e6; hot.probes[1] = NaN;                 //a lamp on the probe, and a bad sample
+      const back = LIGHTS.decodeProbeFile(LIGHTS.encodeProbeFile(hot).bytes.buffer,
+                                          LIGHTS.encodeProbeFile(hot).manifest);
+      assert(Array.from(back.packed).every(Number.isFinite),
+             'a probe with an over-range and a NaN coefficient ships as finite numbers (no white/black smear)');
+    }
   }
 }
 

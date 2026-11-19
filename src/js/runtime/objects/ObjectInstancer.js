@@ -223,6 +223,13 @@ ALand.runtime.ObjectInstancer = function(director){
     //windSwayHierarchical. Same number the ground-conform quad uses, so the two make the same
     //assumption about where the plant's axis is, and are wrong together or right together.
     OM.setWindPlant(material, entry.minY, entry.spanY, flex, !!c.wind, entry.spanXZ);
+    //UNDERWATER: the same base and height, a different driver (glsl/wind/wind.glsl
+    //currentBendW). `currentFlex` absent means 1.0, exactly like windFlex.
+    if(OM.setCurrentPlant){
+      var cflex = (c.currentFlex == null) ? 1 : +c.currentFlex;
+      if(!(cflex >= 0)) cflex = 1;
+      OM.setCurrentPlant(material, !!c.current && entry.spanY > 0, cflex);
+    }
   }
 
   //THE SKELETON, for assets whose branches should move separately. Extracted from the geometry

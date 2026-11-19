@@ -2317,7 +2317,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   migrating. The read-out below is what this asset's height actually implies —
                   authors should be able to see the consequence, not just the checkbox. */}
               {aField(t("Foliage · wind"), (
-                <button onClick={() => setCfg("wind", !draftCfg.wind)}
+                <button onClick={() => setDraftCfg(p => ({ ...p, wind: !p.wind, current: p.wind ? p.current : false }))}
                         title={t("Bend this asset in the wind field. Grass shimmers, a sapling sways, a mature trunk barely moves — and all of that comes from how tall the asset is, so there is nothing else to set.")}
                         style={{ ...selStyle, cursor: "pointer", textAlign: "left",
                                  background: draftCfg.wind ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>
@@ -2351,6 +2351,41 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                     <span style={{ fontSize: 9.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
                       {t("{height} m tall → rings at {hz} Hz for {ring} s, tip travels {tip} cm in a 5 m/s breeze ({pct}% of its height).", { height: h.toFixed(2), hz: hz.toFixed(2), ring: ring.toFixed(2), tip: (tip * 100).toFixed(0), pct: (tip / Math.max(h, 1e-6) * 100).toFixed(0) })}
                     </span>
+                  </div>
+                ));
+              })()}
+              {/* UNDERWATER CURRENT. The wind toggle's twin for kelp, seagrass and anything rooted
+                  under water: the plant bends about the same base by the same rotation, but the
+                  driver is the world's current (a steady drift plus a travelling swell surge,
+                  ObjectMaterial.setCurrent) instead of the baked wind field — so it needs no bake
+                  and works with wind off. Exclusive with wind: one plant, one medium. */}
+              {aField(t("Underwater · current"), (
+                <button onClick={() => setDraftCfg(p => ({ ...p, current: !p.current, wind: p.current ? p.wind : false }))}
+                        title={t("Sway this asset in the underwater current: a steady drift plus the slow back-and-forth surge of the swell, the tip trailing the root like a kelp frond. Needs no wind bake and works with wind switched off.")}
+                        style={{ ...selStyle, cursor: "pointer", textAlign: "left",
+                                 background: draftCfg.current ? "var(--accent,#6f8aa6)" : "var(--bg-panel-2)" }}>
+                  {draftCfg.current ? t("Sways in the current") : t("Still (no current)")}
+                </button>
+              ))}
+              {draftCfg.current && (() => {
+                const OMc = (typeof ALand !== "undefined") && ALand.runtime && ALand.runtime.ObjectMaterial;
+                const cur = OMc && OMc.setCurrent ? OMc.setCurrent() : null;
+                const flex = draftCfg.currentFlex != null ? +draftCfg.currentFlex : 1;
+                // Same law as currentBendW: the peak flow (drift + surge) laid against buoyancy.
+                const m = cur ? cur.driftMs + cur.surgeMs : 0;
+                const x = m * flex * 1.6;
+                const deg = Math.round(1.22 * x / Math.sqrt(1 + x * x) * 180 / Math.PI);
+                return aField(t("Current flexibility · {value}×", { value: flex.toFixed(2) }), (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                    <input type="range" min={0} max={200} step={5}
+                           value={Math.min(200, Math.max(0, Math.round(flex * 100)))}
+                           title={t("How readily this plant lies over in the current. 1.00 suits kelp and seagrass; lower it for stiff sea fans and corals, raise it for loose weed.")}
+                           onChange={(e) => setCfg("currentFlex", +e.target.value / 100)} />
+                    {cur && (
+                      <span style={{ fontSize: 9.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
+                        {t("Leans up to {deg}° at the tip, surging every {period} s.", { deg, period: cur.surgePeriodS.toFixed(1) })}
+                      </span>
+                    )}
                   </div>
                 ));
               })()}

@@ -510,3 +510,54 @@ vec3 windBendPlantW(sampler2D atlas, vec3 wp, vec3 baseW, float H,
                          seg1W.yzw, l1, u1, m1,
                          uT, mT, flex);
 }
+
+//UNDERWATER CURRENT — kelp, seagrass and anything else rooted under water.
+//
+//Not the wind field and not baked: water has no gust structure worth convolving at plant scale,
+//and what you actually see under a swell is ONE slow surge sweeping the whole bed, back and
+//forth along the swell's direction, on top of a steady drift. So this is procedural and costs no
+//texture fetch, and it works in a world with wind switched off entirely.
+//
+//  cur  = (dirX, dirZ, driftMs, surgePeriodS)   the world's current (ObjectMaterial.setCurrent)
+//  cur2 = (timeS, surgeMs, on, spare)            the clock, the surge amplitude, the global switch
+//
+//THE SURGE TRAVELS. Its phase advances along the swell's direction at the deep-water wavelength
+//for its period (lambda = g T^2 / 2pi), so a bed leans over in a wave rather than in unison —
+//the same coherence argument as the wind field's, at the ocean's scale.
+//
+//THE TIP LAGS THE ROOT. A frond is near-neutrally buoyant and carried by the water around it, so
+//its upper part turns a beat behind its holdfast; the phase is delayed with height, which is what
+//turns a stiff pendulum into a whip.
+//
+//THE LEAN SATURATES (~70 degrees), because buoyancy stands a frond back up: kelp in a strong
+//current streams, it does not lie flat. x / sqrt(1 + x^2) rather than tanh so this compiles in the
+//GLSL ES 1.00 dialect the caster passes share.
+//
+//Same rotation as windBendWorld's trunk term — about the base, angle growing with the height
+//fraction — so it is length-preserving and the stem curves instead of shearing.
+vec3 currentBendW(vec3 wp, vec3 baseW, float H, float flex, vec4 cur, vec4 cur2){
+    if(H <= 0.0 || flex <= 0.0 || cur2.z <= 0.5) return wp;
+    float f = clamp((wp.y - baseW.y) / H, 0.0, 1.0);
+    if(f <= 0.0) return wp;
+
+    float dl = length(cur.xy);
+    vec2  d  = dl > 1e-5 ? cur.xy / dl : vec2(1.0, 0.0);
+    float T  = max(cur.w, 0.5);
+    float w  = 6.2831853 / T;
+    float k  = 6.2831853 / (1.5613 * T * T);
+
+    //Per-plant jitter, small enough that the bed still reads as one swell.
+    float j  = fract(sin(dot(baseW.xz, vec2(12.9898, 78.233))) * 43758.5453);
+    float ph = w * cur2.x - k * dot(baseW.xz, d) + j * 0.6;
+    float lag = 1.4 * f;
+
+    float along = cur.z + cur2.y * sin(ph - lag);
+    float side  = 0.3 * cur2.y * sin(0.61 * w * cur2.x + j * 6.2831853 - lag);
+    vec2  flow  = d * along + vec2(-d.y, d.x) * side;
+    float m = length(flow);
+    if(m <= 1e-5) return wp;
+
+    float x   = m * flex * 1.6;
+    float tip = 1.22 * x / sqrt(1.0 + x * x);
+    return windRotateAbout(wp, baseW, vec3(flow.x, 0.0, flow.y) / m, tip * f);
+}

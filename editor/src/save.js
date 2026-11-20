@@ -431,14 +431,26 @@ window.ALandEditor = window.ALandEditor || {};
     //
     //Shape mirrors saveCookies: the config already carries the filenames (it went into the
     //manifest by reference), so this only has to drain the library's pending-File pool.
+    //
+    //RAW BYTES, AND ONE FAILURE DOES NOT SINK THE REST. These used to go through postTile's
+    //base64-in-JSON, which is exactly what overflows Firefox's string limit on a big file — and
+    //a 4K PNG albedo/normal/ORM set is a big file. The rejection then broke the whole serial
+    //chain: the texture never reached disk, every write queued after it was skipped, and the
+    //editor kept showing it from memory while a compiled world asked for a file that was not
+    //there (the white barrel). postBlob streams it like a model, and a failure is caught here,
+    //named, and retried by the next save (rec.persisted stays false).
     var texPool = (B.objects._get && B.objects._get()._objTextures) || {};
+    var texFailed = [];
     Object.keys(texPool).forEach(function(name){
       var rec = texPool[name];
       if(!rec || !rec.file || rec.persisted) return;
       chain = chain.then(function(){
-        return blobToBase64(rec.file)
-          .then(function(b64){ return postTile(OBJECTS_DIR + '/textures/' + name, b64); })
-          .then(function(){ rec.persisted = true; });
+        return postBlob(OBJECTS_DIR + '/textures/' + name, rec.file)
+          .then(function(){ rec.persisted = true; }, function(err){
+            texFailed.push(name);
+            console.warn('[a-faraway-land editor] could not save object texture ' + name +
+                         ' — it shows in this tab but is not on disk, so a reload or a build will lose it:', err);
+          });
       });
     });
 

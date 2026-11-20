@@ -370,8 +370,39 @@ function roundMatTextures(){
     //has to key off the channel list, or every reopen fetches "double" from objects/textures/.
     C.check(p.every((x) => x.indexOf('/textures/double') < 0),
       'a non-filename string setting is never mistaken for a texture file');
-    return round5();
+    C.check(B._writes['test-world/objects/textures/obj-3_L0_Kentucky_albedo.png'].raw !== undefined,
+      'textures go out as RAW bytes (write-raw), not base64-in-JSON that overflows Firefox on a 4K PNG');
+    return roundMatTextureFailure();
   });
+}
+
+function roundMatTextureFailure(){
+  //--- ONE TEXTURE THAT WILL NOT WRITE MUST NOT SINK THE SAVE. The white barrel: its map failed
+  //to reach disk, the rejection broke the serial chain, and everything queued after it (other
+  //textures, objects.json) was silently skipped. The editor kept rendering the map from memory;
+  //a build asked for a file that did not exist.
+  const B = populate(loadSave({ quiet: true, failWrites: /Barrel_color_albedo/ }));
+  const pool = {
+    'obj-64_L0_Barrel_color_albedo.png': { file: { name: 'barrel_albedo.png' }, persisted: false },
+    'obj-64_L0_Barrel_color_normal.png': { file: { name: 'barrel_normal.png' }, persisted: false },
+  };
+  B.objects = {
+    _get: () => ({ _objTextures: pool }),
+    getAssets: () => [{ id: 'obj-64', name: 'barrel', file: { name: 'barrel.glb' }, scene: {}, folder: '',
+      size: 1, format: 'GLB', config: { materialTextures: { Barrel_color: {
+        albedo: 'obj-64_L0_Barrel_color_albedo.png', normal: 'obj-64_L0_Barrel_color_normal.png' } } } }],
+  };
+  return B.saveObjects().then(() => {
+    const p = paths(B);
+    C.check(p.indexOf('test-world/objects/textures/obj-64_L0_Barrel_color_normal.png') >= 0,
+      'a failed texture write does not stop the next texture from being written');
+    C.check(p.indexOf('test-world/objects.json') >= 0, '…nor the objects.json manifest');
+    C.check(pool['obj-64_L0_Barrel_color_albedo.png'].persisted === false,
+      'the failed one stays unpersisted, so the next save retries it');
+    C.check(pool['obj-64_L0_Barrel_color_normal.png'].persisted === true, 'the one that landed is marked done');
+  }, (err) => {
+    C.check(false, 'saveObjects rejected on one bad texture instead of saving the rest: ' + err);
+  }).then(round5);
 }
 
 function round5(){

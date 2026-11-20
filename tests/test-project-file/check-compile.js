@@ -221,6 +221,16 @@ function syntheticMap(){
     '…once each, and never a flag value mistaken for a file');
   assert(!texd.remap['objects/textures/shared.png'] && !(texd.optimize || {})['objects/textures/shared.png'],
     '…at the same path the runtime fetches, untouched by the GLB size pass');
+  //…and the end-of-compile tidy must not delete them again. It removes every top-level entry of
+  //dist/objects/ it is not told to keep, and it used to keep only the asset folders — so the
+  //textures were copied and then pruned in the same compile, and every build 404'd on them.
+  const shippedT = {objects: {assets: [
+    {id: 'obj-64', file: 'obj-64.glb', config: {materialTextures: {Barrel_color: {albedo: 'obj-64_L0_Barrel_color_albedo.png'}}}}]}};
+  const objKeep = B._pruneJobs(shippedT).find(j => j[0] === 'objects')[1];
+  assert(objKeep.includes('obj-64') && objKeep.includes('textures'),
+    'the dist tidy keeps objects/textures/ when the build ships Materials-tab maps');
+  const plainKeep = B._pruneJobs({objects: {assets: [{id: 'obj-1', file: 'obj-1.glb', config: {}}]}}).find(j => j[0] === 'objects')[1];
+  assert(!plainKeep.includes('textures'), '…and still tidies it away when nothing uses it');
   delete ALand.runtime;
 }
 

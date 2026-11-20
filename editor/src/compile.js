@@ -407,15 +407,30 @@
 
   //Remove, from the dist asset folders, whatever this build does not ship (dev server only; an
   //older server without the endpoint just leaves the leftovers, and says so).
-  function pruneDist(shipped){
+  //What each prunable dist folder keeps: [folder, [top-level names to keep]].
+  function pruneJobs(shipped){
     var top = function(rel){ return String(rel).split('/')[0]; };
-    var jobs = [
-      ['objects', (shipped.objects && shipped.objects.assets || []).map(function(a){ return a.id; })],
+    var objKeep = (shipped.objects && shipped.objects.assets || []).map(function(a){ return a.id; });
+    //⚠ objects/textures/ IS NOT AN ASSET FOLDER, and the prune deletes every top-level entry it is
+    //not told to keep — recursively. Without this the Materials-tab maps were copied into the
+    //build and then deleted by this very pass at the end of the same compile, so every build
+    //404'd on them (white barrel, untextured pier pilings) while the copy reported success.
+    var OL = ALand.runtime && ALand.runtime.ObjectLibrary;
+    if(OL && OL.materialTextureNames && (shipped.objects && shipped.objects.assets || []).some(function(a){
+      return OL.materialTextureNames(a.config).length > 0;
+    })) objKeep.push('textures');
+    return [
+      ['objects', objKeep],
       ['sounds', (shipped.sounds && shipped.sounds.assets || []).filter(function(a){ return a.file; }).map(function(a){ return top(a.file); })],
       ['cookies', (shipped.cookies && shipped.cookies.assets || []).filter(function(a){ return a.file; }).map(function(a){ return top(a.file); })],
       ['soundscape-textures', ((shipped.soundscape && shipped.soundscape.textures) || []).filter(function(t){ return t.url; })
         .map(function(t){ return String(t.url).split('/').pop(); })]
     ];
+  }
+  B._pruneJobs = pruneJobs;
+
+  function pruneDist(shipped){
+    var jobs = pruneJobs(shipped);
     var removed = {};
     return jobs.reduce(function(chain, j){
       return chain.then(function(){

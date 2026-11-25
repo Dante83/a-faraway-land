@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "ok. 5× pobierania względem Wył. Wygląda tak dobrze jak oryginały.",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "ok. tyle samo pobierania co Wył. Kolory trochę łagodniejsze; mapy normalnych mogą wyglądać kanciasto; bardzo drobne detale (trawa, żwir) mogą się rozmazać.",
   "off": "wył.",
-  "textures ship as they are: a small download, but the full graphics memory.": "tekstury trafiają bez zmian: małe pobieranie, ale pełna pamięć graficzna."
+  "textures ship as they are: a small download, but the full graphics memory.": "tekstury trafiają bez zmian: małe pobieranie, ale pełna pamięć graficzna.",
+  "Restart the dev server to optimise: {kinds}.": "Uruchom ponownie serwer deweloperski, aby zoptymalizować: {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "Przebieg zmiany rozmiaru niedostępny — do builda trafiły oryginały: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} plik nie mógł zostać ponownie zakodowany i trafił do builda bez zmian (zobacz dist.json).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} plików nie mogło zostać ponownie zakodowanych i trafiło do builda bez zmian (zobacz dist.json).",
+  "{done} / {total} files": "{done} / {total} plików",
+  "{done} / {total} materials": "{done} / {total} materiałów",
+  "{done} / {total} steps": "{done} / {total} kroków",
+  "{done} / {total} texture maps": "{done} / {total} map tekstur",
+  "{done} / {total} tiles": "{done} / {total} kafli"
 }

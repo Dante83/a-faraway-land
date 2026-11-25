@@ -967,8 +967,8 @@
       //the reason the bar sat indeterminate through the slowest part of the build.
       .then(function(){
         return B.bake(director, {
-          onProgress: function(done, total, phase){
-            if(opts.onProgress) opts.onProgress(done, total, phase || 'baking…');
+          onProgress: function(done, total, phase, unit){
+            if(opts.onProgress) opts.onProgress(done, total, phase || 'baking…', unit || 'tiles');
           }
         });
       })
@@ -1091,7 +1091,7 @@
     var mapJson = director.mapJson;
     var ledger = null, phases = null, bakeReport = null, objectScene = null, routesStale = 'unchecked';
     var credits = null, shipped = null, distMap = null;
-    optStats = {}; optBroken = false; optKtx2 = {};
+    optStats = {}; optBroken = false; optKtx2 = {}; optKindOff = {}; optFailed = {};
     var optSettings = (opts.optimize === false || B.distOptimize === false) ? null
                     : Object.assign({}, OPTIMIZE_DEFAULTS, B.distOptimize || {}, opts.optimize || {});
 
@@ -1211,6 +1211,8 @@
     }).then(function(){
       return B._postFile(distPath('index.html'), b64utf8(indexHtml(name, ledger.features, mapJson, buildId, credits)));
     }).then(function(){
+      return optPreflight(optSettings);
+    }).then(function(){
       var done = 0;
       var chain = Promise.resolve();
       phases.forEach(function(ph, pi){
@@ -1228,7 +1230,7 @@
             return copyOne(rel, dest, ph.optional);
           }, function(d){
             done++;
-            if(opts.onProgress) opts.onProgress(done, ledger.total, ph.name);
+            if(opts.onProgress) opts.onProgress(done, ledger.total, ph.name, 'files');
             if(done % LEDGER_EVERY === 0){
               ledger.phases[pi].done = d;
               ledger.cursor = {phase: ph.name, index: d};
@@ -1284,8 +1286,8 @@
       var routeMats = ((objectScene && objectScene.routes) || []).map(function(r){
         return r && r.params && r.params.materialId;
       }).filter(Boolean);
-      return bakeMaterialArrays(distMap, buildId, routeMats, function(msg){
-        if(opts.onProgress) opts.onProgress(ledger.total, ledger.total, 'materials/ktx2: ' + msg);
+      return bakeMaterialArrays(distMap, buildId, routeMats, function(phase, done, total, unit){
+        if(opts.onProgress) opts.onProgress(done, total, phase, unit);
       }).then(function(rep){
         ledger.materialArrays = {status: rep.status, reason: rep.reason || null,
                                  block: rep.block || null, files: rep.result ? rep.result.files : null};
@@ -1328,7 +1330,8 @@
       return pruneDist(shipped).then(function(removed){ ledger.pruned = removed; });
     }).then(function(){
       ledger.cursor = null;
-      ledger.optimized = optSettings ? {settings: optSettings, broken: optBroken, stats: optStats} : null;
+      ledger.optimized = optSettings ? {settings: optSettings, broken: optBroken, kindsOff: optKindOff,
+                                        failed: optFailed, tools: optTools, stats: optStats} : null;
       ledger.ms = Date.now() - t0;
       return B._postFile(distPath('dist.json'), B._jsonToBase64(ledger)).then(function(){
         var bad = ledger.missing.length;
@@ -1409,7 +1412,10 @@
     if(!n) return Promise.resolve(skip('no terrain materials'));
     if(!ML || !ML.prototype._rasterizeLayer) return Promise.resolve(skip('MaterialLibrary is not loaded'));
     if(n > 255) return Promise.resolve(skip(n + ' materials: more than one array file can hold'));
-    var step = function(msg){ if(onStep) onStep(msg); };
+    //Progress into the compile's bar: (phase, done, total, unit). The pass has three measurable
+    //stages — reading every material's size, drawing every material's layers, encoding each map
+    //array — so each drives the bar with its own count rather than parking it at 100%.
+    var step = function(phase, done, total, unit){ if(onStep) onStep(phase, done | 0, total | 0, unit || 'materials'); };
 
     var load = function(rel){
       if(!rel || typeof rel !== 'string' || rel.indexOf('data:') === 0) return Promise.resolve(null);
@@ -1429,13 +1435,14 @@
         if(!pr.tools || !pr.tools.length){
           return skip('no KTX2 encoder on this machine (install basisu, or KTX-Software for toktx / ktx)');
         }
-        step('sizing ' + n + ' materials');
+        step('terrain textures: measuring', 0, n);
         //Pass 1, sizes: the array is as big as the biggest map (as the runtime's atlas is), fitted
         //to the GPU budget at what a KTX2 texel costs (1 byte colour; height R8, or RGBA8 when a
         //material glows), and snapped to a multiple of 4 (a whole number of compressed blocks).
         var natW = 0, natH = 0, glow = false;
         return mats.reduce(function(chain, m){
           return chain.then(function(){
+            step('terrain textures: measuring ' + m.name, mats.indexOf(m), n);
             if(m.emissive) glow = true;
             return Promise.all([colourSet(m), load(m.height), load(m.emissive)]).then(function(r){
               var sz = ML._maxSize({albedo: r[0].albedo, normal: r[0].normal, orm: r[0].orm, height: r[1], emissive: r[2]});
@@ -1449,7 +1456,7 @@
           //Pass 2, layers: one material at a time, so the tab never holds more than one layer set.
           return mats.reduce(function(chain, m, k){
             return chain.then(function(){
-              step('drawing layer ' + (k + 1) + '/' + n + ' (' + m.name + ')');
+              step('terrain textures: drawing ' + m.name, k, n);
               return colourSet(m).then(function(set){
                 var lay = ML.prototype._rasterizeLayer(set, {normalFlipY: !!m.normalFlipY, ormRouting: m.ormRouting || null}, W, H);
                 var send = function(map, bytes){
@@ -1464,7 +1471,7 @@
               });
             });
           }, Promise.resolve()).then(function(){
-            step('encoding UASTC (' + n + ' layers x 3 maps at ' + W + 'x' + H + ')');
+            step('terrain textures: encoding (' + settings.mode + ', ' + W + 'x' + H + ')', 0, 3, 'texture maps');
             return fetch('/editor-api/ktx2-bake', {
               method: 'POST', headers: {'Content-Type': 'application/json'},
               body: JSON.stringify({project: B.projectId, job: job, layers: n, w: W, h: H,
@@ -1472,7 +1479,7 @@
             }).then(function(r){
               if(!r.ok) return r.text().then(function(t){ throw new Error('bake: ' + t); });
               return r.json();
-            }).then(function(st){ return pollBake(st.id, step); });
+            }).then(function(st){ return pollBake(st.id, step, n); });
           }).then(function(result){
             var url = function(map){ return KTX2_DIR + '/' + map + '.ktx2' + (buildId ? '?b=' + buildId : ''); };
             var names = mats.map(function(m){ return m.name; });
@@ -1496,14 +1503,14 @@
       });
   }
 
-  function pollBake(id, step){
+  function pollBake(id, step, n){
     return new Promise(function(resolve, reject){
       var tick = function(){
         fetch('/editor-api/ktx2-status?id=' + encodeURIComponent(id)).then(function(r){ return r.json(); }).then(function(st){
           if(st.state === 'done') return resolve(st.result);
           if(st.state === 'error') return reject(new Error(st.error));
           if(st.state !== 'running') return reject(new Error('the dev server lost the bake (restarted?)'));
-          if(st.step) step('encoding UASTC: ' + st.step);
+          if(st.map) step('terrain textures: encoding ' + st.map + ' (' + n + ' layers)', st.done | 0, st.total || 3, 'texture maps');
           setTimeout(tick, 1500);
         }, reject);
       };
@@ -1517,12 +1524,19 @@
   //(editor/optimize-dist.mjs). The project's files are only read. Turn it off with
   //`ALandEditor.distOptimize = false` or `B.compile(dir, {optimize: false})`.
   var OPTIMIZE_DEFAULTS = {soundKbps: 96, maxTex: 2048, webpQuality: 82};
-  var optStats = null, optBroken = false, optKtx2 = {};
+  var optStats = null, optBroken = false, optKtx2 = {}, optKindOff = {}, optFailed = {};
+  //WHAT A FAILURE SWITCHES OFF. It used to be everything: the first error of any kind set one
+  //flag, and every later model and sound in the build shipped unoptimised under a message blaming
+  //ffmpeg — whether the cause was a missing ffmpeg, a dev server started before a new file kind
+  //existed (it answers 400 to kinds it does not know), or one image the encoder choked on. Now:
+  //  · no endpoint (network error, 404) or no ffmpeg      → the whole pass is off (optBroken = why)
+  //  · the running server does not know this kind (400)   → only that kind is off (optKindOff)
+  //  · anything else                                      → that ONE file ships as it is (optFailed)
   function optimizeOne(rel, dest, kind, settings){
-    if(optBroken) return Promise.resolve(false);
     //`kind` is a kind name, or {kind, opts} for a file that carries its own options (a
     //Materials-tab map names its KTX2 codec).
     if(kind && typeof kind === 'object'){ settings = Object.assign({}, settings, kind.opts || {}); kind = kind.kind; }
+    if(optBroken || optKindOff[kind]) return Promise.resolve(false);
     if(B.distKtx2 === false) settings = Object.assign({}, settings, {ktx2: false});
     //The same tuning as the terrain's arrays ({uastcLevel, rdoLambda}); RDO is what trims a KTX2
     //object texture's download size, which is larger than WebP's (the VRAM is a quarter).
@@ -1531,7 +1545,7 @@
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({project: B.projectId, kind: kind, src: rel, dest: dest, opts: settings})
     }).then(function(r){
-      if(!r.ok) return r.text().then(function(t){ throw new Error('HTTP ' + r.status + ' ' + t); });
+      if(!r.ok) return r.text().then(function(t){ var e = new Error(t || ('HTTP ' + r.status)); e.status = r.status; throw e; });
       return r.json();
     }).then(function(d){
       var st = optStats[kind] || (optStats[kind] = {files: 0, optimized: 0, bytesIn: 0, bytesOut: 0});
@@ -1544,11 +1558,44 @@
       }
       return true;
     }, function(err){
-      if(!optBroken) console.warn('[a-faraway-land compile] size pass unavailable — shipping originals ' +
-                                  '(restart the dev server, and check ffmpeg is installed): ' + err.message);
-      optBroken = true;
+      var msg = String((err && err.message) || err);
+      if(!err || !err.status || err.status === 404 || err.status === 405){
+        optBreak('the dev server has no size pass — restart it (' + msg + ')');
+      } else if(/ffmpeg[^\n]*ENOENT|ENOENT[^\n]*ffmpeg/i.test(msg)){
+        optBreak('ffmpeg was not found on this computer — install it, then restart the dev server');
+      } else if(err.status === 400 && /expected \{/.test(msg)){
+        if(!optKindOff[kind]) console.warn('[a-faraway-land compile] the running dev server predates "' + kind +
+          '" files, so they ship as they are — restart the dev server to optimise them');
+        optKindOff[kind] = 'the running dev server predates this kind — restart it';
+      } else {
+        var f = optFailed[kind] || (optFailed[kind] = []);
+        if(!f.length) console.warn('[a-faraway-land compile] size pass: ' + rel + ' could not be re-encoded and ships as it is: ' + msg);
+        f.push({file: rel, error: msg.slice(0, 300)});
+      }
       return false;
     });
+  }
+  //Ask the dev server which tools are here BEFORE copying, and say so once: a missing ffmpeg turns
+  //the pass off with its real name, and a missing KTX2 encoder is reported as "textures ship as
+  //Off" rather than discovered silently. A server too old to answer is no reason to stop.
+  var optTools = null;
+  function optPreflight(settings){
+    optTools = null;
+    if(!settings) return Promise.resolve();
+    return fetch('/editor-api/ktx2-probe', {method: 'POST'})
+      .then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; })
+      .then(function(p){
+        if(!p) return;
+        optTools = {ffmpeg: p.ffmpeg === undefined ? 'unknown' : p.ffmpeg, ktx2: p.tools || []};
+        if(p.ffmpeg === null) optBreak('ffmpeg was not found on this computer — install it, then restart the dev server');
+        console.log('[a-faraway-land compile] size pass tools: ffmpeg ' + (p.ffmpeg || (p.ffmpeg === null ? 'NOT FOUND' : '?')) +
+                    ' · KTX2 encoder ' + ((p.tools && p.tools[0]) || 'none (textures ship as they are, i.e. Off)'));
+      });
+  }
+
+  function optBreak(why){
+    if(!optBroken) console.warn('[a-faraway-land compile] size pass unavailable — shipping originals: ' + why);
+    optBroken = why;
   }
 
   //Copy with an optional destination rename (objects/<id>.glb → objects/<id>/lod0.glb).

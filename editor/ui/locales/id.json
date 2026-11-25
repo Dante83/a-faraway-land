@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "sekitar 5× unduhan Mati. Tampilannya sebagus aslinya.",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "sekitar sama unduhannya dengan Mati. Warna sedikit lebih lembut; peta normal bisa tampak kotak-kotak; detail sangat halus (rumput, kerikil) bisa belepotan.",
   "off": "mati",
-  "textures ship as they are: a small download, but the full graphics memory.": "tekstur dikirim apa adanya: unduhan kecil, tetapi memori grafis penuh."
+  "textures ship as they are: a small download, but the full graphics memory.": "tekstur dikirim apa adanya: unduhan kecil, tetapi memori grafis penuh.",
+  "Restart the dev server to optimise: {kinds}.": "Mulai ulang server pengembangan untuk mengoptimalkan: {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "Tahap ukuran tidak tersedia — file asli dikirim: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} berkas tidak dapat dikodekan ulang dan dikirim apa adanya (lihat dist.json).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} berkas tidak dapat dikodekan ulang dan dikirim apa adanya (lihat dist.json).",
+  "{done} / {total} files": "{done} / {total} berkas",
+  "{done} / {total} materials": "{done} / {total} material",
+  "{done} / {total} steps": "{done} / {total} langkah",
+  "{done} / {total} texture maps": "{done} / {total} peta tekstur",
+  "{done} / {total} tiles": "{done} / {total} ubin"
 }

@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "circa 5× il download di Disattivato. Qualità pari agli originali.",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "circa lo stesso download di Disattivato. Colori un po' più morbidi; le mappe normali possono apparire a blocchi; i dettagli molto fini (erba, ghiaia) possono sbavare.",
   "off": "disattivato",
-  "textures ship as they are: a small download, but the full graphics memory.": "texture distribuite così come sono: download ridotto, ma piena memoria grafica."
+  "textures ship as they are: a small download, but the full graphics memory.": "texture distribuite così come sono: download ridotto, ma piena memoria grafica.",
+  "Restart the dev server to optimise: {kinds}.": "Riavvia il server di sviluppo per ottimizzare: {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "Passaggio di ridimensionamento non disponibile — sono stati distribuiti gli originali: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} file non è stato ricodificato e distribuito così com'era (vedi dist.json).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} file non sono stati ricodificati e distribuiti così come erano (vedi dist.json).",
+  "{done} / {total} files": "{done} / {total} file",
+  "{done} / {total} materials": "{done} / {total} materiali",
+  "{done} / {total} steps": "{done} / {total} passi",
+  "{done} / {total} texture maps": "{done} / {total} mappe texture",
+  "{done} / {total} tiles": "{done} / {total} tile"
 }

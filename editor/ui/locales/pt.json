@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "cerca de 5× o download de Desligado. Fica tão bom quanto os originais.",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "praticamente o mesmo download de Desligado. Cores um pouco mais suaves; mapas normais podem ficar em blocos; detalhes muito finos (grama, cascalho) podem borrar.",
   "off": "desligado",
-  "textures ship as they are: a small download, but the full graphics memory.": "texturas enviadas como estão: um download pequeno, mas a memória gráfica completa."
+  "textures ship as they are: a small download, but the full graphics memory.": "texturas enviadas como estão: um download pequeno, mas a memória gráfica completa.",
+  "Restart the dev server to optimise: {kinds}.": "Reinicie o servidor de desenvolvimento para otimizar: {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "Passagem de tamanho indisponível — os originais foram distribuídos: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} arquivo não pôde ser recodificado e foi distribuído como estava (veja dist.json).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} arquivos não puderam ser recodificados e foram distribuídos como estavam (veja dist.json).",
+  "{done} / {total} files": "{done} / {total} arquivos",
+  "{done} / {total} materials": "{done} / {total} materiais",
+  "{done} / {total} steps": "{done} / {total} passos",
+  "{done} / {total} texture maps": "{done} / {total} mapas de textura",
+  "{done} / {total} tiles": "{done} / {total} blocos"
 }

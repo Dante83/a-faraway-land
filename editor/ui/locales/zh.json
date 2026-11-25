@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "下载体积约为“关”的 5×。画质与原图一样好。",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "下载体积与“关”大致相同。色彩稍柔和；法线贴图可能显得块状；非常细的细节（草、砾石）可能发糊。",
   "off": "关",
-  "textures ship as they are: a small download, but the full graphics memory.": "纹理按原样发布：下载体积小，但显存占用完整。"
+  "textures ship as they are: a small download, but the full graphics memory.": "纹理按原样发布：下载体积小，但显存占用完整。",
+  "Restart the dev server to optimise: {kinds}.": "请重启开发服务器以进行优化：{kinds}。",
+  "Size pass unavailable — the originals were shipped: {reason}": "尺寸处理不可用——已直接发布原始文件：{reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "有 {count} 个文件无法重新编码，已按原样发布（详见 dist.json）。",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "有 {count} 个文件无法重新编码，已按原样发布（详见 dist.json）。",
+  "{done} / {total} files": "{done} / {total} 个文件",
+  "{done} / {total} materials": "{done} / {total} 个材质",
+  "{done} / {total} steps": "{done} / {total} 步",
+  "{done} / {total} texture maps": "{done} / {total} 张贴图",
+  "{done} / {total} tiles": "{done} / {total} 块瓦片"
 }

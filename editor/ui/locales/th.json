@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "ดาวน์โหลดประมาณ 5× ของปิด ดูดีเท่าต้นฉบับ",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "ดาวน์โหลดใกล้เคียงกับปิด สีนุ่มขึ้นเล็กน้อย แผนที่นอร์มัลอาจดูเป็นบล็อก รายละเอียดละเอียดมาก (หญ้า กรวด) อาจเบลอ",
   "off": "ปิด",
-  "textures ship as they are: a small download, but the full graphics memory.": "ส่งมอบพื้นผิวตามเดิม: ดาวน์โหลดเล็ก แต่ใช้หน่วยความจำกราฟิกเต็มจำนวน"
+  "textures ship as they are: a small download, but the full graphics memory.": "ส่งมอบพื้นผิวตามเดิม: ดาวน์โหลดเล็ก แต่ใช้หน่วยความจำกราฟิกเต็มจำนวน",
+  "Restart the dev server to optimise: {kinds}.": "รีสตาร์ตเซิร์ฟเวอร์พัฒนาเพื่อเพิ่มประสิทธิภาพ: {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "ขั้นตอนปรับขนาดใช้ไม่ได้ — ส่งมอบต้นฉบับไป: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} ไฟล์ไม่สามารถเข้ารหัสใหม่ได้ จึงส่งมอบตามเดิม (ดู dist.json).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} ไฟล์ไม่สามารถเข้ารหัสใหม่ได้ จึงส่งมอบตามเดิม (ดู dist.json).",
+  "{done} / {total} files": "{done} / {total} ไฟล์",
+  "{done} / {total} materials": "{done} / {total} วัสดุ",
+  "{done} / {total} steps": "{done} / {total} ขั้น",
+  "{done} / {total} texture maps": "{done} / {total} แผนที่พื้นผิว",
+  "{done} / {total} tiles": "{done} / {total} ไทล์"
 }

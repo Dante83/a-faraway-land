@@ -5,7 +5,7 @@ import os from 'node:os';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { optimizeAsset } from './optimize-dist.mjs';
+import { optimizeAsset, ffmpegVersion } from './optimize-dist.mjs';
 import * as ktx2 from './scripts/bake-ktx2.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -266,7 +266,7 @@ function editorApiPlugin() {
       //Compile Land's GPU-texture pass (scripts/bake-ktx2.mjs): the terrain's albedo/normal/ORM as
       //KTX2 UASTC arrays. The browser rasterizes every layer (MaterialLibrary._rasterizeLayer, the
       //runtime's own code) and posts them here raw; the bake runs whichever encoder is installed.
-      //  POST ktx2-probe                 → {tools: ['basisu 1.16.4', ...]}  ([] = ship PNGs)
+      //  POST ktx2-probe                 → {tools: ['basisu 1.16.4', ...], ffmpeg: '6.1' | null}  ([] = ship PNGs)
       //  POST ktx2-layer?project&job&map&layer&w&h   raw RGBA body → {ok, sha}
       //  POST ktx2-bake {project, job, layers, w, h, dest, settings} → {id}   (runs in the background:
       //       30 layers x 3 maps at 2048² is minutes of encoding, longer than a request should hang)
@@ -279,8 +279,10 @@ function editorApiPlugin() {
       const sendJson = (res, code, obj) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); };
       server.middlewares.use('/editor-api/ktx2-probe', async (req, res, next) => {
         if (req.method !== 'POST') return next();
-        try { sendJson(res, 200, {tools: (await ktx2.probe()).map((t) => t.kind + ' ' + t.version)}); }
-        catch (err) { sendJson(res, 200, {tools: [], error: String(err && err.message || err)}); }
+        //ffmpeg too: the size pass needs it for models, sounds and object textures (null = not found).
+        const ffmpeg = await ffmpegVersion().catch(() => null);
+        try { sendJson(res, 200, {tools: (await ktx2.probe()).map((t) => t.kind + ' ' + t.version), ffmpeg}); }
+        catch (err) { sendJson(res, 200, {tools: [], ffmpeg, error: String(err && err.message || err)}); }
       });
       server.middlewares.use('/editor-api/ktx2-layer', async (req, res, next) => {
         if (req.method !== 'POST') return next();
@@ -317,7 +319,7 @@ function editorApiPlugin() {
           ktx2Runs.set(id, run);
           ktx2.bakeJob({jobDir, destDir, cacheDir: path.join(base, '.dist-cache', 'ktx2'),
                         spec: {layers: body.layers | 0, w: body.w | 0, h: body.h | 0, settings: body.settings || {}},
-                        onProgress: (i, n, map) => { run.step = map + ' (' + i + '/' + n + ')'; }})
+                        onProgress: (i, n, map) => { run.step = map + ' (' + i + '/' + n + ')'; run.done = i; run.total = n; run.map = map; }})
             .then((r) => { run.state = 'done'; run.result = r; },
                   (e) => { run.state = 'error'; run.error = String(e && e.message || e); })
             .finally(() => fs.rm(jobDir, {recursive: true, force: true}).catch(() => {}));

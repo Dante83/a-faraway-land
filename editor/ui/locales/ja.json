@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "オフの約5倍のダウンロード。原本と同等に見えます。",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "オフとほぼ同じダウンロード。色がやや柔らかくなり、法線マップはブロック状に見えることがあります。非常に細かいディテール（草、砂利）はにじむことがあります。",
   "off": "オフ",
-  "textures ship as they are: a small download, but the full graphics memory.": "テクスチャはそのまま出荷: ダウンロードは小さいものの、グラフィックスメモリは全量。"
+  "textures ship as they are: a small download, but the full graphics memory.": "テクスチャはそのまま出荷: ダウンロードは小さいものの、グラフィックスメモリは全量。",
+  "Restart the dev server to optimise: {kinds}.": "最適化するには開発サーバーを再起動してください: {kinds}。",
+  "Size pass unavailable — the originals were shipped: {reason}": "サイズ変換処理を利用できないため、元のファイルを出荷しました: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} 個のファイルは再エンコードできず、そのまま出荷されました（dist.json を参照）。",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} 個のファイルは再エンコードできず、そのまま出荷されました（dist.json を参照）。",
+  "{done} / {total} files": "{done} / {total} ファイル",
+  "{done} / {total} materials": "{done} / {total} マテリアル",
+  "{done} / {total} steps": "{done} / {total} 手順",
+  "{done} / {total} texture maps": "{done} / {total} テクスチャマップ",
+  "{done} / {total} tiles": "{done} / {total} タイル"
 }

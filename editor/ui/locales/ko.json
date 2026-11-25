@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "끔 대비 다운로드 약 5×. 원본과 똑같이 좋아 보여요.",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "끔과 비슷한 다운로드 크기. 색감이 조금 부드러워지고, 노멀 맵은 각져 보일 수 있으며, 아주 미세한 디테일(풀, 자갈)은 뭉개질 수 있어요.",
   "off": "끔",
-  "textures ship as they are: a small download, but the full graphics memory.": "텍스처를 원본 그대로 담아요: 다운로드는 작지만, 그래픽 메모리는 전부 써요."
+  "textures ship as they are: a small download, but the full graphics memory.": "텍스처를 원본 그대로 담아요: 다운로드는 작지만, 그래픽 메모리는 전부 써요.",
+  "Restart the dev server to optimise: {kinds}.": "최적화하려면 개발 서버를 다시 시작하세요: {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "용량 줄이기 단계를 쓸 수 없어 원본을 배포했어요: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "파일 {count}개를 다시 인코딩하지 못해 원래 상태 그대로 배포했어요 (dist.json 참고).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "파일 {count}개를 다시 인코딩하지 못해 원래 상태 그대로 배포했어요 (dist.json 참고).",
+  "{done} / {total} files": "{done} / {total} 파일",
+  "{done} / {total} materials": "{done} / {total} 머티리얼",
+  "{done} / {total} steps": "{done} / {total} 단계",
+  "{done} / {total} texture maps": "{done} / {total} 텍스처 맵",
+  "{done} / {total} tiles": "{done} / {total} 타일"
 }

@@ -47,6 +47,19 @@ function ffmpeg(args) {
 }
 async function ff(args) { await slot(); try { await ffmpeg(args); } finally { release(); } }
 
+//Is ffmpeg here, and which? null when it is not on the PATH. Compile Land asks before copying, so
+//"the size pass is off" names its real cause instead of being discovered one failed file at a time.
+export function ffmpegVersion() {
+  return new Promise((resolve) => {
+    let p, out = '';
+    try { p = spawn('ffmpeg', ['-hide_banner', '-version'], {stdio: ['ignore', 'pipe', 'ignore']}); }
+    catch (e) { resolve(null); return; }
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('error', () => resolve(null));
+    p.on('close', (code) => { const m = /ffmpeg version (\S+)/.exec(out); resolve(code === 0 ? (m ? m[1] : '?') : null); });
+  });
+}
+
 async function transcodeSound(src, out, o) {
   await ff(['-i', src, '-vn', '-c:a', 'libopus', '-b:a', (o.soundKbps || 96) + 'k', '-vbr', 'on', '-f', 'ogg', out]);
 }
@@ -265,7 +278,10 @@ async function textureAsset({src, dest, cacheDir, opts}) {
   if (opts.ktx2 === false) { res.ktx2.reason = 'off'; return res; }
   const map = ['albedo', 'normal', 'orm'].indexOf(opts.map) >= 0 ? opts.map : null;
   if (!map) { res.ktx2.reason = 'usage'; return res; }
-  const r = await ktx2.encodeImage(src, map, {maxTex: opts.maxTex || 2048, flipY: true, cacheDir: path.join(cacheDir, 'ktx2'), settings: opts.ktx2Settings, mode: opts.ktx2Mode});
+  //The original is already in place, so an encoder failure costs this map its .ktx2 and nothing else.
+  let r;
+  try { r = await ktx2.encodeImage(src, map, {maxTex: opts.maxTex || 2048, flipY: true, cacheDir: path.join(cacheDir, 'ktx2'), settings: opts.ktx2Settings, mode: opts.ktx2Mode}); }
+  catch (e) { res.ktx2.reason = 'failed: ' + String((e && e.message) || e).slice(0, 300); return res; }
   if (r.skip) { res.ktx2.reason = r.skip; return res; }
   await fs.writeFile(k + '.part', r.buf);
   await fs.rename(k + '.part', k);

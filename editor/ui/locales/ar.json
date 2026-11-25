@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "نحو 5× من تنزيل «إيقاف». يبدو بجودة الأصلية تماماً.",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "تقريباً التنزيل نفسه كـ«إيقاف». ألوان أنعم قليلاً؛ وقد تبدو خرائط السطح الطبيعي متكتّلة؛ وقد تتلطّخ التفاصيل الدقيقة جداً (العشب، الحصى).",
   "off": "إيقاف",
-  "textures ship as they are: a small download, but the full graphics memory.": "تُشحن الملامس كما هي: تنزيل صغير، لكن ذاكرة رسوميات كاملة."
+  "textures ship as they are: a small download, but the full graphics memory.": "تُشحن الملامس كما هي: تنزيل صغير، لكن ذاكرة رسوميات كاملة.",
+  "Restart the dev server to optimise: {kinds}.": "أعِد تشغيل خادم التطوير لتحسين: {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "تمرير تقليص الحجم غير متاح — شُحنت الأصول الأصلية: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "تعذّرت إعادة ترميز {count} ملف وشُحن كما هو (راجع dist.json).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "تعذّرت إعادة ترميز {count} ملفات وشُحنت كما هي (راجع dist.json).",
+  "{done} / {total} files": "{done} / {total} ملفات",
+  "{done} / {total} materials": "{done} / {total} مواد",
+  "{done} / {total} steps": "{done} / {total} خطوة",
+  "{done} / {total} texture maps": "{done} / {total} خريطة ملمس",
+  "{done} / {total} tiles": "{done} / {total} بلاطة"
 }

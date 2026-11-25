@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "environ 5× le téléchargement de Désactivé. Aussi fidèle que les originaux.",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "à peu près le même téléchargement que Désactivé. Couleurs un peu plus douces ; les normal maps peuvent paraître carrées ; les détails très fins (herbe, gravier) peuvent s'estomper.",
   "off": "désactivé",
-  "textures ship as they are: a small download, but the full graphics memory.": "textures livrées telles quelles : un téléchargement léger, mais la pleine mémoire graphique."
+  "textures ship as they are: a small download, but the full graphics memory.": "textures livrées telles quelles : un téléchargement léger, mais la pleine mémoire graphique.",
+  "Restart the dev server to optimise: {kinds}.": "Redémarrez le serveur de développement pour optimiser : {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "Passe de taille indisponible — les originaux ont été livrés : {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} fichier n'a pas pu être réencodé et a été livré tel quel (voir dist.json).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} fichiers n'ont pas pu être réencodés et ont été livrés tels quels (voir dist.json).",
+  "{done} / {total} files": "{done} / {total} fichiers",
+  "{done} / {total} materials": "{done} / {total} matériaux",
+  "{done} / {total} steps": "{done} / {total} étapes",
+  "{done} / {total} texture maps": "{done} / {total} cartes de texture",
+  "{done} / {total} tiles": "{done} / {total} tuiles"
 }

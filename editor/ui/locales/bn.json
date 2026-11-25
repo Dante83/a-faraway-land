@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "বন্ধ-এর চেয়ে প্রায় 5× ডাউনলোড। দেখতে মূল ছবির মতোই ভালো।",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "বন্ধ-এর মতোই প্রায় ডাউনলোড। রং একটু নরম; নরমাল ম্যাপ খোপ-খোপ দেখাতে পারে; খুব সূক্ষ্ম বিবরণ (ঘাস, নুড়ি) ঝাপসা হয়ে যেতে পারে।",
   "off": "বন্ধ",
-  "textures ship as they are: a small download, but the full graphics memory.": "টেক্সচার যেমন আছে তেমনই প্রকাশ পায়: ছোট ডাউনলোড, তবে পূর্ণ গ্রাফিক্স মেমরি।"
+  "textures ship as they are: a small download, but the full graphics memory.": "টেক্সচার যেমন আছে তেমনই প্রকাশ পায়: ছোট ডাউনলোড, তবে পূর্ণ গ্রাফিক্স মেমরি।",
+  "Restart the dev server to optimise: {kinds}.": "অপ্টিমাইজ করতে ডেভ সার্ভার পুনরায় চালু করুন: {kinds}।",
+  "Size pass unavailable — the originals were shipped: {reason}": "সাইজ পাস পাওয়া যায়নি — মূল ছবিগুলো প্রকাশ করা হয়েছে: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count}টি ফাইল পুনরায় এনকোড করা যায়নি, তাই যেমন ছিল তেমনই প্রকাশ করা হয়েছে (dist.json দেখুন)।",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count}টি ফাইল পুনরায় এনকোড করা যায়নি, তাই যেমন ছিল তেমনই প্রকাশ করা হয়েছে (dist.json দেখুন)।",
+  "{done} / {total} files": "{done} / {total} ফাইল",
+  "{done} / {total} materials": "{done} / {total} মেটেরিয়াল",
+  "{done} / {total} steps": "{done} / {total} ধাপ",
+  "{done} / {total} texture maps": "{done} / {total} টেক্সচার ম্যাপ",
+  "{done} / {total} tiles": "{done} / {total} টাইল"
 }

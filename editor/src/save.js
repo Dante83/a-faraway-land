@@ -2066,7 +2066,16 @@ window.ALandEditor = window.ALandEditor || {};
   //The shape every derived subsystem shares: refresh (which decides whether the world has
   //this kind of authoring at all), then export. Either half can throw; a falsy refresh means
   //"nothing to do here", which is legitimate and must read differently from a failure.
+  //THE DERIVED SUBSYSTEMS REPORT PROGRESS TOO. After the tiles, the bake runs these one by one —
+  //lighting alone can take minutes — and none of them used to tick the bar, so it sat on the last
+  //tile phase ("textures", 100%) and read as hung. Each now announces itself as step k of the
+  //list, so the bar moves and the label says what is actually running.
+  var _DERIVED = ['sound', 'wind', 'water', 'water-sound', 'lighting', 'sunShadow', 'navmesh'];
+  var _DERIVED_LABEL = {sound: 'sound', wind: 'wind', water: 'water', 'water-sound': 'water sounds',
+                        lighting: 'lighting', sunShadow: 'sun shadows', navmesh: 'navmesh'};
   function _derived(rep, name, refresh, doExport, count){
+    var di = _DERIVED.indexOf(name);
+    _bakeJob(_DERIVED_LABEL[name] || name, di >= 0 ? di : 0, _DERIVED.length, 'steps');
     return Promise.resolve()
       .then(refresh)
       .then(function(ran){ return _step(rep, name, (ran === 'reused' || ran === 'descriptor') ? ran : !!ran, doExport, count); },
@@ -2098,9 +2107,11 @@ window.ALandEditor = window.ALandEditor || {};
   //is listening does this raise B.bakeJob for the standalone overlay, so a bake never stacks
   //a second card on top of a popover that is already reporting the same thing.
   var _bakeSink = null;
-  function _bakeJob(phase, done, total){
-    if(_bakeSink){ _bakeSink(done || 0, total || 0, phase); return; }
-    window.ALandEditor.bakeJob = { active: true, phase: phase, done: done || 0, total: total || 0 };
+  //`unit` names what done/total count ('tiles' unless said otherwise; 'steps' for the derived
+  //subsystems), so a popover can say "3 / 7 steps" instead of calling everything files.
+  function _bakeJob(phase, done, total, unit){
+    if(_bakeSink){ _bakeSink(done || 0, total || 0, phase, unit || 'tiles'); return; }
+    window.ALandEditor.bakeJob = { active: true, phase: phase, done: done || 0, total: total || 0, unit: unit || 'tiles' };
   }
   function _bakeJobEnd(){
     _bakeSink = null;

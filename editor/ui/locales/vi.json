@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "tải về khoảng 5× so với Tắt. Trông ngang bản gốc.",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "tải về gần bằng Tắt. Màu hơi dịu hơn; bản đồ pháp tuyến có thể trông vuông vức; chi tiết rất nhỏ (cỏ, sỏi) có thể bị nhòe.",
   "off": "tắt",
-  "textures ship as they are: a small download, but the full graphics memory.": "kết cấu giữ nguyên trạng: tải về nhỏ, nhưng bộ nhớ đồ họa đầy đủ."
+  "textures ship as they are: a small download, but the full graphics memory.": "kết cấu giữ nguyên trạng: tải về nhỏ, nhưng bộ nhớ đồ họa đầy đủ.",
+  "Restart the dev server to optimise: {kinds}.": "Khởi động lại máy chủ phát triển để tối ưu: {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "Lượt tối ưu kích thước không khả dụng — bản gốc đã được phát hành: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} tệp không thể mã hóa lại nên đã được phát hành nguyên trạng (xem dist.json).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} tệp không thể mã hóa lại nên đã được phát hành nguyên trạng (xem dist.json).",
+  "{done} / {total} files": "{done} / {total} tệp",
+  "{done} / {total} materials": "{done} / {total} vật liệu",
+  "{done} / {total} steps": "{done} / {total} bước",
+  "{done} / {total} texture maps": "{done} / {total} bản đồ kết cấu",
+  "{done} / {total} tiles": "{done} / {total} ô"
 }

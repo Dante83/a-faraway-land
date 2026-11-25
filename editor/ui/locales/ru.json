@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "примерно 5× загрузки «Выкл.». Выглядит так же хорошо, как оригиналы.",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "загрузка примерно как у «Выкл.». Цвета чуть мягче; карты нормалей могут выглядеть угловатыми; очень мелкие детали (трава, гравий) могут размазаться.",
   "off": "выкл.",
-  "textures ship as they are: a small download, but the full graphics memory.": "текстуры попадают в сборку как есть: небольшая загрузка, но полный объём видеопамяти."
+  "textures ship as they are: a small download, but the full graphics memory.": "текстуры попадают в сборку как есть: небольшая загрузка, но полный объём видеопамяти.",
+  "Restart the dev server to optimise: {kinds}.": "Перезапустите сервер разработки для оптимизации: {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "Проход уменьшения размера недоступен — поставлены оригиналы: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} файл не удалось перекодировать и поставить как есть (см. dist.json).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} файлов не удалось перекодировать и поставить как есть (см. dist.json).",
+  "{done} / {total} files": "{done} / {total} файлов",
+  "{done} / {total} materials": "{done} / {total} материалов",
+  "{done} / {total} steps": "{done} / {total} шагов",
+  "{done} / {total} texture maps": "{done} / {total} карт текстур",
+  "{done} / {total} tiles": "{done} / {total} плиток"
 }

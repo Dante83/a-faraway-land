@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "etwa 5× der Download von Aus. Sieht so gut aus wie die Originale.",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "etwa so groß wie Aus beim Download. Farben etwas weicher; Normal Maps können klotzig wirken; sehr feine Details (Gras, Kies) können verschmieren.",
   "off": "aus",
-  "textures ship as they are: a small download, but the full graphics memory.": "Texturen werden unverändert ausgeliefert: ein kleiner Download, aber der volle Grafikspeicher."
+  "textures ship as they are: a small download, but the full graphics memory.": "Texturen werden unverändert ausgeliefert: ein kleiner Download, aber der volle Grafikspeicher.",
+  "Restart the dev server to optimise: {kinds}.": "Entwicklungsserver neu starten, um zu optimieren: {kinds}.",
+  "Size pass unavailable — the originals were shipped: {reason}": "Größendurchlauf nicht verfügbar – die Originale wurden ausgeliefert: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} Datei konnte nicht neu kodiert werden und wurde unverändert ausgeliefert (siehe dist.json).",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} Dateien konnten nicht neu kodiert werden und wurden unverändert ausgeliefert (siehe dist.json).",
+  "{done} / {total} files": "{done} / {total} Dateien",
+  "{done} / {total} materials": "{done} / {total} Materialien",
+  "{done} / {total} steps": "{done} / {total} Schritte",
+  "{done} / {total} texture maps": "{done} / {total} Texturkarten",
+  "{done} / {total} tiles": "{done} / {total} Kacheln"
 }

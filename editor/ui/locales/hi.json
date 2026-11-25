@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "बंद से लगभग 5× डाउनलोड। मूल जितना ही अच्छा दिखता है।",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "बंद जितना ही लगभग डाउनलोड। रंग थोड़े नरम; नॉर्मल मैप ब्लॉकी दिख सकते हैं; बहुत बारीक विवरण (घास, बजरी) धुँधले हो सकते हैं।",
   "off": "बंद",
-  "textures ship as they are: a small download, but the full graphics memory.": "टेक्सचर जैसे हैं वैसे भेजे जाते हैं: छोटा डाउनलोड, पर पूरी ग्राफ़िक्स मेमोरी।"
+  "textures ship as they are: a small download, but the full graphics memory.": "टेक्सचर जैसे हैं वैसे भेजे जाते हैं: छोटा डाउनलोड, पर पूरी ग्राफ़िक्स मेमोरी।",
+  "Restart the dev server to optimise: {kinds}.": "अनुकूलित करने के लिए dev server पुनः आरंभ करें: {kinds}।",
+  "Size pass unavailable — the originals were shipped: {reason}": "साइज़ पास उपलब्ध नहीं — मूल फ़ाइलें भेजी गईं: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} फ़ाइल को री-एन्कोड नहीं किया जा सका और जैसी थी वैसी ही भेजी गई (dist.json देखें)।",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} फ़ाइलें री-एन्कोड नहीं की जा सकीं और जैसी थीं वैसी ही भेजी गईं (dist.json देखें)।",
+  "{done} / {total} files": "{done} / {total} फ़ाइलें",
+  "{done} / {total} materials": "{done} / {total} मटीरियल",
+  "{done} / {total} steps": "{done} / {total} चरण",
+  "{done} / {total} texture maps": "{done} / {total} टेक्सचर मैप",
+  "{done} / {total} tiles": "{done} / {total} टाइल"
 }

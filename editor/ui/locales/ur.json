@@ -1822,5 +1822,14 @@
   "about 5× the download of Off. Looks as good as the originals.": "بند کے مقابلے میں تقریباً 5× ڈاؤن لوڈ۔ اصل جیسی ہی اچھی نظر آتی ہے۔",
   "about the same download as Off. Colours a little softer; normal maps can look blocky; very fine detail (grass, gravel) can smear.": "بند جتنا ہی ڈاؤن لوڈ۔ رنگ ذرا نرم؛ نارمل نقشے ڈبے نما لگ سکتے ہیں؛ بہت باریک تفصیل (گھاس، بجری) دھندلی ہو سکتی ہے۔",
   "off": "بند",
-  "textures ship as they are: a small download, but the full graphics memory.": "بناوٹیں جیسی ہیں ویسی جائیں گی: چھوٹا ڈاؤن لوڈ، مگر مکمل گرافکس میموری۔"
+  "textures ship as they are: a small download, but the full graphics memory.": "بناوٹیں جیسی ہیں ویسی جائیں گی: چھوٹا ڈاؤن لوڈ، مگر مکمل گرافکس میموری۔",
+  "Restart the dev server to optimise: {kinds}.": "بہتر بنانے کے لیے ڈیو سرور دوبارہ شروع کریں: {kinds}۔",
+  "Size pass unavailable — the originals were shipped: {reason}": "سائز پاس دستیاب نہیں — اصل فائلیں بھیج دی گئیں: {reason}",
+  "{count} file could not be re-encoded and shipped as it was (see dist.json).": "{count} فائل دوبارہ انکوڈ نہیں ہو سکی اور جیسی تھی ویسی ہی بھیج دی گئی (dist.json دیکھیں)۔",
+  "{count} files could not be re-encoded and shipped as they were (see dist.json).": "{count} فائلیں دوبارہ انکوڈ نہیں ہو سکیں اور جیسی تھیں ویسی ہی بھیج دی گئیں (dist.json دیکھیں)۔",
+  "{done} / {total} files": "{done} / {total} فائلیں",
+  "{done} / {total} materials": "{done} / {total} مواد",
+  "{done} / {total} steps": "{done} / {total} مرحلے",
+  "{done} / {total} texture maps": "{done} / {total} بناوٹ کے نقشے",
+  "{done} / {total} tiles": "{done} / {total} ٹائلیں"
 }

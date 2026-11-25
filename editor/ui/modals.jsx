@@ -3031,8 +3031,8 @@ function CompilePopover({ onClose }) {
     let pending = null, raf = 0;
     const flush = () => { raf = 0; if (alive && pending) setState(pending); };
     B.compile(B.director, {
-      onProgress: (done, total, phase) => {
-        pending = { done, total, phase };
+      onProgress: (done, total, phase, unit) => {
+        pending = { done, total, phase, unit };
         if (!raf) raf = requestAnimationFrame(flush);
       },
     })
@@ -3078,7 +3078,18 @@ function CompilePopover({ onClose }) {
                 <span>
                   {indeterminate
                     ? t("flattening layers to tiles — this is the slow part")
-                    : `${state.done.toLocaleString(intlLocale())} / ${state.total.toLocaleString(intlLocale())} files`}
+                    : (() => {
+                        // What the bar is counting right now: files while copying, tiles and steps
+                        // while baking, materials and texture maps while the terrain's textures pack.
+                        const v = { done: state.done.toLocaleString(intlLocale()), total: state.total.toLocaleString(intlLocale()) };
+                        switch (done ? "files" : state.unit) {
+                          case "tiles": return t("{done} / {total} tiles", v);
+                          case "steps": return t("{done} / {total} steps", v);
+                          case "materials": return t("{done} / {total} materials", v);
+                          case "texture maps": return t("{done} / {total} texture maps", v);
+                          default: return t("{done} / {total} files", v);
+                        }
+                      })()}
                 </span>
                 {done && <span className="v">{t("dist/index.html")}</span>}
               </div>
@@ -3101,9 +3112,25 @@ function CompilePopover({ onClose }) {
               {/* Only the failure is shown: the savings are in the console and dist.json. */}
               {done && result.optimized && result.optimized.broken && (
                 <div className="row" style={{ marginTop: 6, color: "var(--warn, #f5a524)" }}>
-                  <span>{t("Size pass unavailable — the originals were shipped. Restart the dev server and check ffmpeg is installed.")}</span>
+                  <span>{typeof result.optimized.broken === "string"
+                    ? t("Size pass unavailable — the originals were shipped: {reason}", { reason: result.optimized.broken })
+                    : t("Size pass unavailable — the originals were shipped. Restart the dev server and check ffmpeg is installed.")}</span>
                 </div>
               )}
+              {/* A file the pass could not re-encode ships as it is; the rest of the pass carries on. */}
+              {done && result.optimized && !result.optimized.broken && (() => {
+                const failed = Object.values(result.optimized.failed || {}).reduce((n, l) => n + l.length, 0);
+                const off = Object.keys(result.optimized.kindsOff || {});
+                return (failed > 0 || off.length > 0) ? (
+                  <div className="row" style={{ marginTop: 6, color: "var(--warn, #f5a524)" }}>
+                    <span>
+                      {failed > 0 && tp("{count} file could not be re-encoded and shipped as it was (see dist.json).", "{count} files could not be re-encoded and shipped as they were (see dist.json).", failed)}
+                      {failed > 0 && off.length > 0 && " "}
+                      {off.length > 0 && t("Restart the dev server to optimise: {kinds}.", { kinds: off.join(", ") })}
+                    </span>
+                  </div>
+                ) : null;
+              })()}
               {done && Array.isArray(result.routesStale) && result.routesStale.length > 0 && (
                 // The roads ship from the current solve, the ground from the filed carves; when
                 // those disagree the build's roads sink and crumple while the editor (which

@@ -68,11 +68,13 @@ let server;   //{ tools, bake: 'ok'|'error', layers: [] }
 global.fetch = (url, init) => {
   const u = String(url);
   const json = (o) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)) });
-  if(u === '/editor-api/ktx2-probe') return json({ tools: server.tools });
+  if(u === '/editor-api/ktx2-probe') return json({ tools: server.tools, ffmpeg: server.ffmpeg === undefined ? '6.1' : server.ffmpeg });
   if(u === '/projects/w/objects.json' && server.objectsJson) return json(server.objectsJson);
   if(u === '/editor-api/optimize-asset'){
     const b = JSON.parse(init.body);
     (server.optimized || (server.optimized = [])).push(b);
+    const bad = server.optimizeFail && server.optimizeFail(b);
+    if(bad) return Promise.resolve({ ok: false, status: bad.status, text: () => Promise.resolve(bad.text), json: () => Promise.resolve(null) });
     const k = b.kind === 'glb' ? { converted: 3 } : (b.opts && b.opts.map && b.opts.ktx2 !== false ? { converted: 1 } : { converted: 0, reason: 'usage' });
     return json({ ok: true, optimized: true, bytesIn: 10, bytesOut: 5, ktx2: k });
   }
@@ -213,6 +215,41 @@ const distMap = () => ({
   check(sentSrc('objects/rock.glb').opts.ktx2 === false && sentSrc('objects/tree.glb').opts.ktx2 === false,
         'Off: every object ships its WebP model and no .ktx2');
   delete B.textureCompression; delete B.TEXTURE_COMPRESSION;
+
+  //7. what a size-pass failure switches off, and the progress the KTX2 stage reports
+  const compileWith = async (srv, opts) => {
+    server = Object.assign({ tools: ['basisu 1.16.4'], bake: 'ok', layers: [], optimized: [] }, srv);
+    server.objectsJson = { assets: [
+      { id: 'tree', file: 'tree.glb', config: { materialTextures: { Bark: { albedo: 'bark.png' } } } },
+      { id: 'rock', file: 'rock.glb', config: {} } ] };
+    ALand.runtime.layers.ObjectCompositor.fold = () => [{ assetId: 'tree', id: 'i1' }, { assetId: 'rock', id: 'i2' }];
+    const progress = [];
+    console.log = () => {}; console.warn = () => {};
+    try { return { led: await B.compile(B.director, Object.assign({ bake: false, onProgress: (d, t, ph, unit) => progress.push({ d, t, ph, unit }) }, opts)), progress }; }
+    finally { console.log = realLog; console.warn = realWarn; }
+  };
+  const sentTo = (srv, src) => (server.optimized || []).filter((b) => b.src === src).length;
+  //(a) one file the server cannot re-encode: it ships as it is, everything else is still optimised
+  let r7 = await compileWith({ optimizeFail: (b) => b.src === 'objects/textures/bark.png' ? { status: 500, text: 'basisu: exit 1 boom' } : null });
+  check(!r7.led.optimized.broken && r7.led.optimized.failed.texture && r7.led.optimized.failed.texture.length === 1 &&
+        /boom/.test(r7.led.optimized.failed.texture[0].error), 'one file that fails ships as it is, recorded with its reason');
+  check(sentTo(server, 'objects/rock.glb') === 1 && sentTo(server, 'objects/tree.glb') === 1, '...and the pass carries on for every other file');
+  //(b) a dev server started before a kind existed: only that kind is off
+  r7 = await compileWith({ optimizeFail: (b) => b.kind === 'texture' ? { status: 400, text: 'expected { project, kind: sound|glb, src, dest }' } : null });
+  check(!r7.led.optimized.broken && r7.led.optimized.kindsOff.texture, 'a server that predates a kind turns off that kind only');
+  check(sentTo(server, 'objects/rock.glb') === 1, '...models are still optimised');
+  //(c) no ffmpeg: found before copying, named as the cause, nothing sent
+  r7 = await compileWith({ ffmpeg: null });
+  check(/ffmpeg was not found/.test(String(r7.led.optimized.broken)) && !(server.optimized || []).length,
+        'no ffmpeg: the pass is off before any file is sent, and says why');
+  check(r7.led.optimized.tools && r7.led.optimized.tools.ffmpeg === null, '...and dist.json records which tools were found');
+  //(d) the bar: the terrain textures stage counts materials, then texture maps; never a parked 100%
+  r7 = await compileWith({});
+  const ktx = r7.progress.filter((p) => /^terrain textures/.test(p.ph));
+  check(ktx.some((p) => p.unit === 'materials' && p.t === 3) && ktx.some((p) => p.unit === 'texture maps' && p.t === 3),
+        'the terrain textures stage drives the bar: materials (of 3), then texture maps (of 3)');
+  check(ktx.every((p) => p.d <= p.t && p.t > 0), '...with done never past total');
+  check(r7.progress.some((p) => p.unit === 'files'), 'the copy phase still counts files');
 
   quiet.log('');
   quiet.log((fail ? '✗' : '✓') + ' check-compile-bake: ' + pass + ' passed, ' + fail + ' failed');

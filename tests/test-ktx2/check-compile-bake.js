@@ -69,6 +69,13 @@ global.fetch = (url, init) => {
   const u = String(url);
   const json = (o) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)) });
   if(u === '/editor-api/ktx2-probe') return json({ tools: server.tools });
+  if(u === '/projects/w/objects.json' && server.objectsJson) return json(server.objectsJson);
+  if(u === '/editor-api/optimize-asset'){
+    const b = JSON.parse(init.body);
+    (server.optimized || (server.optimized = [])).push(b);
+    const k = b.kind === 'glb' ? { converted: 3 } : (b.opts && b.opts.map && b.opts.ktx2 !== false ? { converted: 1 } : { converted: 0, reason: 'usage' });
+    return json({ ok: true, optimized: true, bytesIn: 10, bytesOut: 5, ktx2: k });
+  }
   if(u.indexOf('/editor-api/ktx2-layer?') === 0){
     const q = new URLSearchParams(u.split('?')[1]);
     server.layers.push({ map: q.get('map'), layer: +q.get('layer'), w: +q.get('w'), h: +q.get('h'), bytes: init.body, job: q.get('job') });
@@ -153,6 +160,32 @@ const distMap = () => ({
   console.log = () => {}; console.warn = () => {};
   try { led = await B.compile(B.director, { bake: false, ktx2: false }); } finally { console.log = realLog; console.warn = realWarn; }
   check(led.materialArrays.status === 'skipped' && led.materialArrays.reason === 'turned off', '{ktx2: false} turns the pass off');
+
+  //5. objects: the size pass's KTX2 results reach the shipped objects.json
+  ALand.runtime.ObjectMaterial = { TEX_CHANNELS: [{ key: 'albedo' }, { key: 'normal' }, { key: 'orm' }, { key: 'emissive' }] };
+  new Function('ALand', fs.readFileSync(path.join(ROOT, 'src/js/runtime/objects/ObjectLibrary.js'), 'utf8'))(ALand);
+  ALand.runtime.layers = { ObjectCompositor: { fold: () => [{ assetId: 'tree', id: 'i1', x: 1, y: 0, z: 1 }] } };
+  B.layers = { getState: () => ({ layers: [{ kind: 'objects', id: 'L1', name: 'trees' }] }) };
+  server = { tools: ['basisu 1.16.4'], bake: 'ok', layers: [], objectsJson: { assets: [
+    { id: 'tree', file: 'tree.glb', config: { materialTextures: { Bark: { albedo: 'bark.png', normal: 'bark_n.png' }, Leaf: { albedo: 'leaf.png', orm: 'leaf.png' } } } },
+    { id: 'unused', file: 'unused.glb' } ] } };
+  console.log = () => {}; console.warn = () => {};
+  try { led = await B.compile(B.director, { bake: false }); } finally { console.log = realLog; console.warn = realWarn; }
+  const oj = writes['w/dist/objects.json'];
+  const tree = oj && oj.assets.find((a) => a.id === 'tree');
+  check(tree && tree.url === 'objects/tree/lod0.glb' && tree.fallback === 'objects/tree/lod0-fallback.glb',
+        'a model the size pass turned KTX2 names its -fallback.glb in objects.json');
+  check(oj && JSON.stringify(oj.ktx2Textures) === JSON.stringify(['bark.png', 'bark_n.png']),
+        'and objects.json lists the Materials-tab maps that got a .ktx2 (not leaf.png: colour AND data)');
+  const sent = (n) => (server.optimized || []).find((b) => b.src === 'objects/textures/' + n);
+  check(sent('bark_n.png') && sent('bark_n.png').kind === 'texture' && sent('bark_n.png').opts.map === 'normal' && sent('bark.png').opts.map === 'albedo',
+        'each map is sent with its codec: the normal map as one, the albedo as sRGB colour');
+  server.objectsJson.assets[0].config = {};
+  server.optimized = [];
+  console.log = () => {}; console.warn = () => {};
+  B.distKtx2 = false;
+  try { led = await B.compile(B.director, { bake: false }); } finally { console.log = realLog; console.warn = realWarn; delete B.distKtx2; }
+  check((server.optimized || []).every((b) => b.opts.ktx2 === false), 'ALandEditor.distKtx2 = false reaches the size pass too');
 
   quiet.log('');
   quiet.log((fail ? '✗' : '✓') + ' check-compile-bake: ' + pass + ' passed, ' + fail + ' failed');

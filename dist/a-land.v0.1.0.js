@@ -30299,6 +30299,31 @@ ALand.runtime.ObjectLibrary.materialTextureNames = function(cfg){
   return out;
 };
 
+//The same walk, answering WHICH channels each file serves: { name: ['albedo', 'orm', ...] }.
+//Compile Land's KTX2 pass needs it to pick a file's codec settings (a normal map is encoded as
+//one, colour maps as sRGB, ORM as linear data).
+ALand.runtime.ObjectLibrary.materialTextureChannels = function(cfg){
+  cfg = cfg || {};
+  var OM = ALand.runtime.ObjectMaterial;
+  var CH = (OM && OM.TEX_CHANNELS) || [];
+  var lod = cfg.lodMaterialTextures || {};
+  var stores = [cfg.materialTextures].concat(Object.keys(lod).map(function(k){ return lod[k]; }));
+  var out = {};
+  stores.forEach(function(mt){
+    if(!mt) return;
+    Object.keys(mt).forEach(function(matKey){
+      var rec = mt[matKey] || {};
+      CH.forEach(function(c){
+        var n = rec[c.key];
+        if(typeof n !== 'string' || !n) return;
+        var list = out[n] || (out[n] = []);
+        if(list.indexOf(c.key) < 0) list.push(c.key);
+      });
+    });
+  });
+  return out;
+};
+
 //Does this config carry a Materials-tab record at all? Cleared channels and the scalar overrides
 //need no file, so a record with zero filenames still has to be applied.
 ALand.runtime.ObjectLibrary.hasMaterialConfig = function(cfg){
@@ -30316,7 +30341,12 @@ ALand.runtime.ObjectLibrary.hasMaterialConfig = function(cfg){
 //routed to "no metal" fell back to three reading blue as metalness (chrome with nothing to
 //reflect: solid BLACK). `asset` is {scene, config}; `urlFor(name)` resolves a persist name to a
 //URL. cb() always runs, after the textures have landed or failed.
-ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb){
+//opts (optional, compiled worlds): { ktx2: { name: true }, ktx2Loader } — a map listed in `ktx2`
+//has a <file>.ktx2 beside it (Compile Land's size pass, stored bottom row first because these maps
+//load with flipY, which a compressed texture cannot do); it loads through the KTX2Loader as BC7 /
+//ASTC, and any failure falls back to the original file.
+ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb, opts){
+  opts = opts || {};
   var done = function(){ if(cb) cb(); };
   var OL = ALand.runtime.ObjectLibrary;
   if(!asset || !asset.scene || !OL.hasMaterialConfig(asset.config) ||
@@ -30325,7 +30355,7 @@ ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb
   var finish = function(){ _alApplyMatCfgCore(cache, asset); done(); };
   if(!left){ finish(); return; }
   var loader = new THREE.TextureLoader();
-  names.forEach(function(n){
+  var plain = function(n){
     loader.load(urlFor(n), function(t){
       cache[n] = t;
       if(--left === 0) finish();
@@ -30333,6 +30363,16 @@ ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb
       console.warn('[a-land] missing object texture ' + n + ' — the build will not match the editor');
       if(--left === 0) finish();
     });
+  };
+  names.forEach(function(n){
+    if(opts.ktx2Loader && opts.ktx2 && opts.ktx2[n]){
+      opts.ktx2Loader.load(urlFor(n) + '.ktx2', function(t){
+        cache[n] = t;
+        if(--left === 0) finish();
+      }, undefined, function(){ plain(n); });
+      return;
+    }
+    plain(n);
   });
 };
 
@@ -36015,28 +36055,113 @@ ALand.runtime = ALand.runtime || {};
 
   //ONE loader for every asset. A fresh GLTFLoader per GLB throws away its parse caches and, more
   //to the point, gives nowhere to hang a shared DRACO/KTX2 configuration if one is ever added.
-  var _loader = null;
-  function _gltfLoader(){
+  var _loader = null, _plainLoader = null;
+  function _gltfLoader(director){
     var L = (typeof THREE !== 'undefined') && THREE.GLTFLoader;
     if(!L) return null;
-    if(!_loader) _loader = new L();
+    if(!_loader){
+      _loader = new L();
+      var k = _ktx2Loader(director);
+      if(k && _loader.setKTX2Loader) _loader.setKTX2Loader(k);
+    }
     return _loader;
   }
+  //No KTX2: for the -fallback.glb retry, so a transcoder that failed once is not asked again.
+  function _gltfLoaderPlain(){
+    var L = (typeof THREE !== 'undefined') && THREE.GLTFLoader;
+    if(!L) return null;
+    return _plainLoader || (_plainLoader = new L());
+  }
 
-  function _loadGltf(url){
-    return new Promise(function(resolve){
-      var L = _gltfLoader();
-      if(!L){
-        console.warn('[a-land objects] THREE.GLTFLoader is not present — no objects will render');
-        return resolve(null);
-      }
-      L.load(url, function(gltf){ resolve(gltf && gltf.scene ? gltf : null); },
-        undefined,
-        function(err){
-          console.warn('[a-land objects] failed to load ' + url, err);
-          resolve(null);      //one dead asset must not take the other 41 with it
-        });
+  //COMPRESSED OBJECT TEXTURES. Compile Land (editor/optimize-dist.mjs) re-encodes a GLB's opaque
+  //textures as Basis UASTC (KHR_texture_basisu) when the machine has a KTX2 encoder, and bakes a
+  //.ktx2 beside each opaque Materials-tab map. A-Frame's THREE carries the KTX2Loader, which
+  //transcodes them to BC7 / ASTC / ETC2 (whatever this GPU takes, RGBA8 if none) with the same
+  //transcoder the terrain uses (lib/vendor/, see MaterialKTX2). One loader, shared: it owns a worker
+  //pool. Null (and every texture loads as it always has) when any piece is missing.
+  var _ktx2 = null, _ktx2Tried = false;
+  function _ktx2Loader(director){
+    if(_ktx2Tried) return _ktx2;
+    _ktx2Tried = true;
+    try {
+      var K = typeof THREE !== 'undefined' && THREE.KTX2Loader;
+      var MK = ALand.runtime.MaterialKTX2;
+      var dir = MK && (MK.TRANSCODER_DIR || MK._vendorDir);
+      var r = (director && director.sceneEl && director.sceneEl.renderer) ||
+              (typeof AFRAME !== 'undefined' && AFRAME.scenes && AFRAME.scenes[0] && AFRAME.scenes[0].renderer) || null;
+      if(K && dir && r) _ktx2 = new K().setTranscoderPath(dir).detectSupport(r);
+    } catch(e){ _ktx2 = null; }
+    return _ktx2;
+  }
+
+  //`fallback` (optional): the same model with ordinary textures (<name>-fallback.glb), tried when
+  //`url` cannot load — in practice, when its KTX2 textures cannot be transcoded here.
+  function _loadGltf(url, director, fallback){
+    var once = function(L, u){
+      return new Promise(function(resolve){
+        L.load(u, function(gltf){ resolve(gltf && gltf.scene ? gltf : null); },
+          undefined,
+          function(err){ resolve({error: err}); });
+      });
+    };
+    var L = _gltfLoader(director);
+    if(!L){
+      console.warn('[a-land objects] THREE.GLTFLoader is not present — no objects will render');
+      return Promise.resolve(null);
+    }
+    var useFallback = function(why){
+      console.warn('[a-land objects] ' + url + ': ' + why + '; using its uncompressed fallback');
+      return once(_gltfLoaderPlain(), fallback).then(function(f){
+        if(f && !f.error) return f;
+        console.warn('[a-land objects] failed to load ' + fallback, f && f.error);
+        return null;
+      });
+    };
+    //A model with a fallback has KTX2 textures. Make sure the transcoder is actually here first:
+    //GLTFLoader does NOT fail a model whose textures fail — it logs "Couldn't load texture" and
+    //hands back the model with those maps missing, which would draw untextured objects.
+    var ready = (fallback && _ktx2 && _ktx2.init) ? _ktx2.init().then(function(){ return true; }, function(){ return false; })
+                                                  : Promise.resolve(true);
+    return ready.then(function(ok){
+      if(!ok) return useFallback('the KTX2 transcoder could not be loaded');
+      return once(L, url).then(function(r){
+        if(r && !r.error){
+          //...and that every texture the file declares did arrive (one this GPU's transcode failed).
+          var lost = fallback ? _missingMaps(r) : 0;
+          if(lost) return useFallback(lost + ' texture(s) did not load');
+          return r;
+        }
+        if(fallback) return useFallback('it could not load (' + ((r && r.error && r.error.message) || 'no scene') + ')');
+        console.warn('[a-land objects] failed to load ' + url, r && r.error);
+        return null;      //one dead asset must not take the other 41 with it
+      });
     });
+  }
+
+  //How many texture slots a loaded glTF's materials declare but did not get. Read from the parser's
+  //own record of which material came from which definition.
+  var _SLOT_OF = [['pbrMetallicRoughness.baseColorTexture', 'map'], ['normalTexture', 'normalMap'],
+                  ['occlusionTexture', 'aoMap'], ['emissiveTexture', 'emissiveMap'],
+                  ['pbrMetallicRoughness.metallicRoughnessTexture', 'roughnessMap']];
+  function _missingMaps(gltf){
+    var parser = gltf && gltf.parser, json = parser && parser.json, assoc = parser && parser.associations;
+    if(!json || !assoc || !gltf.scene) return 0;
+    var lost = 0, seen = [];
+    gltf.scene.traverse(function(o){
+      if(!o.isMesh) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+        if(!m || seen.indexOf(m) >= 0) return;
+        seen.push(m);
+        var a = assoc.get(m), def = a && json.materials && json.materials[a.materials];
+        if(!def) return;
+        _SLOT_OF.forEach(function(sl){
+          var v = def, parts = sl[0].split('.');
+          for(var i = 0; i < parts.length && v; i++) v = v[parts[i]];
+          if(v && v.index != null && !m[sl[1]]) lost++;
+        });
+      });
+    });
+    return lost;
   }
 
   //--- load ORDER ------------------------------------------------------------------------------
@@ -36093,6 +36218,11 @@ ALand.runtime = ALand.runtime || {};
   ALand.runtime.ObjectScene = {
 
     MANIFEST: 'objects.json',
+
+    //For tests (tests/test-ktx2/check-objects-runtime.js): the GLB loader with its KTX2 setup and
+    //its -fallback.glb retry, exactly as _render uses it.
+    _loadGltf: _loadGltf,
+    _missingMaps: _missingMaps,
 
     //Pure, so the load ORDER can be driven from Node without a network or a GL context. These ARE
     //the functions the loader calls — the queue itself needs fetch and a director, the policy it
@@ -36153,6 +36283,9 @@ ALand.runtime = ALand.runtime || {};
 
       var table = {};
       (doc.assets || []).forEach(function(a){ if(a && a.id) table[a.id] = a; });
+      //Materials-tab maps that have a compiled .ktx2 beside them (Compile Land's size pass).
+      var ktx2Names = {};
+      (doc.ktx2Textures || []).forEach(function(n){ if(typeof n === 'string') ktx2Names[n] = true; });
 
       var ids = Object.keys(used), missing = [];
       var byId = {};
@@ -36190,7 +36323,7 @@ ALand.runtime = ALand.runtime || {};
         return function(){
           var a = table[id];
           if(!a || !a.url){ missing.push(id); return Promise.resolve(); }
-          return _loadGltf(_siblingOf(mapUrl, a.url)).then(function(gltf){
+          return _loadGltf(_siblingOf(mapUrl, a.url), director, a.fallback ? _siblingOf(mapUrl, a.fallback) : null).then(function(gltf){
             if(!gltf){ missing.push(id); return; }
             //The shape ObjectInstancer._entryFor expects from a library asset: a parsed
             //`.scene` plus the `.config` that decides up-axis, ground conform, wind, cutout
@@ -36208,7 +36341,8 @@ ALand.runtime = ALand.runtime || {};
             var OL = ALand.runtime.ObjectLibrary;
             if(OL && OL.applyMaterialConfigFrom && OL.hasMaterialConfig(rec0.config)){
               return new Promise(function(res){
-                OL.applyMaterialConfigFrom(rec0, function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); }, res);
+                OL.applyMaterialConfigFrom(rec0, function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); }, res,
+                                           {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director)});
               }).then(function(){ return gltf; });
             }
             return gltf;
@@ -36221,7 +36355,7 @@ ALand.runtime = ALand.runtime || {};
             //to the measured box until it lands, and the render shouldn't wait on physics.
             if(a.collider){
               var rec = byId[id];
-              _loadGltf(_siblingOf(mapUrl, a.collider)).then(function(cg){
+              _loadGltf(_siblingOf(mapUrl, a.collider), director).then(function(cg){
                 if(cg && cg.scene){ rec._colliderScene = cg.scene; rec._colliderPersisted = true; }
               });
             }

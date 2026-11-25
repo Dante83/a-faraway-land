@@ -223,8 +223,20 @@ function syntheticMap(){
     'hand-assigned object textures ship under objects/textures/');
   assert(texd.files.filter(f => f === 'objects/textures/shared.png').length === 1 && !texd.files.some(f => /double/.test(f)),
     '…once each, and never a flag value mistaken for a file');
-  assert(!texd.remap['objects/textures/shared.png'] && !(texd.optimize || {})['objects/textures/shared.png'],
-    '…at the same path the runtime fetches, untouched by the GLB size pass');
+  assert(!texd.remap['objects/textures/shared.png'],
+    '…at the same path the runtime fetches');
+  //They go through the size pass as kind 'texture': the original is copied UNCHANGED and an opaque
+  //map gets a .ktx2 beside it (optimize-dist.mjs textureAsset), encoded by what the map is for.
+  const topt = (n) => (texd.optimize || {})['objects/textures/' + n] || {};
+  assert(topt('shared.png').kind === 'texture' && topt('shared.png').opts.map === 'orm',
+    '…through the size pass as a texture, a surface map encoded as linear data');
+  assert(topt('obj-3_L0_Bark_albedo.png').opts && topt('obj-3_L0_Bark_albedo.png').opts.map === 'albedo',
+    '…and an albedo as sRGB colour');
+  const mixed = B._planFiles(m, {objects: {assets: [
+    {id: 'obj-5', file: 'obj-5.glb', config: {materialTextures: {A: {albedo: 'both.png'}, B: {orm: 'both.png'}, C: {normal: 'n.png'}}}}]}})
+    .find(p => p.name === 'objects').optimize;
+  assert(mixed['objects/textures/both.png'].opts.map === null && mixed['objects/textures/n.png'].opts.map === 'normal',
+    '…a map used both as colour and as data gets no codec (no .ktx2); a normal map gets the normal one');
   //…and the end-of-compile tidy must not delete them again. It removes every top-level entry of
   //dist/objects/ it is not told to keep, and it used to keep only the asset folders — so the
   //textures were copied and then pruned in the same compile, and every build 404'd on them.

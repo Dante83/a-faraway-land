@@ -37,6 +37,7 @@
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
@@ -154,7 +155,7 @@ export function checkKtx2(buf, want) {
   if (!h) return 'not a KTX2 file';
   if (h.pixelWidth !== want.w || h.pixelHeight !== want.h) return 'size ' + h.pixelWidth + 'x' + h.pixelHeight + ', expected ' + want.w + 'x' + want.h;
   if (h.layerCount !== want.layers) return h.layerCount + ' layers, expected ' + want.layers + ' (did the encoder build an array?)';
-  if (h.faceCount !== 1 || h.pixelDepth !== 0) return 'not a 2D array';
+  if (h.faceCount !== 1 || h.pixelDepth !== 0) return 'not a 2D texture';
   if (h.levelCount < 2 && Math.max(want.w, want.h) > 1) return 'no mip chain';
   if (h.colorModel !== 166) return 'not UASTC (DFD colour model ' + h.colorModel + ')';
   if (want.srgb !== undefined && ((h.transfer === 2) !== !!want.srgb)) return 'transfer function ' + h.transfer + ', expected ' + (want.srgb ? 'sRGB (2)' : 'linear (1)');
@@ -162,7 +163,8 @@ export function checkKtx2(buf, want) {
 }
 
 //--- command lines ---------------------------------------------------------------------------------
-//`inputs` are the layer PNGs in layer order, all w x h.
+//`inputs` are the layer PNGs in layer order, all w x h. `o.single`: ONE plain 2D texture (an
+//object's texture, KHR_texture_basisu) instead of an array.
 export function commandLine(tool, map, inputs, out, o) {
   const s = MAP_SETTINGS[map];
   o = Object.assign({}, DEFAULTS, o || {});
@@ -170,8 +172,8 @@ export function commandLine(tool, map, inputs, out, o) {
   const level = Math.max(0, Math.min(4, (o.uastcLevel | 0) + (s.levelBoost || 0)));
   if (tool.kind === 'basisu') {
     const a = ['-ktx2', '-uastc', '-uastc_level', String(level),
-               '-ktx2_zstandard_level', String(o.zstdLevel),
-               '-tex_type', '2darray', '-tex_array', '-mipmap'];
+               '-ktx2_zstandard_level', String(o.zstdLevel), '-mipmap'];
+    if (!o.single) a.push('-tex_type', '2darray', '-tex_array');
     if (rdo) a.push('-uastc_rdo_l', String(o.rdoLambda));
     if (s.normal) a.push('-normal_map', '-mip_renorm');
     else if (!s.srgb) a.push('-linear');
@@ -182,8 +184,8 @@ export function commandLine(tool, map, inputs, out, o) {
   if (tool.kind === 'toktx') {
     const a = ['--t2', '--encode', 'uastc', '--uastc_quality', String(level),
                '--zcmp', String(o.zstdLevel), '--genmipmap', '--wmode', 'wrap',
-               '--layers', String(inputs.length), '--target_type', 'RGB',
-               '--assign_oetf', s.srgb ? 'srgb' : 'linear'];
+               '--target_type', 'RGB', '--assign_oetf', s.srgb ? 'srgb' : 'linear'];
+    if (!o.single) a.push('--layers', String(inputs.length));
     if (rdo) a.push('--uastc_rdo_l', String(o.rdoLambda));
     if (s.normal) a.push('--normalize');
     a.push(out, ...inputs);
@@ -193,7 +195,8 @@ export function commandLine(tool, map, inputs, out, o) {
   const a = ['create', '--format', s.srgb ? 'R8G8B8_SRGB' : 'R8G8B8_UNORM',
              '--encode', 'uastc', '--uastc-quality', String(level),
              '--zstd', String(o.zstdLevel), '--generate-mipmap', '--mipmap-wrap', 'repeat',
-             '--layers', String(inputs.length), '--assign-tf', s.srgb ? 'srgb' : 'linear'];
+             '--assign-tf', s.srgb ? 'srgb' : 'linear'];
+  if (!o.single) a.push('--layers', String(inputs.length));
   if (rdo) a.push('--uastc-rdo', '--uastc-rdo-l', String(o.rdoLambda));
   if (s.normal) a.push('--normalize');
   a.push(...inputs, out);
@@ -273,6 +276,82 @@ export async function bakeJob({jobDir, destDir, cacheDir, spec, onProgress}) {
   }
   if (onProgress) onProgress(MAPS.length, MAPS.length, 'done');
   return result;
+}
+
+//--- one image: an object's texture ------------------------------------------------------------------
+//Objects (GLB-embedded textures and the Materials tab's loose maps) are plain 2D textures, one file
+//each. Their bytes can be PNG, JPEG or WebP, at any size a user imported (4K, 8K, a 16K mountain),
+//so ffmpeg — which the size pass already needs (editor/optimize-dist.mjs) — decodes them to raw
+//RGBA at the shipped size. The encode is the same UASTC as the terrain's.
+//
+//ONLY OPAQUE TEXTURES. A texture with real transparency is refused (`skip: 'alpha'`) and ships as
+//it does today: the runtime decides cutout vs blend from its pixels (ObjectMaterial._alphaHistogram)
+//and builds coverage-preserving mips for foliage (prepareCutoutTexture), and neither can read a
+//compressed texture. Opaque is everything else: rock, bark, metal, wood, normal and ORM maps.
+function ffmpegRun(args, wantStdout) {
+  return new Promise((resolve, reject) => {
+    let p;
+    try { p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...args], {stdio: ['ignore', 'pipe', 'pipe']}); }
+    catch (e) { reject(e); return; }
+    const out = []; let err = '';
+    p.stdout.on('data', (d) => { if (wantStdout) out.push(d); });
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('error', reject);
+    p.on('close', (code) => code === 0 ? resolve(Buffer.concat(out)) : reject(new Error('ffmpeg: ' + err.trim().slice(-300))));
+  });
+}
+async function imageSize(file) {
+  const r = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file]);
+  const m = /(\d+),(\d+)/.exec(r.out || '');
+  if (r.code !== 0 || !m) throw new Error('cannot read image size' + (r.err ? ': ' + r.err.trim().slice(-200) : ''));
+  return {w: +m[1], h: +m[2]};
+}
+//The shipped size: at most maxTex on the long edge (never up), aspect kept, each edge a multiple of 4
+//(whole compressed blocks, so every mip level of BC7/ASTC is legal).
+export function shippedSize(w, h, maxTex) {
+  const s = Math.min(1, (maxTex || 2048) / Math.max(w, h));
+  const snap = (v) => Math.max(4, Math.floor(v * s / 4) * 4);
+  return {w: snap(w), h: snap(h)};
+}
+
+//Encode one image file. map: 'albedo' (sRGB), 'normal', 'orm' (linear data) — any texture that is
+//not a normal map can take 'albedo' or 'orm' by colour space. opts: { maxTex, flipY, tools,
+//cacheDir, settings, tmpDir }. flipY: store the image bottom row first, for a texture the runtime
+//loads with THREE.Texture's default flipY = true (a compressed texture cannot be flipped on upload).
+//Returns {buf, w, h, tool, cached} or {skip: 'alpha' | 'no-encoder' | 'decode: ...'}.
+export async function encodeImage(file, map, opts) {
+  opts = opts || {};
+  const tools = opts.tools || await probe();
+  if (!tools.length) return {skip: 'no-encoder'};
+  let size, raw;
+  try {
+    size = await imageSize(file);
+    const t = shippedSize(size.w, size.h, opts.maxTex);
+    const vf = ['scale=' + t.w + ':' + t.h + ':flags=lanczos'];
+    if (opts.flipY) vf.push('vflip');
+    raw = await ffmpegRun(['-i', file, '-vf', vf.join(','), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], true);
+    if (raw.length !== t.w * t.h * 4) throw new Error('decoded ' + raw.length + ' bytes, expected ' + (t.w * t.h * 4));
+    size = t;
+  } catch (e) { return {skip: 'decode: ' + (e.message || e)}; }
+  for (let i = 3; i < raw.length; i += 4) if (raw[i] < 250) return {skip: 'alpha'};
+  const o = Object.assign({}, DEFAULTS, opts.settings || {}, {single: true});
+  const key = createHash('sha1').update(JSON.stringify([VERSION, 'img', map, size.w, size.h, o, MAP_SETTINGS[map]]))
+    .update(raw).digest('hex');
+  if (opts.cacheDir) {
+    try { const buf = await fs.readFile(path.join(opts.cacheDir, key + '.ktx2')); return {buf, w: size.w, h: size.h, cached: true}; }
+    catch (e) { /* miss */ }
+  }
+  const tmp = await fs.mkdtemp(path.join(opts.tmpDir || os.tmpdir(), 'aland-ktx2img-'));
+  try {
+    const png = path.join(tmp, 'in.png'), out = path.join(tmp, 'out.ktx2');
+    await fs.writeFile(png, encodePng(raw, size.w, size.h, MAP_SETTINGS[map].srgb));
+    const r = await encodeMap(tools, map, [png], out, {w: size.w, h: size.h, layers: 0}, o);
+    const buf = await fs.readFile(out);
+    if (opts.cacheDir) { await fs.mkdir(opts.cacheDir, {recursive: true}); await fs.writeFile(path.join(opts.cacheDir, key + '.ktx2'), buf); }
+    return {buf, w: size.w, h: size.h, tool: r.tool, cached: false};
+  } finally {
+    await fs.rm(tmp, {recursive: true, force: true});
+  }
 }
 
 //--- CLI ---------------------------------------------------------------------------------------------

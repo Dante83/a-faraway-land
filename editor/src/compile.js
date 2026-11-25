@@ -512,8 +512,17 @@
       //applyMaterialConfigFrom). Left behind, every such asset rendered its bare base colour —
       //solid white — or, with its ORM routing gone, chrome: solid black. Same path in dist.
       var OL = ALand.runtime && ALand.runtime.ObjectLibrary;
-      if(OL && OL.materialTextureNames)
-        OL.materialTextureNames(a.config).forEach(function(n){ objs.push('objects/textures/' + n); });
+      if(OL && OL.materialTextureNames){
+        //...and through the size pass, which bakes an opaque map's .ktx2 beside it (copying the
+        //original unchanged). Its codec follows what it is used for: a normal map as one, colour
+        //(albedo, emissive) as sRGB, a surface map as linear data; a mix gets no .ktx2.
+        var chans = OL.materialTextureChannels ? OL.materialTextureChannels(a.config) : {};
+        OL.materialTextureNames(a.config).forEach(function(n){
+          var rel = 'objects/textures/' + n;
+          objs.push(rel);
+          optim[rel] = {kind: 'texture', opts: {map: ktx2CodecFor(chans[n] || [])}};
+        });
+      }
     });
     if(objs.length) phases.push({name: 'objects', files: dedupe(objs), remap: remap, optimize: optim, dense: true});
 
@@ -588,6 +597,17 @@
   }
 
   //The `wrote`-style index for a sparse source, wherever its exporter parked it.
+  //Which KTX2 codec settings a Materials-tab map takes, from the channels it serves (see
+  //bake-ktx2.mjs MAP_SETTINGS). null: used both as colour and as data, or as a normal map and
+  //something else — it ships without a .ktx2.
+  function ktx2CodecFor(chans){
+    var has = function(c){ return chans.indexOf(c) >= 0; };
+    var colour = has('albedo') || has('emissive'), data = has('orm');
+    if(has('normal')) return chans.length === 1 ? 'normal' : null;
+    if(colour && data) return null;
+    return colour ? 'albedo' : data ? 'orm' : null;
+  }
+
   function indexFor(name, mapJson){
     if(name === 'waterLevel' || name === 'waterFlow' || name === 'waterClass'){
       return (mapJson.simulation && mapJson.simulation.wetTiles) || null;
@@ -1057,7 +1077,7 @@
     var mapJson = director.mapJson;
     var ledger = null, phases = null, bakeReport = null, objectScene = null, routesStale = 'unchecked';
     var credits = null, shipped = null, distMap = null;
-    optStats = {}; optBroken = false;
+    optStats = {}; optBroken = false; optKtx2 = {};
     var optSettings = (opts.optimize === false || B.distOptimize === false) ? null
                     : Object.assign({}, OPTIMIZE_DEFAULTS, B.distOptimize || {}, opts.optimize || {});
 
@@ -1225,6 +1245,22 @@
       });
       return chain;
     }).then(function(){
+      //objects.json was written before its models were copied; only now is it known which of them
+      //the size pass turned into KTX2 GLBs (with a -fallback.glb beside them) and which Materials-tab
+      //maps got a .ktx2. Re-written only when something did.
+      if(!objectScene) return null;
+      var changed = false, tex = [];
+      (objectScene.assets || []).forEach(function(a){
+        var k = optKtx2[a.url];
+        if(k && k.converted > 0){ a.fallback = a.url.replace(/(\.glb)?$/i, '-fallback.glb'); changed = true; }
+      });
+      Object.keys(optKtx2).forEach(function(dest){
+        if(dest.indexOf('objects/textures/') === 0 && optKtx2[dest].converted > 0) tex.push(dest.slice('objects/textures/'.length));
+      });
+      if(tex.length){ objectScene.ktx2Textures = tex.sort(); changed = true; }
+      if(!changed) return null;
+      return B._postFile(distPath('objects.json'), B._jsonToBase64(objectScene));
+    }).then(function(){
       //AFTER the copies: the bake reads the same project files the materials phase just shipped,
       //and the PNGs are in dist/ before map.json ever promises the arrays that replace them.
       if(opts.ktx2 === false || B.distKtx2 === false){
@@ -1288,7 +1324,8 @@
         Object.keys(optStats).forEach(function(k){
           var o = optStats[k];
           console.log('[a-faraway-land compile] size pass · ' + k + ': ' + o.optimized + ' of ' + o.files +
-                      ' re-encoded · ' + (o.bytesIn / 1e6).toFixed(0) + ' MB → ' + (o.bytesOut / 1e6).toFixed(0) + ' MB');
+                      ' re-encoded · ' + (o.bytesIn / 1e6).toFixed(0) + ' MB → ' + (o.bytesOut / 1e6).toFixed(0) + ' MB' +
+                      (o.ktx2 ? ' · ' + o.ktx2 + ' texture(s) → KTX2 (BC7/ASTC on the GPU)' : ''));
         });
         ['objects', 'sounds', 'cookies'].forEach(function(k){
           var r = ledger.assets[k];
@@ -1461,9 +1498,16 @@
   //(editor/optimize-dist.mjs). The project's files are only read. Turn it off with
   //`ALandEditor.distOptimize = false` or `B.compile(dir, {optimize: false})`.
   var OPTIMIZE_DEFAULTS = {soundKbps: 96, maxTex: 2048, webpQuality: 82};
-  var optStats = null, optBroken = false;
+  var optStats = null, optBroken = false, optKtx2 = {};
   function optimizeOne(rel, dest, kind, settings){
     if(optBroken) return Promise.resolve(false);
+    //`kind` is a kind name, or {kind, opts} for a file that carries its own options (a
+    //Materials-tab map names its KTX2 codec).
+    if(kind && typeof kind === 'object'){ settings = Object.assign({}, settings, kind.opts || {}); kind = kind.kind; }
+    if(B.distKtx2 === false) settings = Object.assign({}, settings, {ktx2: false});
+    //The same tuning as the terrain's arrays ({uastcLevel, rdoLambda}); RDO is what trims a KTX2
+    //object texture's download size, which is larger than WebP's (the VRAM is a quarter).
+    else if(B.distKtx2 && typeof B.distKtx2 === 'object') settings = Object.assign({}, settings, {ktx2Settings: B.distKtx2});
     return fetch('/editor-api/optimize-asset', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({project: B.projectId, kind: kind, src: rel, dest: dest, opts: settings})
@@ -1473,6 +1517,12 @@
     }).then(function(d){
       var st = optStats[kind] || (optStats[kind] = {files: 0, optimized: 0, bytesIn: 0, bytesOut: 0});
       st.files++; if(d.optimized) st.optimized++; st.bytesIn += d.bytesIn; st.bytesOut += d.bytesOut;
+      //KTX2 results, by where the file landed: read back after the copy to tell objects.json which
+      //models have a -fallback.glb and which maps have a .ktx2 (objects.json is re-written after the copy).
+      if(d.ktx2){
+        optKtx2[dest] = d.ktx2;
+        st.ktx2 = (st.ktx2 || 0) + (d.ktx2.converted || 0);
+      }
       return true;
     }, function(err){
       if(!optBroken) console.warn('[a-faraway-land compile] size pass unavailable — shipping originals ' +

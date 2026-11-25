@@ -245,8 +245,8 @@ function editorApiPlugin() {
           const chunks = [];
           for await (const c of req) chunks.push(c);
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          if (!PROJECT_ID_RE.test(String(body.project)) || (body.kind !== 'sound' && body.kind !== 'glb')) {
-            res.statusCode = 400; res.end('expected { project, kind: sound|glb, src, dest }'); return;
+          if (!PROJECT_ID_RE.test(String(body.project)) || (body.kind !== 'sound' && body.kind !== 'glb' && body.kind !== 'texture')) {
+            res.statusCode = 400; res.end('expected { project, kind: sound|glb|texture, src, dest }'); return;
           }
           const base = await projectDir(body.project);
           const src = resolveWithin(base, String(body.src));

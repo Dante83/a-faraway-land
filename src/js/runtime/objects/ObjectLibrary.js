@@ -640,6 +640,31 @@ ALand.runtime.ObjectLibrary.materialTextureNames = function(cfg){
   return out;
 };
 
+//The same walk, answering WHICH channels each file serves: { name: ['albedo', 'orm', ...] }.
+//Compile Land's KTX2 pass needs it to pick a file's codec settings (a normal map is encoded as
+//one, colour maps as sRGB, ORM as linear data).
+ALand.runtime.ObjectLibrary.materialTextureChannels = function(cfg){
+  cfg = cfg || {};
+  var OM = ALand.runtime.ObjectMaterial;
+  var CH = (OM && OM.TEX_CHANNELS) || [];
+  var lod = cfg.lodMaterialTextures || {};
+  var stores = [cfg.materialTextures].concat(Object.keys(lod).map(function(k){ return lod[k]; }));
+  var out = {};
+  stores.forEach(function(mt){
+    if(!mt) return;
+    Object.keys(mt).forEach(function(matKey){
+      var rec = mt[matKey] || {};
+      CH.forEach(function(c){
+        var n = rec[c.key];
+        if(typeof n !== 'string' || !n) return;
+        var list = out[n] || (out[n] = []);
+        if(list.indexOf(c.key) < 0) list.push(c.key);
+      });
+    });
+  });
+  return out;
+};
+
 //Does this config carry a Materials-tab record at all? Cleared channels and the scalar overrides
 //need no file, so a record with zero filenames still has to be applied.
 ALand.runtime.ObjectLibrary.hasMaterialConfig = function(cfg){
@@ -657,7 +682,12 @@ ALand.runtime.ObjectLibrary.hasMaterialConfig = function(cfg){
 //routed to "no metal" fell back to three reading blue as metalness (chrome with nothing to
 //reflect: solid BLACK). `asset` is {scene, config}; `urlFor(name)` resolves a persist name to a
 //URL. cb() always runs, after the textures have landed or failed.
-ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb){
+//opts (optional, compiled worlds): { ktx2: { name: true }, ktx2Loader } — a map listed in `ktx2`
+//has a <file>.ktx2 beside it (Compile Land's size pass, stored bottom row first because these maps
+//load with flipY, which a compressed texture cannot do); it loads through the KTX2Loader as BC7 /
+//ASTC, and any failure falls back to the original file.
+ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb, opts){
+  opts = opts || {};
   var done = function(){ if(cb) cb(); };
   var OL = ALand.runtime.ObjectLibrary;
   if(!asset || !asset.scene || !OL.hasMaterialConfig(asset.config) ||
@@ -666,7 +696,7 @@ ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb
   var finish = function(){ _alApplyMatCfgCore(cache, asset); done(); };
   if(!left){ finish(); return; }
   var loader = new THREE.TextureLoader();
-  names.forEach(function(n){
+  var plain = function(n){
     loader.load(urlFor(n), function(t){
       cache[n] = t;
       if(--left === 0) finish();
@@ -674,6 +704,16 @@ ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb
       console.warn('[a-land] missing object texture ' + n + ' — the build will not match the editor');
       if(--left === 0) finish();
     });
+  };
+  names.forEach(function(n){
+    if(opts.ktx2Loader && opts.ktx2 && opts.ktx2[n]){
+      opts.ktx2Loader.load(urlFor(n) + '.ktx2', function(t){
+        cache[n] = t;
+        if(--left === 0) finish();
+      }, undefined, function(){ plain(n); });
+      return;
+    }
+    plain(n);
   });
 };
 

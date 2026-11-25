@@ -175,9 +175,18 @@ materials at 2048². Any one of these works, found on the `PATH`:
 - `basisu` from [Basis Universal](https://github.com/BinomialLLC/basis_universal) (1.16 or newer)
 - `toktx` or `ktx` from [KTX-Software](https://github.com/KhronosGroup/KTX-Software) (4.x)
 
+Placed objects get the same treatment when ffmpeg is installed too (the size pass already uses it):
+every opaque texture inside a model, and every opaque map assigned in the Materials tab, ships as
+KTX2 as well, at most 2048 px on its long edge. An 8K texture that took ~340 MB of GPU memory
+takes ~5 MB at 2048² instead. Textures with transparency (leaves, fences) are left as they are,
+because the runtime reads their pixels to decide how to cut them out. The compressed files are
+larger downloads than WebP; the plain version of each model ships beside it
+(`<model>-fallback.glb`) and is only fetched if a visitor's browser cannot use the compressed one.
+
 Nothing changes in the editor. Without an encoder the build is exactly as before (PNG textures);
 every build ships the PNGs anyway, as the fallback for a device that cannot use the compressed
-arrays. `node editor/scripts/bake-ktx2.mjs --probe` says which encoder the compile will use.
+arrays. `node editor/scripts/bake-ktx2.mjs --probe` says which encoder the compile will use, and
+`ALandEditor.distKtx2 = false` in the editor's console turns the whole pass off.
 
 ## Configuration
 

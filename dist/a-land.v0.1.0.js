@@ -13504,6 +13504,7 @@ ALand.runtime = ALand.runtime || {};
   //scene without an ocean should not pay them. Arming recompiles every adopted material once, at load, the same moment a-water
   //removes its SpotLight projector (which recompiles them anyway and gives the two units back).
   var _causticsArmed = false;
+  var _photometryCaustics = [];   //materials that asked ensurePhotometry for the caustics (recompiled on arming)
   var _causticSpanCache = null;
   function _causticSpan(){
     if(_causticSpanCache !== null) return _causticSpanCache || null;
@@ -14609,6 +14610,8 @@ ALand.runtime = ALand.runtime || {};
       if(!ALand.runtime.TerrainMaterial || !ALand.runtime.TerrainMaterial.sharedWaterUniforms) return false;
       _causticsArmed = true;
       this.invalidate();
+      //and the third-party materials that asked for them through ensurePhotometry (a visiting avatar)
+      for(var pc = 0; pc < _photometryCaustics.length; pc++) _photometryCaustics[pc].needsUpdate = true;
       return true;
     },
 
@@ -16223,8 +16226,10 @@ ALand.runtime = ALand.runtime || {};
       //other does not. Sharing a key between them means whichever compiled first wins, and the
       //other silently renders with the wrong one.
       var keyTag = '-alandsi' + (opts && opts.sunShadow ? '-sunshadow' : '');
+      var wantsCaustics = !!(opts && opts.sunShadow && opts.caustics);
+      if(wantsCaustics) _photometryCaustics.push(m);
       m.customProgramCacheKey = function(){
-        return (prevKey ? prevKey.call(this) : 'stock') + keyTag;
+        return (prevKey ? prevKey.call(this) : 'stock') + keyTag + (wantsCaustics && _causticsArmed ? '-caustics' : '');
       };
       _hookOffscreenTone(m);
       _photometrySet.add(m);
@@ -16431,6 +16436,10 @@ ALand.runtime = ALand.runtime || {};
       //  opts.hero       true ONLY for the character registered with SunCSM.setHero — his own
       //                  high-resolution self-shadow cascade. Wrong for anything else: it also
       //                  lifts the material out of the ordinary cascades' self-occlusion.
+      //  opts.caustics   true to receive a sibling ocean's CAUSTICS on the sun, as adopted objects do (needs
+      //                  sunShadow: it rides the same world position). Compiled in once a sibling has handed
+      //                  caustics over (armCaustics recompiles the materials that asked); until then, nothing.
+      //                  A character swimming among the rocks is lit by the same web of light they are.
       //  opts.worldPos   OPTIONAL name of a world-position varying the caller already has.
       //                  Omit it and this adds its own — see below. SUN_GLSL references no
       //                  varyings at all (it takes the position as an argument), so any name
@@ -16522,12 +16531,14 @@ ALand.runtime = ALand.runtime || {};
       //should get this: it makes his material read his own map AND lift him out of the ordinary
       //cascades, both of which are wrong for anything that is not him.
       var heroDef = (wantSun && opts && opts.hero) ? '#define ALAND_HERO\n' : '';
+      //The caustics: the very span adopt() splices (cut from terrain.frag) and its lookups, after SUN_GLSL.
+      var caustics = wantSun && !!(opts && opts.caustics) && _causticsArmed && !!_causticSpan();
 
       shader.fragmentShader = heroDef + (wantSun ? SUN_GLSL : [
         'uniform vec3 u_alandSunLuxRGB;',
         'uniform float u_alandSunLuxOn;',
         'uniform vec3 u_alandEnvScale;'
-      ].join('\n')) + '\n' + shader.fragmentShader;
+      ].join('\n')) + '\n' + (caustics ? _causticSpan() + '\n' + OBJ_CAUSTIC_LOOKUPS + '\n' : '') + shader.fragmentShader;
 
       //BY REFERENCE, so one setSunLux/setEnvScale write reaches every material at once — the
       //same bus adopt() hands out. A copy here would freeze this object at whatever the sun was
@@ -16542,6 +16553,15 @@ ALand.runtime = ALand.runtime || {};
         shader.uniforms.u_alandSunLuxRGB = _bus.u_alandSunLuxRGB;
         shader.uniforms.u_alandSunLuxOn  = _bus.u_alandSunLuxOn;
         shader.uniforms.u_alandEnvScale  = _bus.u_alandEnvScale;
+      }
+      //the caustics' uniforms: TerrainMaterial's own objects, as adopt() binds them (one write lights all)
+      if(caustics){
+        var Wc = ALand.runtime.TerrainMaterial.sharedWaterUniforms();
+        for(var ck in Wc.caustics) shader.uniforms[ck] = Wc.caustics[ck];
+        shader.uniforms.u_waterFieldCascade0  = Wc.field.u_waterFieldCascade0;
+        shader.uniforms.u_waterFieldCenter    = Wc.field.u_waterFieldCenter;
+        shader.uniforms.u_waterFieldHalfWidth = Wc.field.u_waterFieldHalfWidth;
+        shader.uniforms.u_waterFieldOn        = Wc.field.u_waterFieldOn;
       }
 
       //The sun, index 0 only — the same rule terrain.frag and _sunLitChunk run on. A second
@@ -16572,6 +16592,8 @@ ALand.runtime = ALand.runtime || {};
         '  #if UNROLLED_LOOP_INDEX == 0',
         '    alandVis *= alandObjectSunShadow(' + wpos + ');',
         '    if (u_alandSunLuxOn > 0.5) directLight.color = u_alandSunLuxRGB;',
+        //after the magnitude, before the shadow: _sunLitChunk's order
+        caustics ? '    directLight.color *= alandCausticUnder(' + wpos + ');' : '',
         '  #endif',
         '  directLight.color *= alandVis;',
         '}'

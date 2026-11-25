@@ -34,6 +34,10 @@ const B = {
   //The real one, lifted verbatim from project-file.js so the test exercises the true
   //composition (distMapJson builds ON cleanMapJson) rather than a lookalike.
   cleanMapJson: function(mapJson){
+    if(mapJson && mapJson.materialArrays){
+      mapJson = Object.assign({}, mapJson);
+      delete mapJson.materialArrays;
+    }
     return (function strip(v){
       if(Array.isArray(v)) return v.map(strip);
       if(v && typeof v === 'object'){

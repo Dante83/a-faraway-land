@@ -165,6 +165,20 @@ For a complete working scene with a sky, see [`examples/hello-world`](examples/h
 The page Compile Land writes is the better reference for a real world, since it also loads the
 objects, roads, lights and wind runtime for you.
 
+### Smaller terrain textures (optional)
+
+If a KTX2 encoder is installed on the machine that runs the editor, Compile Land also bakes the
+terrain's albedo, normal and ORM maps into Basis Universal (UASTC) texture arrays. A visitor's GPU
+then holds them as BC7 or ASTC at a quarter of the memory: about 640 MB instead of 2.5 GB for 30
+materials at 2048². Any one of these works, found on the `PATH`:
+
+- `basisu` from [Basis Universal](https://github.com/BinomialLLC/basis_universal) (1.16 or newer)
+- `toktx` or `ktx` from [KTX-Software](https://github.com/KhronosGroup/KTX-Software) (4.x)
+
+Nothing changes in the editor. Without an encoder the build is exactly as before (PNG textures);
+every build ships the PNGs anyway, as the fallback for a device that cannot use the compressed
+arrays. `node editor/scripts/bake-ktx2.mjs --probe` says which encoder the compile will use.
+
 ## Configuration
 
 Most things are decided in the editor and baked into `map.json`. The attributes below are the

@@ -329,6 +329,13 @@ window.ALandEditor = window.ALandEditor || {};
   //every underscore-prefixed key on the way out — the convention is already "underscore
   //means internal", so this needs no per-field allowlist to maintain.
   B.cleanMapJson = function(mapJson){
+    //`materialArrays` describes a BUILD's baked KTX2 textures (compile.js bakeMaterialArrays) and
+    //is only ever right for the dist/ it was written into. A project carrying one (a dist map.json
+    //copied back over the project's) would load the editor read-only from stale files; never save it.
+    if(mapJson && mapJson.materialArrays){
+      mapJson = Object.assign({}, mapJson);
+      delete mapJson.materialArrays;
+    }
     return (function strip(v){
       if(Array.isArray(v)) return v.map(strip);
       if(v && typeof v === 'object'){

@@ -651,7 +651,14 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //SHIPPED map.json only: { name, loadingImage?, terms?, agree?, credits?, avatarBadge? } (image path
   //relative to map.json; credits = [{items[], kinds[], authors[]?|author?, url?, license?}]). Read by
   //runtime/components/aland-loader.js when the host page did not pass its own.
-  'lighting', 'simulation', 'physics', 'sun', 'sound', 'presentation'
+  //
+  //`materialArrays` — the terrain's albedo/normal/ORM as baked KTX2 (UASTC) 2D arrays, written by
+  //Compile into the SHIPPED map.json only, and only when a KTX tool was installed:
+  //{ version: 1, codec: 'uastc', width, height, layers, names: [material names in id order],
+  //  albedo, normal, orm: paths relative to map.json, sources: [names whose PNGs still load] }.
+  //Read by runtime/shading/MaterialLibrary.js (_precompiledPlan); the material PNGs ship too and
+  //are the fallback. The editor's save strips it (project-file.js cleanMapJson).
+  'lighting', 'simulation', 'physics', 'sun', 'sound', 'presentation', 'materialArrays'
 ];
 
 //Vertical ranges. TWO fields, deliberately distinct — read this before touching
@@ -12045,14 +12052,26 @@ ALand.runtime.TerrainMaterial.starryFogVariant = function(){
 //which the splat index tiles carry per texel — the array layer index IS the id, so a
 //decoded id feeds the samplers directly with no mapping step in between.
 //
-//v0.1 constraint: all materials must share the same resolution. Phase D.2
-//or later can lift this via either resize-on-load or per-material textures.
+//WHAT THE ARRAYS COST. Albedo, normal and ORM are RGBA8 (4 B/texel) on the PNG path, which the
+//editor always takes because it rebuilds them live. The height array is R8 (1 B/texel: height is
+//.r and nothing else) unless some material carries an emissive map, whose colour rides in its
+//G/B/A — then RGBA8 (see _wantStride). A compiled world whose map.json carries `materialArrays`
+//loads albedo/normal/ORM from baked KTX2 instead (_loadPrecompiled, MaterialKTX2.js: BC7/ASTC,
+//1 B/texel), with the PNG path as its fallback. vramEstimateMB / _fitAtlas take the layout.
 
 ALand.runtime = ALand.runtime || {};
 
-ALand.runtime.MaterialLibrary = function(materials, baseUrl){
+//opts (optional): { arrays } = map.json's `materialArrays` block, written by Compile Land when it
+//baked the colour maps to KTX2 (see _precompiledPlan). Absent in the editor and in any world
+//compiled without the KTX tool: then everything loads from the PNGs as it always has.
+ALand.runtime.MaterialLibrary = function(materials, baseUrl, opts){
   this.materials = materials || [];
   this.baseUrl = baseUrl;
+  this.arraysSpec = (opts && opts.arrays) || null;
+  //Set by _loadPrecompiled: { width, height, gpuFormat } of the KTX2 colour arrays. Null = the
+  //PNG path (RGBA8 DataArrayTextures the editor can rebuild).
+  this.precompiled = null;
+  this._colorBytes = 4;
   this.indexByName = {};
   for(var i = 0; i < this.materials.length; i++){
     this.indexByName[this.materials[i].name] = i;
@@ -12269,13 +12288,140 @@ ALand.runtime.MaterialLibrary.prototype._loadImage = function(url){
   });
 };
 
+//Load the library. A compiled world whose map.json carries `materialArrays` takes the KTX2 colour
+//arrays (and only the height/emissive PNGs); anything wrong with them — a missing transcoder, a
+//404, a file that disagrees with map.json, a device that refuses the texture — falls back to the
+//PNGs, which every build still ships. So the KTX2 path can only ever make a world lighter, never
+//take its textures away.
+ALand.runtime.MaterialLibrary.DISABLE_KTX2 = false;   //true: always use the PNGs (A/B comparisons)
 ALand.runtime.MaterialLibrary.prototype.load = function(){
-  var self = this;
-  var n = this.materials.length;
-  if(n === 0){
+  var self = this, ML = ALand.runtime.MaterialLibrary;
+  if(this.materials.length === 0){
     this.ready = true;
     return Promise.resolve();
   }
+  var plan = ML.DISABLE_KTX2 ? null : ML._precompiledPlan(this.arraysSpec, this.materials);
+  if(!plan) return this._loadImages();
+  return this._loadPrecompiled(plan)['catch'](function(err){
+    console.warn('[a-land] MaterialLibrary: compiled KTX2 textures could not be used (' +
+                 (err && err.message || err) + '); loading the PNG maps instead');
+    self.precompiled = null;
+    self._colorBytes = 4;
+    return self._loadImages();
+  });
+};
+
+//One map, or null: a missing or undecodable one resolves to null and _rasterizeLayer fills its
+//neutral default (see _loadImages for why no single bad path may reject).
+ALand.runtime.MaterialLibrary.prototype._optionalImage = function(path, label, m){
+  if(!path || typeof path !== 'string') return Promise.resolve(null);
+  return this._loadImage(this.baseUrl + path)['catch'](function(err){
+    console.warn('[a-land] MaterialLibrary: ' + label + ' load failed for "' + m.name +
+                 '", using neutral fill (' + err.message + ')');
+    return null;
+  });
+};
+
+//map.json's `materialArrays`, checked against the material list it must describe, or null (and
+//the PNG path) when it does not. Written by editor/src/compile.js bakeMaterialArrays:
+//  { version: 1, codec: 'uastc', width, height, layers, names: [material names, in id order],
+//    albedo, normal, orm: 'materials/arrays/<map>.ktx2',
+//    sources: [names of materials whose PNGs must still load whole: a road strip draws them] }
+ALand.runtime.MaterialLibrary._precompiledPlan = function(spec, materials){
+  if(!spec) return null;
+  var why = null, n = materials.length;
+  if(spec.version !== 1) why = 'unknown version ' + spec.version;
+  else if(!(spec.width > 0 && spec.height > 0)) why = 'no size';
+  else if(spec.layers !== n || !Array.isArray(spec.names) || spec.names.length !== n) why = 'it describes ' + spec.layers + ' materials, map.json has ' + n;
+  else if(!spec.albedo || !spec.normal || !spec.orm) why = 'a map is missing';
+  else {
+    for(var i = 0; i < n; i++){
+      if(!materials[i] || spec.names[i] !== materials[i].name){ why = 'material ' + i + ' is "' + (materials[i] && materials[i].name) + '", the arrays were baked for "' + spec.names[i] + '"'; break; }
+    }
+  }
+  if(why){
+    console.warn('[a-land] MaterialLibrary: ignoring materialArrays (' + why + '); loading the PNG maps');
+    return null;
+  }
+  return spec;
+};
+
+//THE PRECOMPILED PATH. Albedo, normal and ORM come from the baked KTX2 arrays (MaterialKTX2:
+//BC7 / ASTC / ETC2, 1 byte per texel or less, instead of 4). Height and emissive still load from
+//their PNGs and are rasterized exactly as _loadImages rasterizes them, at the baked size, into the
+//same R8 (or RGBA8) array: getDisplacementAt's CPU twin reads those bytes, so they must be the
+//same bytes, and a codec would not give it that. Every per-material parameter (tiling,
+//dispScale, the height range and blend, wetness, emissive nits) is computed as before.
+ALand.runtime.MaterialLibrary.prototype._loadPrecompiled = function(plan){
+  var self = this, ML = ALand.runtime.MaterialLibrary, K = ALand.runtime.MaterialKTX2;
+  if(!K || typeof THREE.CompressedArrayTexture !== 'function'){
+    return Promise.reject(new Error('this build of THREE or a-land has no KTX2 support'));
+  }
+  var n = this.materials.length;
+  var renderer = ML._renderer ||
+    (typeof AFRAME !== 'undefined' && AFRAME.scenes && AFRAME.scenes[0] && AFRAME.scenes[0].renderer) || null;
+  var keep = {};
+  (plan.sources || []).forEach(function(name){ keep[name] = true; });
+  var maps = ['albedo', 'normal', 'orm'];
+  var arrays = Promise.all(maps.map(function(k){
+    return K.loadArray(self.baseUrl + plan[k], renderer,
+                       { srgb: k === 'albedo', layers: n, width: plan.width, height: plan.height });
+  }));
+  var sets = Promise.all(this.materials.map(function(m){
+    var whole = !!keep[m.name];
+    return Promise.all([
+      self._optionalImage(m.height,   'height',   m),
+      self._optionalImage(m.emissive, 'emissive', m),
+      whole ? self._optionalImage(m.albedo, 'albedo', m) : null,
+      whole ? self._optionalImage(m.normal, 'normal', m) : null,
+      whole ? self._optionalImage(m.orm,    'orm',    m) : null
+    ]).then(function(imgs){
+      return { height: imgs[0], emissive: imgs[1], albedo: imgs[2], normal: imgs[3], orm: imgs[4] };
+    });
+  }));
+  return Promise.all([arrays, sets]).then(function(res){
+    var arr = res[0], imageSets = res[1];
+    var w = plan.width, h = plan.height;
+    var stride = imageSets.some(function(s){ return !!s.emissive; }) ? 4 : 1;
+    var heightPerLayer = w * h * stride;
+    var heightData = new Uint8Array(heightPerLayer * n);
+    var heightsUsed = 0;
+    for(var k = 0; k < n; k++){
+      var mat = self.materials[k], set = imageSets[k];
+      //Only what this path loaded. A road strip (RouteMeshBuilder.surfaceMaterialFor) reads
+      //albedo/normal/orm from here, which is why the compile lists its materials in `sources`.
+      mat._sources = set;
+      var lay = self._rasterizeLayer({ height: set.height, emissive: set.emissive }, { heightOnly: true }, w, h);
+      heightData.set(ML._packHeight(lay.hData, stride), k * heightPerLayer);
+      self.hasHeight[k] = lay.hasHeight ? 1 : 0;
+      self._setHeightRange(k, lay);
+      mat._hasEmissive = lay.hasEmissive;
+      if(lay.hasHeight) heightsUsed++;
+      self.heightBlend[k] = ML._resolveHeightBlend(mat, self.hasHeight[k]);
+    }
+    self._buildParamsTex();
+    self.albedoArray = arr[0].texture;
+    self.normalArray = arr[1].texture;
+    self.ormArray    = arr[2].texture;
+    self.heightArray = ML._makeArrayTex(heightData, w, h, n, stride);
+    self.precompiled = { width: arr[0].width, height: arr[0].height, gpuFormat: arr[0].format.name };
+    self._colorBytes = arr[0].format.bytes;
+    self._w = w; self._h = h;
+    self._heightStride = stride;
+    self._heightData = heightData;
+    //No RGBA colour buffers on the CPU: nothing re-rasterizes a compiled library (see
+    //_refuseIfPrecompiled), and holding them would put back the memory this path exists to save.
+    self._albedoData = self._normalData = self._ormData = null;
+    self.ready = true;
+    self._logLoaded(heightsUsed);
+  });
+};
+
+//THE PNG PATH: every map decoded and rasterized into RGBA8 DataArrayTextures. The editor always
+//takes it (it rebuilds the arrays live), and so does any world compiled without the KTX tool.
+ALand.runtime.MaterialLibrary.prototype._loadImages = function(){
+  var self = this;
+  var n = this.materials.length;
 
   //Load all PBR maps in parallel. EVERY map is individually optional here — a missing or
   //undecodable one resolves to null and _rasterizeLayer fills its neutral default below.
@@ -12286,14 +12432,7 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
   //`"height": true` and no albedo/normal/orm at all (the in-memory material object IS the
   //map.json entry; see TerrainDirector), producing a fetch of baseUrl + "undefined". One bad
   //path must degrade one material to placeholder colours, never the map.
-  var optional = function(path, label, m){
-    if(!path || typeof path !== 'string') return Promise.resolve(null);
-    return self._loadImage(self.baseUrl + path)['catch'](function(err){
-      console.warn('[a-land] MaterialLibrary: ' + label + ' load failed for "' + m.name +
-                   '", using neutral fill (' + err.message + ')');
-      return null;
-    });
-  };
+  var optional = function(path, label, m){ return self._optionalImage(path, label, m); };
   var sets = this.materials.map(function(m){
     return Promise.all([
       optional(m.albedo,   'albedo',   m),
@@ -12338,16 +12477,19 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
     }
     //Fitted to the material count — see ATLAS_BUDGET_MB. A world saved with more materials than
     //its maps' size allows would otherwise fail to open at all.
-    var fit = ML._fitAtlas(w, h, n);
+    //R8 height unless some material glows (its colour needs the height array's G/B/A).
+    var stride = imageSets.some(function(s){ return !!s.emissive; }) ? 4 : 1;
+    var fit = ML._fitAtlas(w, h, n, self._layout(stride));
     fit.naturalW = Math.min(w, cap); fit.naturalH = Math.min(h, cap); fit.n = n;
     ML._reportFit(fit);
     w = fit.w; h = fit.h;
 
     var bytesPerLayer = w * h * 4;
+    var heightPerLayer = w * h * stride;
     var albedoData = new Uint8Array(bytesPerLayer * n);
     var normalData = new Uint8Array(bytesPerLayer * n);
     var ormData    = new Uint8Array(bytesPerLayer * n);
-    var heightData = new Uint8Array(bytesPerLayer * n);
+    var heightData = new Uint8Array(heightPerLayer * n);
 
     var heightsUsed = 0;
     for(var k = 0; k < imageSets.length; k++){
@@ -12372,7 +12514,7 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
       albedoData.set(lay.aData, off);
       normalData.set(lay.nData, off);
       ormData.set(   lay.oData, off);
-      heightData.set(lay.hData, off);
+      heightData.set(ML._packHeight(lay.hData, stride), k * heightPerLayer);
       //Declared a height path that failed to decode, or one that decoded flat → no relief to
       //blend by. Correct the provisional flag the constructor set from map.json alone.
       self.hasHeight[k] = lay.hasHeight ? 1 : 0;
@@ -12393,21 +12535,31 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
     self.albedoArray.colorSpace = THREE.SRGBColorSpace;
     self.normalArray = ALand.runtime.MaterialLibrary._makeArrayTex(normalData, w, h, n);
     self.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(ormData,    w, h, n);
-    self.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(heightData, w, h, n);
+    self.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(heightData, w, h, n, stride);
 
     //Retain the packed byte buffers + resolution so addMaterial() can append a layer
     //in-browser without re-extracting every existing material (see addMaterial).
     self._w = w; self._h = h;
+    self._heightStride = stride;
     self._albedoData = albedoData;
     self._normalData = normalData;
     self._ormData    = ormData;
     self._heightData = heightData;
 
     self.ready = true;
-    console.info('[a-land] MaterialLibrary loaded ' + n + ' materials (' + w + 'x' + h + ' each)' +
-                 ', heights: ' + heightsUsed + '/' + n + ', ~' +
-                 ALand.runtime.MaterialLibrary.vramEstimateMB(w, h, n).toFixed(0) + 'MB VRAM');
+    self._logLoaded(heightsUsed);
   });
+};
+
+//The one load line, shared by the PNG and the precompiled (KTX2) paths.
+ALand.runtime.MaterialLibrary.prototype._logLoaded = function(heightsUsed){
+  var n = this.materials.length, p = this.precompiled;
+  var size = p ? p.width + 'x' + p.height : this._w + 'x' + this._h;
+  var fmt = p ? p.gpuFormat + ' (KTX2)' : 'RGBA8';
+  console.info('[a-land] MaterialLibrary loaded ' + n + ' materials (' + size + ' each, ' + fmt +
+               (this._heightStride === 1 ? ', height R8' : ', height RGBA8 (emissive)') +
+               (p && (this._w !== p.width || this._h !== p.height) ? ' ' + this._w + 'x' + this._h : '') +
+               '), heights: ' + heightsUsed + '/' + n + ', ~' + this.vramMB().toFixed(0) + 'MB VRAM');
 };
 
 //Anisotropy cap for the material DataArrayTextures. Defaults to 16 (the real max on
@@ -12447,26 +12599,78 @@ ALand.runtime.MaterialLibrary.MAX_ATLAS_RESOLUTION = 4096;
 ALand.runtime.MaterialLibrary.ATLAS_BUDGET_MB = 3072;
 ALand.runtime.MaterialLibrary.MAX_ARRAY_BYTES = 768 * 1024 * 1024;
 
-//Level-0 bytes ONE array may hold, from the two limits above.
+//Level-0 bytes ONE RGBA8 array may hold, from the two limits above, when all four arrays are
+//RGBA8 (the LEGACY_LAYOUT below). Kept for that case; _fitAtlas does the general arithmetic.
 ALand.runtime.MaterialLibrary._arrayAllowance = function(){
   var ML = ALand.runtime.MaterialLibrary;
   var fromBudget = ML.ATLAS_BUDGET_MB * 1024 * 1024 / 4 * 3 / 4;   //four arrays, mips +1/3
   return Math.min(fromBudget, ML.MAX_ARRAY_BYTES);
 };
 
+//WHAT A TEXEL COSTS. The four arrays no longer all hold 4 bytes per texel:
+//  color   albedo, normal and ORM, each: 4 (RGBA8, the editor and the PNG path) or 1 (a shipped
+//          world's KTX2 arrays transcoded to BC7 / ASTC 4x4 / ETC2; 4 again if the device can
+//          take none of them and the transcoder falls back to RGBA32)
+//  height  1 (R8: height is .r and nothing else) or 4 (RGBA8: only when some material carries an
+//          emissive map, whose sRGB colour rides in G/B/A — see _rasterizeLayer)
+//A layout is { color, height } in bytes per texel. LEGACY_LAYOUT is "everything RGBA8", what the
+//library was before the height array went single-channel; _fitAtlas and vramEstimateMB take it
+//when no layout is given, so a caller that predates layouts gets the old arithmetic exactly.
+ALand.runtime.MaterialLibrary.LEGACY_LAYOUT = { color: 4, height: 4 };
+ALand.runtime.MaterialLibrary._bytesPerTexel = function(layout){
+  layout = layout || ALand.runtime.MaterialLibrary.LEGACY_LAYOUT;
+  var c = layout.color || 4, hb = layout.height || 4;
+  return { total: 3 * c + hb, widest: Math.max(c, hb) };
+};
+
 //The atlas size for `n` materials whose largest map is w x h: { w, h, limited }. Aspect is kept;
 //a scaled edge is rounded DOWN to a multiple of 64 (a clean mip chain), never up past the fit.
-ALand.runtime.MaterialLibrary._fitAtlas = function(w, h, n){
+//`layout` (optional, see LEGACY_LAYOUT) is what each array costs per texel: the budget is over the
+//sum of all four (with mips), the per-array ceiling over the widest one.
+ALand.runtime.MaterialLibrary._fitAtlas = function(w, h, n, layout){
   var ML = ALand.runtime.MaterialLibrary;
   var cap = ML.MAX_ATLAS_RESOLUTION;
   w = Math.max(1, Math.min(w | 0, cap));
   h = Math.max(1, Math.min(h | 0, cap));
   n = Math.max(1, n | 0);
-  var allow = ML._arrayAllowance();
-  if(w * h * 4 * n <= allow) return { w: w, h: h, limited: false };
-  var s = Math.sqrt(allow / (w * h * 4 * n));
+  var bpt = ML._bytesPerTexel(layout);
+  //Texel-layers (w*h*n) the two limits allow: the whole budget at level 0 (mips are +1/3), and
+  //one array's level 0 under MAX_ARRAY_BYTES.
+  var allowTexels = Math.min(ML.ATLAS_BUDGET_MB * 1024 * 1024 * 3 / 4 / bpt.total,
+                             ML.MAX_ARRAY_BYTES / bpt.widest);
+  if(w * h * n <= allowTexels) return { w: w, h: h, limited: false };
+  var s = Math.sqrt(allowTexels / (w * h * n));
   var snap = function(v){ v = Math.floor(v); return v >= 128 ? v - (v % 64) : Math.max(1, v); };
   return { w: snap(w * s), h: snap(h * s), limited: true };
+};
+
+//Height array bytes per texel for a library: 4 if any material's set (as `_wantStride` is told
+//to see it) has an emissive map, else 1.
+ALand.runtime.MaterialLibrary.prototype._wantStride = function(opts){
+  opts = opts || {};
+  var set = function(s){ return !!(s && s.emissive); };
+  if(opts.extra && set(opts.extra)) return 4;
+  for(var i = 0; i < this.materials.length; i++){
+    var m = this.materials[i];
+    if(!m) continue;
+    if(opts.index === i && opts.set){ if(set(opts.set)) return 4; continue; }
+    if(m._sources ? set(m._sources) : m._hasEmissive) return 4;
+  }
+  return 1;
+};
+
+//This library's layout right now (see LEGACY_LAYOUT).
+ALand.runtime.MaterialLibrary.prototype._layout = function(heightStride){
+  return { color: this._colorBytes || 4, height: heightStride || this._heightStride || 4 };
+};
+
+//One rasterized layer's height bytes (always RGBA from _rasterizeLayer) in the array's own
+//stride: the R channel alone for R8. Same bytes, so the GPU and the CPU twin read identical values.
+ALand.runtime.MaterialLibrary._packHeight = function(rgba, stride){
+  if(stride === 4) return rgba;
+  var out = new Uint8Array(rgba.length >> 2);
+  for(var i = 0, j = 0; j < out.length; i += 4, j++) out[j] = rgba[i];
+  return out;
 };
 
 //The size the atlas WANTS: the largest retained source across every material (optionally with
@@ -12487,7 +12691,9 @@ ALand.runtime.MaterialLibrary.prototype._targetAtlas = function(opts){
   }
   if(opts.extra){ take(opts.extra); n++; }
   if(!w || !h) return null;
-  var fit = ML._fitAtlas(w, h, n);
+  var stride = this._wantStride(opts);
+  var fit = ML._fitAtlas(w, h, n, this._layout(stride));
+  fit.heightStride = stride;
   fit.naturalW = Math.min(w, ML.MAX_ATLAS_RESOLUTION);
   fit.naturalH = Math.min(h, ML.MAX_ATLAS_RESOLUTION);
   fit.n = n;
@@ -12505,15 +12711,38 @@ ALand.runtime.MaterialLibrary._reportFit = function(fit){
                ML.ATLAS_BUDGET_MB + ') on a card with VRAM to spare, or use fewer/smaller maps.');
 };
 
-//Approximate GPU cost of the four RGBA8 arrays at (w,h,depth), including the ~1.33x mip
-//tail. Reported on load/append so a project that quietly asks for a gigabyte says so.
-ALand.runtime.MaterialLibrary.vramEstimateMB = function(w, h, depth){
-  return (w * h * 4 * 4 * depth * 4 / 3) / (1024 * 1024);
+//Approximate GPU cost of the four arrays at (w,h,depth), including the ~1.33x mip tail.
+//Reported on load/append so a project that quietly asks for a gigabyte says so. `layout`
+//(see LEGACY_LAYOUT) defaults to four RGBA8 arrays. `heightW/heightH` (optional) are the height
+//array's own size when it differs from the colour arrays' (a shipped world's KTX2 arrays).
+ALand.runtime.MaterialLibrary.vramEstimateMB = function(w, h, depth, layout, heightW, heightH){
+  layout = layout || ALand.runtime.MaterialLibrary.LEGACY_LAYOUT;
+  var hw = heightW || w, hh = heightH || h;
+  var bytes = (w * h * 3 * (layout.color || 4) + hw * hh * (layout.height || 4)) * depth;
+  return (bytes * 4 / 3) / (1024 * 1024);
 };
 
-ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth){
+//What this library holds right now, by the same arithmetic.
+ALand.runtime.MaterialLibrary.prototype.vramMB = function(){
+  var n = Math.max(this.materials.length, 1);
+  if(this.precompiled){
+    var p = this.precompiled;
+    return ALand.runtime.MaterialLibrary.vramEstimateMB(p.width, p.height, n, this._layout(), this._w, this._h);
+  }
+  return ALand.runtime.MaterialLibrary.vramEstimateMB(this._w || 1, this._h || 1, n, this._layout());
+};
+
+//`channels` 1 = R8 (the height array when nothing is emissive), else RGBA8.
+ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth, channels){
   var tex = new THREE.DataArrayTexture(data, w, h, depth);
-  tex.format = THREE.RGBAFormat;
+  if(channels === 1){
+    tex.format = THREE.RedFormat;
+    //Rows of an R8 layer are w bytes, not a multiple of 4 for every w (the 1x1 all-failed
+    //fallback, an odd import): the default UNPACK_ALIGNMENT of 4 would skew every row.
+    tex.unpackAlignment = 1;
+  } else {
+    tex.format = THREE.RGBAFormat;
+  }
   tex.type = THREE.UnsignedByteType;
   //Trilinear sampling between mip levels. Mipmaps cut shimmer at distance
   //and let the GPU pick a sane LOD per fragment based on UV derivatives.
@@ -12648,9 +12877,11 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
   //sheet under a low sun. This is the DEFAULT for missing data, not a clamp: an authored ORM
   //map still says whatever it says, and terrain.frag's max(orm.g, 0.05) floor is a separate
   //guard against the D-term singularity at perfect smoothness.
-  var aData = rasterize(images.albedo, function(){ return solid(128, 128, 128, 255); });
-  var nData = rasterize(images.normal, function(){ return solid(128, 128, 255, 255); });
-  var oData = rasterize(images.orm,    function(){ return solid(255, 230, 0,   255); });
+  //opts.heightOnly: the precompiled path, whose colour maps come baked. Skip them (and their
+  //layer-sized neutral fills) entirely.
+  var aData = opts.heightOnly ? null : rasterize(images.albedo, function(){ return solid(128, 128, 128, 255); });
+  var nData = opts.heightOnly ? null : rasterize(images.normal, function(){ return solid(128, 128, 255, 255); });
+  var oData = opts.heightOnly ? null : rasterize(images.orm,    function(){ return solid(255, 230, 0,   255); });
   var hasHeight = !!images.height;
   //Mid-grey 128 = "neutral surface" in the POM convention (1.0 = at the surface, 0.0 =
   //deepest valley), so a material with no height map costs a constant offset you can't see.
@@ -12682,11 +12913,11 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
   }
 
   //DX→GL normal: flip green. (No-op on the flat fallback, which is symmetric in G.)
-  if(opts.normalFlipY && images.normal){
+  if(opts.normalFlipY && images.normal && nData){
     for(var ni = 0; ni < nData.length; ni += 4) nData[ni+1] = 255 - nData[ni+1];
   }
   //Swizzle a combined ORM into canonical R=AO,G=Rough,B=Metal when the source order differs.
-  if(images.orm && opts.ormRouting){
+  if(images.orm && opts.ormRouting && oData){
     var CH = { r:0, g:1, b:2 }, rt = opts.ormRouting;
     var ao = CH[rt.ao] != null ? CH[rt.ao] : 0,
         rg = CH[rt.rough] != null ? CH[rt.rough] : 1,
@@ -12716,19 +12947,23 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
 //upscaling the packed bytes) means every material that HAS a high-res original gets its
 //real pixels back, not an interpolation of what fitted in the old atlas.
 //
-//No-op when the size already matches. Returns true if the atlas actually changed.
-ALand.runtime.MaterialLibrary.prototype._resizeAtlas = function(newW, newH){
-  var cap = ALand.runtime.MaterialLibrary.MAX_ATLAS_RESOLUTION;
+//No-op when the size already matches and the height stride (R8 vs RGBA8, see _wantStride) is
+//still right; `force` rebuilds anyway. Returns true if the atlas actually changed.
+ALand.runtime.MaterialLibrary.prototype._resizeAtlas = function(newW, newH, force){
+  var ML = ALand.runtime.MaterialLibrary;
+  var cap = ML.MAX_ATLAS_RESOLUTION;
   newW = Math.max(1, Math.min(newW | 0, cap));
   newH = Math.max(1, Math.min(newH | 0, cap));
-  if(newW === this._w && newH === this._h) return false;
+  var stride = this._wantStride();
+  if(!force && newW === this._w && newH === this._h && stride === this._heightStride) return false;
 
   var n = this.materials.length;
   var bytesPerLayer = newW * newH * 4;
+  var heightPerLayer = newW * newH * stride;
   var albedoData = new Uint8Array(bytesPerLayer * n);
   var normalData = new Uint8Array(bytesPerLayer * n);
   var ormData    = new Uint8Array(bytesPerLayer * n);
-  var heightData = new Uint8Array(bytesPerLayer * n);
+  var heightData = new Uint8Array(heightPerLayer * n);
 
   for(var k = 0; k < n; k++){
     var mat = this.materials[k];
@@ -12739,7 +12974,7 @@ ALand.runtime.MaterialLibrary.prototype._resizeAtlas = function(newW, newH){
     albedoData.set(lay.aData, off);
     normalData.set(lay.nData, off);
     ormData.set(   lay.oData, off);
-    heightData.set(lay.hData, off);
+    heightData.set(ML._packHeight(lay.hData, stride), k * heightPerLayer);
     //A material re-rasterized at a new size can change its verdict on relief only if its
     //source was already flat, so this is stable — but keep the flags derived from the bytes
     //that actually reached the atlas rather than from a stale earlier pass.
@@ -12760,10 +12995,11 @@ ALand.runtime.MaterialLibrary.prototype._resizeAtlas = function(newW, newH){
   this.albedoArray.colorSpace = THREE.SRGBColorSpace;
   this.normalArray = ALand.runtime.MaterialLibrary._makeArrayTex(normalData, newW, newH, n);
   this.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(ormData,    newW, newH, n);
-  this.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(heightData, newW, newH, n);
+  this.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(heightData, newW, newH, n, stride);
 
   var oldW = this._w, oldH = this._h;
   this._w = newW; this._h = newH;
+  this._heightStride = stride;
   this._albedoData = albedoData;
   this._normalData = normalData;
   this._ormData    = ormData;
@@ -12771,8 +13007,17 @@ ALand.runtime.MaterialLibrary.prototype._resizeAtlas = function(newW, newH){
   this._buildParamsTex();
 
   console.info('[a-land] MaterialLibrary atlas ' + (oldW ? oldW + 'x' + oldH : 'none') +
-               ' → ' + newW + 'x' + newH + ' (' + n + ' materials, ~' +
-               ALand.runtime.MaterialLibrary.vramEstimateMB(newW, newH, n).toFixed(0) + 'MB VRAM)');
+               ' → ' + newW + 'x' + newH + ' (' + n + ' materials, height ' + (stride === 1 ? 'R8' : 'RGBA8') +
+               ', ~' + this.vramMB().toFixed(0) + 'MB VRAM)');
+  return true;
+};
+
+//Precompiled (KTX2) libraries are read-only: their colour arrays are compressed on disk and
+//cannot be re-rasterized. Shipped worlds never author; this is the guard if something tries.
+ALand.runtime.MaterialLibrary.prototype._refuseIfPrecompiled = function(what){
+  if(!this.precompiled) return false;
+  console.warn('[a-land] MaterialLibrary.' + what + ': this library was loaded from compiled KTX2 ' +
+               'arrays and cannot be edited (the editor loads the project, never a build)');
   return true;
 };
 
@@ -12788,14 +13033,19 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   //...fitted to the GPU budget for the NEW count (see ATLAS_BUDGET_MB): the one import that
   //tips the library over it shrinks every layer a little rather than failing all of them.
   var ML = ALand.runtime.MaterialLibrary;
+  if(this._refuseIfPrecompiled('addMaterial')) return -1;
   var target = this._targetAtlas({ extra: images });
   if(!this._w && !target) throw new Error('a-land addMaterial: need at least one map image');
   var w = target ? target.w : this._w, h = target ? target.h : this._h;
+  //The first emissive material turns the height array from R8 into RGBA8 (its colour rides in
+  //G/B/A), which needs every layer's emissive bytes: re-rasterize, exactly like a resize.
+  var stride = this._wantStride({ extra: images });
   //Size changed → every layer is re-rasterized from its source once the new material is in
   //the list (below). Copying the old layers into an n+1 buffer first would be wasted work and,
   //right at the budget, a second full-size allocation.
-  var resize = !!this._w && (w !== this._w || h !== this._h);
+  var resize = !!this._w && (w !== this._w || h !== this._h || stride !== this._heightStride);
   var bytesPerLayer = w * h * 4;
+  var heightPerLayer = w * h * stride;
 
   var lay = this._rasterizeLayer(images, opts, w, h);
   var aData = lay.aData, nData = lay.nData, oData = lay.oData, hData = lay.hData;
@@ -12807,17 +13057,17 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
     var albedoData = new Uint8Array(bytesPerLayer * newN);
     var normalData = new Uint8Array(bytesPerLayer * newN);
     var ormData    = new Uint8Array(bytesPerLayer * newN);
-    var heightData = new Uint8Array(bytesPerLayer * newN);
+    var heightData = new Uint8Array(heightPerLayer * newN);
     if(n > 0 && this._albedoData){
       albedoData.set(this._albedoData.subarray(0, bytesPerLayer * n), 0);
       normalData.set(this._normalData.subarray(0, bytesPerLayer * n), 0);
       ormData.set(   this._ormData.subarray(   0, bytesPerLayer * n), 0);
-      heightData.set(this._heightData.subarray(0, bytesPerLayer * n), 0);
+      heightData.set(this._heightData.subarray(0, heightPerLayer * n), 0);
     }
     albedoData.set(aData, n * bytesPerLayer);
     normalData.set(nData, n * bytesPerLayer);
     ormData.set(   oData, n * bytesPerLayer);
-    heightData.set(hData, n * bytesPerLayer);
+    heightData.set(ML._packHeight(hData, stride), n * heightPerLayer);
 
     //Swap the array textures (depth is immutable → rebuild + dispose old).
     if(this.albedoArray) this.albedoArray.dispose();
@@ -12828,9 +13078,10 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
     this.albedoArray.colorSpace = THREE.SRGBColorSpace;
     this.normalArray = ML._makeArrayTex(normalData, w, h, newN);
     this.ormArray    = ML._makeArrayTex(ormData,    w, h, newN);
-    this.heightArray = ML._makeArrayTex(heightData, w, h, newN);
+    this.heightArray = ML._makeArrayTex(heightData, w, h, newN, stride);
 
     this._w = w; this._h = h;
+    this._heightStride = stride;
     this._albedoData = albedoData;
     this._normalData = normalData;
     this._ormData    = ormData;
@@ -12901,7 +13152,7 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   this._setHeightRange(n, lay);
   //_resizeAtlas re-rasterizes all newN layers (this one included, from mat._sources) and
   //republishes the param table itself.
-  if(resize) this._resizeAtlas(w, h);
+  if(resize) this._resizeAtlas(w, h, true);
   else this._buildParamsTex();
   ML._reportFit(target);
 
@@ -12922,6 +13173,7 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
 //Returns the (unchanged) index.
 ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, images, opts){
   spec = spec || {}; images = images || {}; opts = opts || {};
+  if(this._refuseIfPrecompiled('updateMaterial')) return index;
   var mat = this.materials[index];
   if(!mat || !this._w){ console.warn('[a-land] updateMaterial: no such material / library not loaded'); return index; }
   var w = this._w, h = this._h;
@@ -12957,10 +13209,11 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
 
   var lay = this._rasterizeLayer(merged, { normalFlipY: flipY, ormRouting: routing }, w, h);
   var off = index * bytesPerLayer;
+  var hs = this._heightStride || 4;
   this._albedoData.set(lay.aData, off);
   this._normalData.set(lay.nData, off);
   this._ormData.set(   lay.oData, off);
-  this._heightData.set(lay.hData, off);
+  this._heightData.set(ALand.runtime.MaterialLibrary._packHeight(lay.hData, hs), index * w * h * hs);
   //The arrays share these backing buffers (see _makeArrayTex) → flag for GPU re-upload.
   if(this.albedoArray) this.albedoArray.needsUpdate = true;
   if(this.normalArray) this.normalArray.needsUpdate = true;
@@ -13009,6 +13262,10 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   mat._sources = merged;
   mat._normalFlipY = flipY;
   mat._ormRouting  = routing;
+  //Gaining the library's first emissive map, or dropping its last, changes the height array's
+  //stride (R8 ⇄ RGBA8). The layer written above went in at the OLD stride; rebuild every layer
+  //from its source (now including `merged`, flip and routing) at the new one.
+  if(this._wantStride() !== this._heightStride) this._resizeAtlas(this._w, this._h, true);
   //Mirror onto plain fields so cleanMapJson doesn't strip them on the way to disk.
   mat.normalFlipY = flipY;
   if(routing) mat.ormRouting = routing; else delete mat.ormRouting;
@@ -13041,15 +13298,17 @@ ALand.runtime.MaterialLibrary.prototype.removeMaterial = function(index){
     console.warn('[a-land] removeMaterial: no material at index ' + index);
     return null;
   }
+  if(this._refuseIfPrecompiled('removeMaterial')) return null;
   var removed = this.materials[index];
   var map = ALand.runtime.MaterialLibrary.removalMap(n, index);
 
   //Atlas bytes: shift every layer above `index` down one, then rebuild the array textures
   //(DataArrayTexture depth is immutable, same as addMaterial).
   if(this._w && this._albedoData){
-    var bpl = this._w * this._h * 4, newN = n - 1;
+    var newN = n - 1, hs = this._heightStride || 4;
     var bufs = ['_albedoData', '_normalData', '_ormData', '_heightData'];
     for(var b = 0; b < bufs.length; b++){
+      var bpl = this._w * this._h * (bufs[b] === '_heightData' ? hs : 4);
       var src = this[bufs[b]];
       var dst = new Uint8Array(bpl * Math.max(newN, 1));
       if(index > 0) dst.set(src.subarray(0, bpl * index), 0);
@@ -13065,7 +13324,7 @@ ALand.runtime.MaterialLibrary.prototype.removeMaterial = function(index){
     this.albedoArray.colorSpace = THREE.SRGBColorSpace;
     this.normalArray = ALand.runtime.MaterialLibrary._makeArrayTex(this._normalData, this._w, this._h, d);
     this.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(this._ormData,    this._w, this._h, d);
-    this.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(this._heightData, this._w, this._h, d);
+    this.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(this._heightData, this._w, this._h, d, hs);
   }
 
   //Descriptor list + the parallel parameter arrays.
@@ -13089,9 +13348,12 @@ ALand.runtime.MaterialLibrary.prototype.removeMaterial = function(index){
 
   //One material fewer may be the one the budget was squeezing for (or the only big map):
   //re-fit, which hands the survivors their resolution back.
+  //So may the last emissive one, which hands the height array back its R8 stride.
   if(this._w && this.materials.length){
     var target = this._targetAtlas();
-    if(target && (target.w !== this._w || target.h !== this._h)) this._resizeAtlas(target.w, target.h);
+    if(target && (target.w !== this._w || target.h !== this._h || target.heightStride !== this._heightStride)){
+      this._resizeAtlas(target.w, target.h, true);
+    }
   }
 
   console.info('[a-land] MaterialLibrary.removeMaterial "' + removed.name + '" (was index ' +
@@ -13264,6 +13526,229 @@ ALand.runtime.MaterialLibrary.packORM = function(ao, rough, metal){
   og.putImageData(im, 0, 0);
   return out;
 };
+
+;
+//A compiled world's terrain textures, from KTX2 (Basis Universal UASTC) to GPU-compressed
+//THREE.CompressedArrayTextures: BC7 on desktop, ASTC 4x4 where there is no BC7, ETC2 where there
+//is neither, and plain RGBA8 when the device can take no compressed format at all (which costs
+//what the PNG path costs, so it is a fallback, never a failure).
+//
+//Compile Land bakes ONE file per map type (editor/scripts/bake-ktx2.mjs: albedo, normal, ORM),
+//each a 2D array with one layer per material and its mips baked in. MaterialLibrary's precompiled
+//mode (see _loadPrecompiled) hands those URLs here and binds the results where the
+//DataArrayTextures were; terrain.frag's sampler2DArray declarations do not change.
+//
+//WHY NOT three's KTX2Loader. It is an ES module in three's examples, which A-Frame's bundled THREE
+//does not carry, and it is a general loader (cubemaps, HDR, ETC1S...) for a job that is one shape
+//here: a UASTC 2D array. This file talks to the same transcoder three ships
+//(vendor/basis_transcoder.js + .wasm, unmodified) and uses the same calls its worker makes.
+//
+//Transcoding runs in Web Workers built from a Blob, one per file, so the three arrays transcode in
+//parallel and the page never stalls on 30 layers x 2048² of BC7 encoding work. The transcoder is
+//found relative to THIS script, the way ObjectPhysics finds Rapier: /src/js/vendor/ in the
+//editor, lib/vendor/ in a compiled world, vendor/ beside a single-file bundle.
+
+ALand.runtime = ALand.runtime || {};
+
+ALand.runtime.MaterialKTX2 = (function(){
+  var VENDOR_DIR = (function(){
+    try {
+      var s = typeof document !== 'undefined' && document.currentScript && document.currentScript.src;
+      if(s && /runtime\/shading\/MaterialKTX2\.js(\?.*)?$/.test(s)) return s.replace(/runtime\/shading\/MaterialKTX2\.js(\?.*)?$/, 'vendor/');
+      if(s) return new URL('vendor/', s).href;
+    } catch(e){}
+    return null;
+  })();
+
+  //Transcoder target formats (basisu transcoder_texture_format) and what they cost per texel.
+  //`three` is read lazily: THREE may not exist when this file is parsed (tests, workers).
+  var FORMATS = [
+    { name: 'BC7',       ext: 'EXT_texture_compression_bptc',   basis: 6,  three: 'RGBA_BPTC_Format',     bytes: 1 },
+    { name: 'ASTC 4x4',  ext: 'WEBGL_compressed_texture_astc',  basis: 10, three: 'RGBA_ASTC_4x4_Format', bytes: 1 },
+    //ETC1 data IS valid ETC2 RGB (nothing here reads alpha): half the bytes of ETC2 RGBA.
+    { name: 'ETC2 RGB',  ext: 'WEBGL_compressed_texture_etc',   basis: 0,  three: 'RGB_ETC2_Format',      bytes: 0.5 },
+    { name: 'RGBA8',     ext: null,                             basis: 13, three: 'RGBAFormat',           bytes: 4 }
+  ];
+
+  //The first format the renderer can sample. `force` (a FORMATS name) is for tests and for
+  //comparing codecs on one machine: ALand.runtime.MaterialKTX2.FORCE_FORMAT = 'RGBA8'.
+  function pickFormat(renderer, force){
+    force = force || api.FORCE_FORMAT;
+    //No renderer handed in: ask a throwaway WebGL2 context which extensions this GPU has. (The
+    //renderer that will sample the texture enables the extension itself when it uploads it.)
+    var probeExts = null;
+    if(!renderer && typeof document !== 'undefined'){
+      try {
+        var pgl = document.createElement('canvas').getContext('webgl2');
+        probeExts = (pgl && pgl.getSupportedExtensions()) || [];
+        var lose = pgl && pgl.getExtension('WEBGL_lose_context');
+        if(lose) lose.loseContext();
+      } catch(e){ probeExts = []; }
+    }
+    var has = function(ext){
+      if(!ext) return true;
+      try {
+        if(probeExts) return probeExts.indexOf(ext) >= 0;
+        if(renderer && renderer.extensions && renderer.extensions.has) return renderer.extensions.has(ext);
+        var gl = renderer && renderer.getContext ? renderer.getContext() : null;
+        return !!(gl && gl.getExtension(ext));
+      } catch(e){ return false; }
+    };
+    for(var i = 0; i < FORMATS.length; i++){
+      var f = FORMATS[i];
+      if(force && f.name !== force) continue;
+      if(has(f.ext)) return f;
+    }
+    return FORMATS[FORMATS.length - 1];
+  }
+
+  //The worker. Classic script, so importScripts can pull in the Emscripten wrapper; BASIS gets
+  //the wasm bytes the page already fetched (one download however many workers there are).
+  var WORKER_SRC = [
+    'var M = null, ready = null;',
+    'onmessage = function(e){',
+    '  var m = e.data;',
+    "  if(m.type === 'init'){",
+    '    importScripts(m.js);',
+    '    ready = BASIS({ wasmBinary: m.wasm }).then(function(mod){ mod.initializeBasis(); M = mod; });',
+    '    return;',
+    '  }',
+    '  ready.then(function(){ return fetch(m.url, { credentials: "same-origin" }); }).then(function(r){',
+    "    if(!r.ok) throw new Error('HTTP ' + r.status + ' for ' + m.url);",
+    '    return r.arrayBuffer();',
+    '  }).then(function(buf){',
+    '    var f = new M.KTX2File(new Uint8Array(buf));',
+    '    buf = null;',
+    '    try {',
+    "      if(!f.isValid()) throw new Error('not a valid KTX2 file');",
+    "      if(!f.isUASTC() && !f.isETC1S()) throw new Error('not Basis Universal data');",
+    '      var W = f.getWidth(), H = f.getHeight(), L = f.getLayers() || 1, N = f.getLevels();',
+    "      if(!f.startTranscoding()) throw new Error('startTranscoding failed');",
+    '      var mips = [], bufs = [];',
+    '      for(var lv = 0; lv < N; lv++){',
+    '        var parts = [], total = 0, mw = 0, mh = 0;',
+    '        for(var k = 0; k < L; k++){',
+    '          var info = f.getImageLevelInfo(lv, k, 0);',
+    '          mw = N > 1 ? info.origWidth : info.width; mh = N > 1 ? info.origHeight : info.height;',
+    '          var dst = new Uint8Array(f.getImageTranscodedSizeInBytes(lv, k, 0, m.format));',
+    "          if(!f.transcodeImage(dst, lv, k, 0, m.format, 0, -1, -1)) throw new Error('transcodeImage failed at level ' + lv + ' layer ' + k);",
+    '          parts.push(dst); total += dst.length;',
+    '        }',
+    '        var out = new Uint8Array(total), off = 0;',
+    '        for(var p = 0; p < parts.length; p++){ out.set(parts[p], off); off += parts[p].length; }',
+    '        mips.push({ data: out, width: mw, height: mh }); bufs.push(out.buffer);',
+    '      }',
+    '      postMessage({ id: m.id, ok: true, width: W, height: H, layers: L, levels: N,',
+    '                    transfer: f.getDFDTransferFunc(), mips: mips }, bufs);',
+    '    } finally { f.close(); f.delete(); }',
+    '  })["catch"](function(err){ postMessage({ id: m.id, ok: false, error: String(err && err.message || err) }); });',
+    '};'
+  ].join('\n');
+
+  var wasmPromise = null, nextId = 1;
+
+  function transcoderUrls(){
+    var dir = api.TRANSCODER_DIR || VENDOR_DIR;
+    if(!dir) return null;
+    return { js: new URL('basis_transcoder.js', dir).href, wasm: new URL('basis_transcoder.wasm', dir).href };
+  }
+
+  function wasm(){
+    if(!wasmPromise){
+      var u = transcoderUrls();
+      if(!u) return Promise.reject(new Error('cannot locate vendor/basis_transcoder.* (no script URL)'));
+      wasmPromise = fetch(u.wasm).then(function(r){
+        if(!r.ok) throw new Error('HTTP ' + r.status + ' for ' + u.wasm);
+        return r.arrayBuffer();
+      });
+      wasmPromise['catch'](function(){ wasmPromise = null; });
+    }
+    return wasmPromise;
+  }
+
+  //Transcode one file in its own worker, which ends with it (they hold a wasm heap the size of the
+  //file; nothing is gained by keeping one around after the world has loaded).
+  function transcode(url, fmt){
+    return wasm().then(function(bin){
+      return new Promise(function(resolve, reject){
+        var blob = new Blob([WORKER_SRC], { type: 'text/javascript' });
+        var bu = URL.createObjectURL(blob);
+        var w;
+        try { w = new Worker(bu); } catch(e){ URL.revokeObjectURL(bu); reject(e); return; }
+        var id = nextId++;
+        var done = function(){ try { w.terminate(); } catch(e){} URL.revokeObjectURL(bu); };
+        w.onmessage = function(e){
+          var d = e.data;
+          if(!d || d.id !== id) return;
+          done();
+          if(d.ok) resolve(d); else reject(new Error(d.error));
+        };
+        w.onerror = function(e){ done(); reject(new Error('transcoder worker: ' + (e && e.message || 'failed'))); };
+        w.postMessage({ type: 'init', js: transcoderUrls().js, wasm: bin.slice(0) });
+        w.postMessage({ type: 'transcode', id: id, url: new URL(url, location.href).href, format: fmt.basis });
+      });
+    });
+  }
+
+  //A transcoded file → the texture the terrain binds. Same sampling as MaterialLibrary._makeArrayTex:
+  //trilinear, anisotropic, repeat. The mips come from the file (generateMipmaps cannot run on
+  //compressed data, and the baked ones are better filtered than a box anyway).
+  function makeTexture(d, fmt, srgb){
+    var mips = d.mips;
+    var tex;
+    var gen = false;
+    if(fmt.three === 'RGBAFormat'){
+      //No compressed format: level 0 of the RGBA32 transcode, and the GPU builds the mips, exactly
+      //as the PNG path does (three uploads only level 0 of a DataArrayTexture).
+      tex = new THREE.DataArrayTexture(mips[0].data, d.width, d.height, d.layers);
+      tex.format = THREE.RGBAFormat;
+      gen = true;
+    } else {
+      tex = new THREE.CompressedArrayTexture(mips, d.width, d.height, d.layers, THREE[fmt.three], THREE.UnsignedByteType);
+    }
+    tex.type = THREE.UnsignedByteType;
+    tex.minFilter = (gen || d.levels > 1) ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    var ML = ALand.runtime.MaterialLibrary;
+    tex.anisotropy = (ML && ML._maxAnisotropy) || 16;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.generateMipmaps = gen;
+    tex.flipY = false;
+    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  //Load one baked array. opts: { srgb, layers, width, height } — what map.json promised; a file
+  //that disagrees is refused (the caller falls back to PNGs) rather than drawn wrong.
+  function loadArray(url, renderer, opts){
+    opts = opts || {};
+    var fmt = pickFormat(renderer);
+    return transcode(url, fmt).then(function(d){
+      if(opts.layers != null && d.layers !== opts.layers) throw new Error(url + ': ' + d.layers + ' layers, map.json says ' + opts.layers);
+      if(opts.width != null && (d.width !== opts.width || d.height !== opts.height)){
+        throw new Error(url + ': ' + d.width + 'x' + d.height + ', map.json says ' + opts.width + 'x' + opts.height);
+      }
+      //KHR_DF_TRANSFER_SRGB = 2. A file whose transfer function disagrees with the map type would
+      //light the terrain wrong (an sRGB-decoded normal map, a linear albedo) — refuse it.
+      if(opts.srgb != null && (d.transfer === 2) !== !!opts.srgb){
+        throw new Error(url + ': transfer function ' + d.transfer + ', expected ' + (opts.srgb ? 'sRGB' : 'linear'));
+      }
+      return { texture: makeTexture(d, fmt, !!opts.srgb), width: d.width, height: d.height, layers: d.layers, format: fmt };
+    });
+  }
+
+  var api = {
+    FORMATS: FORMATS,
+    FORCE_FORMAT: null,
+    TRANSCODER_DIR: null,     //override (a URL ending in /) when the vendor folder lives elsewhere
+    pickFormat: pickFormat,
+    loadArray: loadArray,
+    _vendorDir: VENDOR_DIR
+  };
+  return api;
+})();
 
 ;
 //ObjectMaterial — the material service for PLACED OBJECTS (not terrain).
@@ -26208,8 +26693,13 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
     if(_r && _r.capabilities && _r.capabilities.getMaxAnisotropy){
       ALand.runtime.MaterialLibrary._maxAnisotropy = _r.capabilities.getMaxAnisotropy();
     }
+    //The renderer decides which GPU format a compiled world's KTX2 arrays transcode to (BC7,
+    //ASTC, ETC2 — see MaterialKTX2.pickFormat).
+    if(_r) ALand.runtime.MaterialLibrary._renderer = _r;
     var base = this.mapUrl.replace(/[^/]*$/, '');
-    this.materialLibrary = new ALand.runtime.MaterialLibrary(mapJson.materials, base);
+    //mapJson.materialArrays exists only in a compiled world whose compile found a KTX tool.
+    this.materialLibrary = new ALand.runtime.MaterialLibrary(mapJson.materials, base,
+                                                             { arrays: mapJson.materialArrays || null });
     var self = this;
     //RETAINED, not just chained. `onMaterialsReady` below is a single ASSIGNABLE slot — the
     //editor owns it — so a second party that needs to know when the PBR maps exist cannot
@@ -28687,12 +29177,15 @@ ALand.runtime.director.TerrainDirector.prototype._heightMips = function(layer){
   var lib = this.materialLibrary, data = lib && lib._heightData;
   if(!data || !(lib._w > 0) || !(lib._h > 0)) return null;
   var c = this._dispMipCache;
-  if(!c || c.data !== data || c.w !== lib._w || c.h !== lib._h){ c = this._dispMipCache = { data: data, w: lib._w, h: lib._h, layers: {} }; }
+  if(!c || c.data !== data || c.w !== lib._w || c.h !== lib._h || c.st !== lib._heightStride){ c = this._dispMipCache = { data: data, w: lib._w, h: lib._h, st: lib._heightStride, layers: {} }; }
   if(c.layers[layer]) return c.layers[layer];
-  var w = lib._w, h = lib._h, off = layer * w * h * 4;
-  if(off + w * h * 4 > data.length) return null;
+  //Bytes per texel of the array: 1 when the height array is R8 (no material glows), 4 when it is
+  //RGBA8 (emissive colour in G/B/A). Either way .r is the same byte the GPU samples.
+  var st = lib._heightStride || 4;
+  var w = lib._w, h = lib._h, off = layer * w * h * st;
+  if(off + w * h * st > data.length) return null;
   var l0 = new Float32Array(w * h);
-  for(var i = 0; i < w * h; i++) l0[i] = data[off + i * 4] / 255;
+  for(var i = 0; i < w * h; i++) l0[i] = data[off + i * st] / 255;
   var levels = [{ d: l0, w: w, h: h }];
   while(w > 1 || h > 1){
     var nw = Math.max(1, w >> 1), nh = Math.max(1, h >> 1), prev = levels[levels.length - 1].d, nd = new Float32Array(nw * nh);

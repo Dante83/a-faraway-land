@@ -42,6 +42,13 @@ for(let y = 0; y < H; y++){
 const stub = Object.create(TD.prototype);
 stub.materialLibrary = { _heightData: bytes, _w: W, _h: H };
 const levels = stub._heightMips(0);
+//...and the SAME bytes as the library now ships them when no material glows: R8, one byte per texel
+//(MaterialLibrary._packHeight). The twin must read identical values through the stride.
+const heightR8 = new Uint8Array(W * H);
+for(let i = 0; i < W * H; i++) heightR8[i] = bytes[i * 4];
+const stubR8 = Object.create(TD.prototype);
+stubR8.materialLibrary = { _heightData: heightR8, _w: W, _h: H, _heightStride: 1 };
+const levelsR8 = stubR8._heightMips(0);
 
 //the sample points: uvs as a world point in a real map produces them (world metres x 1/tiling), and mips
 const pts = [];
@@ -52,6 +59,7 @@ for(let i = 0; i < 64; i++){
   }
 }
 const cpu = pts.map((p) => sampleHex(levels, p[0], p[1], p[2]));
+const cpuR8 = pts.map((p) => sampleHex(levelsR8, p[0], p[1], p[2]));
 
 //--- the GPU side: the shader's own functions -------------------------------------------------------------------
 const vert = fs.readFileSync(path.join(ROOT, 'src/glsl/terrain/terrain.vert'), 'utf8');
@@ -61,12 +69,18 @@ const glsl = cut('const float HEX_GRID_SCALE', '// One splat channel');
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await b.newPage();
-  const gpu = await p.evaluate(({ glsl, bytes, W, H, pts }) => {
+  const run = (r8) => p.evaluate(({ glsl, bytes, W, H, pts, r8 }) => {
     const c = document.createElement('canvas'), gl = c.getContext('webgl2');
     if(!gl || !gl.getExtension('EXT_color_buffer_float')){ return { error: 'no WebGL2 float target' }; }
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, W, H, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(bytes));
+    if(r8){
+      //what MaterialLibrary._makeArrayTex(…, 1) uploads: R8, rows unpadded
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, W, H, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(bytes));
+    } else {
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, W, H, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(bytes));
+    }
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -116,9 +130,12 @@ const glsl = cut('const float HEX_GRID_SCALE', '// One splat channel');
     const out = new Float32Array(N * 4);
     gl.readPixels(0, 0, N, 1, gl.RGBA, gl.FLOAT, out);
     return { h: Array.from({ length: N }, (_, i) => out[i * 4]), renderer: gl.getParameter(gl.RENDERER) };
-  }, { glsl, bytes: Array.from(bytes), W, H, pts });
+  }, { glsl, bytes: Array.from(r8 ? heightR8 : bytes), W, H, pts, r8 });
+  const gpu = await run(false);
+  const gpuR8 = gpu.error ? gpu : await run(true);
   await b.close();
   if(gpu.error){ console.log('SKIP: ' + gpu.error); process.exit(0); }
+  if(gpuR8.error){ console.log('FAIL R8 height array: ' + gpuR8.error); process.exit(1); }
 
   let failed = false;
   const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if(!c){ failed = true; } };
@@ -132,5 +149,10 @@ const glsl = cut('const float HEX_GRID_SCALE', '// One splat channel');
   ok(d[d.length - 1] < 0.08, 'no sample lands on a different hex tap (a hash mismatch would be a jump of a whole texel pattern)');
   //in metres: a 0.15 m relief depth (MaterialLibrary's default) scales those to
   console.log(`at the default 0.15 m relief: p95 ${(q(0.95) * 0.15 * 1000).toFixed(1)} mm, max ${(d[d.length - 1] * 0.15 * 1000).toFixed(1)} mm`);
+  //The single-channel height array (no material glows): same bytes, one per texel.
+  ok(cpuR8.every((v, i) => v === cpu[i]), 'R8: the CPU twin reads the R8 array bit for bit as it read the RGBA8 one');
+  ok(gpuR8.h.every((v, i) => v === gpu.h[i]), 'R8: the shader samples the R8 array bit for bit as it sampled the RGBA8 one');
+  const dR8 = cpuR8.map((v, i) => Math.abs(v - gpuR8.h[i]));
+  ok(Math.max(...dR8) === d[d.length - 1], 'R8: so CPU vs GPU parity is exactly what it was');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

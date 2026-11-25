@@ -6,6 +6,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { optimizeAsset } from './optimize-dist.mjs';
+import * as ktx2 from './scripts/bake-ktx2.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(here, '..');
@@ -260,6 +261,76 @@ function editorApiPlugin() {
           res.statusCode = 500;
           res.end(String(err && err.message || err));
         }
+      });
+
+      //Compile Land's GPU-texture pass (scripts/bake-ktx2.mjs): the terrain's albedo/normal/ORM as
+      //KTX2 UASTC arrays. The browser rasterizes every layer (MaterialLibrary._rasterizeLayer, the
+      //runtime's own code) and posts them here raw; the bake runs whichever encoder is installed.
+      //  POST ktx2-probe                 → {tools: ['basisu 1.16.4', ...]}  ([] = ship PNGs)
+      //  POST ktx2-layer?project&job&map&layer&w&h   raw RGBA body → {ok, sha}
+      //  POST ktx2-bake {project, job, layers, w, h, dest, settings} → {id}   (runs in the background:
+      //       30 layers x 3 maps at 2048² is minutes of encoding, longer than a request should hang)
+      //  GET  ktx2-status?id             → {state: running|done|error, step, result|error}
+      //Layers live in <project>/.dist-cache/ktx2-src/<job>/ until the bake ends; encoded arrays are
+      //cached in .dist-cache/ktx2/ by input hash. Output only ever lands under the project's dist/.
+      const KTX2_JOB_RE = /^[a-z0-9]{1,32}$/;
+      const ktx2Runs = new Map();
+      const readJson = async (req) => { const chunks = []; for await (const c of req) chunks.push(c); return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); };
+      const sendJson = (res, code, obj) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); };
+      server.middlewares.use('/editor-api/ktx2-probe', async (req, res, next) => {
+        if (req.method !== 'POST') return next();
+        try { sendJson(res, 200, {tools: (await ktx2.probe()).map((t) => t.kind + ' ' + t.version)}); }
+        catch (err) { sendJson(res, 200, {tools: [], error: String(err && err.message || err)}); }
+      });
+      server.middlewares.use('/editor-api/ktx2-layer', async (req, res, next) => {
+        if (req.method !== 'POST') return next();
+        try {
+          const q = new URL(req.url, 'http://x').searchParams;
+          const w = +q.get('w'), h = +q.get('h'), layer = +q.get('layer'), map = q.get('map');
+          if (!PROJECT_ID_RE.test(String(q.get('project'))) || !KTX2_JOB_RE.test(String(q.get('job'))) ||
+              !ktx2.MAP_SETTINGS[map] || !(w > 0 && w <= 8192) || !(h > 0 && h <= 8192) || !(layer >= 0 && layer < 256)) {
+            res.statusCode = 400; res.end('expected ?project&job&map=albedo|normal|orm&layer&w&h'); return;
+          }
+          const chunks = [];
+          let size = 0;
+          for await (const c of req) { size += c.length; if (size > w * h * 4) break; chunks.push(c); }
+          const base = await projectDir(q.get('project'));
+          const out = await ktx2.writeLayer(path.join(base, '.dist-cache', 'ktx2-src', q.get('job')), map, layer, w, h, Buffer.concat(chunks));
+          sendJson(res, 200, Object.assign({ok: true}, out));
+        } catch (err) { res.statusCode = 500; res.end(String(err && err.message || err)); }
+      });
+      server.middlewares.use('/editor-api/ktx2-bake', async (req, res, next) => {
+        if (req.method !== 'POST') return next();
+        try {
+          const body = await readJson(req);
+          if (!PROJECT_ID_RE.test(String(body.project)) || !KTX2_JOB_RE.test(String(body.job)) ||
+              !(body.layers > 0) || !(body.w > 0) || !(body.h > 0)) {
+            res.statusCode = 400; res.end('expected { project, job, layers, w, h, dest }'); return;
+          }
+          const base = await projectDir(body.project);
+          const dist = path.join(base, 'dist');
+          const destDir = resolveWithin(dist, String(body.dest || 'materials/arrays'));
+          if (!destDir) { res.statusCode = 403; res.end('path traversal blocked'); return; }
+          const jobDir = path.join(base, '.dist-cache', 'ktx2-src', body.job);
+          const id = body.project + ':' + body.job;
+          const run = {state: 'running', step: 'starting', started: Date.now()};
+          ktx2Runs.set(id, run);
+          ktx2.bakeJob({jobDir, destDir, cacheDir: path.join(base, '.dist-cache', 'ktx2'),
+                        spec: {layers: body.layers | 0, w: body.w | 0, h: body.h | 0, settings: body.settings || {}},
+                        onProgress: (i, n, map) => { run.step = map + ' (' + i + '/' + n + ')'; }})
+            .then((r) => { run.state = 'done'; run.result = r; },
+                  (e) => { run.state = 'error'; run.error = String(e && e.message || e); })
+            .finally(() => fs.rm(jobDir, {recursive: true, force: true}).catch(() => {}));
+          sendJson(res, 200, {id});
+        } catch (err) { res.statusCode = 500; res.end(String(err && err.message || err)); }
+      });
+      server.middlewares.use('/editor-api/ktx2-status', async (req, res, next) => {
+        if (req.method !== 'GET') return next();
+        const q = new URL(req.url, 'http://x').searchParams;
+        const run = ktx2Runs.get(String(q.get('id')));
+        if (!run) { sendJson(res, 404, {state: 'unknown'}); return; }
+        sendJson(res, 200, run);
+        if (run.state !== 'running') ktx2Runs.delete(String(q.get('id')));
       });
 
       //Compile Land's tidy-up: delete what a build no longer ships. dist/ is written file by

@@ -239,8 +239,13 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
     if(_r && _r.capabilities && _r.capabilities.getMaxAnisotropy){
       ALand.runtime.MaterialLibrary._maxAnisotropy = _r.capabilities.getMaxAnisotropy();
     }
+    //The renderer decides which GPU format a compiled world's KTX2 arrays transcode to (BC7,
+    //ASTC, ETC2 — see MaterialKTX2.pickFormat).
+    if(_r) ALand.runtime.MaterialLibrary._renderer = _r;
     var base = this.mapUrl.replace(/[^/]*$/, '');
-    this.materialLibrary = new ALand.runtime.MaterialLibrary(mapJson.materials, base);
+    //mapJson.materialArrays exists only in a compiled world whose compile found a KTX tool.
+    this.materialLibrary = new ALand.runtime.MaterialLibrary(mapJson.materials, base,
+                                                             { arrays: mapJson.materialArrays || null });
     var self = this;
     //RETAINED, not just chained. `onMaterialsReady` below is a single ASSIGNABLE slot — the
     //editor owns it — so a second party that needs to know when the PBR maps exist cannot
@@ -2718,12 +2723,15 @@ ALand.runtime.director.TerrainDirector.prototype._heightMips = function(layer){
   var lib = this.materialLibrary, data = lib && lib._heightData;
   if(!data || !(lib._w > 0) || !(lib._h > 0)) return null;
   var c = this._dispMipCache;
-  if(!c || c.data !== data || c.w !== lib._w || c.h !== lib._h){ c = this._dispMipCache = { data: data, w: lib._w, h: lib._h, layers: {} }; }
+  if(!c || c.data !== data || c.w !== lib._w || c.h !== lib._h || c.st !== lib._heightStride){ c = this._dispMipCache = { data: data, w: lib._w, h: lib._h, st: lib._heightStride, layers: {} }; }
   if(c.layers[layer]) return c.layers[layer];
-  var w = lib._w, h = lib._h, off = layer * w * h * 4;
-  if(off + w * h * 4 > data.length) return null;
+  //Bytes per texel of the array: 1 when the height array is R8 (no material glows), 4 when it is
+  //RGBA8 (emissive colour in G/B/A). Either way .r is the same byte the GPU samples.
+  var st = lib._heightStride || 4;
+  var w = lib._w, h = lib._h, off = layer * w * h * st;
+  if(off + w * h * st > data.length) return null;
   var l0 = new Float32Array(w * h);
-  for(var i = 0; i < w * h; i++) l0[i] = data[off + i * 4] / 255;
+  for(var i = 0; i < w * h; i++) l0[i] = data[off + i * st] / 255;
   var levels = [{ d: l0, w: w, h: h }];
   while(w > 1 || h > 1){
     var nw = Math.max(1, w >> 1), nh = Math.max(1, h >> 1), prev = levels[levels.length - 1].d, nd = new Float32Array(nw * nh);

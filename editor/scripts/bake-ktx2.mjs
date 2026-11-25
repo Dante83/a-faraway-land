@@ -1,0 +1,300 @@
+//bake-ktx2.mjs — Compile Land's GPU-texture pass: the terrain's albedo, normal and ORM arrays as
+//Basis Universal UASTC in KTX2, one 2D-array file per map, mips baked in.
+//
+//WHY. The runtime keeps every terrain material in four texture arrays, one layer per material. As
+//RGBA8 that is 4 bytes per texel, so 30 materials at 2048² are ~2 GB of colour data with mips, and
+//the driver pages it. UASTC transcodes at load to BC7 (desktop) or ASTC 4x4 (mobile), 1 byte per
+//texel, so the same three arrays become ~640 MB (and 470 MB with the R8 height array beside them).
+//
+//WHO RASTERIZES. Not this file. The editor's compile (editor/src/compile.js bakeMaterialArrays)
+//draws every layer through MaterialLibrary._rasterizeLayer, the very function the runtime's PNG
+//path uses (rescale, neutral fills, DX→GL flip, ORM routing), and posts the raw RGBA here. So a
+//KTX2 layer and the PNG fallback start from the same pixels and differ only by the codec.
+//
+//THE ENCODER IS OPTIONAL. Whichever of these is installed is used, first that works wins:
+//  basisu       Binomial's encoder (https://github.com/BinomialLLC/basis_universal), v1.16+
+//  toktx        KTX-Software 4.x   (https://github.com/KhronosGroup/KTX-Software)
+//  ktx create   KTX-Software 4.3+
+//ALAND_KTX2_ENCODER=<path or name> forces one (its name decides which command line it gets:
+//"basisu", "toktx" or "ktx"). With none installed the compile ships today's PNGs and the runtime
+//builds RGBA8 arrays from them, so a machine without the tool still produces a working world.
+//
+//Per map:
+//  albedo  UASTC, sRGB (sRGB mip filtering, and the file's transfer function says sRGB so the
+//          runtime samples it through an sRGB format)
+//  normal  UASTC, linear, the encoders' normal-map tuning, mips renormalized; RGB layout kept,
+//          so terrain.frag samples it exactly as it samples the RGBA8 array. No RDO, never ETC1S.
+//  orm     UASTC, linear
+//  height  not here: it stays uncompressed (R8, or RGBA8 when emissive), rasterized at load from
+//          its PNG, because getDisplacementAt reproduces the drawn relief from its exact bytes.
+//
+//Encoded files are cached in <project>/.dist-cache/ktx2/ by the hash of their input layers and
+//settings, so a second compile of unchanged materials costs nothing.
+//
+//CLI (for a dist/ outside the editor, or to try an encoder):
+//  node editor/scripts/bake-ktx2.mjs --probe
+//  node editor/scripts/bake-ktx2.mjs --map albedo --out albedo.ktx2 layer0.png layer1.png ...
+import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import {fileURLToPath} from 'node:url';
+
+export const VERSION = 1;   //bump to invalidate every cached .ktx2 when the encoding changes
+export const MAPS = ['albedo', 'normal', 'orm'];
+
+//What each map asks of the codec. `srgb` decides both the mip filtering and the transfer function
+//written into the file (the runtime reads it back: albedo samples as sRGB, the others linear).
+export const MAP_SETTINGS = {
+  albedo: {srgb: true,  normal: false, rdo: true},
+  //+1 UASTC level for normals: measured ~8% less angular error on rough normal maps for ~2.4x the
+  //encode time of that one map (and the cache makes it a first-compile cost only).
+  normal: {srgb: false, normal: true,  rdo: false, levelBoost: 1},
+  orm:    {srgb: false, normal: false, rdo: true}
+};
+export const DEFAULTS = {uastcLevel: 2, rdoLambda: 1.0, zstdLevel: 9};
+
+//--- running tools -------------------------------------------------------------------------------
+function run(cmd, args, opts) {
+  return new Promise((resolve) => {
+    let p;
+    try { p = spawn(cmd, args, Object.assign({stdio: ['ignore', 'pipe', 'pipe']}, opts || {})); }
+    catch (e) { resolve({code: -1, out: '', err: String(e && e.message || e), missing: true}); return; }
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { out += d; if (out.length > 65536) out = out.slice(-32768); });
+    p.stderr.on('data', (d) => { err += d; if (err.length > 65536) err = err.slice(-32768); });
+    p.on('error', (e) => resolve({code: -1, out, err: String(e && e.message || e), missing: e && e.code === 'ENOENT'}));
+    p.on('close', (code) => resolve({code, out, err}));
+  });
+}
+
+const kindOf = (cmd) => {
+  const b = path.basename(String(cmd)).toLowerCase().replace(/\.exe$/, '');
+  return b === 'ktx' ? 'ktx' : b === 'toktx' ? 'toktx' : 'basisu';
+};
+
+//Which encoders are here, in the order they will be tried. [{kind, cmd, version}]
+export async function probe() {
+  const forced = process.env.ALAND_KTX2_ENCODER;
+  const cands = forced ? [forced] : ['basisu', 'toktx', 'ktx'];
+  const found = [];
+  for (const cmd of cands) {
+    const kind = kindOf(cmd);
+    const r = await run(cmd, kind === 'basisu' ? ['-version'] : ['--version']);
+    if (r.missing) continue;
+    const text = (r.out + '\n' + r.err);
+    //basisu prints its banner and exits non-zero on some builds; a banner is enough.
+    const v = /v?(\d+\.\d+(?:\.\d+)?)/.exec(text);
+    if (r.code !== 0 && !v) continue;
+    found.push({kind, cmd, version: v ? v[1] : '?'});
+  }
+  return found;
+}
+
+//--- PNG writing (RGB, 8-bit, no dependencies) ----------------------------------------------------
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function chunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+  const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td), 0);
+  return Buffer.concat([len, td, crc]);
+}
+//`rgba` is w*h*4; the alpha channel is dropped (no terrain shader reads it). The colour space is
+//written into the file (sRGB chunk, or gAMA 1.0 for linear data) so every encoder reads it right.
+export function encodePng(rgba, w, h, srgb) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0, o = 0, i = 0; y < h; y++) {
+    raw[o++] = 0;   //filter: none
+    for (let x = 0; x < w; x++, i += 4) { raw[o++] = rgba[i]; raw[o++] = rgba[i + 1]; raw[o++] = rgba[i + 2]; }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  const cs = srgb ? chunk('sRGB', Buffer.from([0])) : chunk('gAMA', (() => { const b = Buffer.alloc(4); b.writeUInt32BE(100000, 0); return b; })());
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr), cs,
+    chunk('IDAT', zlib.deflateSync(raw, {level: 1})),
+    chunk('IEND', Buffer.alloc(0))
+  ]);
+}
+
+//--- KTX2 header check ----------------------------------------------------------------------------
+//Enough of the container to refuse a file the runtime could not use: the identifier, a 2D array
+//of the expected size and depth, a mip chain, and Basis UASTC (DFD colour model 166) data.
+const KTX2_ID = Buffer.from([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]);
+export function readKtx2Header(buf) {
+  if (buf.length < 80 || !buf.subarray(0, 12).equals(KTX2_ID)) return null;
+  const u32 = (o) => buf.readUInt32LE(o);
+  const h = {
+    vkFormat: u32(12), typeSize: u32(16), pixelWidth: u32(20), pixelHeight: u32(24), pixelDepth: u32(28),
+    layerCount: u32(32), faceCount: u32(36), levelCount: u32(40), supercompression: u32(44)
+  };
+  const dfdOff = u32(48);
+  if (dfdOff && dfdOff + 16 <= buf.length) {
+    //dfdTotalSize(4) then the basic block: vendor/type(4) versionNumber/descriptorBlockSize(4)
+    //colorModel(1) colorPrimaries(1) transferFunction(1) flags(1)
+    h.colorModel = buf[dfdOff + 12];
+    h.transfer = buf[dfdOff + 14];
+  }
+  return h;
+}
+export function checkKtx2(buf, want) {
+  const h = readKtx2Header(buf);
+  if (!h) return 'not a KTX2 file';
+  if (h.pixelWidth !== want.w || h.pixelHeight !== want.h) return 'size ' + h.pixelWidth + 'x' + h.pixelHeight + ', expected ' + want.w + 'x' + want.h;
+  if (h.layerCount !== want.layers) return h.layerCount + ' layers, expected ' + want.layers + ' (did the encoder build an array?)';
+  if (h.faceCount !== 1 || h.pixelDepth !== 0) return 'not a 2D array';
+  if (h.levelCount < 2 && Math.max(want.w, want.h) > 1) return 'no mip chain';
+  if (h.colorModel !== 166) return 'not UASTC (DFD colour model ' + h.colorModel + ')';
+  if (want.srgb !== undefined && ((h.transfer === 2) !== !!want.srgb)) return 'transfer function ' + h.transfer + ', expected ' + (want.srgb ? 'sRGB (2)' : 'linear (1)');
+  return null;
+}
+
+//--- command lines ---------------------------------------------------------------------------------
+//`inputs` are the layer PNGs in layer order, all w x h.
+export function commandLine(tool, map, inputs, out, o) {
+  const s = MAP_SETTINGS[map];
+  o = Object.assign({}, DEFAULTS, o || {});
+  const rdo = s.rdo && o.rdoLambda > 0;
+  const level = Math.max(0, Math.min(4, (o.uastcLevel | 0) + (s.levelBoost || 0)));
+  if (tool.kind === 'basisu') {
+    const a = ['-ktx2', '-uastc', '-uastc_level', String(level),
+               '-ktx2_zstandard_level', String(o.zstdLevel),
+               '-tex_type', '2darray', '-tex_array', '-mipmap'];
+    if (rdo) a.push('-uastc_rdo_l', String(o.rdoLambda));
+    if (s.normal) a.push('-normal_map', '-mip_renorm');
+    else if (!s.srgb) a.push('-linear');
+    else a.push('-mip_srgb');
+    a.push('-output_file', out, ...inputs);
+    return a;
+  }
+  if (tool.kind === 'toktx') {
+    const a = ['--t2', '--encode', 'uastc', '--uastc_quality', String(level),
+               '--zcmp', String(o.zstdLevel), '--genmipmap', '--wmode', 'wrap',
+               '--layers', String(inputs.length), '--target_type', 'RGB',
+               '--assign_oetf', s.srgb ? 'srgb' : 'linear'];
+    if (rdo) a.push('--uastc_rdo_l', String(o.rdoLambda));
+    if (s.normal) a.push('--normalize');
+    a.push(out, ...inputs);
+    return a;
+  }
+  //ktx create (KTX-Software 4.3+)
+  const a = ['create', '--format', s.srgb ? 'R8G8B8_SRGB' : 'R8G8B8_UNORM',
+             '--encode', 'uastc', '--uastc-quality', String(level),
+             '--zstd', String(o.zstdLevel), '--generate-mipmap', '--mipmap-wrap', 'repeat',
+             '--layers', String(inputs.length), '--assign-tf', s.srgb ? 'srgb' : 'linear'];
+  if (rdo) a.push('--uastc-rdo', '--uastc-rdo-l', String(o.rdoLambda));
+  if (s.normal) a.push('--normalize');
+  a.push(...inputs, out);
+  return a;
+}
+
+//Encode one map's layers with the first tool that produces a file passing checkKtx2.
+//Returns {tool, bytes} or throws with every tool's reason.
+export async function encodeMap(tools, map, inputs, out, want, o) {
+  const reasons = [];
+  for (const tool of tools) {
+    const part = out + '.part';
+    await fs.rm(part, {force: true});
+    const args = commandLine(tool, map, inputs, part, o);
+    const r = await run(tool.cmd, args);
+    if (r.code !== 0) { reasons.push(tool.kind + ': exit ' + r.code + ' ' + (r.err || r.out).trim().slice(-400)); continue; }
+    let buf;
+    try { buf = await fs.readFile(part); } catch (e) { reasons.push(tool.kind + ': wrote no file'); continue; }
+    const bad = checkKtx2(buf, Object.assign({srgb: MAP_SETTINGS[map].srgb}, want));
+    if (bad) { reasons.push(tool.kind + ': ' + bad); await fs.rm(part, {force: true}); continue; }
+    await fs.rename(part, out);
+    return {tool: tool.kind + ' ' + tool.version, bytes: buf.length};
+  }
+  throw new Error(map + ': no encoder produced a usable KTX2 — ' + (reasons.join(' | ') || 'none installed'));
+}
+
+//--- the editor's side: layers in, arrays out ----------------------------------------------------
+//Layers arrive one request at a time (raw RGBA, w*h*4) and are written as PNGs into a job folder,
+//their hash in the name so the bake can decide "cached" without reading them again.
+export async function writeLayer(jobDir, map, layer, w, h, rgba) {
+  if (!MAP_SETTINGS[map]) throw new Error('unknown map ' + map);
+  if (rgba.length !== w * h * 4) throw new Error('layer is ' + rgba.length + ' bytes, expected ' + (w * h * 4));
+  await fs.mkdir(jobDir, {recursive: true});
+  const sha = createHash('sha1').update(rgba).digest('hex').slice(0, 16);
+  const name = map + '_' + String(layer).padStart(4, '0') + '_' + w + 'x' + h + '_' + sha + '.png';
+  //A re-sent layer replaces the earlier one.
+  for (const f of await fs.readdir(jobDir)) {
+    if (f.startsWith(map + '_' + String(layer).padStart(4, '0') + '_')) await fs.rm(path.join(jobDir, f), {force: true});
+  }
+  await fs.writeFile(path.join(jobDir, name), encodePng(rgba, w, h, MAP_SETTINGS[map].srgb));
+  return {sha};
+}
+
+//Bake every map of a job into destDir/<map>.ktx2. spec = {layers, w, h, settings}. Returns
+//{ok:true, tool, files:{map:{bytes, cached}}} — or throws, and the compile ships PNGs instead.
+export async function bakeJob({jobDir, destDir, cacheDir, spec, onProgress}) {
+  const tools = await probe();
+  if (!tools.length) throw new Error('no KTX2 encoder installed (basisu, toktx or ktx)');
+  const files = await fs.readdir(jobDir);
+  const o = Object.assign({}, DEFAULTS, spec.settings || {});
+  await fs.mkdir(destDir, {recursive: true});
+  await fs.mkdir(cacheDir, {recursive: true});
+  const result = {ok: true, tools: tools.map((t) => t.kind + ' ' + t.version), files: {}};
+  for (let mi = 0; mi < MAPS.length; mi++) {
+    const map = MAPS[mi];
+    const inputs = [], shas = [];
+    for (let k = 0; k < spec.layers; k++) {
+      const pre = map + '_' + String(k).padStart(4, '0') + '_' + spec.w + 'x' + spec.h + '_';
+      const f = files.find((x) => x.startsWith(pre));
+      if (!f) throw new Error(map + ' layer ' + k + ' was never sent');
+      inputs.push(path.join(jobDir, f));
+      shas.push(f.slice(pre.length, -4));
+    }
+    const key = createHash('sha1').update(JSON.stringify([VERSION, map, spec.w, spec.h, o, MAP_SETTINGS[map], shas])).digest('hex');
+    const hit = path.join(cacheDir, key + '.ktx2');
+    const dest = path.join(destDir, map + '.ktx2');
+    if (onProgress) onProgress(mi, MAPS.length, map);
+    let cached = false, tool = null, bytes = 0;
+    try { await fs.copyFile(hit, dest + '.part'); await fs.rename(dest + '.part', dest); cached = true; bytes = (await fs.stat(dest)).size; }
+    catch (e) { /* miss */ }
+    if (!cached) {
+      const r = await encodeMap(tools, map, inputs, dest, {w: spec.w, h: spec.h, layers: spec.layers}, o);
+      tool = r.tool; bytes = r.bytes;
+      await fs.copyFile(dest, hit);
+    }
+    result.files[map] = {bytes, cached, tool};
+  }
+  if (onProgress) onProgress(MAPS.length, MAPS.length, 'done');
+  return result;
+}
+
+//--- CLI ---------------------------------------------------------------------------------------------
+async function cli(argv) {
+  if (argv.includes('--probe')) {
+    const t = await probe();
+    console.log(t.length ? t.map((x) => x.kind + ' ' + x.version + ' (' + x.cmd + ')').join('\n') : 'no KTX2 encoder found (basisu, toktx or ktx)');
+    process.exit(t.length ? 0 : 1);
+  }
+  const at = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
+  const map = at('--map'), out = at('--out');
+  const inputs = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--map' && argv[i - 1] !== '--out');
+  if (!MAP_SETTINGS[map] || !out || !inputs.length) {
+    console.error('usage: bake-ktx2.mjs --probe | --map albedo|normal|orm --out file.ktx2 layer0.png [layer1.png ...]');
+    process.exit(2);
+  }
+  //Sizes come from the first PNG's IHDR; every layer must match it.
+  const head = await fs.readFile(inputs[0]);
+  const w = head.readUInt32BE(16), h = head.readUInt32BE(20);
+  const r = await encodeMap(await probe(), map, inputs, out, {w, h, layers: inputs.length});
+  console.log(out + ': ' + inputs.length + ' layers ' + w + 'x' + h + ', ' + (r.bytes / 1e6).toFixed(1) + ' MB, ' + r.tool);
+}
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  cli(process.argv.slice(2)).catch((e) => { console.error(e.message || e); process.exit(1); });
+}

@@ -102,7 +102,14 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //SHIPPED map.json only: { name, loadingImage?, terms?, agree?, credits?, avatarBadge? } (image path
   //relative to map.json; credits = [{items[], kinds[], authors[]?|author?, url?, license?}]). Read by
   //runtime/components/aland-loader.js when the host page did not pass its own.
-  'lighting', 'simulation', 'physics', 'sun', 'sound', 'presentation'
+  //
+  //`materialArrays` — the terrain's albedo/normal/ORM as baked KTX2 (UASTC) 2D arrays, written by
+  //Compile into the SHIPPED map.json only, and only when a KTX tool was installed:
+  //{ version: 1, codec: 'uastc', width, height, layers, names: [material names in id order],
+  //  albedo, normal, orm: paths relative to map.json, sources: [names whose PNGs still load] }.
+  //Read by runtime/shading/MaterialLibrary.js (_precompiledPlan); the material PNGs ship too and
+  //are the fallback. The editor's save strips it (project-file.js cleanMapJson).
+  'lighting', 'simulation', 'physics', 'sun', 'sound', 'presentation', 'materialArrays'
 ];
 
 //Vertical ranges. TWO fields, deliberately distinct — read this before touching

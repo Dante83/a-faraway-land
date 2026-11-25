@@ -39,7 +39,7 @@ function near(got, want, msg){
 
 //--- stubs ---------------------------------------------------------------------
 const THREE = {
-  RGBAFormat: 'RGBAFormat', UnsignedByteType: 'UnsignedByteType', FloatType: 'FloatType',
+  RGBAFormat: 'RGBAFormat', RedFormat: 'RedFormat', UnsignedByteType: 'UnsignedByteType', FloatType: 'FloatType',
   LinearFilter: 'LinearFilter', NearestFilter: 'NearestFilter',
   LinearMipmapLinearFilter: 'LinearMipmapLinearFilter',
   ClampToEdgeWrapping: 'ClampToEdgeWrapping', RepeatWrapping: 'RepeatWrapping',
@@ -285,6 +285,59 @@ function round8(){
     eq(lib._w, 64, 'deleting a material gives the survivors their resolution back');
     eq(lib._albedoData[lib._w * lib._h * 4 * 2], 99, 'and the survivors are in their compacted layers');
     ML.MAX_ARRAY_BYTES = saved;
+    return round9();
+  });
+}
+
+function round9(){
+  //--- 9. the height array is ONE channel unless something glows -----------------
+  //Height is .r and nothing else, so a library with no emissive map ships the height array as
+  //R8: a quarter of one of the four arrays. Emissive colour rides in G/B/A (terrain.frag
+  //sampleHexEmissive), so the first emissive material turns it back into RGBA8, and removing
+  //the last one hands the bytes back.
+  const L13 = { color: 4, height: 1 };
+  eq(ML._fitAtlas(2048, 2048, 36).limited, false, 'no layout = the legacy four-RGBA8 arithmetic (36 at 2048² still fit)');
+  check(!ML._fitAtlas(2048, 2048, 44, L13).limited, 'with R8 height, 44 materials at 2048² fit the default budget');
+  check(ML._fitAtlas(2048, 2048, 45, L13).limited, 'and the 45th is where it starts to scale');
+  const v13 = ML.vramEstimateMB(2048, 2048, 30, L13), v16 = ML.vramEstimateMB(2048, 2048, 30);
+  near(v13 / v16, 13 / 16, 'the estimate counts R8 height at a quarter (30 x 2048²: ' + v16.toFixed(0) + ' → ' + v13.toFixed(0) + ' MB)');
+  const vKtx = ML.vramEstimateMB(2048, 2048, 30, { color: 1, height: 1 });
+  check(vKtx < 800, 'BC7/ASTC colour + R8 height: 30 x 2048² under 800 MB (' + vKtx.toFixed(0) + ' MB)');
+
+  const relief = (w, h) => img(w, h, (i) => { const v = 40 + (i * 7) % 160; return [v, v, v]; });
+  const images = {};
+  const mats = [];
+  for(let i = 0; i < 2; i++){
+    images['a' + i] = flat(16, 16, 50 + i); images['h' + i] = relief(16, 16);
+    mats.push({ name: 'm' + i, albedo: 'a' + i, height: 'h' + i });
+  }
+  const lib = makeLib(ML, mats, images);
+  return lib.load().then(() => {
+    eq(lib._heightStride, 1, 'no emissive map: the height array is R8');
+    eq(lib.heightArray.format, 'RedFormat', 'uploaded as RedFormat');
+    eq(lib.heightArray.unpackAlignment, 1, 'with unpadded rows');
+    eq(lib._heightData.length, 16 * 16 * 2, 'one byte per texel per layer on the CPU too');
+    eq(lib._heightData[16 * 16 + 5], 40 + (5 * 7) % 160, "and those bytes ARE the height map's R channel");
+    eq(lib.albedoArray.format, 'RGBAFormat', 'albedo stays RGBA8');
+    const before = Array.from(lib._heightData.subarray(0, 256));
+
+    lib.addMaterial({ name: 'lava' }, { albedo: flat(16, 16, 9), height: relief(16, 16), emissive: flat(16, 16, 200) });
+    eq(lib._heightStride, 4, 'the first emissive material turns it into RGBA8');
+    eq(lib.heightArray.format, 'RGBAFormat', 'uploaded as RGBA8');
+    eq(lib._heightData.length, 16 * 16 * 4 * 3, 'four bytes per texel, every layer');
+    eq(lib._heightData[2 * 256 * 4 + 1], 200, "the emissive colour is in the new layer's G");
+    check(before.every((v, i) => lib._heightData[i * 4] === v), "and every layer's R is the same height as before");
+
+    lib.removeMaterial(2);
+    eq(lib._heightStride, 1, 'removing the last emissive material hands the bytes back (R8 again)');
+    check(before.every((v, i) => lib._heightData[i] === v), 'with the heights unchanged');
+
+    lib.updateMaterial(0, {}, { emissive: flat(16, 16, 120) });
+    eq(lib._heightStride, 4, 'an Update that adds an emissive map switches to RGBA8 too');
+    eq(lib._heightData[1], 120, 'and its colour lands in G');
+    lib.updateMaterial(0, { clearEmissive: true }, {});
+    eq(lib._heightStride, 1, 'clearing it switches back');
+    check(before.every((v, i) => lib._heightData[i] === v), 'heights unchanged through all of it');
     finish();
   });
 }

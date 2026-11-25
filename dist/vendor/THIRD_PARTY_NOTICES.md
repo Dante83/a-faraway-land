@@ -10,6 +10,18 @@ into every build (`lib/vendor/THIRD_PARTY_NOTICES.md`), beside the code it cover
 | V-HACD, as ported into Parry and compiled into Rapier's WebAssembly | `rapier3d-compat.mjs` | BSD-3-Clause |
 | three.js r173 examples (ConvexHull, FBXLoader, OBJLoader, MTLLoader, GLTFExporter, NURBSCurve, NURBSUtils, RectAreaLight) | `convex-hull.js`, `fbx-loader.js`, `obj-loader.js`, `mtl-loader.js`, `gltf-exporter.js`, `nurbs-curve.js`, `nurbs-utils.js`, `rect-area-lights.js` | MIT |
 | fflate (as shipped with three.js r173) | `fflate.js` | MIT |
+| Basis Universal transcoder (as shipped with three.js r184, `examples/jsm/libs/basis`), with the Zstandard decoder compiled in | `basis_transcoder.js`, `basis_transcoder.wasm` | Apache-2.0 (Zstandard: BSD-3-Clause) |
+
+---
+
+## Basis Universal — Apache License 2.0
+
+Copyright (C) 2019-2022 Binomial LLC. https://github.com/BinomialLLC/basis_universal
+
+The transcoder turns a compiled world's KTX2 terrain textures into the GPU's own
+compressed format at load (shading/MaterialKTX2.js). It is three.js's unmodified
+build. The full license text, and the BSD license of the Zstandard decoder inside
+the WebAssembly, are in `basis_transcoder.LICENSE`, next to this file.
 
 ---
 

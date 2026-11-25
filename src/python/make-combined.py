@@ -10,6 +10,8 @@ import os, re, shutil, subprocess
 #                                against the bundle's own URL.
 #  dist/vendor/rapier3d-compat.*  the physics engine, an ES module ObjectPhysics import()s from
 #                                'vendor/' beside the bundle (and a build's third-party notices).
+#  dist/vendor/basis_transcoder.* the KTX2 transcoder MaterialKTX2 loads from 'vendor/' beside the
+#                                bundle when a world ships baked terrain textures.
 #
 #THE FILE LIST IS NOT KEPT HERE. It is the shipped runtime set that Compile Land already
 #maintains (editor/src/compile.js: RUNTIME_JS in load order, RUNTIME_COPY for workers/vendor),
@@ -32,7 +34,7 @@ def list_from_compile(var):
     block = src[i:src.index('];', i)]
     #Line comments carry quoted names too; drop them before reading the quoted paths.
     block = re.sub(r'//[^\n]*', '', block)
-    return re.findall(r"'([^']+\.(?:js|mjs|LICENSE|md))'", block)
+    return re.findall(r"'([^']+\.(?:js|mjs|wasm|LICENSE|md))'", block)
 
 def read(rel):
     with open(os.path.join(JS_DIR, rel), encoding='utf-8') as f:

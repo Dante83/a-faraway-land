@@ -1,0 +1,160 @@
+//check-compile-bake.js — Compile Land's side of the KTX2 pass (editor/src/compile.js
+//bakeMaterialArrays), in Node: the REAL compile.js and the REAL MaterialLibrary, with a fake dev
+//server and a canvas stub.
+//
+//  · each layer is drawn by MaterialLibrary._rasterizeLayer with the material's own flip/routing
+//    and posted at the array size (a multiple of 4, fitted to the KTX2 budget)
+//  · the block written into the shipped map.json matches what the runtime's _precompiledPlan
+//    accepts, cache-busted, with road materials listed in `sources`
+//  · no encoder → skipped, a failed bake → failed; both leave map.json without the block
+//  · B.compile wires it: the dist map.json is re-written with the block after the copies
+//
+//  node tests/test-ktx2/check-compile-bake.js
+const fs = require('fs'), path = require('path');
+const ROOT = path.resolve(__dirname, '..', '..');
+
+let pass = 0, fail = 0;
+const check = (c, m) => { if(c){ pass++; console.log('[ ok ] ' + m); } else { fail++; console.log('[FAIL] ' + m); } };
+
+//--- stubs: THREE, a canvas that honours the destination size, images ------------------------------
+const THREE = {
+  RGBAFormat: 'RGBAFormat', RedFormat: 'RedFormat', UnsignedByteType: 'u8', FloatType: 'f32',
+  LinearFilter: 1, NearestFilter: 2, LinearMipmapLinearFilter: 3, ClampToEdgeWrapping: 4, RepeatWrapping: 5,
+  SRGBColorSpace: 'srgb', NoColorSpace: '',
+  DataTexture: function(d, w, h){ this.image = { data: d, width: w, height: h }; this.dispose = () => {}; },
+  DataArrayTexture: function(d, w, h, n){ this.image = { data: d, width: w, height: h, depth: n }; this.dispose = () => {}; }
+};
+const img = (w, h, rgb) => ({ width: w, height: h, naturalWidth: w, naturalHeight: h, _rgb: rgb });
+global.document = {
+  createElement(){
+    const cv = { width: 1, height: 1 }; let buf = null;
+    cv.getContext = () => ({
+      clearRect(){ buf = null; },
+      drawImage(im){ const n = cv.width * cv.height; buf = new Uint8ClampedArray(n * 4);
+        for(let i = 0; i < n; i++){ buf[i*4] = im._rgb[0]; buf[i*4+1] = im._rgb[1]; buf[i*4+2] = im._rgb[2]; buf[i*4+3] = 255; } },
+      getImageData(x, y, w, h){ return { data: buf || new Uint8ClampedArray(w * h * 4) }; }
+    });
+    return cv;
+  }
+};
+global.THREE = THREE;
+const ALand = { VERSION: '0.1.0', core: {}, runtime: {} };
+['src/js/core/version.js', 'src/js/core/schema.js'].forEach((f) => new Function('ALand', fs.readFileSync(path.join(ROOT, f), 'utf8'))(ALand));
+new Function('ALand', 'THREE', 'document', fs.readFileSync(path.join(ROOT, 'src/js/runtime/shading/MaterialLibrary.js'), 'utf8'))(ALand, THREE, global.document);
+const ML = ALand.runtime.MaterialLibrary;
+const IMAGES = {
+  'materials/rock/albedo.png': img(500, 500, [90, 80, 70]), 'materials/rock/normal.png': img(500, 500, [128, 40, 255]),
+  'materials/rock/orm.png': img(250, 250, [10, 20, 30]),
+  'materials/road/albedo.png': img(256, 256, [50, 50, 50]),
+  'materials/lamp/albedo.png': img(128, 128, [200, 200, 0]), 'materials/lamp/emissive.png': img(128, 128, [255, 255, 255])
+};
+ML.prototype._loadImage = (url) => {
+  const k = String(url).replace('/projects/w/', '');
+  return IMAGES[k] ? Promise.resolve(IMAGES[k]) : Promise.reject(new Error('404 ' + url));
+};
+
+//--- compile.js under the editor bridge, with a fake dev server -----------------------------------
+const B = {
+  projectId: 'w',
+  projectPath: (rel) => 'w/' + rel,
+  projectUrl: (rel) => '/projects/w/' + rel,
+  cleanMapJson: (m) => JSON.parse(JSON.stringify(m))
+};
+global.window = { ALandEditor: B, ALand };
+global.ALand = ALand;
+new Function(fs.readFileSync(path.join(ROOT, 'editor/src/compile.js'), 'utf8'))();
+
+let server;   //{ tools, bake: 'ok'|'error', layers: [] }
+global.fetch = (url, init) => {
+  const u = String(url);
+  const json = (o) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)) });
+  if(u === '/editor-api/ktx2-probe') return json({ tools: server.tools });
+  if(u.indexOf('/editor-api/ktx2-layer?') === 0){
+    const q = new URLSearchParams(u.split('?')[1]);
+    server.layers.push({ map: q.get('map'), layer: +q.get('layer'), w: +q.get('w'), h: +q.get('h'), bytes: init.body, job: q.get('job') });
+    return json({ ok: true });
+  }
+  if(u === '/editor-api/ktx2-bake'){ server.bakeReq = JSON.parse(init.body); return json({ id: 'w:' + server.bakeReq.job }); }
+  if(u.indexOf('/editor-api/ktx2-status') === 0){
+    return json(server.bake === 'ok'
+      ? { state: 'done', result: { ok: true, tools: ['basisu 1.16.4'], files: { albedo: { bytes: 4e6 }, normal: { bytes: 5e6 }, orm: { bytes: 3e6 } } } }
+      : { state: 'error', error: 'basisu: exit 1 boom' });
+  }
+  return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve(null), text: () => Promise.resolve('404') });
+};
+const quiet = { log: console.log };
+console.info = () => {};
+
+const distMap = () => ({
+  version: '0.1.0',
+  materials: [
+    { name: 'rock', albedo: 'materials/rock/albedo.png', normal: 'materials/rock/normal.png', orm: 'materials/rock/orm.png', normalFlipY: true },
+    { name: 'road', albedo: 'materials/road/albedo.png', ormRouting: { ao: 'b', rough: 'g', metal: 'r' } },
+    { name: 'lamp', albedo: 'materials/lamp/albedo.png', emissive: 'materials/lamp/emissive.png' }
+  ]
+});
+
+(async () => {
+  //1. the happy path
+  server = { tools: ['basisu 1.16.4'], bake: 'ok', layers: [] };
+  const steps = [];
+  const rep = await B._bakeMaterialArrays(distMap(), 'mwx9', ['road', 'not-a-material'], (s) => steps.push(s));
+  check(rep.status === 'ok', 'with an encoder the pass succeeds (' + rep.status + (rep.reason ? ': ' + rep.reason : '') + ')');
+  const b = rep.block || {};
+  check(b.width === 500 && b.height === 500, 'the array takes the biggest map (500²: a multiple of 4, inside the KTX2 budget)');
+  check(server.layers.length === 9 && server.layers.every((l) => l.w === 500 && l.h === 500 && l.bytes.length === 500 * 500 * 4),
+        'every material posts albedo, normal and ORM, raw RGBA at the array size');
+  const L = (map, k) => server.layers.find((l) => l.map === map && l.layer === k).bytes;
+  check(L('normal', 0)[1] === 255 - 40, "the material's DX→GL flip is applied, exactly as the runtime applies it");
+  check(L('orm', 1)[0] === 255 && L('orm', 1)[1] === 230, 'a missing ORM is the runtime\'s neutral fill (AO 255, rough 230)');
+  check(L('normal', 2)[0] === 128 && L('normal', 2)[2] === 255, 'a missing normal map is the flat +Z fill');
+  check(L('albedo', 2)[0] === 200, 'and present maps are their own pixels');
+  check(server.bakeReq.layers === 3 && server.bakeReq.dest === 'materials/arrays' && server.bakeReq.job === 'mwx9',
+        'the bake is asked for 3 layers into dist/materials/arrays');
+  check(b.version === 1 && b.layers === 3 && b.names.join() === 'rock,road,lamp', 'the block names the materials in id order');
+  check(b.albedo === 'materials/arrays/albedo.ktx2?b=mwx9' && /normal\.ktx2\?b=mwx9$/.test(b.normal), 'its URLs are project-relative and cache-busted by build');
+  check(b.sources.join() === 'road', "road strips' materials keep their PNGs (and unknown ids are dropped)");
+  check(ML._precompiledPlan(b, distMap().materials) === b, "the runtime's _precompiledPlan accepts it as written");
+  check(steps.some((s) => /encoding/.test(s)), 'progress reports the encode');
+  const v = ALand.core.validateMap ? ALand.core.validateMap(Object.assign(distMap(), { materialArrays: b, bounds: { size: [1, 1] } })) : null;
+  check(!v || !(v.warnings || []).some((w) => /materialArrays/.test(w)), 'validateMap knows the materialArrays field');
+
+  //2. no encoder: skipped, nothing posted
+  server = { tools: [], bake: 'ok', layers: [] };
+  const r2 = await B._bakeMaterialArrays(distMap(), 'mwx9', []);
+  check(r2.status === 'skipped' && /no KTX2 encoder/.test(r2.reason) && !server.layers.length, 'no encoder: skipped, with the reason, and no layers posted');
+
+  //3. the encoder fails: failed, no block
+  server = { tools: ['toktx 4.3.2'], bake: 'error', layers: [] };
+  const r3 = await B._bakeMaterialArrays(distMap(), 'mwx9', []);
+  check(r3.status === 'failed' && /boom/.test(r3.reason) && !r3.block, 'an encoder failure is reported and ships no block');
+
+  //4. B.compile wires it in: map.json re-written with the block, the ledger records it
+  const writes = {};
+  B._postFile = (p, b64) => { if(/\.json$/.test(p)) writes[p] = JSON.parse(Buffer.from(b64, 'base64').toString('utf8')); return Promise.resolve(true); };
+  B._jsonToBase64 = (o) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64');
+  B.writeMapJson = () => Promise.resolve(true);
+  B.bake = () => Promise.resolve(0);
+  B._bakeReport = { steps: [], failed: 0 };
+  B._manifest = { name: 'w' };
+  const mapJ = Object.assign(distMap(), { bounds: { size: [256, 256], heightEncoding: [0, 100], verticalRange: [0, 50] }, sources: {} });
+  B.director = { mapJson: mapJ, materialExtensions: null };
+  const realLog = console.log, realWarn = console.warn; console.log = () => {}; console.warn = () => {};
+  server = { tools: ['basisu 1.16.4'], bake: 'ok', layers: [] };
+  let led;
+  try { led = await B.compile(B.director, { bake: false }); } finally { console.log = realLog; console.warn = realWarn; }
+  const shipped = writes['w/dist/map.json'];
+  check(shipped && shipped.materialArrays && shipped.materialArrays.layers === 3, 'B.compile re-writes dist/map.json with materialArrays');
+  check(led && led.materialArrays && led.materialArrays.status === 'ok', 'and dist.json records the pass');
+  server = { tools: [], bake: 'ok', layers: [] };
+  console.log = () => {}; console.warn = () => {};
+  try { led = await B.compile(B.director, { bake: false }); } finally { console.log = realLog; console.warn = realWarn; }
+  check(!writes['w/dist/map.json'].materialArrays && led.materialArrays.status === 'skipped', 'with no encoder the shipped map.json has no block (PNG fallback)');
+  console.log = () => {}; console.warn = () => {};
+  try { led = await B.compile(B.director, { bake: false, ktx2: false }); } finally { console.log = realLog; console.warn = realWarn; }
+  check(led.materialArrays.status === 'skipped' && led.materialArrays.reason === 'turned off', '{ktx2: false} turns the pass off');
+
+  quiet.log('');
+  quiet.log((fail ? '✗' : '✓') + ' check-compile-bake: ' + pass + ' passed, ' + fail + ' failed');
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

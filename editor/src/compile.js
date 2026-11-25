@@ -71,7 +71,7 @@
     'core/sun-cycle.js',
     'runtime/shading/shaders.js', 'runtime/shading/wind-shaders.js',
     'runtime/shading/WindBendField.js', 'runtime/shading/TerrainMaterial.js',
-    'runtime/shading/MaterialLibrary.js', 'runtime/shading/ObjectMaterial.js',
+    'runtime/shading/MaterialLibrary.js', 'runtime/shading/MaterialKTX2.js', 'runtime/shading/ObjectMaterial.js',
     //Must follow TerrainMaterial — it reads ENV_CUBE_SIZE at load to size its equirect.
     'runtime/shading/SkyPhotometry.js',
     'runtime/shading/SkyEnvironment.js',
@@ -162,6 +162,9 @@
     //The physics engine: an ES module ObjectPhysics import()s on first use, by a path relative
     //to its own script — so it must land at lib/vendor/ beside it, and must never be tagged.
     'vendor/rapier3d-compat.mjs', 'vendor/rapier3d-compat.LICENSE',
+    //The Basis Universal transcoder: MaterialKTX2 loads it into a worker, by a path relative to its
+    //own script, when map.json carries baked KTX2 terrain textures (bakeMaterialArrays).
+    'vendor/basis_transcoder.js', 'vendor/basis_transcoder.wasm', 'vendor/basis_transcoder.LICENSE',
     //Every build carries the bundled code's licenses (V-HACD's BSD-3 asks for its notice in the
     //documentation of any binary redistribution — it rides inside the Rapier wasm above).
     'vendor/THIRD_PARTY_NOTICES.md'
@@ -1053,7 +1056,7 @@
     var name = (B._manifest && B._manifest.name) || B.projectId || 'world';
     var mapJson = director.mapJson;
     var ledger = null, phases = null, bakeReport = null, objectScene = null, routesStale = 'unchecked';
-    var credits = null, shipped = null;
+    var credits = null, shipped = null, distMap = null;
     optStats = {}; optBroken = false;
     var optSettings = (opts.optimize === false || B.distOptimize === false) ? null
                     : Object.assign({}, OPTIMIZE_DEFAULTS, B.distOptimize || {}, opts.optimize || {});
@@ -1163,7 +1166,8 @@
     }).then(function(){
       //map.json first: if the build is interrupted, a dist/ with a valid map and partial
       //tiles still opens (missing tiles read as absent), where the reverse does not.
-      return B._postFile(distPath('map.json'), B._jsonToBase64(B.distMapJson(mapJson, buildId, credits)));
+      distMap = B.distMapJson(mapJson, buildId, credits);
+      return B._postFile(distPath('map.json'), B._jsonToBase64(distMap));
     }).then(function(){
       //Before the GLBs it names, so an interrupted build never leaves a manifest promising
       //assets that are not there — ObjectScene skips what it cannot load, but the reverse
@@ -1220,6 +1224,35 @@
         });
       });
       return chain;
+    }).then(function(){
+      //AFTER the copies: the bake reads the same project files the materials phase just shipped,
+      //and the PNGs are in dist/ before map.json ever promises the arrays that replace them.
+      if(opts.ktx2 === false || B.distKtx2 === false){
+        ledger.materialArrays = {status: 'skipped', reason: 'turned off'};
+        return null;
+      }
+      var routeMats = ((objectScene && objectScene.routes) || []).map(function(r){
+        return r && r.params && r.params.materialId;
+      }).filter(Boolean);
+      return bakeMaterialArrays(distMap, buildId, routeMats, function(msg){
+        if(opts.onProgress) opts.onProgress(ledger.total, ledger.total, 'materials/ktx2: ' + msg);
+      }).then(function(rep){
+        ledger.materialArrays = {status: rep.status, reason: rep.reason || null,
+                                 block: rep.block || null, files: rep.result ? rep.result.files : null};
+        if(rep.status !== 'ok'){
+          console.info('[a-faraway-land compile] terrain textures ship as PNG (RGBA8 at runtime): ' + rep.reason);
+          return null;
+        }
+        var b = rep.block;
+        var colourMB = function(bpt){ return b.width * b.height * b.layers * 3 * bpt * 4 / 3 / (1024 * 1024); };
+        var mb = 0;
+        Object.keys(rep.result.files || {}).forEach(function(k){ mb += rep.result.files[k].bytes / 1e6; });
+        console.log('[a-faraway-land compile] terrain textures → KTX2 UASTC (' + b.encoder + '): ' + b.layers +
+                    ' layers at ' + b.width + 'x' + b.height + ', ' + mb.toFixed(0) + ' MB on disk. Albedo+normal+ORM ' +
+                    'in VRAM: ~' + colourMB(4).toFixed(0) + ' MB as RGBA8 → ~' + colourMB(1).toFixed(0) + ' MB as BC7/ASTC');
+        distMap.materialArrays = b;
+        return B._postFile(distPath('map.json'), B._jsonToBase64(distMap));
+      });
     }).then(function(){
       //soundscape.json is written AFTER the copy: a clip re-encoded to .ogg changes its url, and
       //only now do we know which clips actually were.
@@ -1289,6 +1322,139 @@
       });
     });
   };
+
+  //--- the GPU-texture pass: terrain materials → KTX2 ---------------------------------------------
+  //The terrain's albedo, normal and ORM arrays as Basis Universal UASTC (editor/scripts/bake-ktx2.mjs),
+  //one 2D-array file per map, which the runtime transcodes to BC7 / ASTC at load: 1 byte per texel
+  //against RGBA8's 4, so 30 materials at 2048² go from ~2 GB of colour arrays to ~640 MB.
+  //
+  //THE LAYERS ARE DRAWN BY THE RUNTIME'S OWN CODE. Each material's maps are fetched from the
+  //project (the very files this build just copied), rasterized by MaterialLibrary._rasterizeLayer
+  //(rescale to the array size, neutral fills, DX→GL normal flip, ORM routing: exactly what the
+  //runtime's PNG path does) and posted raw to the dev server, which encodes them. So the baked
+  //layer and the PNG path start from identical pixels.
+  //
+  //OPTIONAL, ALWAYS. No encoder on this machine, an encoder that fails, a server that predates
+  //these endpoints: the build ships without `materialArrays` and the runtime builds RGBA8 arrays
+  //from the PNGs, which ship either way (they are also the runtime's fallback if a visitor's
+  //device cannot use the KTX2). Height and emissive are never baked: the height array stays
+  //uncompressed because getDisplacementAt reproduces the drawn relief from its exact bytes.
+  //
+  //Turn it off with `ALandEditor.distKtx2 = false` or `B.compile(dir, {ktx2: false})`; tune it with
+  //`ALandEditor.distKtx2 = {uastcLevel: 0..4, rdoLambda: 0 (off) .. 4}`.
+  var KTX2_DEFAULTS = {uastcLevel: 2, rdoLambda: 1.0};
+  var KTX2_DIR = 'materials/arrays';
+
+  function bakeMaterialArrays(distMap, buildId, routeMaterials, onStep){
+    var ML = ALand.runtime && ALand.runtime.MaterialLibrary;
+    var mats = (distMap && distMap.materials) || [];
+    var n = mats.length;
+    var settings = Object.assign({}, KTX2_DEFAULTS, (typeof B.distKtx2 === 'object' && B.distKtx2) || {});
+    var skip = function(reason){ return {status: 'skipped', reason: reason}; };
+    if(!n) return Promise.resolve(skip('no terrain materials'));
+    if(!ML || !ML.prototype._rasterizeLayer) return Promise.resolve(skip('MaterialLibrary is not loaded'));
+    if(n > 255) return Promise.resolve(skip(n + ' materials: more than one array file can hold'));
+    var step = function(msg){ if(onStep) onStep(msg); };
+
+    var load = function(rel){
+      if(!rel || typeof rel !== 'string' || rel.indexOf('data:') === 0) return Promise.resolve(null);
+      return ML.prototype._loadImage(B.projectUrl(rel))['catch'](function(){ return null; });
+    };
+    var colourSet = function(m){
+      return Promise.all([load(m.albedo), load(m.normal), load(m.orm)]).then(function(im){
+        return {albedo: im[0], normal: im[1], orm: im[2]};
+      });
+    };
+    var job = String(buildId).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 32) || 'build';
+    var W = 0, H = 0;
+
+    return fetch('/editor-api/ktx2-probe', {method: 'POST'})
+      .then(function(r){ return r.ok ? r.json() : {tools: []}; }, function(){ return {tools: []}; })
+      .then(function(pr){
+        if(!pr.tools || !pr.tools.length){
+          return skip('no KTX2 encoder on this machine (install basisu, or KTX-Software for toktx / ktx)');
+        }
+        step('sizing ' + n + ' materials');
+        //Pass 1, sizes: the array is as big as the biggest map (as the runtime's atlas is), fitted
+        //to the GPU budget at what a KTX2 texel costs (1 byte colour; height R8, or RGBA8 when a
+        //material glows), and snapped to a multiple of 4 (a whole number of compressed blocks).
+        var natW = 0, natH = 0, glow = false;
+        return mats.reduce(function(chain, m){
+          return chain.then(function(){
+            if(m.emissive) glow = true;
+            return Promise.all([colourSet(m), load(m.height), load(m.emissive)]).then(function(r){
+              var sz = ML._maxSize({albedo: r[0].albedo, normal: r[0].normal, orm: r[0].orm, height: r[1], emissive: r[2]});
+              if(sz){ natW = Math.max(natW, sz.w); natH = Math.max(natH, sz.h); }
+            });
+          });
+        }, Promise.resolve()).then(function(){
+          if(!natW || !natH) return skip('no material map could be read');
+          var fit = ML._fitAtlas(natW, natH, n, {color: 1, height: glow ? 4 : 1});
+          W = Math.max(4, fit.w - fit.w % 4); H = Math.max(4, fit.h - fit.h % 4);
+          //Pass 2, layers: one material at a time, so the tab never holds more than one layer set.
+          return mats.reduce(function(chain, m, k){
+            return chain.then(function(){
+              step('drawing layer ' + (k + 1) + '/' + n + ' (' + m.name + ')');
+              return colourSet(m).then(function(set){
+                var lay = ML.prototype._rasterizeLayer(set, {normalFlipY: !!m.normalFlipY, ormRouting: m.ormRouting || null}, W, H);
+                var send = function(map, bytes){
+                  var q = 'project=' + encodeURIComponent(B.projectId) + '&job=' + job + '&map=' + map +
+                          '&layer=' + k + '&w=' + W + '&h=' + H;
+                  return fetch('/editor-api/ktx2-layer?' + q, {method: 'POST', body: bytes}).then(function(r){
+                    if(!r.ok) return r.text().then(function(t){ throw new Error(map + ' layer ' + k + ': ' + t); });
+                  });
+                };
+                return send('albedo', lay.aData).then(function(){ return send('normal', lay.nData); })
+                  .then(function(){ return send('orm', lay.oData); });
+              });
+            });
+          }, Promise.resolve()).then(function(){
+            step('encoding UASTC (' + n + ' layers x 3 maps at ' + W + 'x' + H + ')');
+            return fetch('/editor-api/ktx2-bake', {
+              method: 'POST', headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({project: B.projectId, job: job, layers: n, w: W, h: H,
+                                    dest: KTX2_DIR, settings: settings})
+            }).then(function(r){
+              if(!r.ok) return r.text().then(function(t){ throw new Error('bake: ' + t); });
+              return r.json();
+            }).then(function(st){ return pollBake(st.id, step); });
+          }).then(function(result){
+            var url = function(map){ return KTX2_DIR + '/' + map + '.ktx2' + (buildId ? '?b=' + buildId : ''); };
+            var names = mats.map(function(m){ return m.name; });
+            return {
+              status: 'ok', result: result,
+              block: {
+                version: 1, codec: 'uastc', width: W, height: H, layers: n, names: names,
+                albedo: url('albedo'), normal: url('normal'), orm: url('orm'),
+                //Road strips draw a MeshStandardMaterial from a material's own images
+                //(RouteMeshBuilder.surfaceMaterialFor), so those materials still load their PNGs whole.
+                sources: (routeMaterials || []).filter(function(id){ return names.indexOf(id) >= 0; }),
+                encoder: (result && result.tools && result.tools[0]) || null
+              }
+            };
+          });
+        });
+      })
+      .then(null, function(err){
+        return {status: 'failed', reason: String(err && err.message || err)};
+      });
+  }
+
+  function pollBake(id, step){
+    return new Promise(function(resolve, reject){
+      var tick = function(){
+        fetch('/editor-api/ktx2-status?id=' + encodeURIComponent(id)).then(function(r){ return r.json(); }).then(function(st){
+          if(st.state === 'done') return resolve(st.result);
+          if(st.state === 'error') return reject(new Error(st.error));
+          if(st.state !== 'running') return reject(new Error('the dev server lost the bake (restarted?)'));
+          if(st.step) step('encoding UASTC: ' + st.step);
+          setTimeout(tick, 1500);
+        }, reject);
+      };
+      tick();
+    });
+  }
+  B._bakeMaterialArrays = bakeMaterialArrays;
 
   //--- the size pass --------------------------------------------------------------------------
   //WAV/FLAC → Opus and GLB textures → resized WebP, done by the dev server on the way into dist/

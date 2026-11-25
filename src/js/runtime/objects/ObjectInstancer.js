@@ -1323,6 +1323,11 @@ ALand.runtime.ObjectInstancer = function(director){
   //same place instead and the fine tiles are resident before anything is placed, so it looks
   //perfect. That is exactly the difference Dante reported, and exactly why it read as a one-off.
   //
+  //⚠ THE RADIUS NOW ONLY GATES CAMERA-STEP SWEEPS. A residency change sweeps every instance (see
+  //_sweepRedrop): the paragraph below was true of the lod 4/5 drop vs a lod 4/5 patch, but the
+  //distant rings are drawn from lod 1–3 tiles that are resident well outside 320 m, so far objects
+  //sat metres above the drawn ground until you walked up to them. Kept for the history.
+  //
   //WHY A RADIUS AROUND THE CAMERA IS THE RIGHT RULE AND NOT MERELY A CHEAP ONE. The terrain you see
   //at distance IS the coarse lod — out there, an object dropped on the coarse height is standing on
   //the surface that is actually being drawn, and re-dropping it would move it OFF the visible
@@ -1386,6 +1391,15 @@ ALand.runtime.ObjectInstancer = function(director){
         var mx = camPos.x - p.x, mz = camPos.z - p.z;
         if(mx * mx + mz * mz < REDROP_STEP_M * REDROP_STEP_M) return false;
       }
+      //RESIDENCY CHANGED → sweep EVERYTHING, not just the near circle. The radius rule below
+      //assumed far terrain is drawn from the coarse tile an instance first landed on, but the
+      //renderer draws distant rings from mid lods (1–3) that stream in long before you get within
+      //320 m — while the instance still sits on the lod 4/5 drop it got at load. That is the
+      //"objects float, then snap down as I approach" report: the snap was the instance entering
+      //the radius. getHeightAt answers from the finest RESIDENT tile, which is the tile backing
+      //the patch being drawn there, so re-dropping on it puts a far object on the visible ground.
+      //A camera step alone (same residency) can only have changed what is NEAR, so it stays local.
+      entry._sweepAll = key !== entry._redropKey;
       entry._redropKey = key;
       if(p) { p.x = camPos.x; p.z = camPos.z; } else entry._redropPos = {x: camPos.x, z: camPos.z};
       at = 0;
@@ -1393,7 +1407,7 @@ ALand.runtime.ObjectInstancer = function(director){
     var end = Math.min(n, at + REDROP_SWEEP_CAP);
     entry._sweepAt = end;
 
-    var r2 = REDROP_RADIUS_M * REDROP_RADIUS_M, hit = 0;
+    var r2 = entry._sweepAll ? Infinity : REDROP_RADIUS_M * REDROP_RADIUS_M, hit = 0;
     for(var i = at; i < end; i++){
       var dx = sph[i * 4] - camPos.x, dz = sph[i * 4 + 2] - camPos.z;
       if(dx * dx + dz * dz > r2) continue;

@@ -1713,8 +1713,8 @@ function WaterlineRow({ layer }) {
   const sea = B && B.getSeaLevel ? B.getSeaLevel() : null;
   const pct = (v) => Math.round((v != null ? v : 1) * 100);
   return (
-    <div>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 8px" }}>
+    <div className="mask-editor">
+      <div className="mask-head">
         <span style={{ fontSize: 9.5, color: "var(--text-faint)" }}>
           {sea != null ? t("Sea level {m} m", { m: +sea.toFixed(2) }) : t("No sea level set: splits at 0 m")}
         </span>

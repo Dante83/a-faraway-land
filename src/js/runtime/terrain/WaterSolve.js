@@ -231,6 +231,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     brinkDrawdown:      true,   //upstream of a fall the water draws down to critical depth at the
                                 //lip (gradually-varied flow), capping Manning's normal depth
     brinkReachM:        80,     //...integrated this far up the creek at most
+    brinkMaxRiseM:      0,      //...and the surface may rise at most this much toward a lip (m per
+                                //step): a steep approach runs shallower than the brink's critical
+                                //depth, and flooring the lip at yc made it jut above the creek
     sectionMaxDepthM:   20,     //...searching up to this far above its low point
     velocityFluxScaleMin: 0.5,  //6b: bounds on the per-section speed rescale that makes depth × speed
     velocityFluxScaleMax: 4,    //across a channel carry its discharge (a sliver section can't run away).
@@ -2001,6 +2004,24 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var bxB = (dB % w) - (i % w), byB = ((dB - dB % w) / w) - ((i - i % w) / w);
         var capB = Math.max(sB, g[i] + ycN) + slopeFallTan * spacing * ((bxB !== 0 && byB !== 0) ? 1.41421356 : 1) / vScale;
         if(surfC[i] > capB) surfC[i] = Math.max(capB, g[i] + 0.02 / vScale);
+      }
+      //...and the approach to a lip never RISES toward it. The brink floors its lip at critical
+      //depth, which is right over a mild approach (the M2 curve comes DOWN to yc), but on a steep
+      //one the creek above runs supercritical, shallower than yc, so the lip stood a step of water
+      //above the creek behind it and every fall's brink jutted up into a little ramp (Dante,
+      //2026-11-25: "waterfalls near their lips tend to jut upwards"). Upstream first, along the
+      //main stem, over the drawdown reach and the lip: each centre stands no higher than the one
+      //feeding it plus brinkMaxRiseM, and never below a film over its own bed.
+      if(brinkCap){
+        var riseN = Math.max(0, P.brinkMaxRiseM || 0) / vScale;
+        for(k = 0; k < n; k++){
+          i = order[k];
+          if(!isCentre[i] || !(brinkCap.lip[i] || isFinite(brinkCap[i]))) continue;
+          var uA = mainUp[i];
+          if(uA < 0 || !isCentre[uA] || (fallStep[uA] && !brinkCap.lip[uA])) continue;
+          var capA = surfC[uA] + riseN;
+          if(surfC[i] > capA) surfC[i] = Math.max(capA, g[i] + 0.02 / vScale);
+        }
       }
 
       //--- 5b. the channel surface: flat across the flow, continuous along it ----------

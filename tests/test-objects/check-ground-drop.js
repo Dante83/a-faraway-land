@@ -211,9 +211,13 @@ function placedY(entry, i){ return entry.xf[i * 16 + 13]; }
   C.check(C.near(placedY(entry, 0), GROUND, 1e-6),
     'THE FIX: a nearby instance is re-dropped onto the sharpened ground (was ' +
     placedY(entry, 0).toFixed(2) + ', want ' + GROUND + ')');
-  C.check(C.near(placedY(entry, 1), GROUND - 6, 1e-6),
-    'a FAR instance is deliberately left alone — out there the terrain is still drawn at the ' +
-    'coarse lod it was dropped on, so moving it would lift it OFF the visible ground');
+  //Reversed from the original rule ("leave far instances on the coarse drop"): distant rings are
+  //drawn from mid-lod tiles that stream in long before the camera is within the near radius, so
+  //a far instance left on its lod 4/5 drop floated over the drawn ground until you walked up to
+  //it — then snapped. A residency change now re-drops everything onto the finest resident tile.
+  C.check(C.near(placedY(entry, 1), GROUND, 1e-6),
+    'a FAR instance follows the ground too when residency changes (was ' +
+    placedY(entry, 1).toFixed(2) + ', want ' + GROUND + ') — no float-then-snap on approach');
 }
 
 //--- 7. the sweep is not a per-frame terrain scan ----------------------------------------------

@@ -2758,12 +2758,46 @@ function HeightSlider({ state, setState }) {
   );
 }
 
+// Sculpt tools by the active terrain layer's blend. A Replace layer holds ABSOLUTE height — the
+// compositor swaps the ground below for it — so relative tools (Raise, Lower, Smooth, Ridge…)
+// would sculpt the pristine base and wipe everything under the stroke. Replace gets only the
+// tools that set a height (Height Brush / Fill + Eyedropper; Flatten-to-height in 3D) and
+// Clone. Every other blend is relative, where the absolute height tools make no sense.
+const REPLACE_SCULPT = { world: { heightBrush: 1, heightFill: 1, worldPick: 1, stamp: 1 }, view: { flatten: 1, stamp: 1 } };
+const HEIGHT_ONLY = { heightBrush: 1, heightFill: 1 };
+function useActiveTerrainBlend() {
+  const B = window.ALandEditor;
+  const subscribe = React.useCallback((cb) => (B && B.layers ? B.layers.subscribe(cb) : () => {}), []);
+  const getSnapshot = React.useCallback(() => {
+    const snap = B && B.layers ? B.layers.getState() : null;
+    const st = snap && snap.stack;
+    const l = st && snap.activeId != null ? st.find(snap.activeId) : null;
+    if (!l || l.kind !== "terrain" || (st.chunkOf && st.chunkOf(l) !== "terrain")) return null;
+    return l.blend || "add";
+  }, []);
+  return React.useSyncExternalStore(subscribe, getSnapshot);
+}
+function sculptFilter(sections, world, blend) {
+  const replace = blend === "replace";
+  const keep = (id) => replace ? !!REPLACE_SCULPT[world ? "world" : "view"][id] : !HEIGHT_ONLY[id];
+  return sections.map(sec => sec.id === "sculpt" ? { ...sec, tools: sec.tools.filter(tl => keep(tl.id)) } : sec);
+}
+
 function LeftRail({ state, setState }) {
   const { t } = useTranslation();
   const hk = useHotkeys();
   const world = state.workspace === "world";
   const mode = MODES.find(m => m.id === state.mode);
-  const sections = (world && WORLD_TOOLS[state.mode]) || mode.sections;
+  const blend = useActiveTerrainBlend();
+  const rawSections = (world && WORLD_TOOLS[state.mode]) || mode.sections;
+  const sections = state.mode === "geom" ? sculptFilter(rawSections, world, blend) : rawSections;
+  // A tool the active layer's blend doesn't offer (picked earlier, or by hotkey) falls back to
+  // the first one it does.
+  const sculptIds = state.mode === "geom" ? sections.flatMap(sec => sec.tools.map(tl => tl.id)) : null;
+  const toolOk = !sculptIds || sculptIds.includes(state.tool);
+  React.useEffect(() => {
+    if (!toolOk && sculptIds && sculptIds.length) setState(s => ({ ...s, tool: sculptIds[0] }));
+  }, [toolOk, sculptIds && sculptIds[0]]);
   const collapsed = state.collapsedSections || {};
   const toggleSection = (key) => setState(s => {
     const c = s.collapsedSections || {};

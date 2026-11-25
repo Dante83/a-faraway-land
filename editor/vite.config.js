@@ -721,6 +721,8 @@ function editorApiPlugin() {
             '--base-height', String(baseH),
           ];
           if (seaLevel !== null) args.push('--sea-level', String(seaLevel));
+          //How Compile Land ships textures (project-file.js textureCompression); absent = the default.
+          if (['off', 'small', 'balanced', 'quality'].includes(body.textureCompression)) args.push('--texture-compression', body.textureCompression);
           //The name as typed, for the .aland only (the folder is `name`). Control characters
           //stripped and length capped; it is passed as one argv entry, never through a shell.
           const title = String(body.title || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120);

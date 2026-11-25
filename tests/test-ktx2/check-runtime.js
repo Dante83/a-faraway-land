@@ -77,7 +77,7 @@ const { chromium } = (() => { try{ return require(path.join(execSync('npm root -
         const chunks = []; for await (const c of req) chunks.push(c);
         const b = JSON.parse(Buffer.concat(chunks).toString());
         const r = await K.bakeJob({ jobDir: path.join(tmp, 'job-' + b.job), destDir: path.join(tmp, 'arrays-' + b.job), cacheDir: path.join(tmp, 'cache'),
-                                    spec: { layers: b.layers, w: b.w, h: b.h } });
+                                    spec: { layers: b.layers, w: b.w, h: b.h, settings: { mode: b.mode || 'balanced' } } });
         res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(r)); return;
       }
       let file;
@@ -110,7 +110,8 @@ const { chromium } = (() => { try{ return require(path.join(execSync('npm root -
   let failed = false;
   const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if(!c) failed = true; };
 
-  const scenario = async (names, job, force) => page.evaluate(async ({ names, job, force, S }) => {
+  //`mode`: the project's Texture compression (bake-ktx2.mjs MODES) the arrays are baked at.
+  const scenario = async (names, job, force, mode) => page.evaluate(async ({ names, job, force, S, mode }) => {
     const ML = ALand.runtime.MaterialLibrary, KT = ALand.runtime.MaterialKTX2;
     const out = { log: [] };
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = S;
@@ -138,7 +139,7 @@ const { chromium } = (() => { try{ return require(path.join(execSync('npm root -
       }
     }
     const t0 = performance.now();
-    out.bake = await (await fetch('/ktx2-bake', { method: 'POST', body: JSON.stringify({ job, layers: names.length, w: W, h: H }) })).json();
+    out.bake = await (await fetch('/ktx2-bake', { method: 'POST', body: JSON.stringify({ job, layers: names.length, w: W, h: H, mode }) })).json();
     out.bakeMs = performance.now() - t0;
     const arrays = { version: 1, codec: 'uastc', width: W, height: H, layers: names.length, names: names.slice(),
                      albedo: 'arrays-' + job + '/albedo.ktx2', normal: 'arrays-' + job + '/normal.ktx2', orm: 'arrays-' + job + '/orm.ktx2',
@@ -230,7 +231,7 @@ const { chromium } = (() => { try{ return require(path.join(execSync('npm root -
     out.warns = warns;
     [png, ktx, gone, stale].forEach((l) => ['albedoArray', 'normalArray', 'ormArray', 'heightArray'].forEach((k) => l[k] && l[k].dispose()));
     return out;
-  }, { names, job, force, S });
+  }, { names, job, force, S, mode });
 
   const report = (r, label) => {
     console.log('--- ' + label + ': ' + r.format + (r.precompiled ? '' : ' (NOT precompiled)') + ', bake ' + r.bakeMs.toFixed(0) + ' ms, load ' + r.loadMs.toFixed(0) + ' ms');
@@ -253,9 +254,9 @@ const { chromium } = (() => { try{ return require(path.join(execSync('npm root -
     return worstOf;
   };
 
-  //A: no emissive (R8 height), the GPU's best format
-  const A = await scenario(['rock', 'sand', 'moss'], 'a');
-  const wA = report(A, 'three materials, no emissive');
+  //A: no emissive (R8 height), the GPU's best format, Texture compression: Best quality (UASTC)
+  const A = await scenario(['rock', 'sand', 'moss'], 'a', null, 'quality');
+  const wA = report(A, 'three materials, no emissive, Best quality');
   ok(A.stride.png === 1 && A.stride.ktx === 1, 'height is R8 on both paths');
   ok(wA('albedo', 'psnr', 0) > 38 && wA('orm', 'psnr', 0) > 38, 'albedo and ORM above 38 dB at full resolution');
   //These test normals are deliberately rough (features ~10 texels across, steep), where any 4x4 block
@@ -267,11 +268,24 @@ const { chromium } = (() => { try{ return require(path.join(execSync('npm root -
   ok(/KTX2/.test(A.logLine) && /MB VRAM/.test(A.logLine), 'the load line names the format and the new estimate');
 
   //B: an emissive material (RGBA8 height), and the "no compressed format at all" device
-  const B = await scenario(['rock', 'sand', 'moss', 'lava'], 'b', 'RGBA8');
+  const B = await scenario(['rock', 'sand', 'moss', 'lava'], 'b', 'RGBA8', 'quality');
   const wB = report(B, 'four materials with emissive, forced RGBA8 transcode');
   ok(B.stride.png === 4 && B.stride.ktx === 4, 'an emissive material keeps the height array RGBA8 on both paths');
   ok(B.format === 'RGBA8' && !B.isCompressed, 'a device with no compressed format gets RGBA8 (the PNG path cost, never a failure)');
   ok(wB('albedo', 'psnr', 0) > 38, 'and the same picture');
+
+  //C, D: the smaller levels, whose colour and surface maps are ETC1S (BasisLZ): the same transcoder,
+  //the same GPU formats, a smaller download and a softer picture. Floors set below what this
+  //content measures, for the softness ETC1S is chosen to accept — not the UASTC bar above.
+  for (const [mode, job] of [['balanced', 'c'], ['small', 'd']]) {
+    const R = await scenario(['rock', 'sand', 'moss'], job, null, mode);
+    const w = report(R, 'three materials, ' + mode);
+    ok(R.heightSame && R.paramsSame, mode + ': height and parameters still identical (heights are never compressed)');
+    ok(w('albedo', 'psnr', 0) > 30 && w('orm', 'psnr', 0) > 30, mode + ': ETC1S colour and surface maps above 30 dB');
+    if (mode === 'balanced') ok(w('normal', 'psnr', 0) > 36, 'balanced: normal maps stay UASTC (above 36 dB, as Best quality)');
+    else ok(w('normal', 'psnr', 0) > 25, 'small: ETC1S normal maps load and resemble the originals (> 25 dB; blockier by design)');
+    if (R.format !== 'RGBA8') ok(R.vram.ktx < R.vram.png * 0.45, mode + ': the same quarter of the graphics memory');
+  }
 
   const errs = logs.filter((l) => /PAGEERROR|GL_INVALID|WebGL: INVALID/.test(l));
   ok(!errs.length, 'no page or WebGL errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));

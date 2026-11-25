@@ -24,6 +24,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
 import { intlLocale, rich, t as T, tn, tp } from "./i18n.js";
 import { InfoTip, Seg, Slider, matGrad } from "./leftrail.jsx";
+import { TextureCompressionSelect } from "./texture-compression.jsx";
 import { useTranslation } from "react-i18next";
 
 const OBJ_MAT_SLOTS = [
@@ -2537,6 +2538,15 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 and gets the material cut away to nothing; a mask whose blades are finer than the
                 sample grid looks like solid colour and never gets cut at all. Both failures show
                 up as "part of my model isn't rendering", so the guess needs an override. */}
+            {/* TEXTURE COMPRESSION — how this object's textures ship in a compiled world. "" follows
+                the project (Project Properties). Saved with the rest of the draft. */}
+            {kind === "object" && (
+              <div style={{ padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
+                <TextureCompressionSelect value={draftCfg.textureCompression || ""}
+                                          projectValue={(window.ALandEditor && window.ALandEditor.textureCompression) ? window.ALandEditor.textureCompression() : "balanced"}
+                                          onChange={(v) => setDraftCfg(p => { const n = { ...p }; if (v) n.textureCompression = v; else delete n.textureCompression; return n; })} />
+              </div>
+            )}
             {kind === "object" && (() => {
               const mode = draftCfg.alphaMode || "auto";
               const at = draftCfg.alphaTest != null ? +draftCfg.alphaTest : 0.5;

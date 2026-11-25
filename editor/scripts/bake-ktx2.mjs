@@ -42,7 +42,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 
-export const VERSION = 1;   //bump to invalidate every cached .ktx2 when the encoding changes
+export const VERSION = 2;   //bump to invalidate every cached .ktx2 when the encoding changes
 export const MAPS = ['albedo', 'normal', 'orm'];
 
 //What each map asks of the codec. `srgb` decides both the mip filtering and the transfer function
@@ -54,7 +54,25 @@ export const MAP_SETTINGS = {
   normal: {srgb: false, normal: true,  rdo: false, levelBoost: 1},
   orm:    {srgb: false, normal: false, rdo: true}
 };
-export const DEFAULTS = {uastcLevel: 2, rdoLambda: 1.0, zstdLevel: 9};
+export const DEFAULTS = {uastcLevel: 2, rdoLambda: 1.0, zstdLevel: 9, etc1sQuality: 255, mode: 'balanced'};
+
+//THE PROJECT'S "Texture compression" SETTING (settings.compression.textures in the .aland; see
+//editor/src/project-file.js). Both Basis modes end up as BC7 / ASTC on the GPU, a quarter of RGBA8;
+//they differ in what they cost to DOWNLOAD and how close they stay to the original. Measured on ten
+//real textures (three.js's DamagedHelmet PBR set and others), against today's WebP:
+//  small     ETC1S everywhere                 ≈1× the WebP download; colour 3-5 dB softer, normal
+//                                             maps blocky, very fine detail (grass) smears
+//  balanced  ETC1S, but UASTC normal maps     ≈1.4-1.6×; normals keep full quality
+//  quality   UASTC everywhere                 ≈5× (UASTC is fixed-rate: 16 bytes a 4x4 block, and
+//                                             zstd/RDO claw back only part of it); as good as the
+//                                             originals or better
+//('off', the fourth choice, never reaches this file: the compile skips the pass.)
+export const MODES = ['small', 'balanced', 'quality'];
+export function codecFor(mode, map) {
+  if (mode === 'quality') return 'uastc';
+  if (mode === 'small') return 'etc1s';
+  return map === 'normal' ? 'uastc' : 'etc1s';
+}
 
 //--- running tools -------------------------------------------------------------------------------
 function run(cmd, args, opts) {
@@ -157,7 +175,9 @@ export function checkKtx2(buf, want) {
   if (h.layerCount !== want.layers) return h.layerCount + ' layers, expected ' + want.layers + ' (did the encoder build an array?)';
   if (h.faceCount !== 1 || h.pixelDepth !== 0) return 'not a 2D texture';
   if (h.levelCount < 2 && Math.max(want.w, want.h) > 1) return 'no mip chain';
-  if (h.colorModel !== 166) return 'not UASTC (DFD colour model ' + h.colorModel + ')';
+  //DFD colour model: 166 = UASTC, 163 = ETC1S (BasisLZ).
+  const model = want.codec === 'etc1s' ? 163 : 166;
+  if (h.colorModel !== model) return 'not ' + (model === 163 ? 'ETC1S' : 'UASTC') + ' (DFD colour model ' + h.colorModel + ')';
   if (want.srgb !== undefined && ((h.transfer === 2) !== !!want.srgb)) return 'transfer function ' + h.transfer + ', expected ' + (want.srgb ? 'sRGB (2)' : 'linear (1)');
   return null;
 }
@@ -168,11 +188,13 @@ export function checkKtx2(buf, want) {
 export function commandLine(tool, map, inputs, out, o) {
   const s = MAP_SETTINGS[map];
   o = Object.assign({}, DEFAULTS, o || {});
-  const rdo = s.rdo && o.rdoLambda > 0;
+  const etc1s = o.codec === 'etc1s';
+  const rdo = s.rdo && o.rdoLambda > 0 && !etc1s;
   const level = Math.max(0, Math.min(4, (o.uastcLevel | 0) + (s.levelBoost || 0)));
+  const q = String(Math.max(1, Math.min(255, o.etc1sQuality | 0)));
   if (tool.kind === 'basisu') {
-    const a = ['-ktx2', '-uastc', '-uastc_level', String(level),
-               '-ktx2_zstandard_level', String(o.zstdLevel), '-mipmap'];
+    const a = etc1s ? ['-ktx2', '-q', q, '-comp_level', '2', '-mipmap']
+                    : ['-ktx2', '-uastc', '-uastc_level', String(level), '-ktx2_zstandard_level', String(o.zstdLevel), '-mipmap'];
     if (!o.single) a.push('-tex_type', '2darray', '-tex_array');
     if (rdo) a.push('-uastc_rdo_l', String(o.rdoLambda));
     if (s.normal) a.push('-normal_map', '-mip_renorm');
@@ -182,23 +204,23 @@ export function commandLine(tool, map, inputs, out, o) {
     return a;
   }
   if (tool.kind === 'toktx') {
-    const a = ['--t2', '--encode', 'uastc', '--uastc_quality', String(level),
-               '--zcmp', String(o.zstdLevel), '--genmipmap', '--wmode', 'wrap',
-               '--target_type', 'RGB', '--assign_oetf', s.srgb ? 'srgb' : 'linear'];
+    const a = ['--t2'].concat(etc1s ? ['--encode', 'etc1s', '--qlevel', q, '--clevel', '2']
+                                    : ['--encode', 'uastc', '--uastc_quality', String(level), '--zcmp', String(o.zstdLevel)],
+               ['--genmipmap', '--wmode', 'wrap', '--target_type', 'RGB', '--assign_oetf', s.srgb ? 'srgb' : 'linear']);
     if (!o.single) a.push('--layers', String(inputs.length));
     if (rdo) a.push('--uastc_rdo_l', String(o.rdoLambda));
-    if (s.normal) a.push('--normalize');
+    if (s.normal && !etc1s) a.push('--normalize');
     a.push(out, ...inputs);
     return a;
   }
   //ktx create (KTX-Software 4.3+)
-  const a = ['create', '--format', s.srgb ? 'R8G8B8_SRGB' : 'R8G8B8_UNORM',
-             '--encode', 'uastc', '--uastc-quality', String(level),
-             '--zstd', String(o.zstdLevel), '--generate-mipmap', '--mipmap-wrap', 'repeat',
-             '--assign-tf', s.srgb ? 'srgb' : 'linear'];
+  const a = ['create', '--format', s.srgb ? 'R8G8B8_SRGB' : 'R8G8B8_UNORM'].concat(
+             etc1s ? ['--encode', 'basis-lz', '--qlevel', q, '--clevel', '2']
+                   : ['--encode', 'uastc', '--uastc-quality', String(level), '--zstd', String(o.zstdLevel)],
+             ['--generate-mipmap', '--mipmap-wrap', 'repeat', '--assign-tf', s.srgb ? 'srgb' : 'linear']);
   if (!o.single) a.push('--layers', String(inputs.length));
   if (rdo) a.push('--uastc-rdo', '--uastc-rdo-l', String(o.rdoLambda));
-  if (s.normal) a.push('--normalize');
+  if (s.normal && !etc1s) a.push('--normalize');
   a.push(...inputs, out);
   return a;
 }
@@ -215,7 +237,7 @@ export async function encodeMap(tools, map, inputs, out, want, o) {
     if (r.code !== 0) { reasons.push(tool.kind + ': exit ' + r.code + ' ' + (r.err || r.out).trim().slice(-400)); continue; }
     let buf;
     try { buf = await fs.readFile(part); } catch (e) { reasons.push(tool.kind + ': wrote no file'); continue; }
-    const bad = checkKtx2(buf, Object.assign({srgb: MAP_SETTINGS[map].srgb}, want));
+    const bad = checkKtx2(buf, Object.assign({srgb: MAP_SETTINGS[map].srgb, codec: (o && o.codec) || 'uastc'}, want));
     if (bad) { reasons.push(tool.kind + ': ' + bad); await fs.rm(part, {force: true}); continue; }
     await fs.rename(part, out);
     return {tool: tool.kind + ' ' + tool.version, bytes: buf.length};
@@ -260,7 +282,8 @@ export async function bakeJob({jobDir, destDir, cacheDir, spec, onProgress}) {
       inputs.push(path.join(jobDir, f));
       shas.push(f.slice(pre.length, -4));
     }
-    const key = createHash('sha1').update(JSON.stringify([VERSION, map, spec.w, spec.h, o, MAP_SETTINGS[map], shas])).digest('hex');
+    const om = Object.assign({}, o, {codec: codecFor(o.mode, map)});
+    const key = createHash('sha1').update(JSON.stringify([VERSION, map, spec.w, spec.h, om, MAP_SETTINGS[map], shas])).digest('hex');
     const hit = path.join(cacheDir, key + '.ktx2');
     const dest = path.join(destDir, map + '.ktx2');
     if (onProgress) onProgress(mi, MAPS.length, map);
@@ -268,11 +291,11 @@ export async function bakeJob({jobDir, destDir, cacheDir, spec, onProgress}) {
     try { await fs.copyFile(hit, dest + '.part'); await fs.rename(dest + '.part', dest); cached = true; bytes = (await fs.stat(dest)).size; }
     catch (e) { /* miss */ }
     if (!cached) {
-      const r = await encodeMap(tools, map, inputs, dest, {w: spec.w, h: spec.h, layers: spec.layers}, o);
+      const r = await encodeMap(tools, map, inputs, dest, {w: spec.w, h: spec.h, layers: spec.layers}, om);
       tool = r.tool; bytes = r.bytes;
       await fs.copyFile(dest, hit);
     }
-    result.files[map] = {bytes, cached, tool};
+    result.files[map] = {bytes, cached, tool, codec: om.codec};
   }
   if (onProgress) onProgress(MAPS.length, MAPS.length, 'done');
   return result;
@@ -334,7 +357,8 @@ export async function encodeImage(file, map, opts) {
     size = t;
   } catch (e) { return {skip: 'decode: ' + (e.message || e)}; }
   for (let i = 3; i < raw.length; i += 4) if (raw[i] < 250) return {skip: 'alpha'};
-  const o = Object.assign({}, DEFAULTS, opts.settings || {}, {single: true});
+  const o0 = Object.assign({}, DEFAULTS, opts.settings || {});
+  const o = Object.assign(o0, {single: true, codec: codecFor(opts.mode || o0.mode, map)});
   const key = createHash('sha1').update(JSON.stringify([VERSION, 'img', map, size.w, size.h, o, MAP_SETTINGS[map]]))
     .update(raw).digest('hex');
   if (opts.cacheDir) {
@@ -348,7 +372,7 @@ export async function encodeImage(file, map, opts) {
     const r = await encodeMap(tools, map, [png], out, {w: size.w, h: size.h, layers: 0}, o);
     const buf = await fs.readFile(out);
     if (opts.cacheDir) { await fs.mkdir(opts.cacheDir, {recursive: true}); await fs.writeFile(path.join(opts.cacheDir, key + '.ktx2'), buf); }
-    return {buf, w: size.w, h: size.h, tool: r.tool, cached: false};
+    return {buf, w: size.w, h: size.h, tool: r.tool, cached: false, codec: o.codec};
   } finally {
     await fs.rm(tmp, {recursive: true, force: true});
   }

@@ -268,6 +268,24 @@ window.ALandEditor = window.ALandEditor || {};
       .then(function(){ return B.setProjectSettings('loading', {image: rel}); });
   };
 
+  //How Compile Land ships textures (settings.compression.textures): 'off' | 'small' | 'balanced' |
+  //'quality'. Chosen in New Project, changed in Project Properties; an object can override it in its
+  //Configure pane (config.textureCompression). Terrain materials always follow this one: each of
+  //their map types is ONE texture-array file, which holds one format. What the levels trade, in
+  //download size against picture, is in editor/scripts/bake-ktx2.mjs (MODES); the UI's ⓘ says the
+  //same in words. A project that never chose takes TEXTURE_COMPRESSION_DEFAULT.
+  B.TEXTURE_COMPRESSION = ['off', 'small', 'balanced', 'quality'];
+  B.TEXTURE_COMPRESSION_DEFAULT = 'balanced';
+  B.textureCompression = function(){
+    var m = B.projectSettings('compression').textures;
+    return B.TEXTURE_COMPRESSION.indexOf(m) >= 0 ? m : B.TEXTURE_COMPRESSION_DEFAULT;
+  };
+  B.setTextureCompression = function(mode){
+    if(B.TEXTURE_COMPRESSION.indexOf(mode) < 0) return Promise.reject(new Error('unknown texture compression ' + mode));
+    var cur = B.projectSettings('compression');
+    return B.setProjectSettings('compression', Object.assign({}, cur, {textures: mode}));
+  };
+
   //The loading screen's "supports a-loveable-avatar" badge (settings.visitors.badge). OFF unless the
   //author turns it on: it is a promise to visitors, so it is never made by default.
   B.visitors = function(){ return {badge: B.projectSettings('visitors').badge === true}; };

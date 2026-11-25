@@ -185,7 +185,7 @@ async function ktx2Glb(src, o, tmp, cacheDir, tools) {
     const v = views[im.bufferView], raw = g.bin.slice(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength);
     const f = path.join(tmp, 'k' + i + '.img');
     await fs.writeFile(f, raw);
-    const r = await ktx2.encodeImage(f, map, {maxTex: o.maxTex || 2048, tools, cacheDir, settings: o.ktx2Settings, tmpDir: tmp});
+    const r = await ktx2.encodeImage(f, map, {maxTex: o.maxTex || 2048, tools, cacheDir, settings: o.ktx2Settings, mode: o.ktx2Mode, tmpDir: tmp});
     if (r.skip) { skipped[r.skip.split(':')[0]] = (skipped[r.skip.split(':')[0]] || 0) + 1; continue; }
     newBytes.set(im.bufferView, r.buf); done.add(i);
   }
@@ -220,7 +220,8 @@ export function fallbackName(p) { return String(p).replace(/(\.glb)?$/i, '-fallb
 //--- entry point ---------------------------------------------------------------------------------
 //kind 'sound' | 'glb' | 'texture'. `src` and `dest` are absolute (the caller has already guarded
 //them). Returns {bytesIn, bytesOut, optimized, cached, ktx2}. A file the pass does not apply to is
-//copied. opts.ktx2 === false turns the KTX2 half off.
+//copied. opts.ktx2 === false turns the KTX2 half off; opts.ktx2Mode is the asset's Texture
+//compression ('small' | 'balanced' | 'quality', see bake-ktx2.mjs MODES).
 export async function optimizeAsset({kind, src, dest, cacheDir, opts}) {
   if (kind === 'texture') return textureAsset({src, dest, cacheDir, opts: opts || {}});
   const out = await optimizeOne({kind, src, dest, cacheDir, opts});
@@ -264,7 +265,7 @@ async function textureAsset({src, dest, cacheDir, opts}) {
   if (opts.ktx2 === false) { res.ktx2.reason = 'off'; return res; }
   const map = ['albedo', 'normal', 'orm'].indexOf(opts.map) >= 0 ? opts.map : null;
   if (!map) { res.ktx2.reason = 'usage'; return res; }
-  const r = await ktx2.encodeImage(src, map, {maxTex: opts.maxTex || 2048, flipY: true, cacheDir: path.join(cacheDir, 'ktx2'), settings: opts.ktx2Settings});
+  const r = await ktx2.encodeImage(src, map, {maxTex: opts.maxTex || 2048, flipY: true, cacheDir: path.join(cacheDir, 'ktx2'), settings: opts.ktx2Settings, mode: opts.ktx2Mode});
   if (r.skip) { res.ktx2.reason = r.skip; return res; }
   await fs.writeFile(k + '.part', r.buf);
   await fs.rename(k + '.part', k);

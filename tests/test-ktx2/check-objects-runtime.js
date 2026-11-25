@@ -24,7 +24,9 @@ const { chromium } = (() => { try{ return require(path.join(execSync('npm root -
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aland-objrt-'));
   const fx = buildFixture(path.join(tmp, 'src'), K);
   const dist = path.join(tmp, 'dist');
-  const r = await O.optimizeAsset({ kind: 'glb', src: fx.glb, dest: path.join(dist, 'objects/tree/lod0.glb'), cacheDir: path.join(tmp, 'cache'), opts: { maxTex: 1024 } });
+  //The same model twice: at Best quality (UASTC) and at Balanced (ETC1S colour/surface, UASTC normals).
+  const r = await O.optimizeAsset({ kind: 'glb', src: fx.glb, dest: path.join(dist, 'objects/tree/lod0.glb'), cacheDir: path.join(tmp, 'cache'), opts: { maxTex: 1024, ktx2Mode: 'quality' } });
+  await O.optimizeAsset({ kind: 'glb', src: fx.glb, dest: path.join(dist, 'objects/bush/lod0.glb'), cacheDir: path.join(tmp, 'cache'), opts: { maxTex: 1024, ktx2Mode: 'balanced' } });
   await O.optimizeAsset({ kind: 'texture', src: fx.files.orm, dest: path.join(dist, 'objects/textures/orm.png'), cacheDir: path.join(tmp, 'cache'), opts: { map: 'orm' } });
   if(!r.ktx2 || r.ktx2.converted !== 4){ console.log('FAIL: the size pass did not produce the KTX2 GLB: ' + JSON.stringify(r.ktx2)); process.exit(1); }
 
@@ -84,6 +86,11 @@ const { chromium } = (() => { try{ return require(path.join(execSync('npm root -
     out.loose = { compressed: !!k2.isCompressedTexture, psnr: psnr(grab(png), grab(k2), false) };
     const flipped = new THREE.Texture(png.image); flipped.flipY = false; flipped.needsUpdate = true;
     out.loose.psnrIfNotFlipped = psnr(grab(flipped), grab(k2), false);
+    //Balanced: the colour map is ETC1S (softer by design), the normal map still UASTC.
+    const bal = await OS._loadGltf('/t/objects/bush/lod0.glb', director, '/t/objects/bush/lod0-fallback.glb');
+    const BL = mats(bal), BF = mats(await OS._loadGltf('/t/objects/bush/lod0-fallback.glb', director));
+    out.balanced = { compressed: !!BL.stone.map.isCompressedTexture, albedo: psnr(grab(BL.stone.map), grab(BF.stone.map), true),
+                     normal: psnr(grab(BL.stone.normalMap), grab(BF.stone.normalMap), false) };
     out.glErr = renderer.getContext().getError();
     out.format = K.stone.map.format;
     return out;
@@ -94,6 +101,8 @@ const { chromium } = (() => { try{ return require(path.join(execSync('npm root -
   ok(res.cs.map === 'srgb' && res.cs.normal !== 'srgb' && res.cs.fbMap === 'srgb', 'base colour samples as sRGB, the normal map as data — as in the fallback');
   ok(res.fallbackPlain, 'the -fallback.glb is ordinary textures');
   ok(res.psnr.albedo > 30 && res.psnr.normal > 30 && res.psnr.orm > 30, 'and the two sample the same picture (> 30 dB against the WebP fallback, itself lossy)');
+  ok(res.balanced.compressed && res.balanced.albedo > 25 && res.balanced.normal > 40,
+     'Balanced: ETC1S colour (' + res.balanced.albedo.toFixed(1) + ' dB on this hard-edged test pattern, its worst case), UASTC normals (' + res.balanced.normal.toFixed(1) + ' dB)');
   ok(res.loose.compressed && res.loose.psnr > 35, 'a Materials-tab .ktx2 samples like its PNG loaded with flipY (' + res.loose.psnr.toFixed(1) + ' dB)');
   ok(res.loose.psnrIfNotFlipped < 20, '...which it would not, were it stored the right way up (' + res.loose.psnrIfNotFlipped.toFixed(1) + ' dB) — the flip is real');
   ok(res.glErr === 0 && !errs.length, 'no WebGL or page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));

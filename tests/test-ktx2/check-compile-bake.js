@@ -187,6 +187,33 @@ const distMap = () => ({
   try { led = await B.compile(B.director, { bake: false }); } finally { console.log = realLog; console.warn = realWarn; delete B.distKtx2; }
   check((server.optimized || []).every((b) => b.opts.ktx2 === false), 'ALandEditor.distKtx2 = false reaches the size pass too');
 
+  //6. the Texture compression setting: project level, per-object override, terrain follows the project
+  let projMode = 'small';
+  B.TEXTURE_COMPRESSION = ['off', 'small', 'balanced', 'quality'];
+  B.textureCompression = () => projMode;
+  server.objectsJson.assets[0].config = { textureCompression: 'quality', materialTextures: { Bark: { albedo: 'bark.png' } } };
+  server.objectsJson.assets.push({ id: 'rock', file: 'rock.glb', config: {} });
+  ALand.runtime.layers.ObjectCompositor.fold = () => [{ assetId: 'tree', id: 'i1' }, { assetId: 'rock', id: 'i2' }];
+  server.optimized = []; server.layers = []; server.bakeReq = null;
+  console.log = () => {}; console.warn = () => {};
+  try { led = await B.compile(B.director, { bake: false }); } finally { console.log = realLog; console.warn = realWarn; }
+  const sentSrc = (src) => (server.optimized || []).find((b) => b.src === src) || { opts: {} };
+  check(sentSrc('objects/tree.glb').opts.ktx2Mode === 'quality' && sentSrc('objects/textures/bark.png').opts.ktx2Mode === 'quality',
+        "an object's own Texture compression (Best quality) reaches its GLB and its Materials-tab maps");
+  check(sentSrc('objects/rock.glb').opts.ktx2Mode === 'small', 'an object without one takes the project\'s (Small)');
+  check(server.bakeReq && server.bakeReq.settings.mode === 'small' && led.materialArrays.block.mode === 'small',
+        'the terrain arrays are baked at the project\'s level, and map.json says which');
+  projMode = 'off';
+  server.optimized = []; server.layers = []; server.bakeReq = null;
+  server.objectsJson.assets[0].config = {};
+  console.log = () => {}; console.warn = () => {};
+  try { led = await B.compile(B.director, { bake: false }); } finally { console.log = realLog; console.warn = realWarn; }
+  check(!server.bakeReq && led.materialArrays.status === 'skipped' && /Off/.test(led.materialArrays.reason) && !writes['w/dist/map.json'].materialArrays,
+        'Off: no terrain arrays (the build ships the PNGs, as before)');
+  check(sentSrc('objects/rock.glb').opts.ktx2 === false && sentSrc('objects/tree.glb').opts.ktx2 === false,
+        'Off: every object ships its WebP model and no .ktx2');
+  delete B.textureCompression; delete B.TEXTURE_COMPRESSION;
+
   quiet.log('');
   quiet.log((fail ? '✗' : '✓') + ' check-compile-bake: ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

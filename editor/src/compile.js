@@ -503,7 +503,9 @@
     ((sidecars.objects && sidecars.objects.assets) || []).forEach(function(a){
       if(!a || !a.file) return;
       var from = 'objects/' + a.file, to = 'objects/' + a.id + '/lod0.glb';
-      objs.push(from); remap[from] = to; optim[from] = 'glb';
+      var tmode = textureMode(a.config);
+      objs.push(from); remap[from] = to;
+      optim[from] = {kind: 'glb', opts: tmode === 'off' ? {ktx2: false} : {ktx2Mode: tmode}};
       //The uploaded collision mesh rides beside it: the runtime's colliders read it.
       var cf = a.config && a.config.collider === 'mesh' && a.config.colliderFile;
       if(cf){ objs.push('objects/' + cf); remap['objects/' + cf] = 'objects/' + a.id + '/collider.glb'; }
@@ -520,7 +522,8 @@
         OL.materialTextureNames(a.config).forEach(function(n){
           var rel = 'objects/textures/' + n;
           objs.push(rel);
-          optim[rel] = {kind: 'texture', opts: {map: ktx2CodecFor(chans[n] || [])}};
+          optim[rel] = {kind: 'texture', opts: tmode === 'off' ? {map: null, ktx2: false}
+                                                             : {map: ktx2CodecFor(chans[n] || []), ktx2Mode: tmode}};
         });
       }
     });
@@ -600,6 +603,17 @@
   //Which KTX2 codec settings a Materials-tab map takes, from the channels it serves (see
   //bake-ktx2.mjs MAP_SETTINGS). null: used both as colour and as data, or as a normal map and
   //something else — it ships without a .ktx2.
+  //The Texture compression level a texture ships at: the asset's own override (its Configure pane,
+  //config.textureCompression), else the project's (Project Properties, B.textureCompression).
+  //'off' | 'small' | 'balanced' | 'quality'; editor/ui/texture-compression.jsx says what each trades.
+  function textureMode(cfg){
+    var modes = B.TEXTURE_COMPRESSION || ['off', 'small', 'balanced', 'quality'];
+    var own = cfg && cfg.textureCompression;
+    if(modes.indexOf(own) >= 0) return own;
+    return B.textureCompression ? B.textureCompression() : 'balanced';
+  }
+  B._textureMode = textureMode;
+
   function ktx2CodecFor(chans){
     var has = function(c){ return chans.indexOf(c) >= 0; };
     var colour = has('albedo') || has('emissive'), data = has('orm');
@@ -1387,7 +1401,11 @@
     var mats = (distMap && distMap.materials) || [];
     var n = mats.length;
     var settings = Object.assign({}, KTX2_DEFAULTS, (typeof B.distKtx2 === 'object' && B.distKtx2) || {});
+    //Terrain materials follow the PROJECT's Texture compression: each map type is one array file,
+    //which holds one format, so a per-material override has nowhere to go.
+    settings.mode = textureMode(null);
     var skip = function(reason){ return {status: 'skipped', reason: reason}; };
+    if(settings.mode === 'off') return Promise.resolve(skip('Texture compression is Off (Project Properties)'));
     if(!n) return Promise.resolve(skip('no terrain materials'));
     if(!ML || !ML.prototype._rasterizeLayer) return Promise.resolve(skip('MaterialLibrary is not loaded'));
     if(n > 255) return Promise.resolve(skip(n + ' materials: more than one array file can hold'));
@@ -1461,7 +1479,8 @@
             return {
               status: 'ok', result: result,
               block: {
-                version: 1, codec: 'uastc', width: W, height: H, layers: n, names: names,
+                version: 1, codec: settings.mode === 'quality' ? 'uastc' : settings.mode === 'small' ? 'etc1s' : 'etc1s+uastc',
+                mode: settings.mode, width: W, height: H, layers: n, names: names,
                 albedo: url('albedo'), normal: url('normal'), orm: url('orm'),
                 //Road strips draw a MeshStandardMaterial from a material's own images
                 //(RouteMeshBuilder.surfaceMaterialFor), so those materials still load their PNGs whole.

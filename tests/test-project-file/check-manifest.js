@@ -160,6 +160,25 @@ function run2(){
         });
     })
 
+    //Texture compression (settings.compression.textures): the default for a project that never
+    //chose, a choice that survives a reopen, and an unknown value refused rather than stored.
+    .then(() => {
+      const B = C.loadWithManifest({});
+      return B.loadManifest({ version: '0.1.0' })
+        .then(() => {
+          C.eq(B.textureCompression(), 'balanced', 'a project that never chose compresses textures at Balanced');
+          return B.setTextureCompression('small');
+        })
+        .then(() => B.setTextureCompression('nonsense').then(() => false, () => true))
+        .then((refused) => {
+          C.check(refused, 'an unknown Texture compression level is refused');
+          const reopened = C.loadWithManifest({ disk: B._disk });
+          return reopened.loadManifest({}).then(() => {
+            C.eq(reopened.textureCompression(), 'small', 'Texture compression round-trips through the .aland');
+          });
+        });
+    })
+
     //Session cursors.
     .then(() => {
       const B = C.loadWithManifest({});

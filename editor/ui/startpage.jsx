@@ -26,6 +26,7 @@ import { I } from "./icons.jsx";
 import { useTranslation } from "react-i18next";
 import { LANGUAGES, readLocale, rich, setLanguage, t as T, timeAgo, tn, tp } from "./i18n.js";
 import { InfoTip, Seg, Slider } from "./leftrail.jsx";
+import { TextureCompressionField } from "./texture-compression.jsx";
 import { groupLabel, useHotkeys } from "./hotkey-ui.jsx";
 
 // The loading screen's avatar badge as a build shows it (editor/src/compile.js AVATAR_SUPPORT). A
@@ -459,6 +460,8 @@ function NewProjectModal({ onCancel, onCreate }) {
   const [baseHeight, setBaseHeight] = useState(-10);
   // 0 m: the shoals above start 10 m under it, so a new world opens as wadeable water.
   const [seaLevel, setSeaLevel] = useState(0);
+  // How Compile Land ships this world's textures (Project Properties can change it later).
+  const [texComp, setTexComp] = useState("balanced");
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -512,6 +515,7 @@ function NewProjectModal({ onCancel, onCreate }) {
         parent: parent && parent !== root ? parent : undefined,
         encLo: floor, encHi: ceiling, baseHeight,
         seaLevel: seaLevel == null ? undefined : seaLevel,
+        textureCompression: texComp,
       }),
     })
       .then((r) => (r.ok ? r.json() : r.text().then((t) => { throw new Error(t); })))
@@ -566,6 +570,7 @@ function NewProjectModal({ onCancel, onCreate }) {
           <Slider label="Lowest possible elevation" value={floor} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={setFloorClamped} />
           <Slider label="Starting elevation" value={baseHeight} min={floor} max={ceiling} unit=" m" onChange={setBaseHeight} />
           <SeaLevelField value={seaLevel} onChange={setSeaLevel} min={floor} max={ceiling} />
+          <TextureCompressionField value={texComp} onChange={setTexComp} />
           {error && (
             <div style={{ fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5, background: "var(--bg-panel-2)", border: "1px solid var(--err, #d05a5a)", borderRadius: 3, padding: "8px 10px" }}>
               {error}
@@ -777,6 +782,12 @@ function ProjectPropertiesModal({ onClose }) {
   const [avatarBadge, setAvatarBadge] = useState(badge0);
   const badgeChanged = avatarBadge !== badge0;
   const writeBadge = () => (badgeChanged && B.setVisitors ? Promise.resolve(B.setVisitors({ badge: avatarBadge })) : Promise.resolve());
+  // How Compile Land ships textures (settings.compression.textures). Staged, written on Apply;
+  // it only changes what the NEXT compile produces.
+  const texComp0 = (B && B.textureCompression) ? B.textureCompression() : "balanced";
+  const [texComp, setTexComp] = useState(texComp0);
+  const texCompChanged = texComp !== texComp0;
+  const writeTexComp = () => (texCompChanged && B.setTextureCompression ? Promise.resolve(B.setTextureCompression(texComp)) : Promise.resolve());
 
   // 24-bit storage: a wider envelope buys headroom and pays in resolution. Showing the
   // tradeoff here is what makes "just pick something generous" an informed choice.
@@ -792,9 +803,9 @@ function ProjectPropertiesModal({ onClose }) {
     // already in the .aland when an envelope change reloads the editor.
     if (seaChanged && B.setSeaLevel) B.setSeaLevel(seaLevel);
     if (!changed) {
-      if (!coverChanged && !nameChanged && !legalChanged && !badgeChanged) { onClose(); return; }
+      if (!coverChanged && !nameChanged && !legalChanged && !badgeChanged && !texCompChanged) { onClose(); return; }
       setSaving(true);
-      writeName().then(writeCover).then(writeLegal).then(writeBadge).then(onClose, (err) => { setSaving(false); setError(t("Could not save: {reason}", { reason: String((err && err.message) || err) })); });
+      writeName().then(writeCover).then(writeLegal).then(writeBadge).then(writeTexComp).then(onClose, (err) => { setSaving(false); setError(t("Could not save: {reason}", { reason: String((err && err.message) || err) })); });
       return;
     }
     if (!B.setHeightEnvelope) { setError(t("This build has no setHeightEnvelope — use src/python/reencode-height.sh")); return; }
@@ -806,7 +817,7 @@ function ProjectPropertiesModal({ onClose }) {
     // in-memory caches (tiles, compositor base, journal, patch uniforms) are all
     // snapshots of disk truth, so a reload is simpler and safer than invalidating each.
     // The loading image goes first, so the reload cannot lose it.
-    writeName().then(writeCover).then(writeLegal).then(writeBadge)
+    writeName().then(writeCover).then(writeLegal).then(writeBadge).then(writeTexComp)
       .then(() => B.setHeightEnvelope(floor, ceiling, (frac, phase) => setProgress({ frac, phase }), { allowClip: !!allowClip }))
       .then((res) => {
         if (res && res.changed) window.location.reload();
@@ -878,6 +889,7 @@ function ProjectPropertiesModal({ onClose }) {
           </div>
           <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>{t("Water")}</div>
           <SeaLevelField value={seaLevel} onChange={setSeaLevel} min={Math.floor(floor)} max={Math.ceil(ceiling)} />
+          <TextureCompressionField value={texComp} onChange={setTexComp} />
           </>}
           {propTab === "loading" && <>
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>
@@ -992,6 +1004,7 @@ function ProjectPropertiesModal({ onClose }) {
               : coverChanged ? (coverPick === "remove" ? t("Loading image removed") : t("New loading image"))
               : legalChanged ? t("Terms & credits changed")
               : badgeChanged ? (avatarBadge ? t("Avatar badge on") : t("Avatar badge off"))
+              : texCompChanged ? t("Texture compression changed (applies to the next compile)")
               : t("No changes")
           }</span>
           <div className="grow" />

@@ -55,7 +55,7 @@ def default_projects_root():
     return os.path.expanduser('~/Documents/webland/a-faraway-project')
 
 
-def write_manifest(out_dir, name, map_json, sea_level=None, title=None):
+def write_manifest(out_dir, name, map_json, sea_level=None, title=None, texture_compression=None):
     """The .aland project file — the thing you actually open. Key order is the on-disk
     order, so the magic tag lands on line 2 where `head -2` and a grep both find it."""
     now = int(time.time() * 1000)
@@ -76,6 +76,9 @@ def write_manifest(out_dir, name, map_json, sea_level=None, title=None):
     doc['settings'] = {}
     if sea_level is not None:
         doc['settings']['water'] = {'seaLevelM': float(sea_level)}
+    # How Compile Land ships textures (editor/src/project-file.js textureCompression).
+    if texture_compression is not None:
+        doc['settings']['compression'] = {'textures': texture_compression}
     doc['session'] = {}
     path = os.path.join(out_dir, name + '.aland')
     with open(path, 'w') as f:
@@ -120,6 +123,8 @@ def main():
                     help='starting elevation of the flat plane in metres (default: envelope min)')
     ap.add_argument('--sea-level', type=float, default=None,
                     help='sea level in metres, written to the .aland (default: no sea)')
+    ap.add_argument('--texture-compression', choices=['off', 'small', 'balanced', 'quality'], default=None,
+                    help='how Compile Land ships textures, written to the .aland (default: the editor\'s, balanced)')
     ap.add_argument('--out', default=None,
                     help='output dir (default <projects root>/<name>; $ALAND_PROJECTS_ROOT overrides the root)')
     ap.add_argument('--force', action='store_true', help='overwrite an existing project dir')
@@ -248,7 +253,7 @@ def main():
         json.dump(map_json, f, indent=2)
         f.write('\n')
 
-    manifest = write_manifest(out_dir, args.name, map_json, args.sea_level, args.title)
+    manifest = write_manifest(out_dir, args.name, map_json, args.sea_level, args.title, args.texture_compression)
     print('  project   %s' % os.path.basename(manifest))
 
     # Absolute: the path is no longer repo-relative, and os.path.relpath would print a

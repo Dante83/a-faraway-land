@@ -165,28 +165,37 @@ For a complete working scene with a sky, see [`examples/hello-world`](examples/h
 The page Compile Land writes is the better reference for a real world, since it also loads the
 objects, roads, lights and wind runtime for you.
 
-### Smaller terrain textures (optional)
+### Texture compression (optional)
 
-If a KTX2 encoder is installed on the machine that runs the editor, Compile Land also bakes the
-terrain's albedo, normal and ORM maps into Basis Universal (UASTC) texture arrays. A visitor's GPU
-then holds them as BC7 or ASTC at a quarter of the memory: about 640 MB instead of 2.5 GB for 30
-materials at 2048². Any one of these works, found on the `PATH`:
+Compile Land can pack a world's textures in a GPU-compressed form (Basis Universal, held by a
+visitor's GPU as BC7 or ASTC), which takes **a quarter of the graphics memory**: about 640 MB
+instead of 2.5 GB for 30 terrain materials at 2048², and ~5 MB instead of ~340 MB for an 8K model
+texture (compressed textures are also capped at 2048 px). That is what keeps big worlds from
+stalling. The catch is the download: compressed textures are bigger files than the WebP/JPEG
+originals. So it is a choice, made per project in **New Project** and **Project Properties ▸
+Texture compression**, and per object in its **Configure** pane:
+
+| Level | Download, against Off | Graphics memory | Picture |
+| --- | --- | --- | --- |
+| Off | 1× | full | the originals (as builds shipped before) |
+| Small | ≈1× | ¼ | colours a little softer, normal maps can look blocky, very fine detail can smear |
+| Balanced (default) | ≈1.5× | ¼ | like Small, but normal maps at full quality |
+| Best quality | ≈5× | ¼ | as good as the originals |
+
+Download ratios were measured on typical real textures and vary with the content. Terrain materials
+follow the project's level (each map type is one texture-array file). Textures with transparency
+(leaves, fences) always ship as they are, because the runtime reads their pixels to decide how to
+cut them out. Every build keeps the plain files beside the compressed ones (`<model>-fallback.glb`,
+the material PNGs), fetched only if a visitor's browser cannot use the compressed version.
+
+It needs a KTX2 encoder on the machine that runs the editor, found on the `PATH`, and ffmpeg for
+object textures (the size pass already uses it):
 
 - `basisu` from [Basis Universal](https://github.com/BinomialLLC/basis_universal) (1.16 or newer)
 - `toktx` or `ktx` from [KTX-Software](https://github.com/KhronosGroup/KTX-Software) (4.x)
 
-Placed objects get the same treatment when ffmpeg is installed too (the size pass already uses it):
-every opaque texture inside a model, and every opaque map assigned in the Materials tab, ships as
-KTX2 as well, at most 2048 px on its long edge. An 8K texture that took ~340 MB of GPU memory
-takes ~5 MB at 2048² instead. Textures with transparency (leaves, fences) are left as they are,
-because the runtime reads their pixels to decide how to cut them out. The compressed files are
-larger downloads than WebP; the plain version of each model ships beside it
-(`<model>-fallback.glb`) and is only fetched if a visitor's browser cannot use the compressed one.
-
-Nothing changes in the editor. Without an encoder the build is exactly as before (PNG textures);
-every build ships the PNGs anyway, as the fallback for a device that cannot use the compressed
-arrays. `node editor/scripts/bake-ktx2.mjs --probe` says which encoder the compile will use, and
-`ALandEditor.distKtx2 = false` in the editor's console turns the whole pass off.
+Without one, every level builds as Off. `node editor/scripts/bake-ktx2.mjs --probe` says which
+encoder the compile will use.
 
 ## Configuration
 

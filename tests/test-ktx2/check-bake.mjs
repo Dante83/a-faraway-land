@@ -63,6 +63,14 @@ function decodePng(buf) {
   check(kc[0] === 'create' && has(kc, '--encode', 'uastc', '--generate-mipmap', '--layers', 'R8G8B8_UNORM') && kc[kc.length - 1] === 'o.ktx2',
         'ktx create: UASTC, mips, a 3-layer array, linear, output last');
   check(!K.commandLine({kind: 'basisu'}, 'albedo', ins, 'o', {rdoLambda: 0}).includes('-uastc_rdo_l'), 'rdoLambda 0 turns RDO off');
+  //The project's Texture compression setting picks the codec per map.
+  check(K.codecFor('balanced', 'albedo') === 'etc1s' && K.codecFor('balanced', 'normal') === 'uastc' && K.codecFor('balanced', 'orm') === 'etc1s',
+        'balanced: ETC1S colour and surface maps, UASTC normal maps');
+  check(['albedo', 'normal', 'orm'].every((m) => K.codecFor('small', m) === 'etc1s' && K.codecFor('quality', m) === 'uastc'),
+        'small: ETC1S everywhere; quality: UASTC everywhere');
+  const e = (tool) => K.commandLine({kind: tool}, 'albedo', ins, 'o.ktx2', {codec: 'etc1s'});
+  check(!e('basisu').includes('-uastc') && e('basisu').includes('-q') && !e('basisu').includes('-uastc_rdo_l'), 'basisu ETC1S: no -uastc, a quality level, no UASTC RDO');
+  check(e('toktx')[e('toktx').indexOf('--encode') + 1] === 'etc1s' && e('ktx')[e('ktx').indexOf('--encode') + 1] === 'basis-lz', 'toktx / ktx create ask for ETC1S (basis-lz)');
 }
 
 //--- 3. a real bake ---------------------------------------------------------------------------------
@@ -92,9 +100,18 @@ if (!tools.length) {
     check(r.ok && K.MAPS.every((m) => r.files[m] && !r.files[m].cached), 'a first bake encodes all three maps (' + ms + ' ms)');
     for (const map of K.MAPS) {
       const hd = K.readKtx2Header(await fs.readFile(path.join(dest, map + '.ktx2')));
-      check(hd && hd.layerCount === N && hd.pixelWidth === W && hd.pixelHeight === H && hd.levelCount === 7 && hd.colorModel === 166,
-            map + '.ktx2 is a ' + N + '-layer ' + W + 'x' + H + ' UASTC array with its full mip chain (' + (hd && hd.levelCount) + ' levels)');
+      const model = map === 'normal' ? 166 : 163;
+      check(hd && hd.layerCount === N && hd.pixelWidth === W && hd.pixelHeight === H && hd.levelCount === 7 && hd.colorModel === model,
+            map + '.ktx2 (default: balanced) is a ' + N + '-layer ' + W + 'x' + H + ' ' + (model === 166 ? 'UASTC' : 'ETC1S') + ' array with its full mip chain (' + (hd && hd.levelCount) + ' levels)');
       check(hd && (hd.transfer === 2) === (map === 'albedo'), map + ' is ' + (map === 'albedo' ? 'sRGB' : 'linear') + ' in the file (transfer ' + (hd && hd.transfer) + ')');
+    }
+    for (const mode of ['quality', 'small']) {
+      const dm = path.join(tmp, 'dist-' + mode);
+      const rm = await K.bakeJob({jobDir: job, destDir: dm, cacheDir: cache, spec: {layers: N, w: W, h: H, settings: {mode}}});
+      const models = [];
+      for (const map of K.MAPS) models.push(K.readKtx2Header(await fs.readFile(path.join(dm, map + '.ktx2'))).colorModel);
+      check(models.every((m) => m === (mode === 'quality' ? 166 : 163)) && K.MAPS.every((m) => !rm.files[m].cached),
+            mode + ': every map is ' + (mode === 'quality' ? 'UASTC' : 'ETC1S') + ' (and the mode is part of the cache key)');
     }
     const r2 = await K.bakeJob({jobDir: job, destDir: dest, cacheDir: cache, spec: {layers: N, w: W, h: H}});
     check(K.MAPS.every((m) => r2.files[m].cached), 'a second bake of the same layers is served from the cache');

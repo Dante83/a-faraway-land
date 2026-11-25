@@ -652,9 +652,11 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //relative to map.json; credits = [{items[], kinds[], authors[]?|author?, url?, license?}]). Read by
   //runtime/components/aland-loader.js when the host page did not pass its own.
   //
-  //`materialArrays` — the terrain's albedo/normal/ORM as baked KTX2 (UASTC) 2D arrays, written by
-  //Compile into the SHIPPED map.json only, and only when a KTX tool was installed:
-  //{ version: 1, codec: 'uastc', width, height, layers, names: [material names in id order],
+  //`materialArrays` — the terrain's albedo/normal/ORM as baked KTX2 (Basis) 2D arrays, written by
+  //Compile into the SHIPPED map.json only, and only when a KTX tool was installed and the project's
+  //Texture compression is not Off:
+  //{ version: 1, mode: 'small'|'balanced'|'quality', codec: 'etc1s'|'etc1s+uastc'|'uastc',
+  //  width, height, layers, names: [material names in id order],
   //  albedo, normal, orm: paths relative to map.json, sources: [names whose PNGs still load] }.
   //Read by runtime/shading/MaterialLibrary.js (_precompiledPlan); the material PNGs ship too and
   //are the fallback. The editor's save strips it (project-file.js cleanMapJson).

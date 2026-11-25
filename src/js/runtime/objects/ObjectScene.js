@@ -270,6 +270,24 @@ ALand.runtime = ALand.runtime || {};
     //For tests (tests/test-ktx2/check-objects-runtime.js): the GLB loader with its KTX2 setup and
     //its -fallback.glb retry, exactly as _render uses it.
     _loadGltf: _loadGltf,
+
+    //WHAT IS LOADED RIGHT NOW, from the browser console on any compiled page:
+    //  ALand.runtime.ObjectScene.stats()
+    //→ { assets, levelsLoaded, bytes, deferred, inflight, models: { <id>: 'L0 L1 ·· L2' } } —
+    //per model, which LOD levels are resident (L<k>), loading (…) or not (··), most detailed first.
+    stats: function(director){
+      var d = director || ALand.runtime.ObjectScene._lastDirector, s = d && d._objectStream;
+      if(!s) return null;
+      var out = s.stats();
+      out.models = {};
+      Object.keys(s.stream).forEach(function(id){
+        out.models[id] = s.stream[id].state.map(function(st, k){
+          return st === 'loaded' ? 'L' + k : st === 'loading' ? '…' : st === 'failed' ? '✗' : '··';
+        }).join(' ');
+      });
+      Object.keys(s.deferred).forEach(function(id){ out.models[id] = 'waiting for the camera'; });
+      return out;
+    },
     _missingMaps: _missingMaps,
 
     //Pure, so the load ORDER can be driven from Node without a network or a GL context. These ARE
@@ -531,8 +549,10 @@ ALand.runtime = ALand.runtime || {};
         if(t - lastTick < S.tickMs || !camPos) return;
         lastTick = t;
         var queue = [];
+        var ahead = inst._ahead;
         Object.keys(deferred).forEach(function(id){
           var d = nearestDist(id, camPos.x, camPos.z);
+          if(ahead) d = Math.min(d, nearestDist(id, ahead.x, ahead.z));     //flying toward it
           if(d <= reach) queue.push({id: id, k: firstLevel(id), d: d, wake: true});
         });
         Object.keys(stream).forEach(function(id){
@@ -578,7 +598,8 @@ ALand.runtime = ALand.runtime || {};
           total -= c.bytes;
         }
       };
-      //For tests and the console: what is loaded, wanted and spent.
+      //For tests and the console: what is loaded, wanted and spent. ObjectScene.stats() reads it.
+      ALand.runtime.ObjectScene._lastDirector = director;
       director._objectStream = {
         stream: stream, deferred: deferred, config: S,
         tick: tick,

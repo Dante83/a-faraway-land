@@ -1086,6 +1086,10 @@ ALand.runtime.ObjectInstancer = function(director){
   //once an instance is within its switch distance × PREFETCH_REACH, and always at least
   //PREFETCH_MIN_M early — so the file is usually in hand before the swap, even on a quick walk.
   var PREFETCH_REACH = 1.6, PREFETCH_MIN_M = 25;
+  //...and AHEAD: demand is also measured from where the camera will be LOOKAHEAD_S from now at
+  //its current (smoothed) velocity, capped at LOOKAHEAD_MAX_M — so flying toward something fetches
+  //it sooner than walking past it would, and standing still costs nothing extra.
+  var LOOKAHEAD_S = 2.5, LOOKAHEAD_MAX_M = 150;
 
   //How wide the LOD crossfade band is, as a fraction of the threshold it straddles. 0.15 means a
   //level swap dissolves over coverage s·0.85 … s·1.15 — a couple of metres of walking at the
@@ -1471,6 +1475,7 @@ ALand.runtime.ObjectInstancer = function(director){
     //Streamed entries report which levels their instances want (nearest distance per level), for
     //ObjectScene's streamer. Measured BEFORE the frustum test: what is behind you is one turn away.
     var want = entry._stream ? entry._want : null;
+    var ahead = want ? this._ahead : null;
     if(want){ for(L = 0; L < want.length; L++) want[L] = Infinity; }
     var cen = this._census ? (this._census[entry.assetId] = {hidden: 0, distance: 0, drawn: 0,
       noGround: 0, insts: insts.length, plane: [0, 0, 0, 0, 0, 0], pad: pad}) : null;
@@ -1487,6 +1492,11 @@ ALand.runtime.ObjectInstancer = function(director){
       if(want && camPos){
         var wx = sph[i * 4] - camPos.x, wy = sph[i * 4 + 1] - camPos.y, wz = sph[i * 4 + 2] - camPos.z;
         var wd = Math.sqrt(wx * wx + wy * wy + wz * wz);
+        if(ahead){
+          var ax2 = sph[i * 4] - ahead.x, ay2 = sph[i * 4 + 1] - ahead.y, az2 = sph[i * 4 + 2] - ahead.z;
+          var ad = Math.sqrt(ax2 * ax2 + ay2 * ay2 + az2 * az2);
+          if(ad < wd) wd = ad;
+        }
         if(!(maxD2 > 0) || wd * wd <= maxD2 * PREFETCH_REACH * PREFETCH_REACH){
           var near = Math.max(0, Math.min(wd / PREFETCH_REACH, wd - PREFETCH_MIN_M));
           var wl = multi ? _desiredLevel(levels, _coverage(hgt[i], near, k)) : 0;
@@ -1649,6 +1659,7 @@ ALand.runtime.ObjectInstancer = function(director){
     //a-land-terrain sits at the world origin — which is what it is documented to be, and exactly
     //why this would have waited to bite someone.
     camPos = this._toOriginSpace(camPos);
+    this._trackVelocity(camPos);
     for(var id in this._byAsset){
       if(!this._byAsset.hasOwnProperty(id)) continue;
       var entry = this._byAsset[id];
@@ -1690,6 +1701,31 @@ ALand.runtime.ObjectInstancer = function(director){
     }
     //ObjectScene's streamer reads the demand the re-bins just measured (see _rebin `want`).
     if(this._afterTick) this._afterTick(camPos);
+  };
+
+  //Smoothed camera velocity (origin space, m/s) and the look-ahead point it implies, both on the
+  //instancer for _rebin's demand and ObjectScene's wake-up check. A gap of over a second (a tab in
+  //the background, a teleport) is not a velocity: it resets instead.
+  P._trackVelocity = function(camPos){
+    var t = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    var last = this._camLast, v = this._camVel || (this._camVel = {x: 0, y: 0, z: 0});
+    if(last){
+      var dt = (t - last.t) / 1000;
+      var jx = camPos.x - last.x, jy = camPos.y - last.y, jz = camPos.z - last.z;
+      //Over 300 m/s is a teleport (a spawn point, a jump to a pin), not flight.
+      if(dt > 1 || dt <= 0 || (jx * jx + jy * jy + jz * jz) > (300 * dt) * (300 * dt)){ v.x = v.y = v.z = 0; }
+      else if(dt > 0.004){
+        var a = Math.min(1, dt / 0.35);              //~0.35 s of smoothing
+        v.x += ((camPos.x - last.x) / dt - v.x) * a;
+        v.y += ((camPos.y - last.y) / dt - v.y) * a;
+        v.z += ((camPos.z - last.z) / dt - v.z) * a;
+      } else return;
+    }
+    this._camLast = {x: camPos.x, y: camPos.y, z: camPos.z, t: t};
+    var ax = v.x * LOOKAHEAD_S, ay = v.y * LOOKAHEAD_S, az = v.z * LOOKAHEAD_S;
+    var len = Math.sqrt(ax * ax + ay * ay + az * az);
+    if(len > LOOKAHEAD_MAX_M){ var f = LOOKAHEAD_MAX_M / len; ax *= f; ay *= f; az *= f; }
+    this._ahead = len > 1 ? {x: camPos.x + ax, y: camPos.y + ay, z: camPos.z + az} : null;
   };
 
   function _levelCounts(entry){

@@ -84,12 +84,14 @@ ${SCRIPTS.map((s) => `<script src="/${s}"></script>`).join('\n')}`;
         { id: 'tree', url: 'objects/tree/lod0.glb', lods: [{ url: 'objects/tree/lod1.glb' }, { url: 'objects/tree/lod2.glb' }],
           bounds: { minY: 0, spanXZ: 1, spanY: 2 }, config: { customLods: [{ screen: 30 }, { screen: 8 }] } },
         { id: 'rock', url: 'objects/rock/lod0.glb', config: {} },
-        { id: 'far', url: 'objects/far/lod0.glb', config: {} }
+        { id: 'far', url: 'objects/far/lod0.glb', config: {} },
+        { id: 'pine', url: 'objects/tree/lod0.glb', lods: [{ url: 'objects/tree/lod1.glb' }, { url: 'objects/tree/lod2.glb' }],
+          bounds: { minY: 0, spanXZ: 1, spanY: 2 }, config: { customLods: [{ screen: 30 }, { screen: 8 }] } }
       ],
       layers: [{ id: 'L', instances: [
         { id: 't1', assetId: 'tree', x: 0, z: 0 }, { id: 't2', assetId: 'tree', x: 1.5, z: 0 },
         { id: 'r1', assetId: 'rock', x: 5, z: 5 },
-        { id: 'f1', assetId: 'far', x: 3000, z: 0 } ] }]
+        { id: 'f1', assetId: 'far', x: 3000, z: 0 }, { id: 'p1', assetId: 'pine', x: 1000, z: 1000 } ] }]
     };
     camera.position.set(0, 1, 100); camera.lookAt(0, 1, 0); camera.updateMatrixWorld();
     const out = {};
@@ -135,13 +137,27 @@ ${SCRIPTS.map((s) => `<script src="/${s}"></script>`).join('\n')}`;
     //the far model: deferred until the camera is within reach
     camera.position.set(2900, 1, 0); camera.lookAt(3000, 1, 0); await settle();
     out.farLoaded = { state: S.stream.far.state.slice(), deferred: Object.keys(S.deferred), drawn: !!(inst._byAsset.far && inst._byAsset.far.levels[0].count) };
+    //DIRECTION OF TRAVEL. Teleport 400 m from the pine, stand still, then fly at it at 100 m/s.
+    //Standing still, nothing finer than coarse is wanted from there; flying, full detail is fetched
+    //from ~110 m out, where a stationary camera would not want it until ~30 m.
+    camera.position.set(1000, 1, 1400); camera.lookAt(1000, 1, 1000); await settle(6);
+    out.pineStill = S.stream.pine.state.slice();
+    let distAtL0 = null;
+    for(let z = 1400; z > 1000 && distAtL0 === null; z -= 3){
+      camera.position.set(1000, 1, z); camera.lookAt(1000, 1, 1000); camera.updateMatrixWorld();
+      inst.tickLod(camera.position.clone(), camera);
+      if(S.stream.pine.state[0] !== 'idle') distAtL0 = z - 1000;
+      await new Promise((ok) => setTimeout(ok, 30));
+    }
+    out.distAtL0 = distAtL0;
+    out.stats = OS.stats();
     out.glErr = renderer.getContext().getError();
     return out;
   });
   console.log('    at load: ' + JSON.stringify(r.atLoad) + ' · report ' + JSON.stringify(r.report));
   ok(r.atLoad.treeState.join() === 'idle,idle,loaded' && r.atLoad.rockState[0] === 'loaded',
      'load: the streamed model arrives coarse only (lod2); the plain one whole');
-  ok(r.atLoad.deferred.join() === 'far' && r.report.deferred === 1, 'a model with nothing within reach of the camera is not downloaded at all');
+  ok(r.atLoad.deferred.sort().join() === 'far,pine' && r.report.deferred === 2, 'a model with nothing within reach of the camera is not downloaded at all');
   ok(r.far.counts.join() === '0,0,2', 'from 100 m both instances draw the coarse level (' + r.far.counts + ')');
   console.log('    at 40 m: counts ' + r.at40.counts + ', state ' + r.at40.state + ', want ' + r.at40.want.map((w) => w === null || w > 1e30 ? '∞' : Math.round(w)));
   ok(r.at40.counts[2] === 2 && r.at40.state[1] === 'loaded', 'at 40 m: still coarse on screen, and lod1 already fetched (prefetch)');
@@ -153,7 +169,11 @@ ${SCRIPTS.map((s) => `<script src="/${s}"></script>`).join('\n')}`;
   ok(r.away.state.join() === 'idle,idle,loaded' && r.away.lod0Empty, 'walking away over budget evicts lod0 and lod1, never the coarsest');
   ok(r.away.bytes < r.away.bytesNear && r.away.counts[2] === 2, '…the memory is released and the coarse level draws again');
   ok(r.back.counts[0] === 2 && r.back.state[0] === 'loaded', 'coming back fetches full detail again');
-  ok(r.farLoaded.state[0] === 'loaded' && !r.farLoaded.deferred.length && r.farLoaded.drawn, 'the far model loads and draws once the camera comes within reach');
+  ok(r.farLoaded.state[0] === 'loaded' && r.farLoaded.deferred.indexOf('far') < 0 && r.farLoaded.drawn, 'the far model loads and draws once the camera comes within reach');
+  ok(r.pineStill.join() === 'idle,idle,loaded', 'standing 400 m away: the pine is coarse only');
+  ok(r.distAtL0 !== null && r.distAtL0 >= 90, 'flying at it, full detail is requested ' + r.distAtL0 + ' m out (a stationary camera: ~30 m)');
+  console.log('    ObjectScene.stats(): ' + JSON.stringify(r.stats));
+  ok(r.stats && r.stats.models.tree && /L0/.test(r.stats.models.tree), 'ObjectScene.stats() reports each model\'s resident levels');
   ok(r.glErr === 0 && !errs.length, 'no WebGL or page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   await b.close(); server.close();
   fs.rmSync(tmp, { recursive: true, force: true });

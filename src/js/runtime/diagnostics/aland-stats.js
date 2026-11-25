@@ -84,7 +84,13 @@
         '<b>a-land</b><br>' +
         'patches: ' + patches + ' (' + lodStr + ')<br>' +
         'height: ' + heightTiles + ' cached' + inflightStr + '<br>' +
-        'splat: ' + splatTiles + ' cached';
+        'splat: ' + splatTiles + ' cached' +
+        //Object streaming (ObjectScene): LOD levels resident, their memory, downloads in flight,
+        //and models still waiting for the camera to come within reach.
+        (director._objectStream ? (function(o){
+          return '<br>objects: ' + o.levelsLoaded + ' level(s) · ' + (o.bytes / 1048576).toFixed(0) + ' MB' +
+                 (o.inflight ? ' · ' + o.inflight + ' loading' : '') + (o.deferred ? ' · ' + o.deferred + ' waiting' : '');
+        })(director._objectStream.stats()) : '');
     },
 
     remove: function(){

@@ -101,6 +101,61 @@
       "text": "Compile berechnet das Wasser mit der Auflösung deiner letzten Berechnung neu, also stelle sicher, dass das die gewünschte war."
     },
     {
+      "t": "h",
+      "text": "Texturkomprimierung"
+    },
+    {
+      "t": "p",
+      "text": "Komprimierte Texturen brauchen ein Viertel des Grafikspeichers eines Besuchers, und genau das verhindert, dass eine große Welt ins Stocken gerät. Sie sind aber auch größere Downloads als die Originalbilder, daher liegt es bei dir, wie stark du komprimierst. Wähle eine Stufe unter **Datei ▸ Neues Projekt…** oder **Datei ▸ Projekteigenschaften…** und gib jedem Objekt im Bereich **Konfigurieren** eine eigene."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Stufe",
+        "Download",
+        "Grafikspeicher",
+        "Bild"
+      ],
+      "rows": [
+        [
+          "**Aus**",
+          "1×",
+          "voll",
+          "die Originalbilder, wie bei bisherigen Builds"
+        ],
+        [
+          "**Klein**",
+          "etwa 1×",
+          "ein Viertel",
+          "Farben etwas weicher, Normal Maps können klotzig wirken, sehr feine Details (Gras, Kies) können verschmieren"
+        ],
+        [
+          "**Ausgewogen**",
+          "etwa 1.5×",
+          "ein Viertel",
+          "wie Klein, aber Normal Maps behalten ihre volle Qualität. Der Standard."
+        ],
+        [
+          "**Beste Qualität**",
+          "etwa 5×",
+          "ein Viertel",
+          "so gut wie die Originale"
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Geländematerialien folgen immer der Stufe des Projekts: Jede Kartenart ist eine große Datei mit allen Materialien, und eine Datei hat genau ein Format. Blätter, Zäune und alles andere mit durchsichtigen Pixeln wird immer unverändert ausgeliefert."
+    },
+    {
+      "t": "tip",
+      "text": "Die Komprimierung braucht einen KTX2-Encoder auf dem Computer, auf dem der Editor läuft: `basisu` von Basis Universal oder `toktx` / `ktx` aus KTX-Software. Ohne einen wird jede Stufe als **Aus** gebaut. Die Downloadgrößen sind typische Werte, keine Versprechen: Eine Textur voller feiner Details lässt sich schlechter komprimieren."
+    },
+    {
+      "t": "banter",
+      "text": "Größerer Download oder mehr Grafikspeicher – wähl dein Übel. Die Gans hat Ausgewogen genommen und es nie bereut."
+    },
+    {
       "t": "story",
       "title": "Pip liefert die Welt aus",
       "paras": [

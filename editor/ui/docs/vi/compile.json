@@ -101,6 +101,61 @@
       "text": "Biên dịch giải lại nước ở độ phân giải của lần giải gần nhất, nên hãy chắc rằng đó là lần bạn muốn."
     },
     {
+      "t": "h",
+      "text": "Nén kết cấu"
+    },
+    {
+      "t": "p",
+      "text": "Kết cấu nén chiếm một phần tư bộ nhớ đồ họa của khách, và chính điều đó giúp một thế giới lớn không bị khựng lại. Đổi lại, chúng tải về lớn hơn ảnh gốc, nên nén đến mức nào là tùy bạn. Chọn mức trong **Tệp ▸ Dự án mới…** hoặc **Tệp ▸ Thuộc tính dự án…**, và đặt mức riêng cho từng đối tượng trong ngăn **Cấu hình** của nó."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Mức",
+        "Tải về",
+        "Bộ nhớ đồ họa",
+        "Hình ảnh"
+      ],
+      "rows": [
+        [
+          "**Tắt**",
+          "1×",
+          "đầy đủ",
+          "các ảnh gốc, như các bản dựng trước"
+        ],
+        [
+          "**Nhỏ**",
+          "khoảng 1×",
+          "một phần tư",
+          "màu hơi dịu hơn, bản đồ pháp tuyến có thể trông vuông vức, chi tiết rất nhỏ (cỏ, sỏi) có thể bị nhòe"
+        ],
+        [
+          "**Cân bằng**",
+          "khoảng 1.5×",
+          "một phần tư",
+          "giống Nhỏ, nhưng bản đồ pháp tuyến giữ chất lượng đầy đủ. Mặc định."
+        ],
+        [
+          "**Tốt nhất**",
+          "khoảng 5×",
+          "một phần tư",
+          "ngang bản gốc"
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Địa hình luôn theo mức của dự án: mỗi loại bản đồ là một tệp lớn chứa mọi vật liệu, và một tệp chỉ có một định dạng. Lá, hàng rào và mọi thứ có điểm ảnh trong suốt luôn được đóng gói nguyên trạng."
+    },
+    {
+      "t": "tip",
+      "text": "Nén cần bộ mã hóa KTX2 trên máy chạy trình chỉnh sửa: `basisu` từ Basis Universal, hoặc `toktx` / `ktx` từ KTX-Software. Không có thì mọi mức sẽ biên dịch thành **Tắt**. Dung lượng tải về chỉ là kích thước thông thường, không phải cam kết: kết cấu đầy chi tiết nhỏ sẽ nén kém hơn."
+    },
+    {
+      "t": "banter",
+      "text": "Tải về to hơn hay tốn bộ nhớ đồ họa hơn: cái nào cũng có giá của nó, bạn tự chọn nhé. Chú ngỗng đã chọn Cân bằng và từ đó vui vẻ đi tiếp, chẳng nhìn lại lần nào."
+    },
+    {
       "t": "story",
       "title": "Pip giao thế giới",
       "paras": [

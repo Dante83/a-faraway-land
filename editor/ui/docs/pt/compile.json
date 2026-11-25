@@ -101,6 +101,61 @@
       "text": "O Compilar Land refaz a água na resolução da sua última solução, então confirme que era a que você queria."
     },
     {
+      "t": "h",
+      "text": "Compressão de textura"
+    },
+    {
+      "t": "p",
+      "text": "Texturas comprimidas ocupam um quarto da memória gráfica de um visitante, o que evita que um mundo grande trave. Elas também são downloads maiores que as imagens originais, então quanto comprimir fica a seu critério. Escolha um nível em **Arquivo ▸ Novo projeto…** ou **Arquivo ▸ Propriedades do projeto…**, e dê a qualquer objeto o seu próprio no painel **Configurar**."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Nível",
+        "Download",
+        "Memória gráfica",
+        "Imagem"
+      ],
+      "rows": [
+        [
+          "**Desligado**",
+          "1×",
+          "completa",
+          "as imagens originais, como os builds eram enviados antes"
+        ],
+        [
+          "**Pequeno**",
+          "cerca de 1×",
+          "um quarto",
+          "cores um pouco mais suaves, mapas normais podem ficar em blocos, detalhes muito finos (grama, cascalho) podem borrar"
+        ],
+        [
+          "**Equilibrado**",
+          "cerca de 1,5×",
+          "um quarto",
+          "como Pequeno, mas os mapas normais mantêm a qualidade total. O padrão."
+        ],
+        [
+          "**Melhor qualidade**",
+          "cerca de 5×",
+          "um quarto",
+          "tão boa quanto os originais"
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "A configuração dos materiais do terreno sempre segue o nível do projeto: cada tipo de mapa é um arquivo grande com todos os materiais, e um arquivo tem um só formato. Folhas, cercas e qualquer outra coisa com pixels translúcidos são sempre enviadas como estão."
+    },
+    {
+      "t": "tip",
+      "text": "A compressão precisa de um encoder KTX2 no computador que roda o editor: `basisu` do Basis Universal, ou `toktx` / `ktx` do KTX-Software. Sem um deles, todos os níveis compilam como **Desligado**. Os downloads são tamanhos típicos, não promessas: uma textura cheia de detalhes finos comprime pior."
+    },
+    {
+      "t": "banter",
+      "text": "Download maior ou mais memória gráfica: escolha seu veneno. O ganso escolheu Equilibrado e nunca mais olhou para trás."
+    },
+    {
       "t": "story",
       "title": "Pip entrega o mundo",
       "paras": [

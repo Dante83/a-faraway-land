@@ -101,6 +101,61 @@
       "text": "Kompilasi menyelesaikan ulang air pada resolusi solusi terakhir Anda, jadi pastikan itu yang memang Anda inginkan."
     },
     {
+      "t": "h",
+      "text": "Kompresi tekstur"
+    },
+    {
+      "t": "p",
+      "text": "Tekstur terkompresi memakai seperempat memori grafis pengunjung, dan itulah yang mencegah dunia besar tersendat. Unduhannya juga lebih besar daripada gambar aslinya, jadi seberapa banyak dikompresi terserah Anda. Pilih level di **Berkas ▸ Proyek Baru…** atau **Berkas ▸ Properti Proyek…**, dan beri setiap objek levelnya sendiri di panel **Atur**-nya."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Level",
+        "Unduhan",
+        "Memori grafis",
+        "Gambar"
+      ],
+      "rows": [
+        [
+          "**Mati**",
+          "1×",
+          "penuh",
+          "gambar asli, seperti build sebelumnya"
+        ],
+        [
+          "**Kecil**",
+          "sekitar 1×",
+          "seperempat",
+          "warna sedikit lebih lembut, peta normal bisa tampak kotak-kotak, detail sangat halus (rumput, kerikil) bisa kabur"
+        ],
+        [
+          "**Seimbang**",
+          "sekitar 1,5×",
+          "seperempat",
+          "seperti Kecil, tetapi peta normal tetap kualitas penuh. Bawaan."
+        ],
+        [
+          "**Terbaik**",
+          "sekitar 5×",
+          "seperempat",
+          "sebagus aslinya"
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Material medan selalu mengikuti level proyek: setiap jenis peta adalah satu berkas besar yang memuat setiap material, dan satu berkas hanya memuat satu format. Daun, pagar, dan apa pun yang punya piksel tembus pandang selalu dikirim apa adanya."
+    },
+    {
+      "t": "tip",
+      "text": "Kompresi memerlukan encoder KTX2 di komputer yang menjalankan editor: `basisu` dari Basis Universal, atau `toktx` / `ktx` dari KTX-Software. Tanpa salah satunya, setiap level dibangun sebagai **Mati**. Unduhan adalah ukuran tipikal, bukan janji: tekstur yang penuh detail halus akan lebih sulit dikompresi."
+    },
+    {
+      "t": "banter",
+      "text": "Unduhan lebih besar atau memori grafis lebih banyak: pilih mana yang mau Anda telan. Angsa memilih Seimbang dan sejak itu tidak pernah menoleh lagi."
+    },
+    {
       "t": "story",
       "title": "Pip mengirim dunianya",
       "paras": [

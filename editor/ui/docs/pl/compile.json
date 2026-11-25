@@ -101,6 +101,61 @@
       "text": "Kompiluj teren ponownie rozwiązuje wodę w rozdzielczości Twojego ostatniego rozwiązania, więc upewnij się, że to była ta, której chciałeś."
     },
     {
+      "t": "h",
+      "text": "Kompresja tekstur"
+    },
+    {
+      "t": "p",
+      "text": "Skompresowane tekstury zajmują ćwierć pamięci graficznej odwiedzającego, dzięki czemu duży świat się nie zacina. Są też większymi pobraniami niż oryginalne obrazy, więc ile kompresować, to twoja decyzja. Wybierz poziom w **Plik ▸ Nowy projekt…** albo **Plik ▸ Właściwości projektu…**, a każdemu obiektowi nadaj własny w jego panelu **Konfiguracji**."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Poziom",
+        "Pobieranie",
+        "Pamięć graficzna",
+        "Obraz"
+      ],
+      "rows": [
+        [
+          "**Wył.**",
+          "1×",
+          "pełna",
+          "oryginalne obrazy, jak w dotychczasowych buildach"
+        ],
+        [
+          "**Mały**",
+          "ok. 1×",
+          "ćwierć",
+          "kolory trochę łagodniejsze, mapy normalnych mogą wyglądać kanciasto, bardzo drobne detale (trawa, żwir) mogą się rozmazać"
+        ],
+        [
+          "**Zrównoważone**",
+          "ok. 1.5×",
+          "ćwierć",
+          "jak Mały, ale mapy normalnych zachowują pełną jakość. Domyślne."
+        ],
+        [
+          "**Najlepsza jakość**",
+          "ok. 5×",
+          "ćwierć",
+          "tak dobre jak oryginały"
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Materiały terenu zawsze idą za poziomem projektu: każdy rodzaj mapy to jeden duży plik ze wszystkimi materiałami, a jeden plik ma jeden format. Liście, ogrodzenia i wszystko inne z przezroczystymi pikselami zawsze trafia bez zmian."
+    },
+    {
+      "t": "tip",
+      "text": "Kompresja wymaga kodera KTX2 na komputerze, na którym działa edytor: `basisu` z Basis Universal albo `toktx` / `ktx` z KTX-Software. Bez niego każdy poziom buduje się jako **Wył.**. Pobierania to typowe rozmiary, nie obietnice: tekstura pełna drobnych detali kompresuje się gorzej."
+    },
+    {
+      "t": "banter",
+      "text": "Większe pobieranie czy więcej pamięci graficznej: wybierz swoją truciznę. Gęś wybrała Zrównoważone i nie ogląda się za siebie."
+    },
+    {
       "t": "story",
       "title": "Pip pakuje świat",
       "paras": [

@@ -101,6 +101,61 @@
       "text": "Compile re-solves water at the resolution of your last solve, so make sure that was the one you wanted."
     },
     {
+      "t": "h",
+      "text": "Texture compression"
+    },
+    {
+      "t": "p",
+      "text": "Compressed textures take a quarter of a visitor's graphics memory, which is what keeps a big world from stalling. They are also bigger downloads than the original images, so how much to compress is your call. Pick a level in **File ▸ New Project…** or **File ▸ Project Properties…**, and give any object its own in its **Configure** pane."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Level",
+        "Download",
+        "Graphics memory",
+        "Picture"
+      ],
+      "rows": [
+        [
+          "**Off**",
+          "1×",
+          "full",
+          "the original images, as builds shipped before"
+        ],
+        [
+          "**Small**",
+          "about 1×",
+          "a quarter",
+          "colours a little softer, normal maps can look blocky, very fine detail (grass, gravel) can smear"
+        ],
+        [
+          "**Balanced**",
+          "about 1.5×",
+          "a quarter",
+          "like Small, but normal maps keep their full quality. The default."
+        ],
+        [
+          "**Best quality**",
+          "about 5×",
+          "a quarter",
+          "as good as the originals"
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Terrain materials always follow the project's level: each kind of map is one big file holding every material, and one file holds one format. Leaves, fences and anything else with see-through pixels always ship as they are."
+    },
+    {
+      "t": "tip",
+      "text": "Compression needs a KTX2 encoder on the computer running the editor: `basisu` from Basis Universal, or `toktx` / `ktx` from KTX-Software. Without one, every level builds as **Off**. Downloads are typical sizes, not promises: a texture full of fine detail compresses worse."
+    },
+    {
+      "t": "banter",
+      "text": "Bigger download or more graphics memory: pick your poison. The goose picked Balanced and has not looked back."
+    },
+    {
       "t": "story",
       "title": "Pip ships the world",
       "paras": [

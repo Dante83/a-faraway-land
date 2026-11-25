@@ -101,6 +101,61 @@
       "text": "Compiler recalcule l'eau à la résolution de votre dernier calcul, donc assurez-vous que c'était bien celle que vous vouliez."
     },
     {
+      "t": "h",
+      "text": "Compression des textures"
+    },
+    {
+      "t": "p",
+      "text": "Les textures compressées occupent un quart de la mémoire graphique d'un visiteur, ce qui évite qu'un grand monde ne ralentisse. Elles se téléchargent aussi plus lourdement que les images d'origine : combien compresser est donc votre choix. Choisissez un niveau dans **Fichier ▸ Nouveau projet…** ou **Fichier ▸ Propriétés du projet…**, et donnez à chaque objet le sien dans son volet **Configurer**."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Niveau",
+        "Téléchargement",
+        "Mémoire graphique",
+        "Aspect"
+      ],
+      "rows": [
+        [
+          "**Désactivé**",
+          "1×",
+          "pleine",
+          "les images d'origine, comme les builds livrés auparavant"
+        ],
+        [
+          "**Léger**",
+          "environ 1×",
+          "un quart",
+          "couleurs un peu plus douces, les normal maps peuvent paraître carrées, les détails très fins (herbe, gravier) peuvent s'estomper"
+        ],
+        [
+          "**Équilibré**",
+          "environ 1.5×",
+          "un quart",
+          "comme Léger, mais les normal maps gardent toute leur qualité. Le réglage par défaut."
+        ],
+        [
+          "**Meilleure qualité**",
+          "environ 5×",
+          "un quart",
+          "aussi fidèle que les originaux"
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Les matériaux du terrain suivent toujours le niveau du projet : chaque type de carte est un seul gros fichier contenant tous les matériaux, et un fichier ne porte qu'un format. Les feuilles, les clôtures et tout ce qui a des pixels transparents sont toujours livrés tels quels."
+    },
+    {
+      "t": "tip",
+      "text": "La compression nécessite un encodeur KTX2 sur l'ordinateur qui fait tourner l'éditeur : `basisu` de Basis Universal, ou `toktx` / `ktx` de KTX-Software. Sans lui, chaque niveau se compile en **Désactivé**. Les téléchargements sont des tailles habituelles, pas des promesses : une texture pleine de détails fins se compresse moins bien."
+    },
+    {
+      "t": "banter",
+      "text": "Téléchargement plus lourd ou plus de mémoire graphique : à vous de choisir votre poison. L'oie a choisi Équilibré et ne l'a jamais regretté."
+    },
+    {
       "t": "story",
       "title": "Pip livre le monde",
       "paras": [

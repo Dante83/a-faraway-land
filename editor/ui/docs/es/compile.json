@@ -101,6 +101,61 @@
       "text": "Compilar vuelve a resolver el agua con la resolución de tu última solución, así que asegúrate de que esa era la que querías."
     },
     {
+      "t": "h",
+      "text": "Compresión de texturas"
+    },
+    {
+      "t": "p",
+      "text": "Las texturas comprimidas ocupan una cuarta parte de la memoria gráfica del visitante, y eso es lo que evita que un mundo grande se atasque. También son descargas más grandes que las imágenes originales, así que cuánto comprimir depende de ti. Elige un nivel en **Archivo ▸ Nuevo proyecto…** o **Archivo ▸ Propiedades del proyecto…**, y da a cualquier objeto el suyo en su panel **Configurar**."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Nivel",
+        "Descarga",
+        "Memoria gráfica",
+        "Imagen"
+      ],
+      "rows": [
+        [
+          "**Desactivado**",
+          "1×",
+          "completa",
+          "las imágenes originales, como en las compilaciones anteriores"
+        ],
+        [
+          "**Pequeño**",
+          "unas 1×",
+          "una cuarta parte",
+          "colores algo más suaves, los mapas normales pueden verse toscos, los detalles muy finos (hierba, grava) pueden emborronarse"
+        ],
+        [
+          "**Equilibrado**",
+          "unas 1,5×",
+          "una cuarta parte",
+          "como Pequeño, pero los mapas normales mantienen su calidad completa. El predeterminado."
+        ],
+        [
+          "**Mejor calidad**",
+          "unas 5×",
+          "una cuarta parte",
+          "tan buena como los originales"
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Los materiales del terreno siempre siguen el nivel del proyecto: cada tipo de mapa es un archivo grande que contiene todos los materiales, y un archivo solo puede tener un formato. Las hojas, vallas y cualquier otra cosa con píxeles transparentes siempre se envían tal cual."
+    },
+    {
+      "t": "tip",
+      "text": "La compresión necesita un codificador KTX2 en el equipo que ejecuta el editor: `basisu` de Basis Universal, o `toktx` / `ktx` de KTX-Software. Sin uno, cada nivel se compila como **Desactivado**. Las descargas son tamaños habituales, no promesas: una textura llena de detalles finos se comprime peor."
+    },
+    {
+      "t": "banter",
+      "text": "Descarga más grande o más memoria gráfica: tú eliges el veneno. El ganso eligió Equilibrado y no ha mirado atrás."
+    },
+    {
       "t": "story",
       "title": "Pip entrega el mundo",
       "paras": [

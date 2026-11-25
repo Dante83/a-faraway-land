@@ -101,6 +101,61 @@
       "text": "Compila ricalcola l'acqua alla risoluzione dell'ultima soluzione, quindi assicurati che fosse quella che volevi."
     },
     {
+      "t": "h",
+      "text": "Compressione delle texture"
+    },
+    {
+      "t": "p",
+      "text": "Le texture compresse occupano un quarto della memoria grafica di un visitatore, ed è ciò che evita che un mondo grande si blocchi. Sono però download più grandi delle immagini originali, quindi quanto comprimere è una tua scelta. Scegli un livello in **File ▸ Nuovo progetto…** oppure **File ▸ Proprietà del progetto…**, e assegnane uno proprio a ogni oggetto nel suo pannello **Configura**."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Livello",
+        "Download",
+        "Memoria grafica",
+        "Immagine"
+      ],
+      "rows": [
+        [
+          "**Disattivato**",
+          "1×",
+          "piena",
+          "le immagini originali, come nelle build precedenti"
+        ],
+        [
+          "**Piccolo**",
+          "circa 1×",
+          "un quarto",
+          "colori un po' più morbidi, le mappe normali possono apparire a blocchi, i dettagli molto fini (erba, ghiaia) possono sbavare"
+        ],
+        [
+          "**Bilanciato**",
+          "circa 1,5×",
+          "un quarto",
+          "come Piccolo, ma le mappe normali mantengono la piena qualità. Il predefinito."
+        ],
+        [
+          "**Qualità massima**",
+          "circa 5×",
+          "un quarto",
+          "qualità pari agli originali"
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "I materiali del terreno seguono sempre il livello del progetto: ogni tipo di mappa è un unico file grande che contiene tutti i materiali, e un file ha un solo formato. Foglie, recinzioni e tutto ciò che ha pixel trasparenti vengono sempre distribuiti così come sono."
+    },
+    {
+      "t": "tip",
+      "text": "La compressione richiede un encoder KTX2 sul computer che esegue l'editor: `basisu` di Basis Universal, oppure `toktx` / `ktx` di KTX-Software. Senza di esso, ogni livello viene compilato come **Disattivato**. I download sono dimensioni tipiche, non promesse: una texture piena di dettagli fini si comprime peggio."
+    },
+    {
+      "t": "banter",
+      "text": "Download più grande o più memoria grafica: scegli il tuo veleno. L'oca ha scelto Bilanciato e da allora non si è più voltata indietro."
+    },
+    {
       "t": "story",
       "title": "Pip spedisce il mondo",
       "paras": [

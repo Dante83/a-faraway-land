@@ -692,9 +692,18 @@ ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb
   var OL = ALand.runtime.ObjectLibrary;
   if(!asset || !asset.scene || !OL.hasMaterialConfig(asset.config) ||
      typeof THREE === 'undefined' || !THREE.TextureLoader){ done(); return; }
-  var names = OL.materialTextureNames(asset.config), cache = {}, left = names.length;
-  var finish = function(){ _alApplyMatCfgCore(cache, asset); done(); };
-  if(!left){ finish(); return; }
+  OL.loadMaterialTextures(OL.materialTextureNames(asset.config), urlFor, opts, function(cache){
+    _alApplyMatCfgCore(cache, asset); done();
+  });
+};
+
+//Fetch Materials-tab map files into { name: THREE.Texture }; cb(cache) once all have landed or
+//failed. opts as applyMaterialConfigFrom's (a listed map's .ktx2 first, the original on failure).
+ALand.runtime.ObjectLibrary.loadMaterialTextures = function(names, urlFor, opts, cb){
+  opts = opts || {};
+  var cache = {}, left = names.length;
+  var finish = function(){ cb(cache); };
+  if(!left || typeof THREE === 'undefined' || !THREE.TextureLoader){ finish(); return; }
   var loader = new THREE.TextureLoader();
   var plain = function(n){
     loader.load(urlFor(n), function(t){
@@ -715,6 +724,39 @@ ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb
     }
     plain(n);
   });
+};
+
+//--- streamed levels (a compiled world's ObjectScene) --------------------------------------------
+//A world whose models ship LOD levels loads them one file at a time, coarse first, so a level can
+//arrive before level 0 — which the editor-side helpers above assume is there (prepareLoadedScene
+//works on asset.scene; _alResolvedMatCfg inherits records BY SLOT POSITION from the levels below,
+//which it reads off their scenes). These do the same job for one level's scene on its own.
+
+//The Materials-tab config every level resolves to, keyed by material slot: what
+//applyMaterialConfig takes. Compile Land calls it in the editor, where every level is loaded, and
+//ships the answers (objects.json `levelMaterials`), so a streamed level never needs its neighbours.
+ALand.runtime.ObjectLibrary.resolvedMaterialConfig = function(asset, level){
+  return _alResolvedMatCfg(asset, level | 0);
+};
+
+//prepareLoadedScene's finishing, for any one level's scene: multi-material split, PBR coercion,
+//slot keys, dead maps. Then the level's own Materials-tab record (`levelCfg`, resolved at compile;
+//`cache` = loadMaterialTextures' result), and THEN the cutout decision, which must see the albedo
+//the record assigned. Same order as a level loaded the editor's way.
+ALand.runtime.ObjectLibrary.finishStreamedLevel = function(asset, scene, levelCfg, cache){
+  if(!scene) return;
+  var OL = ALand.runtime.ObjectLibrary, OM = ALand.runtime.ObjectMaterial;
+  var ex = OL.explodeMultiMaterial(scene);
+  if(ex.dropped && typeof console !== 'undefined' && console.warn){
+    console.warn('[a-land] ' + ((asset && (asset.name || asset.id)) || 'model') + ': ' + ex.dropped +
+                 ' material slot(s) could not be recovered (no face groups); only the first is kept.');
+  }
+  if(!OM) return;
+  OM.normalizeScene(scene);
+  OM.materialSlots(scene);
+  OM.dropDeadTextures(scene);
+  if(levelCfg && cache) OM.applyMaterialConfig(scene, levelCfg, function(n){ return cache[n] || null; });
+  OM.autoCutoutScene(scene, null, OL.alphaOf(asset && asset.config));
 };
 
 //The material slots the inspector lists for one level, one row per slot. See

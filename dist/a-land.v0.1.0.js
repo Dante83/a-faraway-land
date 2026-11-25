@@ -30353,9 +30353,18 @@ ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb
   var OL = ALand.runtime.ObjectLibrary;
   if(!asset || !asset.scene || !OL.hasMaterialConfig(asset.config) ||
      typeof THREE === 'undefined' || !THREE.TextureLoader){ done(); return; }
-  var names = OL.materialTextureNames(asset.config), cache = {}, left = names.length;
-  var finish = function(){ _alApplyMatCfgCore(cache, asset); done(); };
-  if(!left){ finish(); return; }
+  OL.loadMaterialTextures(OL.materialTextureNames(asset.config), urlFor, opts, function(cache){
+    _alApplyMatCfgCore(cache, asset); done();
+  });
+};
+
+//Fetch Materials-tab map files into { name: THREE.Texture }; cb(cache) once all have landed or
+//failed. opts as applyMaterialConfigFrom's (a listed map's .ktx2 first, the original on failure).
+ALand.runtime.ObjectLibrary.loadMaterialTextures = function(names, urlFor, opts, cb){
+  opts = opts || {};
+  var cache = {}, left = names.length;
+  var finish = function(){ cb(cache); };
+  if(!left || typeof THREE === 'undefined' || !THREE.TextureLoader){ finish(); return; }
   var loader = new THREE.TextureLoader();
   var plain = function(n){
     loader.load(urlFor(n), function(t){
@@ -30376,6 +30385,39 @@ ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb
     }
     plain(n);
   });
+};
+
+//--- streamed levels (a compiled world's ObjectScene) --------------------------------------------
+//A world whose models ship LOD levels loads them one file at a time, coarse first, so a level can
+//arrive before level 0 — which the editor-side helpers above assume is there (prepareLoadedScene
+//works on asset.scene; _alResolvedMatCfg inherits records BY SLOT POSITION from the levels below,
+//which it reads off their scenes). These do the same job for one level's scene on its own.
+
+//The Materials-tab config every level resolves to, keyed by material slot: what
+//applyMaterialConfig takes. Compile Land calls it in the editor, where every level is loaded, and
+//ships the answers (objects.json `levelMaterials`), so a streamed level never needs its neighbours.
+ALand.runtime.ObjectLibrary.resolvedMaterialConfig = function(asset, level){
+  return _alResolvedMatCfg(asset, level | 0);
+};
+
+//prepareLoadedScene's finishing, for any one level's scene: multi-material split, PBR coercion,
+//slot keys, dead maps. Then the level's own Materials-tab record (`levelCfg`, resolved at compile;
+//`cache` = loadMaterialTextures' result), and THEN the cutout decision, which must see the albedo
+//the record assigned. Same order as a level loaded the editor's way.
+ALand.runtime.ObjectLibrary.finishStreamedLevel = function(asset, scene, levelCfg, cache){
+  if(!scene) return;
+  var OL = ALand.runtime.ObjectLibrary, OM = ALand.runtime.ObjectMaterial;
+  var ex = OL.explodeMultiMaterial(scene);
+  if(ex.dropped && typeof console !== 'undefined' && console.warn){
+    console.warn('[a-land] ' + ((asset && (asset.name || asset.id)) || 'model') + ': ' + ex.dropped +
+                 ' material slot(s) could not be recovered (no face groups); only the first is kept.');
+  }
+  if(!OM) return;
+  OM.normalizeScene(scene);
+  OM.materialSlots(scene);
+  OM.dropDeadTextures(scene);
+  if(levelCfg && cache) OM.applyMaterialConfig(scene, levelCfg, function(n){ return cache[n] || null; });
+  OM.autoCutoutScene(scene, null, OL.alphaOf(asset && asset.config));
 };
 
 //The material slots the inspector lists for one level, one row per slot. See
@@ -32008,8 +32050,9 @@ ALand.runtime.ObjectInstancer = function(director){
     //Cache hit: keep the cached protos, but refresh the import scale live (config.scale can change
     //in the inspector without the asset identity changing) so the next sync/redrop picks it up.
     var maskNode = (ALand.runtime.ObjectWaterMask && asset) ? ALand.runtime.ObjectWaterMask.maskNodeOf(asset.config) : null;
-    if(entry && entry.assetRef === asset && entry.levels.length === 1 + _liveLodCount(asset) &&
-       entry._maskNode === maskNode){
+    if(entry && entry.assetRef === asset && entry._maskNode === maskNode &&
+       (entry._stream ? entry.levels.length === asset._levelScenes.length
+                      : entry.levels.length === 1 + _liveLodCount(asset))){
       entry.baseScale = (asset && asset.config && asset.config.scale) || 1;
       entry.conform = _conformFor(asset);   //ground contact is inspector-editable too
       //…and so is wind. Sway rides a uniform that is MUTATED IN PLACE, so refreshing it here
@@ -32041,20 +32084,17 @@ ALand.runtime.ObjectInstancer = function(director){
     }
     if(entry) this._disposeMeshes(entry);
 
-    var correction = new THREE.Quaternion();
-    if(asset && asset.config && asset.config.upAxis === 'z')
-      correction.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+    var correction = _upCorrection(asset && asset.config);
     var cMat = new THREE.Matrix4().makeRotationFromQuaternion(correction);
 
-    var minY = 0, spanXZ = 0, spanY = 0;
-    if(asset && asset.scene){
-      asset.scene.updateMatrixWorld(true);   //bounds are WORLD bounds: never read them off stale matrices
-      var box = new THREE.Box3().setFromObject(asset.scene);
-      if(!box.isEmpty()){
-        var b = _correctedBounds(box, correction);
-        minY = b.minY; spanXZ = b.spanXZ; spanY = b.spanY;
-      }
-    }
+    //A STREAMED asset (ObjectScene: a compiled world whose models ship LOD levels) may not have
+    //its full-detail level yet — it loads coarse first — so its bounds come from the compile,
+    //measured off level 0 in the editor (`asset._bounds`). Measuring whatever level arrived first
+    //would make every instance hop when level 0 lands, which is what a LOD system must never do.
+    var stream = !!(asset && asset._streaming && asset._levelScenes);
+    var bnd = (stream && asset._bounds) ? asset._bounds
+            : ALand.runtime.ObjectInstancer.sceneBounds(stream ? _finestScene(asset) : (asset && asset.scene), asset && asset.config);
+    var minY = bnd.minY, spanXZ = bnd.spanXZ, spanY = bnd.spanY;
 
     //LEVELS. Level 0 is the imported mesh; the rest are the meshes attached in the inspector,
     //already ranked most-detailed-first by the library. `screen` is the screen height (as a %
@@ -32065,16 +32105,29 @@ ALand.runtime.ObjectInstancer = function(director){
     //slightly different bounds, and re-deriving them per level would make an instance hop and
     //re-conform at the moment it swapped — the one thing a LOD system must never do.
     var dropped = { curves: 0, empty: 0 };
-    var levels = [{ protos: _protosOf(asset && asset.scene, cMat, dropped, maskNode), screen: 100,
-                    meshes: [], attrH: null, attrP: null, attrF: null, attrW: null, count: 0, slotInst: [] }];
-    var lodScenes = (asset && asset._lodScenes) || [];
     var lodCfg = (asset && asset.config && asset.config.customLods) || [];
-    for(var li = 0; li < lodScenes.length; li++){
-      if(!lodScenes[li]) continue;
+    var screenOf = function(li){
       var e = lodCfg[li] || {};
-      levels.push({ protos: _protosOf(lodScenes[li], cMat, dropped, maskNode),
-                    screen: (typeof e.screen === 'number' && e.screen > 0) ? e.screen : Math.max(1, 45 >> li),
-                    meshes: [], attrH: null, attrP: null, attrF: null, attrW: null, count: 0, slotInst: [] });
+      return (typeof e.screen === 'number' && e.screen > 0) ? e.screen : Math.max(1, 45 >> li);
+    };
+    var levels;
+    if(stream){
+      //EVERY level the build shipped gets a slot, loaded or not, so level k is always levels[k]
+      //and its threshold never moves. Slots fill in as files arrive (setLevelScene) and empty again
+      //when the streamer evicts them (dropLevel); _rebin draws the nearest level that has meshes.
+      levels = asset._levelScenes.map(function(sc, k){
+        return { protos: sc ? _protosOf(sc, cMat, dropped, maskNode) : [], screen: k ? screenOf(k - 1) : 100,
+                 meshes: [], attrH: null, attrP: null, attrF: null, attrW: null, count: 0, slotInst: [] };
+      });
+    } else {
+      levels = [{ protos: _protosOf(asset && asset.scene, cMat, dropped, maskNode), screen: 100,
+                  meshes: [], attrH: null, attrP: null, attrF: null, attrW: null, count: 0, slotInst: [] }];
+      var lodScenes = (asset && asset._lodScenes) || [];
+      for(var li = 0; li < lodScenes.length; li++){
+        if(!lodScenes[li]) continue;
+        levels.push({ protos: _protosOf(lodScenes[li], cMat, dropped, maskNode), screen: screenOf(li),
+                      meshes: [], attrH: null, attrP: null, attrF: null, attrW: null, count: 0, slotInst: [] });
+      }
     }
     _warnDropped(asset, dropped);
 
@@ -32082,12 +32135,53 @@ ALand.runtime.ObjectInstancer = function(director){
                                        minY: minY, spanXZ: spanXZ, spanY: spanY,
                                        insts: [],
                                        baseScale: (asset && asset.config && asset.config.scale) || 1,
-                                       conform: _conformFor(asset) };
+                                       conform: _conformFor(asset),
+                                       _cMat: cMat, _stream: stream };
     //`protos` keeps its old meaning — the base mesh — for the ghost-preview path, which never
-    //wants a reduced level.
-    entry.protos = levels[0].protos;
+    //wants a reduced level. A streamed entry may not have level 0 yet: then the finest level it
+    //has (physics measures colliders off these, and re-measures when they change).
+    entry.protos = _finestProtos(entry);
+    if(stream) entry._want = new Float64Array(levels.length);
     return entry;
   };
+
+  //The up-axis correction an asset's config asks for.
+  function _upCorrection(cfg){
+    var q = new THREE.Quaternion();
+    if(cfg && cfg.upAxis === 'z') q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+    return q;
+  }
+  //{minY, spanXZ, spanY} of a scene in the instancer's up-axis-corrected frame. Static so Compile
+  //Land can measure level 0 in the editor and ship it (objects.json `bounds`) for streamed assets.
+  ALand.runtime.ObjectInstancer.sceneBounds = function(scene, cfg){
+    var out = { minY: 0, spanXZ: 0, spanY: 0 };
+    if(!scene) return out;
+    scene.updateMatrixWorld(true);   //bounds are WORLD bounds: never read them off stale matrices
+    var box = new THREE.Box3().setFromObject(scene);
+    if(box.isEmpty()) return out;
+    var b = _correctedBounds(box, _upCorrection(cfg));
+    out.minY = b.minY; out.spanXZ = b.spanXZ; out.spanY = b.spanY;
+    return out;
+  };
+  //The most detailed scene a streamed asset has loaded.
+  function _finestScene(asset){
+    var sc = asset._levelScenes || [];
+    for(var i = 0; i < sc.length; i++) if(sc[i]) return sc[i];
+    return null;
+  }
+  function _finestProtos(entry){
+    for(var i = 0; i < entry.levels.length; i++) if(entry.levels[i].protos.length) return entry.levels[i].protos;
+    return entry.levels[0].protos;
+  }
+  //Has any level of this entry got meshes / protos? (A streamed entry's level 0 may be empty.)
+  function _hasMeshes(entry){
+    for(var i = 0; i < entry.levels.length; i++) if(entry.levels[i].meshes.length) return true;
+    return false;
+  }
+  function _hasProtos(entry){
+    for(var i = 0; i < entry.levels.length; i++) if(entry.levels[i].protos.length) return true;
+    return false;
+  }
 
   //How many LOD levels this asset actually has GEOMETRY for. The config can list levels whose
   //scene failed to load (a missing file on reopen), and a level with no mesh must not become a
@@ -32154,7 +32248,7 @@ ALand.runtime.ObjectInstancer = function(director){
     var reuse = this._canReuse(entry, n);
     if(!reuse) this._disposeMeshes(entry);
     entry.insts = insts;
-    if(!n || !entry.levels[0].protos.length) return;
+    if(!n || !_hasProtos(entry)) return;
 
     if(reuse){
       entry._binPos = null;
@@ -32168,67 +32262,7 @@ ALand.runtime.ObjectInstancer = function(director){
 
     var cap = _meshCapacity(n);
     for(var L = 0; L < entry.levels.length; L++){
-      var lv = entry.levels[L];
-      if(!lv.protos.length) continue;
-      this._ensureConformAttrs(entry, lv, cap);
-      this._ensureFadeAttr(lv, cap);
-      this._syncWaterAttr(entry, lv, cap, true);
-      //Once for the whole level, before the per-proto loop binds it — a tree's branches live in
-      //one sub-mesh and its leaf cards in another, so the skeleton has to see both.
-      _windSkeleton(entry, lv, entry.assetRef && entry.assetRef.config);
-      for(var pi = 0; pi < lv.protos.length; pi++){
-        var p = lv.protos[pi];
-        //Adopt the imported material into a-land's object pipeline: baked probe irradiance
-        //now, and whatever a-water/a-starry-sky register later (caustics, underwater
-        //absorption, aerial perspective) — all of which MUST live in the material, because
-        //A-Frame has no post-processing pass to put them in. Idempotent, so re-syncing is
-        //free; the material stays a real MeshStandardMaterial, keeping shadows + instancing.
-        if(ALand.runtime.ObjectMaterial){
-          ALand.runtime.ObjectMaterial.adopt(p.material, this.director && this.director.materialExtensions);
-        }
-        _foliageCutout(p.material, entry.assetRef && entry.assetRef.config);
-        _windPlant(p.material, entry, entry.assetRef && entry.assetRef.config);
-        if(lv.attrH){
-          p.geo.setAttribute('aAlandConformH', lv.attrH);
-          p.geo.setAttribute('aAlandConformP', lv.attrP);
-        }
-        //The skeleton is a per-VERTEX attribute on the source geometry, but the InstancedMesh
-        //draws `geo`, a view over the same buffers — so it has to be bound there too, exactly
-        //like the conform pair above.
-        if(p.geometry.attributes.aAlandWindSeg0){
-          p.geo.setAttribute('aAlandWindSeg0', p.geometry.attributes.aAlandWindSeg0);
-          p.geo.setAttribute('aAlandWindSeg1', p.geometry.attributes.aAlandWindSeg1);
-        } else if(p.geo.attributes.aAlandWindSeg0){
-          p.geo.deleteAttribute('aAlandWindSeg0');
-          p.geo.deleteAttribute('aAlandWindSeg1');
-        }
-        //PER LEVEL, like the conform pair and for the same reason: an instance sits in a
-        //different slot in each level's buffer, and during a crossfade it sits in two of them at
-        //once with opposite cuts. Binding this to the shared `p.geometry` would have every level
-        //overwrite the last one's fades.
-        p.geo.setAttribute('aAlandFadeCut', lv.attrF);
-        if(lv.attrW) p.geo.setAttribute('aAlandWater', lv.attrW);
-        //Always the view geometry now — it is where the fade attribute lives, and it is a view
-        //over the same buffers, so this is the same draw the plain geometry gave.
-        var im = new THREE.InstancedMesh(p.geo, p.material, cap);
-        im.frustumCulled = false;
-        //Placed objects are the shadow CASTERS for placed lights (terrain can't cast:
-        //its heights are vertex-shader displacement the depth pass doesn't run).
-        //Free while no light casts — the shadow pass only renders for shadow lights.
-        im.castShadow = true;
-        im.receiveShadow = true;
-        //three builds its own depth material for the shadow pass and knows nothing about our
-        //conform displacement, so a conformed object would cast the shadow of its unconformed
-        //self. Give it ours instead (see _shadowMaterials).
-        if(entry.conform.on) this._shadowMaterials(im, p.material);
-        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        im.count = 0;                //filled by the bin below
-        //How tall this asset stands, so TerrainSunCSM can size its depth slab without running
-        //Box3.setFromObject over us — which decomposes every instance matrix in the buffer.
-        im.userData._alandCasterHeight = entry.spanY * (entry._maxScale || 1);
-        this.group.add(im);
-        lv.meshes.push(im);
-      }
+      if(entry.levels[L].protos.length) this._buildLevel(entry, entry.levels[L], cap);
     }
     entry.meshCap = cap;
     entry._binPos = null;
@@ -32242,6 +32276,125 @@ ALand.runtime.ObjectInstancer = function(director){
     //cascades). New meshes = a stale caster list and stale cascades; say so, or a tree you
     //just planted casts nothing until the camera happens to move a cascade's worth.
     if(this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
+  };
+
+  //One level's meshes: material adoption, conform/fade/water attributes, wind, one InstancedMesh
+  //per prototype at capacity `cap`. Shared by _build and setLevelScene (a streamed level that
+  //arrives after the entry was built), so the two cannot drift.
+  P._buildLevel = function(entry, lv, cap){
+    this._ensureConformAttrs(entry, lv, cap);
+    this._ensureFadeAttr(lv, cap);
+    this._syncWaterAttr(entry, lv, cap, true);
+    //Once for the whole level, before the per-proto loop binds it — a tree's branches live in
+    //one sub-mesh and its leaf cards in another, so the skeleton has to see both.
+    _windSkeleton(entry, lv, entry.assetRef && entry.assetRef.config);
+    for(var pi = 0; pi < lv.protos.length; pi++){
+      var p = lv.protos[pi];
+      //Adopt the imported material into a-land's object pipeline: baked probe irradiance
+      //now, and whatever a-water/a-starry-sky register later (caustics, underwater
+      //absorption, aerial perspective) — all of which MUST live in the material, because
+      //A-Frame has no post-processing pass to put them in. Idempotent, so re-syncing is
+      //free; the material stays a real MeshStandardMaterial, keeping shadows + instancing.
+      if(ALand.runtime.ObjectMaterial){
+        ALand.runtime.ObjectMaterial.adopt(p.material, this.director && this.director.materialExtensions);
+      }
+      _foliageCutout(p.material, entry.assetRef && entry.assetRef.config);
+      _windPlant(p.material, entry, entry.assetRef && entry.assetRef.config);
+      if(lv.attrH){
+        p.geo.setAttribute('aAlandConformH', lv.attrH);
+        p.geo.setAttribute('aAlandConformP', lv.attrP);
+      }
+      //The skeleton is a per-VERTEX attribute on the source geometry, but the InstancedMesh
+      //draws `geo`, a view over the same buffers — so it has to be bound there too, exactly
+      //like the conform pair above.
+      if(p.geometry.attributes.aAlandWindSeg0){
+        p.geo.setAttribute('aAlandWindSeg0', p.geometry.attributes.aAlandWindSeg0);
+        p.geo.setAttribute('aAlandWindSeg1', p.geometry.attributes.aAlandWindSeg1);
+      } else if(p.geo.attributes.aAlandWindSeg0){
+        p.geo.deleteAttribute('aAlandWindSeg0');
+        p.geo.deleteAttribute('aAlandWindSeg1');
+      }
+      //PER LEVEL, like the conform pair and for the same reason: an instance sits in a
+      //different slot in each level's buffer, and during a crossfade it sits in two of them at
+      //once with opposite cuts. Binding this to the shared `p.geometry` would have every level
+      //overwrite the last one's fades.
+      p.geo.setAttribute('aAlandFadeCut', lv.attrF);
+      if(lv.attrW) p.geo.setAttribute('aAlandWater', lv.attrW);
+      //Always the view geometry now — it is where the fade attribute lives, and it is a view
+      //over the same buffers, so this is the same draw the plain geometry gave.
+      var im = new THREE.InstancedMesh(p.geo, p.material, cap);
+      im.frustumCulled = false;
+      //Placed objects are the shadow CASTERS for placed lights (terrain can't cast:
+      //its heights are vertex-shader displacement the depth pass doesn't run).
+      //Free while no light casts — the shadow pass only renders for shadow lights.
+      im.castShadow = true;
+      im.receiveShadow = true;
+      //three builds its own depth material for the shadow pass and knows nothing about our
+      //conform displacement, so a conformed object would cast the shadow of its unconformed
+      //self. Give it ours instead (see _shadowMaterials).
+      if(entry.conform.on) this._shadowMaterials(im, p.material);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.count = 0;                //filled by the bin below
+      //How tall this asset stands, so TerrainSunCSM can size its depth slab without running
+      //Box3.setFromObject over us — which decomposes every instance matrix in the buffer.
+      im.userData._alandCasterHeight = entry.spanY * (entry._maxScale || 1);
+      this.group.add(im);
+      lv.meshes.push(im);
+    }
+  };
+
+  //STREAMED LEVELS (ObjectScene): a level file that lands after the entry was built is slotted
+  //into the LIVE entry — its own meshes, built exactly as _build builds a level — and the next
+  //tick re-bins. Nothing else is touched: rebuilding the entry would drop every instance's cached
+  //transform and refill it from the terrain, which reads as the whole forest blinking out and
+  //back in every time a finer level arrives.
+  P.setLevelScene = function(assetId, k){
+    var entry = this._byAsset[assetId], asset = entry && entry.assetRef;
+    if(!entry || !entry._stream || !asset || !asset._levelScenes) return false;
+    var lv = entry.levels[k], sc = asset._levelScenes[k];
+    if(!lv || !sc) return false;
+    if(lv.meshes.length) this._disposeLevel(lv);
+    var dropped = { curves: 0, empty: 0 };
+    lv.protos = _protosOf(sc, entry._cMat, dropped, entry._maskNode);
+    _warnDropped(asset, dropped);
+    if(entry.meshCap && lv.protos.length){
+      this._buildLevel(entry, lv, entry.meshCap);
+      this._prewarm(entry);
+    }
+    entry.protos = _finestProtos(entry);
+    entry._binPos = null;
+    if(this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
+    return true;
+  };
+  //...and out again, when the streamer evicts it. The level keeps its slot (and its threshold);
+  //_rebin draws the nearest level that still has meshes. The scene's GPU resources are the
+  //streamer's to free — it owns the file.
+  P.dropLevel = function(assetId, k){
+    var entry = this._byAsset[assetId];
+    if(!entry || !entry._stream || !entry.levels[k]) return false;
+    this._disposeLevel(entry.levels[k]);
+    entry.levels[k].protos = [];
+    entry.protos = _finestProtos(entry);
+    entry._binPos = null;
+    if(this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
+    return true;
+  };
+  P._disposeLevel = function(lv){
+    for(var i = 0; i < lv.meshes.length; i++){
+      var im = lv.meshes[i];
+      if(im.parent) im.parent.remove(im);
+      if(im.customDepthMaterial) im.customDepthMaterial.dispose();
+      if(im.customDistanceMaterial) im.customDistanceMaterial.dispose();
+      im.customDepthMaterial = im.customDistanceMaterial = undefined;
+      if(im.dispose) im.dispose();
+    }
+    for(var j = 0; j < lv.protos.length; j++){
+      var g = lv.protos[j].geo;
+      if(g && g !== lv.protos[j].geometry && g.dispose) g.dispose();   //the per-level view, not the shared buffers
+    }
+    lv.meshes.length = 0;
+    lv.count = 0;
+    lv.slotInst.length = 0;
   };
 
   //Can this entry's existing meshes take `n` instances as they stand? Everything about the DRAW
@@ -32282,7 +32435,7 @@ ALand.runtime.ObjectInstancer = function(director){
       }
     }
     var cam = this.director.camera || sceneEl.camera;
-    if(renderer.compileAsync && cam && entry.levels[0].meshes.length){
+    if(renderer.compileAsync && cam && _hasMeshes(entry)){
       try {
         renderer.compileAsync(this.group, cam, sceneEl.object3D).catch(function(){});
       } catch(e){ /* first draw compiles it, as before */ }
@@ -32310,7 +32463,7 @@ ALand.runtime.ObjectInstancer = function(director){
 
   P._canReuse = function(entry, n){
     if(!n || !entry.meshCap || entry.meshCap < n) return false;
-    if(!entry.levels[0].meshes.length) return false;
+    if(!_hasMeshes(entry)) return false;
     for(var L = 0; L < entry.levels.length; L++){
       var lv = entry.levels[L];
       if(lv.meshes.length !== lv.protos.length) return false;
@@ -32448,6 +32601,26 @@ ALand.runtime.ObjectInstancer = function(director){
     }
     return lvl;
   }
+
+  //A STREAMED entry's level choice: the level the thresholds ask for whether or not it is loaded
+  //(no "hole ends the walk" — a level not downloaded yet is not a level the user left out), and
+  //then the nearest one that HAS meshes, coarser first: while the fine file is on its way, the
+  //coarse one stands in; a finer one that is still loaded (evicted coarse) is the next best.
+  function _desiredLevel(levels, cov){
+    var lvl = 0;
+    for(var t = 1; t < levels.length; t++){ if(cov <= levels[t].screen) lvl = t; else break; }
+    return lvl;
+  }
+  function _nearestDrawn(levels, want){
+    if(levels[want] && levels[want].meshes.length) return want;
+    for(var c = want + 1; c < levels.length; c++) if(levels[c].meshes.length) return c;
+    for(var f = want - 1; f >= 0; f--) if(levels[f].meshes.length) return f;
+    return want;
+  }
+  //PREFETCH. Demand is measured as if the camera were nearer than it is — a level is asked for
+  //once an instance is within its switch distance × PREFETCH_REACH, and always at least
+  //PREFETCH_MIN_M early — so the file is usually in hand before the swap, even on a quick walk.
+  var PREFETCH_REACH = 1.6, PREFETCH_MIN_M = 25;
 
   //How wide the LOD crossfade band is, as a fraction of the threshold it straddles. 0.15 means a
   //level swap dissolves over coverage s·0.85 … s·1.15 — a couple of metres of walking at the
@@ -32830,6 +33003,10 @@ ALand.runtime.ObjectInstancer = function(director){
     var fadeStart = this._fadeStartM, fadeSpan = planes ? (this._maxDrawM - fadeStart) : 0;
     if(!(fadeSpan > 0)) fadeSpan = 0;
     var needDist = multi || fadeSpan > 0;
+    //Streamed entries report which levels their instances want (nearest distance per level), for
+    //ObjectScene's streamer. Measured BEFORE the frustum test: what is behind you is one turn away.
+    var want = entry._stream ? entry._want : null;
+    if(want){ for(L = 0; L < want.length; L++) want[L] = Infinity; }
     var cen = this._census ? (this._census[entry.assetId] = {hidden: 0, distance: 0, drawn: 0,
       noGround: 0, insts: insts.length, plane: [0, 0, 0, 0, 0, 0], pad: pad}) : null;
     if(cen) cen.filling = insts.length - Math.min(insts.length, entry._xfSrc.length);
@@ -32842,6 +33019,15 @@ ALand.runtime.ObjectInstancer = function(director){
       //known, and drawing it would put it at sea level (see _dropUngrounded). It takes no slot,
       //exactly like an instance the fill has not reached, and appears when its tile arrives.
       if(ung && ung[i]) { if(cen) cen.noGround++; continue; }
+      if(want && camPos){
+        var wx = sph[i * 4] - camPos.x, wy = sph[i * 4 + 1] - camPos.y, wz = sph[i * 4 + 2] - camPos.z;
+        var wd = Math.sqrt(wx * wx + wy * wy + wz * wz);
+        if(!(maxD2 > 0) || wd * wd <= maxD2 * PREFETCH_REACH * PREFETCH_REACH){
+          var near = Math.max(0, Math.min(wd / PREFETCH_REACH, wd - PREFETCH_MIN_M));
+          var wl = multi ? _desiredLevel(levels, _coverage(hgt[i], near, k)) : 0;
+          if(wd < want[wl]) want[wl] = wd;
+        }
+      }
       if(planes && !_instanceVisible(planes, sph[i * 4], sph[i * 4 + 1], sph[i * 4 + 2],
                                      sph[i * 4 + 3], pad, maxD2, camPos.x, camPos.y, camPos.z)) {
         //Only when armed by objectCull(): re-run the tests to name WHICH one rejected it. A
@@ -32858,9 +33044,9 @@ ALand.runtime.ObjectInstancer = function(director){
       }
       if(multi){
         cov = _coverage(hgt[i], dist, k);
-        lvl = _pickLevel(levels, cov);
+        lvl = entry._stream ? _nearestDrawn(levels, _desiredLevel(levels, cov)) : _pickLevel(levels, cov);
       }
-      if(!levels[lvl].meshes.length) lvl = 0;
+      if(!levels[lvl].meshes.length) lvl = entry._stream ? _nearestDrawn(levels, lvl) : 0;
       lv = levels[lvl];
       //Counted once per INSTANCE, not per placement: a crossfading instance fills a slot in two
       //levels, and a census that said 12 000 drawn out of 10 000 placed would be reporting the
@@ -33001,7 +33187,7 @@ ALand.runtime.ObjectInstancer = function(director){
     for(var id in this._byAsset){
       if(!this._byAsset.hasOwnProperty(id)) continue;
       var entry = this._byAsset[id];
-      if(!entry.insts.length || !entry.levels[0].meshes.length) continue;
+      if(!entry.insts.length || !_hasMeshes(entry)) continue;
       //A fill in progress must not be gated: the throttle exists to skip work that would produce
       //the same answer, and this one would not — there are instances that are not on the ground
       //yet. Standing still while a scatter layer loads must still make it appear.
@@ -33037,6 +33223,8 @@ ALand.runtime.ObjectInstancer = function(director){
         else if(this.director.invalidateSunShadowMaps) this.director.invalidateSunShadowMaps();
       }
     }
+    //ObjectScene's streamer reads the demand the re-bins just measured (see _rebin `want`).
+    if(this._afterTick) this._afterTick(camPos);
   };
 
   function _levelCounts(entry){
@@ -33338,7 +33526,7 @@ ALand.runtime.ObjectInstancer = function(director){
     for(var id in this._byAsset){
       if(!this._byAsset.hasOwnProperty(id)) continue;
       var entry = this._byAsset[id];
-      if(!entry.levels[0].meshes.length) continue;
+      if(!_hasMeshes(entry)) continue;
       this._rebin(entry, entry._binPos, entry._binK);
     }
     //Instances appearing/disappearing changes what the sun's cascades see, but not where
@@ -33559,7 +33747,7 @@ ALand.runtime.ObjectInstancer = function(director){
     for(var id in this._byAsset){
       if(!this._byAsset.hasOwnProperty(id)) continue;
       var entry = this._byAsset[id];
-      if(!entry.levels[0].meshes.length) continue;
+      if(!_hasMeshes(entry)) continue;
       //The records did not change — the GROUND did — so identity/field comparison would find
       //nothing dirty. Force the whole cache instead: this is the one caller that has to
       //re-sample the terrain for every instance whether or not anything about them moved.
@@ -36217,9 +36405,71 @@ ALand.runtime = ALand.runtime || {};
     });
   }
 
+  //Rough GPU cost of a loaded model: its geometry buffers plus its textures (compressed ones by
+  //their mip data, the rest as RGBA8 with mips). Shared Materials-tab maps (`cache`) are left out:
+  //they belong to the asset, not to one level, and are never evicted with it.
+  function _sceneBytes(scene, cache){
+    var bytes = 0, seenG = [], seenT = [], shared = [];
+    if(cache) Object.keys(cache).forEach(function(n){ if(cache[n]) shared.push(cache[n]); });
+    if(!scene) return 0;
+    scene.traverse(function(o){
+      if(!o.isMesh) return;
+      var g = o.geometry;
+      if(g && seenG.indexOf(g) < 0){
+        seenG.push(g);
+        Object.keys(g.attributes || {}).forEach(function(k){ var at = g.attributes[k]; if(at && at.array) bytes += at.array.byteLength; });
+        if(g.index && g.index.array) bytes += g.index.array.byteLength;
+      }
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+        if(!m) return;
+        Object.keys(m).forEach(function(key){
+          var t = m[key];
+          if(!t || !t.isTexture || seenT.indexOf(t) >= 0 || shared.indexOf(t) >= 0) return;
+          seenT.push(t);
+          if(t.isCompressedTexture && t.mipmaps){
+            t.mipmaps.forEach(function(mm){ if(mm && mm.data) bytes += mm.data.byteLength; });
+          } else if(t.image && t.image.width){
+            bytes += t.image.width * t.image.height * 4 * 4 / 3;
+          }
+        });
+      });
+    });
+    return bytes;
+  }
+  //Free an evicted level's GPU resources: its geometry, materials and textures — except the
+  //asset's shared Materials-tab maps, which the other levels are still drawing with.
+  function _disposeScene(scene, texPromise){
+    if(!scene) return;
+    var go = function(cache){
+      var shared = [];
+      if(cache) Object.keys(cache).forEach(function(n){ if(cache[n]) shared.push(cache[n]); });
+      scene.traverse(function(o){
+        if(!o.isMesh) return;
+        if(o.geometry && o.geometry.dispose) o.geometry.dispose();
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+          if(!m) return;
+          Object.keys(m).forEach(function(key){
+            var t = m[key];
+            if(t && t.isTexture && shared.indexOf(t) < 0 && t.dispose) t.dispose();
+          });
+          if(m.dispose) m.dispose();
+        });
+      });
+    };
+    if(texPromise && texPromise.then) texPromise.then(go); else go(null);
+  }
+
   ALand.runtime.ObjectScene = {
 
     MANIFEST: 'objects.json',
+
+    //How the streamer behaves (see _render STREAMING). Live-editable before a world loads.
+    //  budgetMB     loaded model memory (geometry + textures) above which unwanted levels go
+    //  evictAfterS  how long a level must have gone unwanted before it may be dropped
+    //  inflight     model downloads the streamer runs at once
+    //  rangeReach, rangeMarginM   an asset with nothing within drawDistance × reach + margin waits
+    //  tickMs       how often demand is read
+    STREAM: { budgetMB: 1024, evictAfterS: 15, inflight: 3, rangeReach: 1.6, rangeMarginM: 50, tickMs: 300 },
 
     //For tests (tests/test-ktx2/check-objects-runtime.js): the GLB loader with its KTX2 setup and
     //its -fallback.glb retry, exactly as _render uses it.
@@ -36321,52 +36571,234 @@ ALand.runtime = ALand.runtime || {};
                _priorityOf(table[a], groups[a] || [], camX, camZ);
       });
 
-      var jobs = ids.map(function(id){
-        return function(){
-          var a = table[id];
-          if(!a || !a.url){ missing.push(id); return Promise.resolve(); }
-          return _loadGltf(_siblingOf(mapUrl, a.url), director, a.fallback ? _siblingOf(mapUrl, a.fallback) : null).then(function(gltf){
-            if(!gltf){ missing.push(id); return; }
-            //The shape ObjectInstancer._entryFor expects from a library asset: a parsed
-            //`.scene` plus the `.config` that decides up-axis, ground conform, wind, cutout
-            //and LOD. Carried through the build verbatim so a placed object looks the same
-            //in a dist page as it did in the editor.
-            var rec0 = {id: id, name: a.name || id, scene: gltf.scene,
-                        config: a.config || {}, size: a.size || null};
+      //--- STREAMING ---------------------------------------------------------------------------
+      //An asset whose build shipped LOD levels (objects.json `lods`) is STREAMED: its coarsest
+      //level loads first, and finer ones are fetched as the camera approaches (the instancer
+      //measures what each level's instances want, with prefetch — ObjectInstancer._rebin `want`),
+      //then dropped again under a memory budget once nobody near wants them. An asset with no LOD
+      //levels loads its one model, as builds always have. Either kind whose nearest instance is
+      //far beyond the draw distance waits until the camera comes within reach of it.
+      var S = ALand.runtime.ObjectScene.STREAM;
+      var now = function(){ return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); };
+      var routeIds = {};
+      if(routes) RS.assetIds(routes).forEach(function(id){ routeIds[id] = 1; });
+      if(inst._maxDrawM == null && inst._resolveDrawDistance) inst._resolveDrawDistance();
+      var reach = inst._maxDrawM > 0 ? inst._maxDrawM * S.rangeReach + S.rangeMarginM : Infinity;
+      //Each asset's instance footprint (x, z pairs), for "how near is the nearest one" while it is
+      //not loaded yet (and so has no instancer entry to measure with).
+      var posOf = {};
+      Object.keys(groups).forEach(function(id){
+        var g = groups[id], xz = new Float32Array(g.length * 2);
+        for(var i = 0; i < g.length; i++){ xz[i * 2] = +g[i].x || 0; xz[i * 2 + 1] = +g[i].z || 0; }
+        posOf[id] = xz;
+      });
+      var nearestDist = function(id, cx, cz){
+        if(routeIds[id]) return 0;          //a road's kit pieces: the route renders once, at load
+        var xz = posOf[id];
+        if(!xz || !xz.length) return 0;
+        var best = Infinity;
+        for(var i = 0; i < xz.length; i += 2){
+          var dx = xz[i] - cx, dz = xz[i + 1] - cz, d2 = dx * dx + dz * dz;
+          if(d2 < best) best = d2;
+        }
+        return Math.sqrt(best);
+      };
+      var stream = {};      //id → { a, urls[], fbs[], streamed, scenes[], state[], bytes[], lastWant[], tex }
+      var stateOf = function(id){
+        if(stream[id]) return stream[id];
+        var a = table[id];
+        var lods = (a && a.lods) || [];
+        var urls = [a && a.url].concat(lods.map(function(l){ return (l && l.url) || null; }));
+        var fbs = [a && a.fallback || null].concat(lods.map(function(l){ return (l && l.fallback) || null; }));
+        var st = stream[id] = { a: a, urls: urls, fbs: fbs, streamed: urls.length > 1,
+                                scenes: urls.map(function(){ return null; }), state: urls.map(function(){ return 'idle'; }),
+                                bytes: urls.map(function(){ return 0; }), lastWant: urls.map(function(){ return 0; }), tex: null };
+        return st;
+      };
+      //The level an asset starts with: its coarsest (a streamed one), or its full model (plain ones,
+      //and road kit pieces, which RouteScene builds once from `scene` and must not get coarse).
+      var coarsest = function(st){ for(var k = st.urls.length - 1; k >= 0; k--) if(st.urls[k]) return k; return 0; };
+      var firstLevel = function(id){
+        var st = stateOf(id);
+        return (!st.streamed || routeIds[id]) ? 0 : coarsest(st);
+      };
+      var finest = function(st){ for(var k = 0; k < st.scenes.length; k++) if(st.scenes[k]) return st.scenes[k]; return null; };
+      //The Materials-tab maps, fetched once per streamed asset and shared by every level.
+      var texReady = function(st){
+        var OL = ALand.runtime.ObjectLibrary;
+        if(st.tex) return st.tex;
+        if(!OL || !OL.hasMaterialConfig || !OL.hasMaterialConfig(st.a && st.a.config) || !OL.loadMaterialTextures){
+          return (st.tex = Promise.resolve(null));
+        }
+        return (st.tex = new Promise(function(res){
+          OL.loadMaterialTextures(OL.materialTextureNames(st.a.config), function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); },
+                                  {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director)}, res);
+        }));
+      };
+      var inflight = 0;
+
+      //One level of one asset. Resolves true when it landed.
+      var loadLevel = function(id, k){
+        var st = stateOf(id), a = st.a;
+        if(!a || !st.urls[k]){ st.state[k] = 'failed'; return Promise.resolve(false); }
+        st.state[k] = 'loading';
+        inflight++;
+        var url = _siblingOf(mapUrl, st.urls[k]), fb = st.fbs[k] ? _siblingOf(mapUrl, st.fbs[k]) : null;
+        return (st.streamed ? texReady(st) : Promise.resolve(null)).then(function(cache){
+          return _loadGltf(url, director, fb).then(function(gltf){ return {gltf: gltf, cache: cache}; });
+        }).then(function(r){
+          inflight--;
+          var gltf = r.gltf;
+          if(!gltf){ st.state[k] = 'failed'; return false; }
+          var OLp = ALand.runtime.ObjectLibrary;
+          if(!st.streamed){
+            //The shape ObjectInstancer._entryFor expects from a library asset: a parsed `.scene`
+            //plus the `.config` that decides up-axis, ground conform, wind, cutout and LOD. Carried
+            //through the build verbatim so a placed object looks the same in a dist page as it did
+            //in the editor.
+            var rec0 = {id: id, name: a.name || id, scene: gltf.scene, config: a.config || {}, size: a.size || null};
             //Finish the model exactly as the editor does on load (PBR coercion, dead maps,
             //multi-material split, cutout). Skipping this is what turned unlit or texture-broken
             //assets solid black in a build while the editor showed them fine.
-            var OLp = ALand.runtime.ObjectLibrary;
             if(OLp && OLp.prepareLoadedScene) OLp.prepareLoadedScene(rec0, true);
             //The Materials tab's hand-assigned maps and overrides, BEFORE the instancer sees the
             //asset: it clones and adopts these materials, so applying afterwards would miss them.
-            var OL = ALand.runtime.ObjectLibrary;
-            if(OL && OL.applyMaterialConfigFrom && OL.hasMaterialConfig(rec0.config)){
-              return new Promise(function(res){
-                OL.applyMaterialConfigFrom(rec0, function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); }, res,
-                                           {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director)});
-              }).then(function(){ return gltf; });
-            }
-            return gltf;
-          }).then(function(gltf){
-            if(!gltf) return;
-            var a = table[id];
-            byId[id] = {id: id, name: a.name || id, scene: gltf.scene,
-                        config: a.config || {}, size: a.size || null};
-            //The uploaded collision mesh, when there is one. Not awaited: colliders fall back
-            //to the measured box until it lands, and the render shouldn't wait on physics.
-            if(a.collider){
-              var rec = byId[id];
-              _loadGltf(_siblingOf(mapUrl, a.collider), director).then(function(cg){
-                if(cg && cg.scene){ rec._colliderScene = cg.scene; rec._colliderPersisted = true; }
-              });
-            }
-            //SYNC ON EVERY ARRIVAL, not once at the end. This is what turns a single frozen
-            //frame into objects appearing nearest-and-largest first. It is affordable because
-            //syncGroups skips assets it has already built — see the identity check there; without
-            //that this would rebuild the whole world once per asset.
+            var applied = (OLp && OLp.applyMaterialConfigFrom && OLp.hasMaterialConfig(rec0.config))
+              ? new Promise(function(res){
+                  OLp.applyMaterialConfigFrom(rec0, function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); }, res,
+                                              {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director)});
+                })
+              : Promise.resolve();
+            return applied.then(function(){
+              st.scenes[0] = gltf.scene; st.state[0] = 'loaded'; st.bytes[0] = _sceneBytes(gltf.scene, null);
+              byId[id] = rec0;
+              loadCollider(id);
+              //SYNC ON EVERY ARRIVAL, not once at the end. This is what turns a single frozen
+              //frame into objects appearing nearest-and-largest first. It is affordable because
+              //syncGroups skips assets it has already built — see the identity check there; without
+              //that this would rebuild the whole world once per asset.
+              if(groups[id]) inst.syncGroups(groups, resolve);
+              return true;
+            });
+          }
+          //A streamed level: finished on its own (ObjectLibrary.finishStreamedLevel, with the level's
+          //Materials-tab record resolved at compile), then slotted into the live entry.
+          var rec = byId[id];
+          if(!rec){
+            rec = byId[id] = {id: id, name: a.name || id, scene: null, config: a.config || {}, size: a.size || null,
+                              _streaming: true, _levelScenes: st.scenes, _lodScenes: [], _bounds: a.bounds || null};
+          }
+          if(OLp && OLp.finishStreamedLevel){
+            OLp.finishStreamedLevel(rec, gltf.scene, a.levelMaterials ? a.levelMaterials[k] : null, r.cache);
+          }
+          st.scenes[k] = gltf.scene;
+          st.state[k] = 'loaded';
+          st.bytes[k] = _sceneBytes(gltf.scene, r.cache);
+          st.lastWant[k] = now();
+          rec._lodScenes = st.scenes.slice(1);
+          rec.scene = finest(st);
+          if(!inst.setLevelScene(id, k)){
+            loadCollider(id);
             if(groups[id]) inst.syncGroups(groups, resolve);
+          }
+          return true;
+        }, function(){ inflight--; st.state[k] = 'failed'; return false; });
+      };
+      //The uploaded collision mesh, when there is one. Not awaited: colliders fall back to the
+      //measured box until it lands, and the render shouldn't wait on physics.
+      var loadCollider = function(id){
+        var a = table[id], rec = byId[id];
+        if(!a || !a.collider || !rec || rec._colliderLoading) return;
+        rec._colliderLoading = true;
+        _loadGltf(_siblingOf(mapUrl, a.collider), director).then(function(cg){
+          if(cg && cg.scene){ rec._colliderScene = cg.scene; rec._colliderPersisted = true; }
+        });
+      };
+
+      //Within reach at load: fetched now, in priority order (below). The rest wait for the camera.
+      var deferred = {};
+      ids = ids.filter(function(id){
+        if(!table[id] || !table[id].url){ missing.push(id); return false; }
+        if(nearestDist(id, camX, camZ) <= reach) return true;
+        deferred[id] = true;
+        return false;
+      });
+
+      //THE STREAMER. Runs off the instancer's tick (after each re-bin has measured demand), a few
+      //times a second: wakes deferred assets the camera has come within reach of, fetches the
+      //levels instances want (nearest first; a want that has gone stale is simply not re-queued,
+      //which is the cancellation), and evicts levels no one has wanted for a while once the
+      //loaded total passes the budget. Never the coarsest level of anything, never a road's model.
+      var lastTick = 0;
+      var tick = function(camPos){
+        var t = now();
+        if(t - lastTick < S.tickMs || !camPos) return;
+        lastTick = t;
+        var queue = [];
+        Object.keys(deferred).forEach(function(id){
+          var d = nearestDist(id, camPos.x, camPos.z);
+          if(d <= reach) queue.push({id: id, k: firstLevel(id), d: d, wake: true});
+        });
+        Object.keys(stream).forEach(function(id){
+          var st = stream[id], e = inst._byAsset && inst._byAsset[id];
+          if(!st.streamed || !e || !e._want) return;
+          for(var k = 0; k < st.urls.length; k++){
+            var w = e._want[k];
+            if(!(w < Infinity)) continue;
+            if(st.state[k] === 'loaded') st.lastWant[k] = t;
+            else if(st.state[k] === 'idle' && st.urls[k]) queue.push({id: id, k: k, d: w});
+          }
+        });
+        queue.sort(function(p, q){ return p.d - q.d; });
+        while(inflight < S.inflight && queue.length){
+          var job = queue.shift();
+          if(job.wake){ if(!deferred[job.id]) continue; delete deferred[job.id]; }
+          if(stateOf(job.id).state[job.k] !== 'idle') continue;
+          loadLevel(job.id, job.k);
+        }
+        evict(t);
+      };
+      var evict = function(t){
+        var total = 0, cands = [];
+        Object.keys(stream).forEach(function(id){
+          var st = stream[id], c = coarsest(st);
+          for(var k = 0; k < st.scenes.length; k++){
+            if(st.state[k] !== 'loaded') continue;
+            total += st.bytes[k];
+            if(st.streamed && k !== c && !(routeIds[id] && k === 0) && t - st.lastWant[k] > S.evictAfterS * 1000){
+              cands.push({id: id, k: k, at: st.lastWant[k], bytes: st.bytes[k]});
+            }
+          }
+        });
+        var budget = S.budgetMB * 1048576;
+        if(total <= budget) return;
+        cands.sort(function(p, q){ return p.at - q.at; });
+        for(var i = 0; i < cands.length && total > budget; i++){
+          var c = cands[i], st = stream[c.id], rec = byId[c.id], sc = st.scenes[c.k];
+          inst.dropLevel(c.id, c.k);
+          st.scenes[c.k] = null; st.state[c.k] = 'idle'; st.bytes[c.k] = 0;
+          if(rec){ rec._lodScenes = st.scenes.slice(1); rec.scene = finest(st); }
+          _disposeScene(sc, st.tex);
+          total -= c.bytes;
+        }
+      };
+      //For tests and the console: what is loaded, wanted and spent.
+      director._objectStream = {
+        stream: stream, deferred: deferred, config: S,
+        tick: tick,
+        stats: function(){
+          var out = {assets: 0, levelsLoaded: 0, bytes: 0, deferred: Object.keys(deferred).length, inflight: inflight};
+          Object.keys(stream).forEach(function(id){
+            var st = stream[id]; out.assets++;
+            for(var k = 0; k < st.state.length; k++) if(st.state[k] === 'loaded'){ out.levelsLoaded++; out.bytes += st.bytes[k]; }
           });
+          return out;
+        }
+      };
+
+      var jobs = ids.map(function(id){
+        return function(){
+          return loadLevel(id, firstLevel(id)).then(function(ok){ if(!ok) missing.push(id); });
         };
       });
 
@@ -36375,10 +36807,15 @@ ALand.runtime = ALand.runtime || {};
         //arrival; this one exists to DROP the entries of assets that turned out to be missing,
         //which the incremental syncs could not distinguish from "still downloading".
         inst.syncGroups(groups, resolve);
+        inst._afterTick = tick;
+        var nStreamed = Object.keys(stream).filter(function(id){ return stream[id].streamed; }).length;
         var report = {assets: Object.keys(byId).length, instances: total,
-                      layers: plan.length, missing: missing};
+                      layers: plan.length, missing: missing,
+                      streamed: nStreamed, deferred: Object.keys(deferred).length};
         console.info('[a-land] objects: ' + report.instances + ' instances across ' +
                      report.layers + ' layer(s), ' + report.assets + ' asset(s)' +
+                     (nStreamed ? ', ' + nStreamed + ' streaming LOD levels' : '') +
+                     (report.deferred ? ', ' + report.deferred + ' waiting until the camera is near' : '') +
                      (missing.length ? ' — ' + missing.length + ' UNRESOLVED: ' +
                                        missing.join(', ') : ''));
         //After the assets, because a route's kit pieces are among them. Routes are pure

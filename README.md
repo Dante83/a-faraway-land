@@ -197,6 +197,14 @@ object textures (the size pass already uses it):
 Without one, every level builds as Off. `node editor/scripts/bake-ktx2.mjs --probe` says which
 encoder the compile will use.
 
+### Objects stream in by distance
+
+A compiled world downloads placed models as the camera needs them. A model with LOD levels
+(attached in its Configure pane) loads its coarsest level first and fetches finer ones as you
+approach, a little before they are needed. When finer levels are far behind you, they are dropped
+again under a memory budget (`ALand.runtime.ObjectScene.STREAM.budgetMB`, 1024 by default).
+A model whose nearest copy is far beyond the draw distance waits until you come within reach of it.
+
 ## Configuration
 
 Most things are decided in the editor and baked into `map.json`. The attributes below are the

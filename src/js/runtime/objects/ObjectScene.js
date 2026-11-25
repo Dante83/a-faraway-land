@@ -201,9 +201,71 @@ ALand.runtime = ALand.runtime || {};
     });
   }
 
+  //Rough GPU cost of a loaded model: its geometry buffers plus its textures (compressed ones by
+  //their mip data, the rest as RGBA8 with mips). Shared Materials-tab maps (`cache`) are left out:
+  //they belong to the asset, not to one level, and are never evicted with it.
+  function _sceneBytes(scene, cache){
+    var bytes = 0, seenG = [], seenT = [], shared = [];
+    if(cache) Object.keys(cache).forEach(function(n){ if(cache[n]) shared.push(cache[n]); });
+    if(!scene) return 0;
+    scene.traverse(function(o){
+      if(!o.isMesh) return;
+      var g = o.geometry;
+      if(g && seenG.indexOf(g) < 0){
+        seenG.push(g);
+        Object.keys(g.attributes || {}).forEach(function(k){ var at = g.attributes[k]; if(at && at.array) bytes += at.array.byteLength; });
+        if(g.index && g.index.array) bytes += g.index.array.byteLength;
+      }
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+        if(!m) return;
+        Object.keys(m).forEach(function(key){
+          var t = m[key];
+          if(!t || !t.isTexture || seenT.indexOf(t) >= 0 || shared.indexOf(t) >= 0) return;
+          seenT.push(t);
+          if(t.isCompressedTexture && t.mipmaps){
+            t.mipmaps.forEach(function(mm){ if(mm && mm.data) bytes += mm.data.byteLength; });
+          } else if(t.image && t.image.width){
+            bytes += t.image.width * t.image.height * 4 * 4 / 3;
+          }
+        });
+      });
+    });
+    return bytes;
+  }
+  //Free an evicted level's GPU resources: its geometry, materials and textures — except the
+  //asset's shared Materials-tab maps, which the other levels are still drawing with.
+  function _disposeScene(scene, texPromise){
+    if(!scene) return;
+    var go = function(cache){
+      var shared = [];
+      if(cache) Object.keys(cache).forEach(function(n){ if(cache[n]) shared.push(cache[n]); });
+      scene.traverse(function(o){
+        if(!o.isMesh) return;
+        if(o.geometry && o.geometry.dispose) o.geometry.dispose();
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+          if(!m) return;
+          Object.keys(m).forEach(function(key){
+            var t = m[key];
+            if(t && t.isTexture && shared.indexOf(t) < 0 && t.dispose) t.dispose();
+          });
+          if(m.dispose) m.dispose();
+        });
+      });
+    };
+    if(texPromise && texPromise.then) texPromise.then(go); else go(null);
+  }
+
   ALand.runtime.ObjectScene = {
 
     MANIFEST: 'objects.json',
+
+    //How the streamer behaves (see _render STREAMING). Live-editable before a world loads.
+    //  budgetMB     loaded model memory (geometry + textures) above which unwanted levels go
+    //  evictAfterS  how long a level must have gone unwanted before it may be dropped
+    //  inflight     model downloads the streamer runs at once
+    //  rangeReach, rangeMarginM   an asset with nothing within drawDistance × reach + margin waits
+    //  tickMs       how often demand is read
+    STREAM: { budgetMB: 1024, evictAfterS: 15, inflight: 3, rangeReach: 1.6, rangeMarginM: 50, tickMs: 300 },
 
     //For tests (tests/test-ktx2/check-objects-runtime.js): the GLB loader with its KTX2 setup and
     //its -fallback.glb retry, exactly as _render uses it.
@@ -305,52 +367,234 @@ ALand.runtime = ALand.runtime || {};
                _priorityOf(table[a], groups[a] || [], camX, camZ);
       });
 
-      var jobs = ids.map(function(id){
-        return function(){
-          var a = table[id];
-          if(!a || !a.url){ missing.push(id); return Promise.resolve(); }
-          return _loadGltf(_siblingOf(mapUrl, a.url), director, a.fallback ? _siblingOf(mapUrl, a.fallback) : null).then(function(gltf){
-            if(!gltf){ missing.push(id); return; }
-            //The shape ObjectInstancer._entryFor expects from a library asset: a parsed
-            //`.scene` plus the `.config` that decides up-axis, ground conform, wind, cutout
-            //and LOD. Carried through the build verbatim so a placed object looks the same
-            //in a dist page as it did in the editor.
-            var rec0 = {id: id, name: a.name || id, scene: gltf.scene,
-                        config: a.config || {}, size: a.size || null};
+      //--- STREAMING ---------------------------------------------------------------------------
+      //An asset whose build shipped LOD levels (objects.json `lods`) is STREAMED: its coarsest
+      //level loads first, and finer ones are fetched as the camera approaches (the instancer
+      //measures what each level's instances want, with prefetch — ObjectInstancer._rebin `want`),
+      //then dropped again under a memory budget once nobody near wants them. An asset with no LOD
+      //levels loads its one model, as builds always have. Either kind whose nearest instance is
+      //far beyond the draw distance waits until the camera comes within reach of it.
+      var S = ALand.runtime.ObjectScene.STREAM;
+      var now = function(){ return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); };
+      var routeIds = {};
+      if(routes) RS.assetIds(routes).forEach(function(id){ routeIds[id] = 1; });
+      if(inst._maxDrawM == null && inst._resolveDrawDistance) inst._resolveDrawDistance();
+      var reach = inst._maxDrawM > 0 ? inst._maxDrawM * S.rangeReach + S.rangeMarginM : Infinity;
+      //Each asset's instance footprint (x, z pairs), for "how near is the nearest one" while it is
+      //not loaded yet (and so has no instancer entry to measure with).
+      var posOf = {};
+      Object.keys(groups).forEach(function(id){
+        var g = groups[id], xz = new Float32Array(g.length * 2);
+        for(var i = 0; i < g.length; i++){ xz[i * 2] = +g[i].x || 0; xz[i * 2 + 1] = +g[i].z || 0; }
+        posOf[id] = xz;
+      });
+      var nearestDist = function(id, cx, cz){
+        if(routeIds[id]) return 0;          //a road's kit pieces: the route renders once, at load
+        var xz = posOf[id];
+        if(!xz || !xz.length) return 0;
+        var best = Infinity;
+        for(var i = 0; i < xz.length; i += 2){
+          var dx = xz[i] - cx, dz = xz[i + 1] - cz, d2 = dx * dx + dz * dz;
+          if(d2 < best) best = d2;
+        }
+        return Math.sqrt(best);
+      };
+      var stream = {};      //id → { a, urls[], fbs[], streamed, scenes[], state[], bytes[], lastWant[], tex }
+      var stateOf = function(id){
+        if(stream[id]) return stream[id];
+        var a = table[id];
+        var lods = (a && a.lods) || [];
+        var urls = [a && a.url].concat(lods.map(function(l){ return (l && l.url) || null; }));
+        var fbs = [a && a.fallback || null].concat(lods.map(function(l){ return (l && l.fallback) || null; }));
+        var st = stream[id] = { a: a, urls: urls, fbs: fbs, streamed: urls.length > 1,
+                                scenes: urls.map(function(){ return null; }), state: urls.map(function(){ return 'idle'; }),
+                                bytes: urls.map(function(){ return 0; }), lastWant: urls.map(function(){ return 0; }), tex: null };
+        return st;
+      };
+      //The level an asset starts with: its coarsest (a streamed one), or its full model (plain ones,
+      //and road kit pieces, which RouteScene builds once from `scene` and must not get coarse).
+      var coarsest = function(st){ for(var k = st.urls.length - 1; k >= 0; k--) if(st.urls[k]) return k; return 0; };
+      var firstLevel = function(id){
+        var st = stateOf(id);
+        return (!st.streamed || routeIds[id]) ? 0 : coarsest(st);
+      };
+      var finest = function(st){ for(var k = 0; k < st.scenes.length; k++) if(st.scenes[k]) return st.scenes[k]; return null; };
+      //The Materials-tab maps, fetched once per streamed asset and shared by every level.
+      var texReady = function(st){
+        var OL = ALand.runtime.ObjectLibrary;
+        if(st.tex) return st.tex;
+        if(!OL || !OL.hasMaterialConfig || !OL.hasMaterialConfig(st.a && st.a.config) || !OL.loadMaterialTextures){
+          return (st.tex = Promise.resolve(null));
+        }
+        return (st.tex = new Promise(function(res){
+          OL.loadMaterialTextures(OL.materialTextureNames(st.a.config), function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); },
+                                  {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director)}, res);
+        }));
+      };
+      var inflight = 0;
+
+      //One level of one asset. Resolves true when it landed.
+      var loadLevel = function(id, k){
+        var st = stateOf(id), a = st.a;
+        if(!a || !st.urls[k]){ st.state[k] = 'failed'; return Promise.resolve(false); }
+        st.state[k] = 'loading';
+        inflight++;
+        var url = _siblingOf(mapUrl, st.urls[k]), fb = st.fbs[k] ? _siblingOf(mapUrl, st.fbs[k]) : null;
+        return (st.streamed ? texReady(st) : Promise.resolve(null)).then(function(cache){
+          return _loadGltf(url, director, fb).then(function(gltf){ return {gltf: gltf, cache: cache}; });
+        }).then(function(r){
+          inflight--;
+          var gltf = r.gltf;
+          if(!gltf){ st.state[k] = 'failed'; return false; }
+          var OLp = ALand.runtime.ObjectLibrary;
+          if(!st.streamed){
+            //The shape ObjectInstancer._entryFor expects from a library asset: a parsed `.scene`
+            //plus the `.config` that decides up-axis, ground conform, wind, cutout and LOD. Carried
+            //through the build verbatim so a placed object looks the same in a dist page as it did
+            //in the editor.
+            var rec0 = {id: id, name: a.name || id, scene: gltf.scene, config: a.config || {}, size: a.size || null};
             //Finish the model exactly as the editor does on load (PBR coercion, dead maps,
             //multi-material split, cutout). Skipping this is what turned unlit or texture-broken
             //assets solid black in a build while the editor showed them fine.
-            var OLp = ALand.runtime.ObjectLibrary;
             if(OLp && OLp.prepareLoadedScene) OLp.prepareLoadedScene(rec0, true);
             //The Materials tab's hand-assigned maps and overrides, BEFORE the instancer sees the
             //asset: it clones and adopts these materials, so applying afterwards would miss them.
-            var OL = ALand.runtime.ObjectLibrary;
-            if(OL && OL.applyMaterialConfigFrom && OL.hasMaterialConfig(rec0.config)){
-              return new Promise(function(res){
-                OL.applyMaterialConfigFrom(rec0, function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); }, res,
-                                           {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director)});
-              }).then(function(){ return gltf; });
-            }
-            return gltf;
-          }).then(function(gltf){
-            if(!gltf) return;
-            var a = table[id];
-            byId[id] = {id: id, name: a.name || id, scene: gltf.scene,
-                        config: a.config || {}, size: a.size || null};
-            //The uploaded collision mesh, when there is one. Not awaited: colliders fall back
-            //to the measured box until it lands, and the render shouldn't wait on physics.
-            if(a.collider){
-              var rec = byId[id];
-              _loadGltf(_siblingOf(mapUrl, a.collider), director).then(function(cg){
-                if(cg && cg.scene){ rec._colliderScene = cg.scene; rec._colliderPersisted = true; }
-              });
-            }
-            //SYNC ON EVERY ARRIVAL, not once at the end. This is what turns a single frozen
-            //frame into objects appearing nearest-and-largest first. It is affordable because
-            //syncGroups skips assets it has already built — see the identity check there; without
-            //that this would rebuild the whole world once per asset.
+            var applied = (OLp && OLp.applyMaterialConfigFrom && OLp.hasMaterialConfig(rec0.config))
+              ? new Promise(function(res){
+                  OLp.applyMaterialConfigFrom(rec0, function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); }, res,
+                                              {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director)});
+                })
+              : Promise.resolve();
+            return applied.then(function(){
+              st.scenes[0] = gltf.scene; st.state[0] = 'loaded'; st.bytes[0] = _sceneBytes(gltf.scene, null);
+              byId[id] = rec0;
+              loadCollider(id);
+              //SYNC ON EVERY ARRIVAL, not once at the end. This is what turns a single frozen
+              //frame into objects appearing nearest-and-largest first. It is affordable because
+              //syncGroups skips assets it has already built — see the identity check there; without
+              //that this would rebuild the whole world once per asset.
+              if(groups[id]) inst.syncGroups(groups, resolve);
+              return true;
+            });
+          }
+          //A streamed level: finished on its own (ObjectLibrary.finishStreamedLevel, with the level's
+          //Materials-tab record resolved at compile), then slotted into the live entry.
+          var rec = byId[id];
+          if(!rec){
+            rec = byId[id] = {id: id, name: a.name || id, scene: null, config: a.config || {}, size: a.size || null,
+                              _streaming: true, _levelScenes: st.scenes, _lodScenes: [], _bounds: a.bounds || null};
+          }
+          if(OLp && OLp.finishStreamedLevel){
+            OLp.finishStreamedLevel(rec, gltf.scene, a.levelMaterials ? a.levelMaterials[k] : null, r.cache);
+          }
+          st.scenes[k] = gltf.scene;
+          st.state[k] = 'loaded';
+          st.bytes[k] = _sceneBytes(gltf.scene, r.cache);
+          st.lastWant[k] = now();
+          rec._lodScenes = st.scenes.slice(1);
+          rec.scene = finest(st);
+          if(!inst.setLevelScene(id, k)){
+            loadCollider(id);
             if(groups[id]) inst.syncGroups(groups, resolve);
+          }
+          return true;
+        }, function(){ inflight--; st.state[k] = 'failed'; return false; });
+      };
+      //The uploaded collision mesh, when there is one. Not awaited: colliders fall back to the
+      //measured box until it lands, and the render shouldn't wait on physics.
+      var loadCollider = function(id){
+        var a = table[id], rec = byId[id];
+        if(!a || !a.collider || !rec || rec._colliderLoading) return;
+        rec._colliderLoading = true;
+        _loadGltf(_siblingOf(mapUrl, a.collider), director).then(function(cg){
+          if(cg && cg.scene){ rec._colliderScene = cg.scene; rec._colliderPersisted = true; }
+        });
+      };
+
+      //Within reach at load: fetched now, in priority order (below). The rest wait for the camera.
+      var deferred = {};
+      ids = ids.filter(function(id){
+        if(!table[id] || !table[id].url){ missing.push(id); return false; }
+        if(nearestDist(id, camX, camZ) <= reach) return true;
+        deferred[id] = true;
+        return false;
+      });
+
+      //THE STREAMER. Runs off the instancer's tick (after each re-bin has measured demand), a few
+      //times a second: wakes deferred assets the camera has come within reach of, fetches the
+      //levels instances want (nearest first; a want that has gone stale is simply not re-queued,
+      //which is the cancellation), and evicts levels no one has wanted for a while once the
+      //loaded total passes the budget. Never the coarsest level of anything, never a road's model.
+      var lastTick = 0;
+      var tick = function(camPos){
+        var t = now();
+        if(t - lastTick < S.tickMs || !camPos) return;
+        lastTick = t;
+        var queue = [];
+        Object.keys(deferred).forEach(function(id){
+          var d = nearestDist(id, camPos.x, camPos.z);
+          if(d <= reach) queue.push({id: id, k: firstLevel(id), d: d, wake: true});
+        });
+        Object.keys(stream).forEach(function(id){
+          var st = stream[id], e = inst._byAsset && inst._byAsset[id];
+          if(!st.streamed || !e || !e._want) return;
+          for(var k = 0; k < st.urls.length; k++){
+            var w = e._want[k];
+            if(!(w < Infinity)) continue;
+            if(st.state[k] === 'loaded') st.lastWant[k] = t;
+            else if(st.state[k] === 'idle' && st.urls[k]) queue.push({id: id, k: k, d: w});
+          }
+        });
+        queue.sort(function(p, q){ return p.d - q.d; });
+        while(inflight < S.inflight && queue.length){
+          var job = queue.shift();
+          if(job.wake){ if(!deferred[job.id]) continue; delete deferred[job.id]; }
+          if(stateOf(job.id).state[job.k] !== 'idle') continue;
+          loadLevel(job.id, job.k);
+        }
+        evict(t);
+      };
+      var evict = function(t){
+        var total = 0, cands = [];
+        Object.keys(stream).forEach(function(id){
+          var st = stream[id], c = coarsest(st);
+          for(var k = 0; k < st.scenes.length; k++){
+            if(st.state[k] !== 'loaded') continue;
+            total += st.bytes[k];
+            if(st.streamed && k !== c && !(routeIds[id] && k === 0) && t - st.lastWant[k] > S.evictAfterS * 1000){
+              cands.push({id: id, k: k, at: st.lastWant[k], bytes: st.bytes[k]});
+            }
+          }
+        });
+        var budget = S.budgetMB * 1048576;
+        if(total <= budget) return;
+        cands.sort(function(p, q){ return p.at - q.at; });
+        for(var i = 0; i < cands.length && total > budget; i++){
+          var c = cands[i], st = stream[c.id], rec = byId[c.id], sc = st.scenes[c.k];
+          inst.dropLevel(c.id, c.k);
+          st.scenes[c.k] = null; st.state[c.k] = 'idle'; st.bytes[c.k] = 0;
+          if(rec){ rec._lodScenes = st.scenes.slice(1); rec.scene = finest(st); }
+          _disposeScene(sc, st.tex);
+          total -= c.bytes;
+        }
+      };
+      //For tests and the console: what is loaded, wanted and spent.
+      director._objectStream = {
+        stream: stream, deferred: deferred, config: S,
+        tick: tick,
+        stats: function(){
+          var out = {assets: 0, levelsLoaded: 0, bytes: 0, deferred: Object.keys(deferred).length, inflight: inflight};
+          Object.keys(stream).forEach(function(id){
+            var st = stream[id]; out.assets++;
+            for(var k = 0; k < st.state.length; k++) if(st.state[k] === 'loaded'){ out.levelsLoaded++; out.bytes += st.bytes[k]; }
           });
+          return out;
+        }
+      };
+
+      var jobs = ids.map(function(id){
+        return function(){
+          return loadLevel(id, firstLevel(id)).then(function(ok){ if(!ok) missing.push(id); });
         };
       });
 
@@ -359,10 +603,15 @@ ALand.runtime = ALand.runtime || {};
         //arrival; this one exists to DROP the entries of assets that turned out to be missing,
         //which the incremental syncs could not distinguish from "still downloading".
         inst.syncGroups(groups, resolve);
+        inst._afterTick = tick;
+        var nStreamed = Object.keys(stream).filter(function(id){ return stream[id].streamed; }).length;
         var report = {assets: Object.keys(byId).length, instances: total,
-                      layers: plan.length, missing: missing};
+                      layers: plan.length, missing: missing,
+                      streamed: nStreamed, deferred: Object.keys(deferred).length};
         console.info('[a-land] objects: ' + report.instances + ' instances across ' +
                      report.layers + ' layer(s), ' + report.assets + ' asset(s)' +
+                     (nStreamed ? ', ' + nStreamed + ' streaming LOD levels' : '') +
+                     (report.deferred ? ', ' + report.deferred + ' waiting until the camera is near' : '') +
                      (missing.length ? ' — ' + missing.length + ' UNRESOLVED: ' +
                                        missing.join(', ') : ''));
         //After the assets, because a route's kit pieces are among them. Routes are pure

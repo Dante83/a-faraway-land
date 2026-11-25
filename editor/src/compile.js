@@ -504,8 +504,18 @@
       if(!a || !a.file) return;
       var from = 'objects/' + a.file, to = 'objects/' + a.id + '/lod0.glb';
       var tmode = textureMode(a.config);
+      var glbOpt = {kind: 'glb', opts: tmode === 'off' ? {ktx2: false} : {ktx2Mode: tmode}};
       objs.push(from); remap[from] = to;
-      optim[from] = {kind: 'glb', opts: tmode === 'off' ? {ktx2: false} : {ktx2Mode: tmode}};
+      optim[from] = glbOpt;
+      //ITS LOD LEVELS. The editor saves each attached level as objects/<id>-lod<k>.glb (save.js);
+      //builds never shipped them, so every object drew its full-detail mesh at every distance.
+      //They land beside lod0 as objects/<id>/lod<k>.glb, through the same size pass, and
+      //objects.json lists them (objectSceneJson `lods`) for ObjectScene to stream.
+      ((a.config && a.config.customLods) || []).forEach(function(e, i){
+        if(!e || !e.file) return;
+        var lf = 'objects/' + e.file;
+        objs.push(lf); remap[lf] = 'objects/' + a.id + '/lod' + (i + 1) + '.glb'; optim[lf] = glbOpt;
+      });
       //The uploaded collision mesh rides beside it: the runtime's colliders read it.
       var cf = a.config && a.config.collider === 'mesh' && a.config.colliderFile;
       if(cf){ objs.push('objects/' + cf); remap['objects/' + cf] = 'objects/' + a.id + '/collider.glb'; }
@@ -739,6 +749,25 @@
       }
       var rec = {id: a.id, name: a.name || a.id, url: 'objects/' + a.id + '/lod0.glb',
                  config: cfgOut, size: a.size || null};
+      //LOD levels the build ships (planFiles copies them), index-aligned with config.customLods so
+      //each keeps its switch threshold. A level whose file was never saved stays a null hole.
+      var lodCfg = (a.config && a.config.customLods) || [];
+      if(lodCfg.some(function(e){ return e && e.file; })){
+        rec.lods = lodCfg.map(function(e, i){ return (e && e.file) ? {url: 'objects/' + a.id + '/lod' + (i + 1) + '.glb'} : null; });
+        //Streamed assets load coarse first, so what needs level 0 is measured here, where it is
+        //loaded: its bounds (instances must not hop when level 0 lands late) and every level's
+        //resolved Materials-tab record (resolution reads the other levels' scenes).
+        var live = (B.objects && B.objects.getAsset) ? B.objects.getAsset(a.id) : null;
+        var OI = ALand.runtime && ALand.runtime.ObjectInstancer, OLb = ALand.runtime && ALand.runtime.ObjectLibrary;
+        if(live && live.scene && OI && OI.sceneBounds){
+          var bd = OI.sceneBounds(live.scene, a.config), r4 = function(v){ return Math.round(v * 1e4) / 1e4; };
+          rec.bounds = {minY: r4(bd.minY), spanXZ: r4(bd.spanXZ), spanY: r4(bd.spanY)};
+        }
+        if(live && OLb && OLb.resolvedMaterialConfig && OLb.hasMaterialConfig(a.config)){
+          rec.levelMaterials = [0].concat(rec.lods.map(function(_, i){ return i + 1; }))
+            .map(function(L){ return OLb.resolvedMaterialConfig(live, L); });
+        }
+      }
       if(a.config && a.config.collider === 'mesh' && a.config.colliderFile) rec.collider = 'objects/' + a.id + '/collider.glb';
       assets.push(rec);
     });
@@ -1182,7 +1211,9 @@
           //models is a real world), so these two flags are genuinely independent.
           routes: !!(objectScene && objectScene.routes && objectScene.routes.length),
           //Reserved: nothing populates these yet, and index.html must not claim otherwise.
-          objectLOD: false, imposters: false, textureLOD: false
+          imposters: false, textureLOD: false,
+          //Models that ship LOD levels (objects.json `lods`), streamed coarse-first by ObjectScene.
+          objectLOD: !!(objectScene && (objectScene.assets || []).some(function(x){ return x.lods && x.lods.length; }))
         },
         //Census, so "where did my trees go" is answerable from dist.json alone.
         objects: objectScene ? objectScene.counts : null,
@@ -1269,6 +1300,10 @@
       (objectScene.assets || []).forEach(function(a){
         var k = optKtx2[a.url];
         if(k && k.converted > 0){ a.fallback = a.url.replace(/(\.glb)?$/i, '-fallback.glb'); changed = true; }
+        (a.lods || []).forEach(function(l){
+          var kl = l && optKtx2[l.url];
+          if(kl && kl.converted > 0){ l.fallback = l.url.replace(/(\.glb)?$/i, '-fallback.glb'); changed = true; }
+        });
       });
       Object.keys(optKtx2).forEach(function(dest){
         if(dest.indexOf('objects/textures/') === 0 && optKtx2[dest].converted > 0) tex.push(dest.slice('objects/textures/'.length));

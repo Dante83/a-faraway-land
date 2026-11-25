@@ -251,6 +251,22 @@ const distMap = () => ({
   check(ktx.every((p) => p.d <= p.t && p.t > 0), '...with done never past total');
   check(r7.progress.some((p) => p.unit === 'files'), 'the copy phase still counts files');
 
+  //8. object LOD levels: shipped beside lod0, listed in objects.json, KTX2 fallbacks recorded
+  server = { tools: ['basisu 1.16.4'], bake: 'ok', layers: [], optimized: [] };
+  server.objectsJson = { assets: [{ id: 'tree', file: 'tree.glb',
+    config: { customLods: [{ name: 'LOD1', screen: 30, file: 'tree-lod1.glb' }, { name: 'LOD2', screen: 8, file: null }, { name: 'LOD3', screen: 3, file: 'tree-lod3.glb' }] } }] };
+  ALand.runtime.layers.ObjectCompositor.fold = () => [{ assetId: 'tree', id: 'i1' }];
+  console.log = () => {}; console.warn = () => {};
+  try { led = await B.compile(B.director, { bake: false }); } finally { console.log = realLog; console.warn = realWarn; }
+  const sent8 = (src) => (server.optimized || []).find((b) => b.src === src);
+  check(sent8('objects/tree-lod1.glb') && sent8('objects/tree-lod1.glb').dest === 'objects/tree/lod1.glb' &&
+        sent8('objects/tree-lod3.glb').dest === 'objects/tree/lod3.glb', "an object's LOD files ship beside lod0 as objects/<id>/lod<k>.glb, through the size pass");
+  const tree8 = writes['w/dist/objects.json'].assets.find((a) => a.id === 'tree');
+  check(tree8.lods && tree8.lods.length === 3 && tree8.lods[0].url === 'objects/tree/lod1.glb' && tree8.lods[1] === null && tree8.lods[2].url === 'objects/tree/lod3.glb',
+        'objects.json lists them index-aligned with customLods (an unsaved level stays a hole)');
+  check(tree8.lods[0].fallback === 'objects/tree/lod1-fallback.glb', 'a KTX2 LOD level records its -fallback.glb too');
+  check(led.features.objectLOD === true, 'dist.json reports objectLOD');
+
   quiet.log('');
   quiet.log((fail ? '✗' : '✓') + ' check-compile-bake: ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

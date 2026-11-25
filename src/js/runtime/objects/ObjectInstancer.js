@@ -1681,8 +1681,12 @@ ALand.runtime.ObjectInstancer = function(director){
       //A fill in progress must not be gated: the throttle exists to skip work that would produce
       //the same answer, and this one would not — there are instances that are not on the ground
       //yet. Standing still while a scatter layer loads must still make it appear.
+      //Residency moving under a STILL camera counts too: tiles stream in for seconds after a load
+      //with nobody touching the mouse, and gating the re-drop sweep on camera motion left every
+      //object on its first, coarse drop — floating — until you started walking toward it.
       var filling = (entry._xfSrc && entry._xfSrc.length < entry.insts.length) ||
-                    this._groundChanged(entry) || this._sweepPending(entry);
+                    this._groundChanged(entry) || this._sweepPending(entry) ||
+                    (entry.xf && entry._redropKey !== this._groundKey());
       var prev = filling ? null : entry._binPos;
       if(prev){
         var dx = camPos.x - prev.x, dy = camPos.y - prev.y, dz = camPos.z - prev.z;

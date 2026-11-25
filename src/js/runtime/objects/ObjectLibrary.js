@@ -698,7 +698,8 @@ ALand.runtime.ObjectLibrary.applyMaterialConfigFrom = function(asset, urlFor, cb
 };
 
 //Fetch Materials-tab map files into { name: THREE.Texture }; cb(cache) once all have landed or
-//failed. opts as applyMaterialConfigFrom's (a listed map's .ktx2 first, the original on failure).
+//failed. opts as applyMaterialConfigFrom's (a listed map's .ktx2 first, the original on failure),
+//plus opts.ktx2Url(name) when the .ktx2's URL is not simply urlFor(name) + '.ktx2' (a versioned one).
 ALand.runtime.ObjectLibrary.loadMaterialTextures = function(names, urlFor, opts, cb){
   opts = opts || {};
   var cache = {}, left = names.length;
@@ -716,7 +717,7 @@ ALand.runtime.ObjectLibrary.loadMaterialTextures = function(names, urlFor, opts,
   };
   names.forEach(function(n){
     if(opts.ktx2Loader && opts.ktx2 && opts.ktx2[n]){
-      opts.ktx2Loader.load(urlFor(n) + '.ktx2', function(t){
+      opts.ktx2Loader.load(opts.ktx2Url ? opts.ktx2Url(n) : urlFor(n) + '.ktx2', function(t){
         cache[n] = t;
         if(--left === 0) finish();
       }, undefined, function(){ plain(n); });

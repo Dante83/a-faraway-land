@@ -236,10 +236,25 @@ export function fallbackName(p) { return String(p).replace(/(\.glb)?$/i, '-fallb
 //copied. opts.ktx2 === false turns the KTX2 half off; opts.ktx2Mode is the asset's Texture
 //compression ('small' | 'balanced' | 'quality', see bake-ktx2.mjs MODES).
 export async function optimizeAsset({kind, src, dest, cacheDir, opts}) {
-  if (kind === 'texture') return textureAsset({src, dest, cacheDir, opts: opts || {}});
-  const out = await optimizeOne({kind, src, dest, cacheDir, opts});
-  if (kind === 'glb') out.ktx2 = await glbKtx2({src, dest, cacheDir, opts: opts || {}});
+  let out;
+  if (kind === 'texture') out = await textureAsset({src, dest, cacheDir, opts: opts || {}});
+  else {
+    out = await optimizeOne({kind, src, dest, cacheDir, opts});
+    if (kind === 'glb') out.ktx2 = await glbKtx2({src, dest, cacheDir, opts: opts || {}});
+  }
+  //WHAT LANDED, by content: Compile Land versions every shipped URL by these (?b=<hash>), so a
+  //rebuild only invalidates the files that actually changed.
+  out.hash = await fileHash(dest);
+  if (out.ktx2 && out.ktx2.converted > 0) {
+    if (kind === 'glb') out.ktx2.fallbackHash = await fileHash(fallbackName(dest));
+    if (kind === 'texture') out.ktx2.hash = await fileHash(dest + '.ktx2');
+  }
   return out;
+}
+
+export async function fileHash(file) {
+  try { return createHash('sha1').update(await fs.readFile(file)).digest('hex').slice(0, 12); }
+  catch (e) { return null; }
 }
 
 //A GLB's KTX2 variant: on success the WebP GLB just written at `dest` moves to its -fallback name

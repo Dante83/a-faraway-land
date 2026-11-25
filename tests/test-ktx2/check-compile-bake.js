@@ -69,6 +69,15 @@ global.fetch = (url, init) => {
   const u = String(url);
   const json = (o) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)) });
   if(u === '/editor-api/ktx2-probe') return json({ tools: server.tools, ffmpeg: server.ffmpeg === undefined ? '6.1' : server.ffmpeg });
+  //A fake project disk with real bytes, for the content versions (section 9).
+  if(server.files){
+    const k = u.replace(/^\/projects\/w\//, '').replace(/^\/src\/js\//, 'SRC:');
+    if(server.files[k] !== undefined){
+      const bytes = Buffer.from(server.files[k]);
+      return Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(new Blob([bytes])),
+                               json: () => Promise.resolve(JSON.parse(bytes.toString())), text: () => Promise.resolve(bytes.toString()) });
+    }
+  }
   if(u === '/projects/w/objects.json' && server.objectsJson) return json(server.objectsJson);
   if(u === '/editor-api/optimize-asset'){
     const b = JSON.parse(init.body);
@@ -76,7 +85,9 @@ global.fetch = (url, init) => {
     const bad = server.optimizeFail && server.optimizeFail(b);
     if(bad) return Promise.resolve({ ok: false, status: bad.status, text: () => Promise.resolve(bad.text), json: () => Promise.resolve(null) });
     const k = b.kind === 'glb' ? { converted: 3 } : (b.opts && b.opts.map && b.opts.ktx2 !== false ? { converted: 1 } : { converted: 0, reason: 'usage' });
-    return json({ ok: true, optimized: true, bytesIn: 10, bytesOut: 5, ktx2: k });
+    const hashed = server.hashes ? { hash: 'h' + b.dest.length + 'x' + b.src.length } : {};
+    if(server.hashes && k.converted){ if(b.kind === 'glb') k.fallbackHash = 'fb' + b.dest.length; else k.hash = 'kt' + b.dest.length; }
+    return json(Object.assign({ ok: true, optimized: true, bytesIn: 10, bytesOut: 5, ktx2: k }, hashed));
   }
   if(u.indexOf('/editor-api/ktx2-layer?') === 0){
     const q = new URLSearchParams(u.split('?')[1]);
@@ -140,7 +151,8 @@ const distMap = () => ({
 
   //4. B.compile wires it in: map.json re-written with the block, the ledger records it
   const writes = {};
-  B._postFile = (p, b64) => { if(/\.json$/.test(p)) writes[p] = JSON.parse(Buffer.from(b64, 'base64').toString('utf8')); return Promise.resolve(true); };
+  B._postFile = (p, b64) => { writes[p] = /\.json$/.test(p) ? JSON.parse(Buffer.from(b64, 'base64').toString('utf8')) : Buffer.from(b64, 'base64').toString('utf8'); return Promise.resolve(true); };
+  B._postBlob = (p, blob) => Promise.resolve(true);
   B._jsonToBase64 = (o) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64');
   B.writeMapJson = () => Promise.resolve(true);
   B.bake = () => Promise.resolve(0);
@@ -266,6 +278,41 @@ const distMap = () => ({
         'objects.json lists them index-aligned with customLods (an unsaved level stays a hole)');
   check(tree8.lods[0].fallback === 'objects/tree/lod1-fallback.glb', 'a KTX2 LOD level records its -fallback.glb too');
   check(led.features.objectLOD === true, 'dist.json reports objectLOD');
+
+  //9. CONTENT VERSIONS: every shipped URL carries the hash of its own bytes, not the build id
+  const crypto = require('crypto');
+  const sha = (b) => crypto.createHash('sha1').update(Buffer.from(b)).digest('hex').slice(0, 12);
+  const mapV = Object.assign(distMap(), { bounds: { size: [256, 256], heightEncoding: [0, 100], verticalRange: [0, 50] },
+    sources: { height: { type: 'heightmap-png', url: 'tiles/height/{lod}/{x}_{y}.png', tileSize: 256, maxLod: 0 },
+               splat:  { type: 'splatmap-rgba', url: 'tiles/splat/{lod}/{x}_{y}.png',  tileSize: 256, maxLod: 0 } } });
+  const runV = async (files) => {
+    B.director = { mapJson: JSON.parse(JSON.stringify(mapV)), materialExtensions: null };
+    server = { tools: [], bake: 'ok', layers: [], optimized: [], hashes: true, files,
+               objectsJson: { assets: [{ id: 'tree', file: 'tree.glb', config: { customLods: [{ screen: 30, file: 'tree-lod1.glb' }],
+                                                                                 materialTextures: { Bark: { albedo: 'bark.png' } } } }] } };
+    ALand.runtime.layers.ObjectCompositor.fold = () => [{ assetId: 'tree', id: 'i1' }];
+    console.log = () => {}; console.warn = () => {};
+    try { await B.compile(B.director, { bake: false }); } finally { console.log = realLog; console.warn = realWarn; }
+    return { map: writes['w/dist/map.json'], objs: writes['w/dist/objects.json'], html: writes['w/dist/index.html'] };
+  };
+  const files1 = { 'tiles/height/0/0_0.png': 'H1', 'tiles/splat/0/0_0.png': 'S1', 'materials/rock/albedo.png': 'ROCK',
+                   'SRC:runtime/shading/MaterialLibrary.js': 'ML1' };
+  const v1 = await runV(files1);
+  check(v1.map.materials[0].albedo === 'materials/rock/albedo.png?b=' + sha('ROCK'), 'a material image is versioned by its bytes');
+  const hv1 = /\?b=([0-9a-f]{12})$/.exec(v1.map.sources.height.url), sv1 = /\?b=([0-9a-f]{12})$/.exec(v1.map.sources.splat.url);
+  check(hv1 && sv1 && hv1[1] !== sv1[1], 'each tile source carries the content version of its own pyramid');
+  const t1 = v1.objs.assets[0];
+  check(/lod0\.glb\?b=h\d+x\d+$/.test(t1.url) && /lod0-fallback\.glb\?b=fb\d+$/.test(t1.fallback) && /lod1\.glb\?b=h/.test(t1.lods[0].url),
+        'models, their fallbacks and LOD levels carry the hashes the size pass reported');
+  check(v1.objs.textureVersions && v1.objs.textureVersions['bark.png'] && v1.objs.textureVersions['bark.png.ktx2'],
+        'Materials-tab maps travel as a name → version table (file and .ktx2)');
+  check(v1.html.indexOf('lib/runtime/shading/MaterialLibrary.js?b=' + sha('ML1')) > 0, 'a runtime script is versioned by its bytes');
+  check(/lib\/runtime\/shading\/MaterialKTX2\.js\?b=[0-9a-z]+"/.test(v1.html), '…and a script whose bytes were not seen keeps the build id');
+  //Rebuild with ONE tile changed: only that source re-versions
+  const v2 = await runV(Object.assign({}, files1, { 'tiles/splat/0/0_0.png': 'S2' }));
+  check(v2.map.sources.height.url === v1.map.sources.height.url, 'a rebuild leaves an unchanged pyramid\'s URL alone (visitors keep their cache)');
+  check(v2.map.sources.splat.url !== v1.map.sources.splat.url, '…and re-versions the one whose tile changed');
+  check(v2.map.materials[0].albedo === v1.map.materials[0].albedo, '…and every unchanged file keeps its URL');
 
   quiet.log('');
   quiet.log((fail ? '✗' : '✓') + ' check-compile-bake: ' + pass + ' passed, ' + fail + ' failed');

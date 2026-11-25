@@ -315,6 +315,29 @@
   //--- file plumbing -------------------------------------------------------------------------
   function distPath(rel){ return B.projectPath('dist/' + rel); }
 
+  //CONTENT VERSIONS. Every file a build ships is versioned by its own bytes — `?b=<sha1, 12 hex>`
+  //on its URL — instead of by the build id. A build id changes every URL on every compile, so a
+  //returning visitor re-downloaded the whole world after a one-tile edit; and the files that had
+  //no version at all (models, object textures, material images) could be served stale after an
+  //edit. `fileVersions` maps a dist-relative path to its hash as it is written; applyVersions (at
+  //the end of the compile) rewrites the manifests from it. A path with no hash (no WebCrypto, a
+  //server too old to report one) keeps the build id, which is the old, safe behaviour.
+  var fileVersions = {};
+  function hex(buf){
+    var b = new Uint8Array(buf), s = '';
+    for(var i = 0; i < b.length; i++) s += (b[i] < 16 ? '0' : '') + b[i].toString(16);
+    return s;
+  }
+  function sha12(buf){
+    var c = (typeof crypto !== 'undefined' && crypto.subtle) ? crypto.subtle : null;
+    if(!c) return Promise.resolve(null);
+    return c.digest('SHA-1', buf).then(function(d){ return hex(d).slice(0, 12); }, function(){ return null; });
+  }
+  function noteBlob(dest, blob){
+    if(!blob || !blob.arrayBuffer) return Promise.resolve();
+    return blob.arrayBuffer().then(sha12).then(function(h){ if(h) fileVersions[dest] = h; }, function(){});
+  }
+
   //Copy one project-relative file into dist/. fetch → base64 → POST. `optional` files that
   //404 are simply absent from the build rather than an error (a material with no height map).
   function copyFile(rel, optional){
@@ -323,8 +346,9 @@
         if(optional) return false;
         throw new Error(rel + ' → HTTP ' + r.status);
       }
-      return r.blob().then(function(blob){ return writeBlob(distPath(rel), blob); })
-        .then(function(){ return true; });
+      return r.blob().then(function(blob){
+        return noteBlob(rel, blob).then(function(){ return writeBlob(distPath(rel), blob); });
+      }).then(function(){ return true; });
     });
   }
 
@@ -342,7 +366,9 @@
     return fetch('/src/js/' + rel).then(function(r){
       if(!r.ok) throw new Error('src/js/' + rel + ' → HTTP ' + r.status);
       return r.blob();
-    }).then(function(blob){ return writeBlob(distPath('lib/' + rel), blob); });
+    }).then(function(blob){
+      return noteBlob('lib/' + rel, blob).then(function(){ return writeBlob(distPath('lib/' + rel), blob); });
+    });
   }
 
   function blobToBase64(blob){
@@ -895,17 +921,20 @@
   //cache indefinitely and the build silently runs yesterday's code against today's tiles.
   //That asymmetry cost a debugging session — tiles refreshed, the runtime did not, and the
   //symptom was "the fix didn't work" followed later by "it fixed itself".
-  function indexHtml(name, features, mapJson, buildId, credits){
+  //`verOf(rel)` (optional): a file's content version (see fileVersions); the build id stands in for
+  //any file without one.
+  function indexHtml(name, features, mapJson, buildId, credits, verOf){
     var q = buildId ? '?b=' + encodeURIComponent(buildId) : '';
+    var vq = function(rel){ var v = verOf && verOf(rel); return v ? '?b=' + v : q; };
     var cover = loadingImage();
-    var args = {title: name, image: cover ? './' + cover + q : ''};
+    var args = {title: name, image: cover ? './' + cover + vq(cover) : ''};
     var legal = legalPresentation(credits);
     Object.keys(legal).forEach(function(k){ args[k] = legal[k]; });
     //JSON inside an inline <script>: `</` would close the tag, U+2028/9 are line breaks to an
     //older parser. Escape both and any project name (or terms text) is safe here.
     var mountArgs = JSON.stringify(args)
       .replace(/<\//g, '<\\/').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-    var tags = RUNTIME_JS.map(function(f){ return '    <script src="./lib/' + f + q + '"></script>'; }).join('\n');
+    var tags = RUNTIME_JS.map(function(f){ return '    <script src="./lib/' + f + vq('lib/' + f) + '"></script>'; }).join('\n');
     var s = spawnFor(mapJson);
     var bands = lodBandsFor(s.size[0], s.size[1]).join(', ');
     return [
@@ -1120,7 +1149,7 @@
     var mapJson = director.mapJson;
     var ledger = null, phases = null, bakeReport = null, objectScene = null, routesStale = 'unchecked';
     var credits = null, shipped = null, distMap = null;
-    optStats = {}; optBroken = false; optKtx2 = {}; optKindOff = {}; optFailed = {};
+    optStats = {}; optBroken = false; optKtx2 = {}; optKindOff = {}; optFailed = {}; fileVersions = {};
     var optSettings = (opts.optimize === false || B.distOptimize === false) ? null
                     : Object.assign({}, OPTIMIZE_DEFAULTS, B.distOptimize || {}, opts.optimize || {});
 
@@ -1341,6 +1370,8 @@
         return B._postFile(distPath('map.json'), B._jsonToBase64(distMap));
       });
     }).then(function(){
+      return applyVersions(distMap, objectScene, phases, ledger, buildId, name, mapJson, credits);
+    }).then(function(){
       //soundscape.json is written AFTER the copy: a clip re-encoded to .ogg changes its url, and
       //only now do we know which clips actually were.
       var snd = phases.filter(function(p){ return p.name === 'sounds'; })[0];
@@ -1411,6 +1442,82 @@
       });
     });
   };
+
+  //--- content versions: the last rewrite of the manifests ------------------------------------------
+  //Everything is copied and every hash is in (fileVersions, the KTX2 arrays' own). Re-point each
+  //versioned URL at its content: a tile source by the hash of ALL its tiles (one template carries
+  //every tile, so one tile changing re-versions that source and no other), each material image,
+  //the terrain arrays, every model / LOD / fallback / collider and Materials-tab map, the loading
+  //image and every runtime script. map.json, objects.json and index.html are re-written; they stay
+  //unversioned themselves (they are what a page fetches first — serve them uncached).
+  function applyVersions(distMap, objectScene, phases, ledger, buildId, name, mapJson, credits){
+    if(!distMap) return Promise.resolve();
+    var ver = function(rel){ return fileVersions[String(rel).replace(/\?.*$/, '')] || null; };
+    var withVer = function(url){
+      if(typeof url !== 'string' || !url || url.indexOf('data:') === 0) return url;
+      var base = url.replace(/\?b=[^&]*$/, ''), v = ver(base);
+      return v ? base + '?b=' + v : url;
+    };
+    var counted = 0;
+    //Tile sources: one version per pyramid.
+    var sourceJobs = Object.keys(distMap.sources || {}).map(function(k){
+      var s = distMap.sources[k], ph = phases.filter(function(p){ return p.name === 'tiles/' + k; })[0];
+      if(!s || typeof s.url !== 'string' || !ph || !ph.files.length) return Promise.resolve();
+      var hs = [];
+      for(var i = 0; i < ph.files.length; i++){
+        var h = fileVersions[ph.files[i]];
+        if(!h){
+          //Missing ones are the missing tiles, already listed in dist.json: they do not change the
+          //content of what shipped. Any tile copied WITHOUT a hash, though, means no WebCrypto —
+          //then the build id stays on this source.
+          if(!ledger.missing.some(function(m){ return m.file === ph.files[i]; })) return Promise.resolve();
+          continue;
+        }
+        hs.push(ph.files[i] + ':' + h);
+      }
+      var enc = (typeof TextEncoder !== 'undefined') ? new TextEncoder().encode(hs.join('\n')) : null;
+      return (enc ? sha12(enc) : Promise.resolve(null)).then(function(v){
+        if(!v) return;
+        s.url = s.url.replace(/\?b=[^&]*$/, '') + '?b=' + v;
+        counted++;
+      });
+    });
+    return Promise.all(sourceJobs).then(function(){
+      (distMap.materials || []).forEach(function(m){
+        ['albedo', 'normal', 'orm', 'height', 'emissive'].forEach(function(slot){
+          if(typeof m[slot] === 'string' && ver(m[slot])){ m[slot] = withVer(m[slot]); counted++; }
+        });
+      });
+      if(distMap.presentation && distMap.presentation.loadingImage) distMap.presentation.loadingImage = withVer(distMap.presentation.loadingImage);
+      var ma = distMap.materialArrays, mf = ledger.materialArrays && ledger.materialArrays.files;
+      if(ma && mf){
+        ['albedo', 'normal', 'orm'].forEach(function(k){
+          if(mf[k] && mf[k].sha && typeof ma[k] === 'string'){ ma[k] = ma[k].replace(/\?b=[^&]*$/, '') + '?b=' + mf[k].sha; counted++; }
+        });
+      }
+      var writes = [B._postFile(distPath('map.json'), B._jsonToBase64(distMap))];
+      if(objectScene){
+        (objectScene.assets || []).forEach(function(a){
+          ['url', 'fallback', 'collider'].forEach(function(k){ if(a[k] && ver(a[k])){ a[k] = withVer(a[k]); counted++; } });
+          (a.lods || []).forEach(function(l){
+            if(!l) return;
+            ['url', 'fallback'].forEach(function(k){ if(l[k] && ver(l[k])){ l[k] = withVer(l[k]); counted++; } });
+          });
+        });
+        //Materials-tab maps are fetched by NAME (ObjectScene builds the URL), so their versions
+        //travel as a table: name → version of the file, and name + '.ktx2' → of its .ktx2.
+        var tv = {};
+        Object.keys(fileVersions).forEach(function(rel){
+          if(rel.indexOf('objects/textures/') === 0) tv[rel.slice('objects/textures/'.length)] = fileVersions[rel];
+        });
+        if(Object.keys(tv).length){ objectScene.textureVersions = tv; counted += Object.keys(tv).length; }
+        writes.push(B._postFile(distPath('objects.json'), B._jsonToBase64(objectScene)));
+      }
+      writes.push(B._postFile(distPath('index.html'), b64utf8(indexHtml(name, ledger.features, mapJson, buildId, credits, ver))));
+      ledger.versions = {by: 'content', files: Object.keys(fileVersions).length, urls: counted};
+      return Promise.all(writes);
+    });
+  }
 
   //--- the GPU-texture pass: terrain materials → KTX2 ---------------------------------------------
   //The terrain's albedo, normal and ORM arrays as Basis Universal UASTC (editor/scripts/bake-ktx2.mjs),
@@ -1587,8 +1694,11 @@
       st.files++; if(d.optimized) st.optimized++; st.bytesIn += d.bytesIn; st.bytesOut += d.bytesOut;
       //KTX2 results, by where the file landed: read back after the copy to tell objects.json which
       //models have a -fallback.glb and which maps have a .ktx2 (objects.json is re-written after the copy).
+      if(d.hash) fileVersions[dest] = d.hash;
       if(d.ktx2){
         optKtx2[dest] = d.ktx2;
+        if(d.ktx2.fallbackHash) fileVersions[dest.replace(/(\.glb)?$/i, '-fallback.glb')] = d.ktx2.fallbackHash;
+        if(d.ktx2.hash) fileVersions[dest + '.ktx2'] = d.ktx2.hash;
         st.ktx2 = (st.ktx2 || 0) + (d.ktx2.converted || 0);
       }
       return true;
@@ -1638,8 +1748,9 @@
     if(rel === dest) return copyFile(rel, optional);
     return fetch(B.projectUrl(rel)).then(function(r){
       if(!r.ok){ if(optional) return false; throw new Error(rel + ' → HTTP ' + r.status); }
-      return r.blob().then(function(blob){ return writeBlob(distPath(dest), blob); })
-        .then(function(){ return true; });
+      return r.blob().then(function(blob){
+        return noteBlob(dest, blob).then(function(){ return writeBlob(distPath(dest), blob); });
+      }).then(function(){ return true; });
     });
   }
 

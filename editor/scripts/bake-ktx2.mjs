@@ -295,7 +295,8 @@ export async function bakeJob({jobDir, destDir, cacheDir, spec, onProgress}) {
       tool = r.tool; bytes = r.bytes;
       await fs.copyFile(dest, hit);
     }
-    result.files[map] = {bytes, cached, tool, codec: om.codec};
+    const sha = createHash('sha1').update(await fs.readFile(dest)).digest('hex').slice(0, 12);
+    result.files[map] = {bytes, cached, tool, codec: om.codec, sha};
   }
   if (onProgress) onProgress(MAPS.length, MAPS.length, 'done');
   return result;

@@ -352,6 +352,11 @@ ALand.runtime = ALand.runtime || {};
       //Materials-tab maps that have a compiled .ktx2 beside them (Compile Land's size pass).
       var ktx2Names = {};
       (doc.ktx2Textures || []).forEach(function(n){ if(typeof n === 'string') ktx2Names[n] = true; });
+      //Their content versions (Compile Land's applyVersions): name → hash of the file, and
+      //name + '.ktx2' → of its .ktx2. A build without the table fetches them unversioned, as before.
+      var texVer = doc.textureVersions || {};
+      var texUrl = function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n) + (texVer[n] ? '?b=' + texVer[n] : ''); };
+      var texKtx2Url = function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n + '.ktx2') + (texVer[n + '.ktx2'] ? '?b=' + texVer[n + '.ktx2'] : ''); };
 
       var ids = Object.keys(used), missing = [];
       var byId = {};
@@ -445,8 +450,8 @@ ALand.runtime = ALand.runtime || {};
           return (st.tex = Promise.resolve(null));
         }
         return (st.tex = new Promise(function(res){
-          OL.loadMaterialTextures(OL.materialTextureNames(st.a.config), function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); },
-                                  {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director)}, res);
+          OL.loadMaterialTextures(OL.materialTextureNames(st.a.config), texUrl,
+                                  {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url}, res);
         }));
       };
       var inflight = 0;
@@ -479,8 +484,8 @@ ALand.runtime = ALand.runtime || {};
             //asset: it clones and adopts these materials, so applying afterwards would miss them.
             var applied = (OLp && OLp.applyMaterialConfigFrom && OLp.hasMaterialConfig(rec0.config))
               ? new Promise(function(res){
-                  OLp.applyMaterialConfigFrom(rec0, function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n); }, res,
-                                              {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director)});
+                  OLp.applyMaterialConfigFrom(rec0, texUrl, res,
+                                              {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url});
                 })
               : Promise.resolve();
             return applied.then(function(){

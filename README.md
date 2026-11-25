@@ -197,6 +197,13 @@ object textures (the size pass already uses it):
 Without one, every level builds as Off. `node editor/scripts/bake-ktx2.mjs --probe` says which
 encoder the compile will use.
 
+### Caching on your host
+
+Every file Compile Land ships is versioned by its own content (`…?b=<hash>`), so after a rebuild a
+returning visitor only downloads the files that actually changed. Let your host cache those files
+for as long as it likes. The three entry points carry no version and should be served uncached
+(or revalidated): `index.html`, `map.json` and `objects.json`.
+
 ### Objects stream in by distance
 
 A compiled world downloads placed models as the camera needs them. A model with LOD levels

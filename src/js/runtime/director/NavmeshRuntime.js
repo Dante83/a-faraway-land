@@ -25,6 +25,7 @@ ALand.runtime.director = ALand.runtime.director || {};
     this.surfaces = [];                         //object walkable patches (multi-level pass)
     this._routeSurfaces = [];                   //path patches built from the shipped routes
     this._routeCover = null;                    //(x,z) → { y, state } on a route, else null
+    this._roadFooting = null;                   //the editor's tag-only road sampler (setRoadFooting)
     this._liveField = null;
     this._liveSampler = null;
     //Routes that rendered before this runtime existed (see RouteScene): take them now.
@@ -150,6 +151,16 @@ ALand.runtime.director = ALand.runtime.director || {};
     this._routeCover = PN.pointSampler ? PN.pointSampler(routes, { junctions: junctions || null })
                                        : null;
     this._syncSurfaces();
+  };
+
+  //WHAT THE ROADS ARE MADE OF, for an app that does not hand its routes over through setRoutes —
+  //the editor, whose roads walk through its bake and live field instead. Tags only: this touches
+  //no surface, no getPathAt, nothing a bake answers, so it cannot change where anyone stands.
+  //routes as PathNav takes them, carrying `tag` (RouteMeshBuilder.footTagsFor).
+  NavmeshRuntime.prototype.setRoadFooting = function(routes, junctions){
+    var PN = ALand.runtime.terrain && ALand.runtime.terrain.PathNav;
+    this._roadFooting = (PN && PN.pointSampler && routes && routes.length)
+      ? PN.pointSampler(routes, { junctions: junctions || null }) : null;
   };
 
   //Baked patches and route patches are two sources of the same thing, arriving at different
@@ -295,6 +306,10 @@ ALand.runtime.director = ALand.runtime.director || {};
       //would just be a slower way to get the same number — and would quietly override the
       //bake on any cell where the two disagreed.
       getPathAt: (self._liveSampler || self._wrote) ? null : self._routeCover,
+      //WHICH ROAD IS UNDERFOOT, for its sound — offered whether or not a bake exists, because a
+      //bake writes a road's slope and friction into its cells but never which road it was, and a
+      //cobbled street over a muddy field must still click like cobbles. groundAt reads `tag`.
+      getRoadAt: self._roadFooting || self._routeCover,
       surfaces: this.surfaces,
       //Walkable object shapes as footing (ObjectPhysics). Null until its engine is up — the
       //resolveBody fallback still keeps bodies out of objects meanwhile.

@@ -23,7 +23,8 @@
 //    navAt(x,z)              → {traction, slideMag, sinkM, zone, flags} | null
 //                              (baked field/tile read; null → derive live)
 //    surfaces                → [] object walkable patches (the multi-level pass)
-//    refProfile              → the bake's reference profile
+//    getRoadAt(x,z)          → {tag, w, state} | null  the road underfoot, for its foley tag only
+//    refProfile             → the bake's reference profile
 //  }
 
 ALand.runtime = ALand.runtime || {};
@@ -313,6 +314,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               animTag: nv.movement ? nv.movement.animTag : 'default' };
       //Swimming: the support surface is the water plane, not the bed.
       if(nv.zone === ZONE.SWIM && nv.water && nv.water.level != null) out.y = nv.water.level;
+      //⚠ A ROAD SOUNDS LIKE THE ROAD, NOT THE FIELD IT WAS CUT THROUGH (David, 2026-11-26). The
+      //terrain's paint under a cobbled street is often grass or dirt, and animTag came off that
+      //paint alone, so every step on a hard road played soft ground. Where the road is the
+      //dominant footing (w ≥ ½ — the same "max weight wins, never averaged" rule movement.blend
+      //uses for the tag) it names the foley set. A deck (state 3) is NOT footing here: you are
+      //under it, on the ground. Only the TAG changes — traction, sink and the movement struct
+      //are still what the bake says, so this cannot move or slow anyone.
+      else if(ctx.getRoadAt){
+        var rd = ctx.getRoadAt(x, z);
+        if(rd && rd.tag && rd.state !== 3 && (rd.w == null || rd.w >= 0.5)){
+          var rmv = (MV && MV.resolveMovement) ? MV.resolveMovement({ surfaceType: rd.tag }) : null;
+          out.animTag = rmv ? rmv.animTag : rd.tag;
+          out.roadTag = rd.tag;
+        }
+      }
     }
     return out;
   }

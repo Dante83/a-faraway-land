@@ -106,6 +106,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return 0;
   }
 
+  //WHAT A JUNCTION CAP IS MADE OF: the widest arm's road tag — the same arm whose material the
+  //cap is drawn in (RouteMeshBuilder.sync), so a crossing sounds like the road it looks like.
+  function _junctionTag(jn, routes){
+    var widest = null, arms = jn.arms || [];
+    for(var a = 0; a < arms.length; a++){
+      if(!widest || arms[a].halfW > widest.halfW) widest = arms[a];
+    }
+    if(!widest) return null;
+    for(var q = 0; q < routes.length; q++){
+      if(routes[q] && routes[q].pathId === widest.pathId) return routes[q].tag || null;
+    }
+    return null;
+  }
+
   var PathNav = {
 
     STATE_CODE: STATE_CODE,
@@ -241,7 +255,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //           drawn above its roadbed (RouteMeshBuilder.surfaceLiftFor) — the avatar stands
     //           on what is drawn, not on the bed under it.
     //  opts   = { junctions }
-    //→ fn(x, z) → { state, y, tanT, w } or null, with .aabb.
+    //→ fn(x, z) → { state, y, tanT, w, tag } or null, with .aabb. (`tag`: the route's footing tag.)
     //
     //⚠ `w` IS NOT OPTIONAL, AND IT IS THE EDGE. A road's surface is drawn a little above the
     //ground (see liftM), so reporting it as the footing across a hard band and the terrain one
@@ -290,6 +304,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           }
         }
         lanes.push({ sv: sv, halfW: halfW, edge: edge, lift: lift, spans: _routeSpans(rt),
+                     tag: rt.tag || null,
                      offAt: PS.surfaceOffsetAt(sv),
                      diveAt: PS.endDiveAt(sv, rt.diveM || 0),
                      bx0: bx0, bz0: bz0, gw: gw, gh: gh, cell: cell, bins: bins });
@@ -305,7 +320,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var jn = junctions[i];
         if(!jn) continue;
         discs.push({ jn: jn, lift: _junctionLift(jn, routes), off: _junctionOffset(jn, routes),
-                     r: (jn.footprintM > 0 ? jn.footprintM : jn.radiusM) });
+                     r: (jn.footprintM > 0 ? jn.footprintM : jn.radiusM),
+                     tag: _junctionTag(jn, routes) });
       }
 
       var fn = function(x, z){
@@ -320,7 +336,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var tj = Math.sqrt((D.jn.gradeX || 0) * (D.jn.gradeX || 0) +
                              (D.jn.gradeZ || 0) * (D.jn.gradeZ || 0));
           void gx;
-          return { state: 1, y: g + D.off + D.lift, w: 1, tanT: tj };
+          return { state: 1, y: g + D.off + D.lift, w: 1, tanT: tj, tag: D.tag };
         }
         var best = null, bestD = Infinity;
         for(var L = 0; L < lanes.length; L++){
@@ -359,7 +375,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             for(var q2 = 0; q2 < sp.length; q2++){
               if(sAt >= sp[q2].s0 && sAt <= sp[q2].s1){ st = STATE_CODE[sp[q2].state] || 1; break; }
             }
-            best = { state: st, w: wEdge,
+            best = { state: st, w: wEdge, tag: ln.tag,
                      y: y0 + (y1 - y0) * t + ln.offAt(sAt) - ln.diveAt(sAt) + ln.lift,
                      tanT: ds > 1e-6 ? Math.abs(y1 - y0) / ds : 0 };
           }

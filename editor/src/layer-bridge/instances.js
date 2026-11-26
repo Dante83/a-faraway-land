@@ -97,6 +97,18 @@
     ctx.junctions = B._routeJunctions ? B._routeJunctions() : null;
     RMB.sync(B.director, routes, ctx);
     _warmRouteMeshGround(routes, ctx.junctions);
+    //And tell the navmesh what each road is made of, so a step on one plays the road's sound
+    //rather than the paint under it (NavmeshRuntime.setRoadFooting — tags only; the editor's
+    //footing itself rides its bake). Same function, same answer, as a build's RouteScene.
+    var nr = B.director.getNavmesh && B.director.getNavmesh();
+    if(nr && nr.setRoadFooting && RMB.footTagsFor){
+      var resolve = (B.objects && B.objects.getAsset) ? function(id){ return B.objects.getAsset(id); } : null;
+      var tagged = routes.map(function(r){
+        var ft = RMB.footTagsFor(B.director, r, resolve);
+        return { pathId: r.pathId, solve: r.solve, params: r.params, tag: ft.tag, deckTag: ft.deckTag };
+      });
+      nr.setRoadFooting(tagged, ctx.junctions);
+    }
   }
 
   //Compose the lod-0 tiles every route (and every junction cap) needs, then rebuild once they

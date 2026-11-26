@@ -515,6 +515,31 @@ console.log('--- you stand ON the road, not in it ---');
                             { fromY: carved(128, 120) });
   near(under.y, carved(128, 120), 1e-6,
     'you walk UNDER a deck, not on top of it — bridges answer through a surface patch');
+
+  //A ROAD SOUNDS LIKE THE ROAD (David, 2026-11-26): the ground here is painted grass, the road
+  //is cobbles. getRoadAt is offered even beside a bake, because a bake never says which road.
+  {
+    const roadAt = PN.pointSampler([Object.assign({}, routes[0], { tag: 'stone' })]);
+    const rctx = Object.assign({}, ctx, { getRoadAt: roadAt });
+    const plain = QC.groundAt(ctx, 128, 120, { fromY: carved(128, 120) });
+    assert(plain.animTag === 'grass', `control: an untagged road still plays the paint under it (${plain.animTag})`);
+    const onRoad = QC.groundAt(rctx, 128, 120, { fromY: carved(128, 120) });
+    assert(onRoad.animTag === 'stone' && onRoad.roadTag === 'stone',
+      `the middle of a stone road plays stone, not the grass it was cut through (${onRoad.animTag})`);
+    near(onRoad.y, plain.y, 1e-9, 'and only the SOUND changes: the footing height is untouched');
+    assert(onRoad.traction === plain.traction && onRoad.sinkM === plain.sinkM &&
+           JSON.stringify(onRoad.movement) === JSON.stringify(plain.movement),
+      'traction, sink and the movement struct are exactly what they were');
+    //The strip dives into the dirt over its last PathNav.EDGE_M; the tag follows the dominant footing.
+    const atLat = (d) => QC.groundAt(rctx, 128 + d, 120, { fromY: carved(128 + d, 120) }).animTag;
+    assert(atLat(3 + PN.EDGE_M * 0.1) === 'stone', 'at the lip, still mostly road: stone');
+    assert(atLat(3 + PN.EDGE_M * 0.9) === 'grass', 'where the strip has dived into the verge it is grass again');
+    const off2 = QC.groundAt(rctx, 160, 120, { fromY: carved(160, 120) });
+    assert(off2.animTag === 'grass' && off2.roadTag === undefined, 'off the road it is the paint, as ever');
+    const underDeck = QC.groundAt(Object.assign({}, ctx, { getRoadAt: (x, z) => ({ state: 3, w: 1, tag: 'wood' }) }),
+                                  128, 120, { fromY: carved(128, 120) });
+    assert(underDeck.animTag === 'grass', 'standing UNDER a deck you hear the ground, not the planks overhead');
+  }
 }
 
 console.log('--- every navmesh product agrees with the ribbon that is drawn ---');

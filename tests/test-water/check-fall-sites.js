@@ -153,6 +153,13 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
         if(Math.abs(c.t) > t.halfW + t.shoulder && r.body[c.i] < 0 && r.depth[c.i] > 0) perched = Math.max(perched, M(r.level[c.i]) - M(t.pool.level));
       for(const c of lipRow) if(r.depth[c.i] > 0.05) lipWet++;
       const blurred = /blurred/.test(name);
+      //...and behind the brink row no slab hangs over a fallen bed (Dante 2026-11-26: off-axis
+      //lips stood creek 5-9 m deep in the air over the face, a hood the sheet burst through)
+      let slab = 0;
+      const dHi = Math.min(2, 0.6 * t.approach), stand = Math.max(D.fallSiteBrinkStandM, 3 * t.depth);
+      for(const c of cellsNear(t, -dHi + 0.01, -geom.spacingWorld - 0.01, t.halfW))
+        if(r.body[c.i] < 0 && r.depth[c.i] > 0) slab = Math.max(slab, r.depth[c.i]);
+      assert(slab <= stand + 1e-6, `${name}: no slab behind the brink row (deepest ${slab.toFixed(2)} m, limit ${stand.toFixed(2)} m)`);
       assert((blurred || column < 1.5) && perched < 0.5 && lipWet === lipRow.length,
              `${name}: ${blurred ? '' : `no water on the face (deepest ${column.toFixed(2)} m), `}none perched on the rock beside it (${perched.toFixed(2)} m over the pool), the approach still wet (${lipWet}/${lipRow.length})`);
     }

@@ -231,6 +231,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     brinkDrawdown:      true,   //upstream of a fall the water draws down to critical depth at the
                                 //lip (gradually-varied flow), capping Manning's normal depth
     brinkReachM:        80,     //...integrated this far up the creek at most
+    fallSiteBrinkStandM: 1,     //a fall site's tread water may stand at most this deep (or 3x the tread's
+                                //depth) over ground that falls away just behind an off-axis lip; past it
+                                //the cell is dry (it hung as a slab over the face). The brink row keeps it.
     fallHeadingMaxTurnDeg: 30,  //a fall's exported heading (the reach chord) may differ from its own
                                 //lip→foot run by at most this; past it the run wins (creek turning
                                 //at the lip: the sheet looped up and over to reach its foot)
@@ -3858,6 +3861,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //shoulders dry
             var d = -sM, lv0 = surf(t, d), hl = funnelHalf(t, d);
             if(Math.abs(tM) > hl + 0.5 && !(lv0 > g[j])){ dry(j); continue; }
+            //...but only the BRINK ROW stands over a face. A lip square to neither axis nor a
+            //diagonal (past carveFallAxisSnapDeg) rasterizes as a staircase, its real edge up to
+            //a metre and a half behind the lip line, and this surface filled the whole strip:
+            //slabs of creek 5-9 m deep in the air over the cliff, a hood the sheet burst up
+            //through (Dante 2026-11-26, two falls at 19° and 25° off axis: "shoot up and bend
+            //before coming down"; nearestFall's grid read 7.9 m of water over a 9.5 m bed).
+            //The cells within a cell of the line keep it — a-water reads the brink there (the
+            //note below) — and behind them, near the lip, ground that has fallen away under the
+            //surface by more than fallSiteBrinkStandM (or 3x the tread's depth) is dry.
+            if(d > sp && d < Math.min(2, 0.6 * t.approach) &&
+               (lv0 - g[j]) * vS > Math.max(P.fallSiteBrinkStandM, 3 * (t.depth || 0))){ dry(j); continue; }
             //(Compile re-solves on the height tiles, which round the sheer lip over a texel, so this
             //surface also stands metres deep over the top of the face there. LEFT ON PURPOSE: a-water
             //sizes the sheet and its lead-in from the water at the brink, and drying it tore the

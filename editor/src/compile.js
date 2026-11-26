@@ -121,9 +121,6 @@
     //WATER YOU CAN HEAR: the baked moving-water cells + falls (water-env.bin) and the voice
     //ladder that bins them. echo's WaterLayer plays the list; the page loads echo itself.
     'runtime/terrain/WaterEnv.js', 'core/water-voices.js', 'core/shore-voices.js',
-    //Debug only: ALand.debug.nearestFall() dumps the fall a-water drew (map.json entry, ground
-    //profiles, the sheet mesh) to a file. One function definition; nothing calls it.
-    'runtime/terrain/FallDebug.js',
     //ROADS. The route runtime, bake-time-only by accident rather than by decision: a
     //route's paint and its carved bed are ordinary texture/terrain ops and bake into the tile
     //pyramids, but its MESH — bent kit pieces and the curve-following texture strip — was only

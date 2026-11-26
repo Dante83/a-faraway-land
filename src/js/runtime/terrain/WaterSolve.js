@@ -3866,7 +3866,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //a metre and a half behind the lip line, and this surface filled the whole strip:
             //slabs of creek 5-9 m deep in the air over the cliff, a hood the sheet burst up
             //through (Dante 2026-11-26, two falls at 19° and 25° off axis: "shoot up and bend
-            //before coming down"; nearestFall's grid read 7.9 m of water over a 9.5 m bed).
+            //before coming down"; the solve grid read 7.9 m of water over a 9.5 m bed).
             //The cells within a cell of the line keep it — a-water reads the brink there (the
             //note below) — and behind them, near the lip, ground that has fallen away under the
             //surface by more than fallSiteBrinkStandM (or 3x the tread's depth) is dry.

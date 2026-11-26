@@ -394,7 +394,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
     //Ribbons for the stretches that need a multi-level SURFACE patch, i.e. the ones that do
     //not coincide with the ground.
-    //  routes = [{ pathId, solve, params }]
+    //  routes = [{ pathId, solve, params, tag?, deckTag? }]  (tags: RouteMeshBuilder.footTagsFor)
     //  opts   = { terrainAt(x,z)→worldY | null, liftM, segM, tag }
     //→ [{ id, x0,z0,y0, x1,z1,y1, widthM, tag, state, flags }]
     //
@@ -457,8 +457,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                        widthM: wM,
                        //A deck is built of the kit's material; a raised roadbed is still the
                        //road's own surface, so it keeps the path's footing rather than
-                       //borrowing a bridge's.
-                       tag: isBridge ? (opts.tag || 'wood') : 'default',
+                       //borrowing a bridge's. Both come off the ROUTE (RouteMeshBuilder.
+                       //footTagsFor): these used to be the constants 'wood' and 'default',
+                       //so a stone bridge rang hollow and its raised approaches sounded like
+                       //bare dirt. The constants are now only what an untagged road falls to.
+                       tag: isBridge ? (rt.deckTag || rt.tag || opts.tag || 'wood')
+                                     : (rt.tag || 'default'),
                        state: spans[i].state || 'surface' });
           }
         }

@@ -246,6 +246,17 @@
     return out;
   }
 
+  //What a route is made of underfoot (RouteMeshBuilder.footTagsFor — the same function a build
+  //asks, so a deck sounds the same in both): its strip material's surfaceType, and its kit's.
+  function _routeFootTags(def, e){
+    var RMBt = ALand.runtime && ALand.runtime.RouteMeshBuilder;
+    if(!RMBt || !RMBt.footTagsFor) return { tag: null, deckTag: null };
+    var p = def.params || {};
+    var placements = (p.kitId && B._routePlacements) ? B._routePlacements(def, e) : null;
+    var resolve = (B.objects && B.objects.getAsset) ? function(id){ return B.objects.getAsset(id); } : null;
+    return RMBt.footTagsFor(B.director, { params: p, placements: placements }, resolve);
+  }
+
   //Every solved route in the shape PathNav consumes. This is the editor's half of the
   //editor/build split: here the solves come from the live cache, and in a shipped world
   //NavmeshRuntime builds the same array from the packed solves in objects.json — so both
@@ -269,7 +280,9 @@
       //full width - and as straight 16 m chords where it measured clear of the ground - that estimate
       //stood over the real ballast in places: an invisible road under the visitor's feet, with the
       //road's sound instead of the kit's (2026-11-09). The bed stays the bed.
+      var ft = _routeFootTags(def, e);
       out.push({ pathId: def.pathId, solve: e.solve, params: def.params || {},
+                 tag: ft.tag, deckTag: ft.deckTag,
                  liftM: (RMBn && RMBn.surfaceLiftFor)
                           ? RMBn.surfaceLiftFor(mat, RMBn.worstReliefFor(B.director)) : 0,
                  //...and the end dive, so the footing runs out under the grass exactly where
@@ -338,8 +351,11 @@
         if(!re || !re.solve){ parts.push('route:none'); continue; }
         var rsv = re.solve, acc = 0, stride = Math.max(1, rsv.n >> 5);
         for(var t = 0; t < rsv.n; t += stride) acc += Math.round(rsv.y[t] * 100);
+        //The deck's footing tags too: re-tagging a kit asset's Surface Type changes what a
+        //baked bridge sounds like, and touches neither the op logs nor the materials above.
+        var rft = _routeFootTags(rdefs[q].def, re);
         parts.push('route:' + rdefs[q].def.pathId + ':' + rsv.n + ':' + acc +
-                   ':' + LBP._spansSig(rsv));
+                   ':' + LBP._spansSig(rsv) + ':' + (rft.tag || '') + '/' + (rft.deckTag || ''));
       }
     }
     return parts.join(';');

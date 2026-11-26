@@ -93,6 +93,12 @@ ALand.runtime = ALand.runtime || {};
         list[list.length - 1].liftM = RMB.surfaceLiftFor(list[list.length - 1].surface,
                                                         RMB.worstReliefFor(director));
         list[list.length - 1].diveM = RMB.endDiveFor(r.params || {});
+        //...and what it is made of, so a bridge deck's footsteps are the deck's (footTagsFor).
+        if(RMB.footTagsFor){
+          var ft = RMB.footTagsFor(director, list[list.length - 1], resolve || null);
+          list[list.length - 1].tag = ft.tag;
+          list[list.length - 1].deckTag = ft.deckTag;
+        }
         out.routes++;
         if(list[list.length - 1].surface) out.strips++;
         out.kitPieces += (r.placements || []).length;

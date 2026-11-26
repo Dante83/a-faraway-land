@@ -1460,6 +1460,47 @@ ALand.runtime = ALand.runtime || {};
     //place, which is what makes the end of a road look like its edge seen end-on.
     endDiveFor: function(params){ return _endDiveFor(params); },
 
+    //WHAT A ROAD IS MADE OF UNDERFOOT — the surfaceType tags its navmesh patches carry, so a
+    //footstep on a deck sounds like the deck. Companion to surfaceLiftFor/endDiveFor, and for the
+    //same reason: the editor bake and a compiled build must hand PathNav the same answer.
+    //  tag     — the road's own strip material (params.materialId → its surfaceType), or null
+    //  deckTag — the kit's pieces (the most-laid non-pier asset with a surfaceType), else `tag`
+    //THE BUG THIS CLOSES (David, 2026-11-26): surfaceChords stamped every bridge deck 'wood' and
+    //every raised approach 'default', whatever the road was built of. Those patches sit at the
+    //drawn surface, level with or above the kit's own collider, so groundAt took THEM — and a
+    //visitor running a stone bridge heard bare earth wherever the ray slipped between planks.
+    //`resolveAsset(id)` → asset | null (optional; without it there is no kit to read).
+    footTagsFor: function(director, route, resolveAsset){
+      var p = (route && route.params) || {}, tag = null;
+      var mid = p.materialId;
+      if(mid){
+        var lib = director && director.materialLibrary;
+        var idx = (lib && lib.getIndex) ? lib.getIndex(mid) : undefined;
+        var lm = (idx !== undefined && lib.materials) ? lib.materials[idx] : null;
+        if(lm && lm.surfaceType) tag = lm.surfaceType;
+        if(!tag){
+          var mats = (director && director.mapJson && director.mapJson.materials) || [];
+          for(var i = 0; i < mats.length; i++){
+            if(mats[i] && mats[i].name === mid && mats[i].surfaceType){ tag = mats[i].surfaceType; break; }
+          }
+        }
+      }
+      var deckTag = null, pl = (route && route.placements) || [];
+      if(pl.length && resolveAsset){
+        var count = {}, best = 0;
+        for(var k = 0; k < pl.length; k++){
+          if(!pl[k] || pl[k].pier || !pl[k].assetId) continue;   //a pier is under the deck, not on it
+          count[pl[k].assetId] = (count[pl[k].assetId] || 0) + 1;
+        }
+        for(var aid in count){
+          if(!count.hasOwnProperty(aid) || count[aid] <= best) continue;
+          var a = resolveAsset(aid), st = a && a.config && a.config.surfaceType;
+          if(st){ deckTag = st; best = count[aid]; }
+        }
+      }
+      return { tag: tag, deckTag: deckTag || tag };
+    },
+
     //The edge-blend ground strip a BUILD ships for one route (see _edgeProfileSampler). `offs`
     //are the lateral offsets to sample (metres, ascending — compile picks the flanks' bands);
     //`groundAt(x, z)` the authoring ground. Values are cm above the bed, null where no ground.

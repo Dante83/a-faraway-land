@@ -145,7 +145,39 @@ console.log('--- a bridge deck is always a patch, and the gully under it stays a
   const chords = PN.surfaceChords(routes, { terrainAt: () => 0 });
   const decks = chords.filter(c => c.state === 'bridge');
   assert(decks.length > 0, `a bridge span always emits a deck patch (${decks.length}) regardless of what the ground says`);
-  assert(decks.every(c => c.tag === 'wood'), 'decks carry the kit-ish tag; the roadbed keeps its own');
+  assert(decks.every(c => c.tag === 'wood'), 'an untagged deck still falls back to wood');
+
+  //A DECK SOUNDS LIKE WHAT IT IS BUILT OF (David, 2026-11-26: running a bridge played dirt).
+  //The route's own tags win over the constants, and a raised approach keeps the road's.
+  const stoneDeck = PN.surfaceChords([Object.assign({}, routes[0], { tag: 'gravel', deckTag: 'stone' })],
+                                     { terrainAt: (x, z) => gully(x, z) - 2 });
+  assert(stoneDeck.filter(c => c.state === 'bridge').every(c => c.tag === 'stone'),
+    'a stone kit\'s deck patches are tagged stone, not wood');
+  const raised = stoneDeck.filter(c => c.state !== 'bridge');
+  assert(raised.length > 0 && raised.every(c => c.tag === 'gravel'),
+    `a raised approach carries the road material's tag, not 'default' (${raised.length} patches)`);
+  const stripOnly = PN.surfaceChords([Object.assign({}, routes[0], { tag: 'stone' })], { terrainAt: () => 0 });
+  assert(stripOnly.filter(c => c.state === 'bridge').every(c => c.tag === 'stone'),
+    'a kit-less deck is made of its strip, so it takes the strip material\'s tag');
+
+  //And footTagsFor — the one answer both the editor bake and a build ask — reads the kit.
+  const RMBf = require('../test-paths/common').loadMeshBuilder();
+  const dir = { materialLibrary: { materials: [{ name: 'cobble', surfaceType: 'gravel' }],
+                                   getIndex: (n) => n === 'cobble' ? 0 : undefined } };
+  const assets = { plank: { config: { surfaceType: 'stone' } }, pier: { config: { surfaceType: 'rock' } },
+                   rail: { config: {} } };
+  const ft = RMBf.footTagsFor(dir, { params: { materialId: 'cobble' },
+    placements: [{ assetId: 'plank' }, { assetId: 'plank' }, { assetId: 'rail' }, { assetId: 'rail' },
+                 { assetId: 'rail' }, { assetId: 'pier', pier: true }, { assetId: 'pier', pier: true },
+                 { assetId: 'pier', pier: true }, { assetId: 'pier', pier: true }] }, (id) => assets[id]);
+  assert(ft.tag === 'gravel', `the strip tag comes off the road material (${ft.tag})`);
+  assert(ft.deckTag === 'stone', `the deck tag is the most-laid TAGGED, non-pier kit piece (${ft.deckTag})`);
+  const ftMap = RMBf.footTagsFor({ mapJson: { materials: [{ name: 'cobble', surfaceType: 'gravel' }] } },
+                                 { params: { materialId: 'cobble' } }, null);
+  assert(ftMap.tag === 'gravel' && ftMap.deckTag === 'gravel',
+    'no library: map.json answers, and a kit-less deck takes the strip tag');
+  const none = RMBf.footTagsFor(null, { params: {} }, null);
+  assert(none.tag === null && none.deckTag === null, 'nothing set → null (PathNav falls back to its constants)');
 
   //And the grid marks those cells state 3, which is how the bake knows to leave the ground
   //beneath hostile and flag DECK_ABOVE rather than paving the gully floor.

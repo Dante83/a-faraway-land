@@ -12,6 +12,8 @@
 //        green = top→bottom, magenta balls = the site's lip / pool when it has one
 //   ALand.debug.clearFallMarkers()
 //   ALand.debug.nearestFall({ download: false, index: 1 })   → the 2nd nearest, no file
+//   ALand.debug.nearestFall({ allMeshes: true })   → every mesh near the fall, whatever its name
+//        (on a build page: catches a-water's sheet even if it is not called 'fall'/'sheet')
 //
 //WHAT IS IN THE FILE
 //   camera            where you stood
@@ -107,17 +109,33 @@
     return Math.sqrt(dx * dx + dy * dy + dz * dz);
   }
 
-  function _profile(d, ox, oz, ux, uz, from, to, step){
+  //The editor solve at a world point: {bedY, waterY (null = dry), depthM, speedMs, Q}.
+  function _solveAt(S, x, z){
+    if(!S) return null;
+    var cx = Math.floor(x / S.worldX * S.w), cy = Math.floor(z / S.worldZ * S.h);
+    if(cx < 0 || cy < 0 || cx >= S.w || cy >= S.h) return null;
+    var i = cy * S.w + cx, vr0 = S.vr[0], vs = S.vScale, dep = S.depth ? S.depth[i] : 0;
+    return { bedY: S.bed ? r2(vr0 + S.bed[i] * vs) : null,
+             waterY: (S.level && dep > 0) ? r2(vr0 + S.level[i] * vs) : null,
+             depthM: r2(dep),
+             speedMs: (S.velX && S.velZ) ? r2(Math.sqrt(S.velX[i] * S.velX[i] + S.velZ[i] * S.velZ[i])) : null,
+             Q: S.discharge ? r2(S.discharge[i]) : null, type: S.type ? S.type[i] : null };
+  }
+
+  function _profile(d, ox, oz, ux, uz, from, to, step, S){
     var pts = [];
     for(var s = from; s <= to + 1e-9; s += step){
-      var x = ox + ux * s, z = oz + uz * s, h = d.getHeightAt(x, z, NaN);
-      pts.push([r2(s), r2(x), r2(z), h === h ? r2(h) : null]);
+      var x = ox + ux * s, z = oz + uz * s, h = d.getHeightAt(x, z, NaN), a = _solveAt(S, x, z);
+      pts.push([r2(s), r2(x), r2(z), h === h ? r2(h) : null,
+                a ? a.bedY : null, a ? a.waterY : null, a ? a.depthM : null, a ? a.speedMs : null, a ? a.Q : null, a ? a.type : null]);
     }
-    return { columns: ['alongM', 'x', 'z', 'groundY'], from: from, to: to, stepM: step, points: pts };
+    return { columns: ['alongM', 'x', 'z', 'groundY', 'solveBedY', 'waterY', 'depthM', 'speedMs', 'dischargeM3s', 'type'],
+             from: from, to: to, stepM: step, points: pts };
   }
 
   //The editor solve's cells in a (2R+1)² window round a cell, as row-major arrays.
   function _gridWindow(S, d, cx, cy, R){
+    cx = Math.round(cx); cy = Math.round(cy);     //carved sites carry fractional cells
     var w = S.w, h = S.h, vr0 = S.vr[0], vs = S.vScale, kx = S.worldX / w, kz = S.worldZ / h;
     var rows = { columns: ['cx', 'cy', 'x', 'z', 'bedY', 'levelY', 'depthM', 'speedMs', 'type', 'dischargeM3s', 'body'], cells: [] };
     for(var y = cy - R; y <= cy + R; y++){
@@ -152,6 +170,7 @@
     return names.reverse().join(' / ');
   }
 
+  var _all = false;
   function _sceneNear(d, top, bot, radius){
     var root = _sceneRoot(d), out = [];
     if(!root || typeof THREE === 'undefined') return out;
@@ -164,7 +183,7 @@
       var path = _pathName(o);
       var matName = o.material ? ((Array.isArray(o.material) ? o.material.map(function(m){ return m.name || m.type; }).join(',') : (o.material.name || o.material.type))) : '';
       var label = path + ' ' + matName + ' ' + Object.keys(o.userData || {}).join(' ');
-      if(!WATERISH.test(label)) return;
+      if(!_all && !WATERISH.test(label)) return;
       var g = o.geometry;
       if(!g.boundingBox) g.computeBoundingBox();
       if(!g.boundingBox) return;
@@ -174,7 +193,7 @@
                   vertexCount: g.attributes.position.count, instanced: !!o.isInstancedMesh,
                   worldBounds: { min: [r2(box.min.x), r2(box.min.y), r2(box.min.z)], max: [r2(box.max.x), r2(box.max.y), r2(box.max.z)] },
                   userData: _safe(o.userData, 2) };
-      if(SHEETISH.test(label) && !o.isInstancedMesh){
+      if((_all || SHEETISH.test(label)) && !o.isInstancedMesh && g.attributes.position.count <= 200000){
         var pos = g.attributes.position, n = pos.count, stride = Math.max(1, Math.ceil(n / 3000)), verts = [];
         for(var i = 0; i < n; i += stride){
           v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
@@ -289,15 +308,19 @@
       profiles: {},
       grid: null, scene: [], aWater: _aWater()
     };
-    out.profiles.alongTopToBottom = _profile(d, top[0], top[2], ux, uz, -25, run + 15, 1);
-    if(nrm) out.profiles.alongNormal = _profile(d, top[0], top[2], nrm[0], nrm[1], -25, Math.max(25, run + 10), 1);
+    var SS = sol && sol.S;
+    out.profiles.alongTopToBottom = _profile(d, top[0], top[2], ux, uz, -40, run + 15, 1, SS);
+    if(nrm) out.profiles.alongNormal = _profile(d, top[0], top[2], nrm[0], nrm[1], -40, Math.max(25, run + 10), 1, SS);
     var ax = nrm ? -nrm[1] : -uz, az = nrm ? nrm[0] : ux, half = width / 2 + 10;
-    out.profiles.acrossLip = _profile(d, top[0], top[2], ax, az, -half, half, 1);
+    //Across the TREAD a metre behind the lip (the top point itself sits on the face).
+    var bx = top[0] - (nrm ? nrm[0] : ux), bz = top[2] - (nrm ? nrm[1] : uz);
+    out.profiles.acrossLip = _profile(d, bx, bz, ax, az, -half, half, 1, SS);
     if(sol && sol.S){
       var f = sol.solve;
       out.grid = { note: 'editor solve cells round the lip and the foot (levelY null = dry)',
                    lip: _gridWindow(sol.S, d, f.cx0, f.cy0, 10), foot: _gridWindow(sol.S, d, f.cx1, f.cy1, 6) };
     }
+    _all = !!opts.allMeshes;
     try { out.scene = _sceneNear(d, top, bot, Math.max(30, run + 20, top[1] - bot[1] + 20)); }
     catch(e){ out.scene = 'scene scan failed: ' + e.message; }
 

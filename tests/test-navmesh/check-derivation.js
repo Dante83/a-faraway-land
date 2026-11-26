@@ -119,6 +119,35 @@ const mid = (n / 2) * n + (n / 2);
   assert((rb.flags[iDeck] & NB.FLAG.DECK_ABOVE) !== 0, 'bridge cell flags DECK_ABOVE');
   assert((rb.flags[iDeck] & NB.FLAG.PATH) === 0, 'bridge deck is NOT ground path');
   near(rb.traction[iDeck], bake(steep).traction[iDeck], 1e-6, 'ground under a deck keeps its own traction');
+
+  //A ROAD IS ITS OWN GROUND (David, 2026-11-26): a stone road laid across a bog. The grids' sink
+  //layer carries the road's footing; NaN means "this road names none — keep the terrain's".
+  const stone = MV.resolveMovement({ surfaceType: 'stone' });
+  const flatG = flat(n, 0.5);
+  const pgStone = { cover: new Float32Array(N), y: new Float32Array(N), state: new Uint8Array(N),
+                    sink: new Float32Array(N).fill(NaN), maxSink: new Float32Array(N).fill(NaN) };
+  for(let z = 0; z < n; z++) for(let x = 30; x <= 32; x++){
+    const i = z * n + x;
+    pgStone.cover[i] = 1; pgStone.y[i] = 100; pgStone.state[i] = 1;
+    pgStone.sink[i] = stone.sinkDepthM; pgStone.maxSink[i] = stone.maxSinkM;
+  }
+  const bog = bake(flatG, { movementGrid: mgUniform('mud') });
+  const rs = bake(flatG, { movementGrid: mgUniform('mud'), pathGrids: pgStone });
+  const iOn = 10 * n + 31, iOff = 10 * n + 20;
+  assert(bog.sinkM[iOn] > 0.15, `control: bare bog sinks (${bog.sinkM[iOn].toFixed(3)} m)`);
+  near(rs.sinkM[iOn], MV.sinkFor(stone, MV.REFERENCE), 1e-6, 'a stone road over the bog sinks like stone');
+  near(rs.sinkM[iOff], bog.sinkM[iOff], 1e-6, 'beside the road the bog is still a bog');
+  assert(bog.zone[iOn] === NB.ZONE.DEEPSINK && rs.zone[iOn] === NB.ZONE.WALK,
+    `the bog is deep-sink ground and the road across it is plain walking (${bog.zone[iOn]} → ${rs.zone[iOn]})`);
+  near(rs.traction[iOn], bake(flatG, { movementGrid: mgUniform('mud'), pathGrids: Object.assign({}, pgStone,
+       { sink: null, maxSink: null }) }).traction[iOn], 1e-9, 'only sink changes: traction is what it was');
+  const pgUntagged = Object.assign({}, pgStone, { sink: new Float32Array(N).fill(NaN), maxSink: new Float32Array(N).fill(NaN) });
+  near(bake(flatG, { movementGrid: mgUniform('mud'), pathGrids: pgUntagged }).sinkM[iOn], bog.sinkM[iOn], 1e-6,
+    'a road that names no footing keeps the old behaviour (the terrain\'s sink)');
+  const paintSink = { walk: new Float32Array(N), block: new Float32Array(N), sinkM: new Float32Array(N) };
+  paintSink.sinkM[iOn] = 0.3;
+  near(bake(flatG, { movementGrid: mgUniform('mud'), pathGrids: pgStone, paint: paintSink }).sinkM[iOn], 0.3, 1e-6,
+    'painted sink still wins over the road — paint is the author\'s explicit say');
 }
 
 //--- 7: solid boxes --------------------------------------------------------------------

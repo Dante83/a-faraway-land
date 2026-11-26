@@ -145,6 +145,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             mSink = dflt.sinkDepthM; mMaxSink = dflt.maxSinkM;
           }
           if(muK > muS) muK = muS;
+          //A ROAD IS ITS OWN GROUND (David, 2026-11-26): a cobbled street over a bog sank like the
+          //bog and took its prints. Where the route that owns this cell names a footing (its strip
+          //material's movement — PathNav.rasterizeGrids `sink`/`maxSink`, NaN where it names
+          //none), the foot meets the road. Friction stays the terrain's floored at PATH_MU below,
+          //exactly as before; only how far you sink changes. Paint below still wins.
+          if(onPath && pg.sink && pg.sink[i] === pg.sink[i]){
+            mSink = pg.sink[i];
+            mMaxSink = (pg.maxSink && pg.maxSink[i] === pg.maxSink[i]) ? pg.maxSink[i] : mSink;
+          }
 
           //── painted overrides ──
           var blockW = 0, paintSink = 0;

@@ -154,9 +154,10 @@ ALand.runtime.director = ALand.runtime.director || {};
   };
 
   //WHAT THE ROADS ARE MADE OF, for an app that does not hand its routes over through setRoutes —
-  //the editor, whose roads walk through its bake and live field instead. Tags only: this touches
-  //no surface, no getPathAt, nothing a bake answers, so it cannot change where anyone stands.
-  //routes as PathNav takes them, carrying `tag` (RouteMeshBuilder.footTagsFor).
+  //the editor, whose roads walk through its bake and live field instead. Tag and footing only:
+  //this touches no surface and no getPathAt, so it cannot change where anyone stands — just what
+  //they hear and how far they sink. routes as PathNav takes them, carrying `tag` and `footing`
+  //(RouteMeshBuilder.footTagsFor).
   NavmeshRuntime.prototype.setRoadFooting = function(routes, junctions){
     var PN = ALand.runtime.terrain && ALand.runtime.terrain.PathNav;
     this._roadFooting = (PN && PN.pointSampler && routes && routes.length)
@@ -308,7 +309,8 @@ ALand.runtime.director = ALand.runtime.director || {};
       getPathAt: (self._liveSampler || self._wrote) ? null : self._routeCover,
       //WHICH ROAD IS UNDERFOOT, for its sound — offered whether or not a bake exists, because a
       //bake writes a road's slope and friction into its cells but never which road it was, and a
-      //cobbled street over a muddy field must still click like cobbles. groundAt reads `tag`.
+      //cobbled street over a muddy field must still click like cobbles — and not sink like mud.
+      //navmeshAt reads its `mov`, groundAt its `tag`.
       getRoadAt: self._roadFooting || self._routeCover,
       surfaces: this.surfaces,
       //Walkable object shapes as footing (ObjectPhysics). Null until its engine is up — the

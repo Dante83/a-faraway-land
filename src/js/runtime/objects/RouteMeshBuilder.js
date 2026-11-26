@@ -1469,22 +1469,30 @@ ALand.runtime = ALand.runtime || {};
     //every raised approach 'default', whatever the road was built of. Those patches sit at the
     //drawn surface, level with or above the kit's own collider, so groundAt took THEM — and a
     //visitor running a stone bridge heard bare earth wherever the ray slipped between planks.
+    //  movement — the strip material's resolved movement (core/movement.resolveMovement, its own
+    //            `movement` overrides honoured), or null when the material names no surface. A
+    //            road is FOOTING as well as a sound: a cobbled street over a bog must not take a
+    //            bog's sink, and the bake, the live derivation and the footprints all read this.
     //`resolveAsset(id)` → asset | null (optional; without it there is no kit to read).
     footTagsFor: function(director, route, resolveAsset){
-      var p = (route && route.params) || {}, tag = null;
+      var p = (route && route.params) || {}, tag = null, src = null;
       var mid = p.materialId;
       if(mid){
         var lib = director && director.materialLibrary;
         var idx = (lib && lib.getIndex) ? lib.getIndex(mid) : undefined;
         var lm = (idx !== undefined && lib.materials) ? lib.materials[idx] : null;
-        if(lm && lm.surfaceType) tag = lm.surfaceType;
-        if(!tag){
+        if(lm && (lm.surfaceType || lm.movement)) src = lm;
+        if(!src){
           var mats = (director && director.mapJson && director.mapJson.materials) || [];
           for(var i = 0; i < mats.length; i++){
-            if(mats[i] && mats[i].name === mid && mats[i].surfaceType){ tag = mats[i].surfaceType; break; }
+            if(mats[i] && mats[i].name === mid && (mats[i].surfaceType || mats[i].movement)){ src = mats[i]; break; }
           }
         }
+        if(src && src.surfaceType) tag = src.surfaceType;
       }
+      var MVf = ALand.core && ALand.core.movement;
+      var movement = (src && MVf && MVf.resolveMovement)
+        ? MVf.resolveMovement({ surfaceType: src.surfaceType, movement: src.movement }) : null;
       var deckTag = null, pl = (route && route.placements) || [];
       if(pl.length && resolveAsset){
         var count = {}, best = 0;
@@ -1498,7 +1506,7 @@ ALand.runtime = ALand.runtime || {};
           if(st){ deckTag = st; best = count[aid]; }
         }
       }
-      return { tag: tag, deckTag: deckTag || tag };
+      return { tag: tag, deckTag: deckTag || tag, movement: movement };
     },
 
     //The edge-blend ground strip a BUILD ships for one route (see _edgeProfileSampler). `offs`

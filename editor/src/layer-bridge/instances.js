@@ -105,7 +105,8 @@
       var resolve = (B.objects && B.objects.getAsset) ? function(id){ return B.objects.getAsset(id); } : null;
       var tagged = routes.map(function(r){
         var ft = RMB.footTagsFor(B.director, r, resolve);
-        return { pathId: r.pathId, solve: r.solve, params: r.params, tag: ft.tag, deckTag: ft.deckTag };
+        return { pathId: r.pathId, solve: r.solve, params: r.params, tag: ft.tag, deckTag: ft.deckTag,
+                 footing: ft.movement };
       });
       nr.setRoadFooting(tagged, ctx.junctions);
     }

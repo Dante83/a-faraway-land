@@ -108,17 +108,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   //WHAT A JUNCTION CAP IS MADE OF: the widest arm's road tag — the same arm whose material the
   //cap is drawn in (RouteMeshBuilder.sync), so a crossing sounds like the road it looks like.
-  function _junctionTag(jn, routes){
+  //...and its FOOTING (the route's resolved movement, RouteMeshBuilder.footTagsFor), same arm.
+  function _widestArmRoute(jn, routes){
     var widest = null, arms = jn.arms || [];
     for(var a = 0; a < arms.length; a++){
       if(!widest || arms[a].halfW > widest.halfW) widest = arms[a];
     }
     if(!widest) return null;
     for(var q = 0; q < routes.length; q++){
-      if(routes[q] && routes[q].pathId === widest.pathId) return routes[q].tag || null;
+      if(routes[q] && routes[q].pathId === widest.pathId) return routes[q];
     }
     return null;
   }
+  function _junctionTag(jn, routes){ var r = _widestArmRoute(jn, routes); return (r && r.tag) || null; }
+  function _junctionFooting(jn, routes){ var r = _widestArmRoute(jn, routes); return (r && r.footing) || null; }
 
   var PathNav = {
 
@@ -126,9 +129,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     LIFT_M: LIFT_M,
 
     //Rasterize every solved route into bake-resolution roadbed grids.
-    //  routes = [{ pathId, solve, params }]   (solve = a PathSolve solve or unpackSolve output)
+    //  routes = [{ pathId, solve, params, footing? }]   (solve = a PathSolve solve or unpackSolve output)
     //  opts   = { n, worldX, worldZ, junctions }
-    //→ { cover, y, state } each n×n, or null when no route contributes.
+    //→ { cover, y, state, sink, maxSink } each n×n, or null when no route contributes.
+    //  sink/maxSink: the ROAD's own sinkDepthM/maxSinkM (its `footing`) where the road that won
+    //  the cell has one, NaN where it does not — NavmeshBake then keeps the terrain's.
     //
     //Walks each centerline at half-cell steps stamping a widthM/2 (+blend) disc —
     //O(length·width), no per-cell nearest-segment search. `y` is the ROADBED profile
@@ -138,7 +143,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(!PS || !routes || !routes.length) return null;
       var n = opts.n, N = n * n;
       var cellX = opts.worldX / n, cellZ = opts.worldZ / n;
-      var out = { cover: new Float32Array(N), y: new Float32Array(N), state: new Uint8Array(N) };
+      var out = { cover: new Float32Array(N), y: new Float32Array(N), state: new Uint8Array(N),
+                  sink: new Float32Array(N).fill(NaN), maxSink: new Float32Array(N).fill(NaN) };
       var any = false;
       for(var r = 0; r < routes.length; r++){
         var rt = routes[r], sv = rt.solve;
@@ -146,6 +152,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         any = true;
         var halfW = _widthOf(rt) / 2, blend = _blendOf(rt);
         var reach = halfW + blend;
+        var fSink = rt.footing ? rt.footing.sinkDepthM : NaN, fMax = rt.footing ? rt.footing.maxSinkM : NaN;
         //THE DRAWN SURFACE = roadbed + surfaceOffsetAt + lift. Two terms, and for a long time
         //only the second was here: `solve.y` is the ROADBED, and what is drawn on it sits
         //`surfaceOffsetM·endFade` away (DEFAULT −0.08 m — a road is sunk into its bed unless you
@@ -176,6 +183,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                 out.cover[i] = w;
                 out.y[i] = f.y + offAt(s) - diveAt(s) + drawnY;
                 out.state[i] = state;
+                out.sink[i] = fSink; out.maxSink[i] = fMax;
               }
             }
           }
@@ -191,6 +199,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       for(var jq = 0; jq < jns.length; jq++){
         var jn = jns[jq];
         var jLift = _junctionLift(jn, routes), jOff = _junctionOffset(jn, routes);
+        var jFoot = _junctionFooting(jn, routes);
         //THE REGION, not a circle. footprintM is only the circumscribed radius — it bounds the
         //cells worth testing; PathJunction.contains says which of them the cap actually covers.
         //Stamp the circle instead and the avatar walks on a ring of grass around every junction
@@ -222,6 +231,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //comment here used to claim this was "exactly the height the cap mesh is built at";
             //it was not, and a claim in a comment is not a measurement.
             out.cover[ji] = 1; out.state[ji] = 1;
+            out.sink[ji] = jFoot ? jFoot.sinkDepthM : NaN; out.maxSink[ji] = jFoot ? jFoot.maxSinkM : NaN;
             out.y[ji] = ((PJ && PJ.heightAt) ? PJ.heightAt(jn, jwx, jwz) : jn.y) + jOff + jLift;
           }
         }
@@ -255,7 +265,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //           drawn above its roadbed (RouteMeshBuilder.surfaceLiftFor) — the avatar stands
     //           on what is drawn, not on the bed under it.
     //  opts   = { junctions }
-    //→ fn(x, z) → { state, y, tanT, w, tag } or null, with .aabb. (`tag`: the route's footing tag.)
+    //→ fn(x, z) → { state, y, tanT, w, tag, mov } or null, with .aabb. (`tag`: the route's footing
+    //  tag; `mov`: its resolved movement, `footing`, or null.)
     //
     //⚠ `w` IS NOT OPTIONAL, AND IT IS THE EDGE. A road's surface is drawn a little above the
     //ground (see liftM), so reporting it as the footing across a hard band and the terrain one
@@ -304,7 +315,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           }
         }
         lanes.push({ sv: sv, halfW: halfW, edge: edge, lift: lift, spans: _routeSpans(rt),
-                     tag: rt.tag || null,
+                     tag: rt.tag || null, footing: rt.footing || null,
                      offAt: PS.surfaceOffsetAt(sv),
                      diveAt: PS.endDiveAt(sv, rt.diveM || 0),
                      bx0: bx0, bz0: bz0, gw: gw, gh: gh, cell: cell, bins: bins });
@@ -321,7 +332,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(!jn) continue;
         discs.push({ jn: jn, lift: _junctionLift(jn, routes), off: _junctionOffset(jn, routes),
                      r: (jn.footprintM > 0 ? jn.footprintM : jn.radiusM),
-                     tag: _junctionTag(jn, routes) });
+                     tag: _junctionTag(jn, routes), footing: _junctionFooting(jn, routes) });
       }
 
       var fn = function(x, z){
@@ -336,7 +347,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var tj = Math.sqrt((D.jn.gradeX || 0) * (D.jn.gradeX || 0) +
                              (D.jn.gradeZ || 0) * (D.jn.gradeZ || 0));
           void gx;
-          return { state: 1, y: g + D.off + D.lift, w: 1, tanT: tj, tag: D.tag };
+          return { state: 1, y: g + D.off + D.lift, w: 1, tanT: tj, tag: D.tag, mov: D.footing };
         }
         var best = null, bestD = Infinity;
         for(var L = 0; L < lanes.length; L++){
@@ -375,7 +386,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             for(var q2 = 0; q2 < sp.length; q2++){
               if(sAt >= sp[q2].s0 && sAt <= sp[q2].s1){ st = STATE_CODE[sp[q2].state] || 1; break; }
             }
-            best = { state: st, w: wEdge, tag: ln.tag,
+            best = { state: st, w: wEdge, tag: ln.tag, mov: ln.footing,
                      y: y0 + (y1 - y0) * t + ln.offAt(sAt) - ln.diveAt(sAt) + ln.lift,
                      tanT: ds > 1e-6 ? Math.abs(y1 - y0) / ds : 0 };
           }

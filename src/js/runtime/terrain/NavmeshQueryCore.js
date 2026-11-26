@@ -23,7 +23,8 @@
 //    navAt(x,z)              → {traction, slideMag, sinkM, zone, flags} | null
 //                              (baked field/tile read; null → derive live)
 //    surfaces                → [] object walkable patches (the multi-level pass)
-//    getRoadAt(x,z)          → {tag, w, state} | null  the road underfoot, for its foley tag only
+//    getRoadAt(x,z)          → {tag, mov, w, state} | null  the road underfoot: its foley tag and
+//                              footing (navmeshAt takes `mov` over the terrain's where dominant)
 //    refProfile             → the bake's reference profile
 //  }
 
@@ -41,6 +42,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   var MIN_WADE_DEPTH = 0.02;
 
   function _MV(){ return ALand.core && ALand.core.movement; }
+
+  //THE ROAD AS GROUND. A road sample (PathNav.pointSampler) whose route names a footing (`mov`,
+  //RouteMeshBuilder.footTagsFor) is the material underfoot wherever the road is the dominant
+  //footing — w ≥ ½, the same max-weight rule as the foley tag — and never under a deck. Null
+  //everywhere else, which leaves the terrain's movement exactly as it was.
+  function _roadMov(sample){
+    if(!sample || !sample.mov || sample.state === 3) return null;
+    return (sample.w == null || sample.w >= 0.5) ? sample.mov : null;
+  }
 
   //Path friction floor — the same number NavmeshBake applies to a baked path cell. A road is
   //engineered footing whatever it was cut through.
@@ -78,6 +88,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         pFlags = FLAG_PATH | (onPath.state === 2 ? FLAG_STAIRS : 0);
         if(muS < PATH_MU) muS = PATH_MU;
         if(muK < PATH_MU * 0.8) muK = PATH_MU * 0.8;
+        //...and the foot meets the ROAD, not the bog it was laid over (NavmeshBake does the same
+        //from the grids' sink layer). Friction above is already settled from the terrain and the
+        //floor, so the bake and this agree on it; from here on `mov` is the road's: its sink, and
+        //the struct the footprints stamp from.
+        var rmv = _roadMov(onPath);
+        if(rmv) mov = rmv;
       }
     }
 
@@ -157,6 +173,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(!t) return null;                        //tile-agreement — then rescale below
       mov = t.movement; water = t.water;
     }
+    //A TILE KNOWS A ROAD'S SINK BUT NOT ITS MATERIAL, so the per-profile rescale below would
+    //re-derive the sink from the TERRAIN's movement and hand a heavier body the bog back through
+    //the road. The road's footing comes from the routes, which a bake never needed to record.
+    if(!mov && ctx.getRoadAt) mov = _roadMov(ctx.getRoadAt(x, z));
     var out = { traction: t.traction, slideMag: t.slideMag,
                 slide: { x: t.slideX || 0, z: t.slideZ || 0, mag: t.slideMag },
                 sinkM: t.sinkM, zone: t.zone, flags: t.flags,
@@ -319,8 +339,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //paint alone, so every step on a hard road played soft ground. Where the road is the
       //dominant footing (w ≥ ½ — the same "max weight wins, never averaged" rule movement.blend
       //uses for the tag) it names the foley set. A deck (state 3) is NOT footing here: you are
-      //under it, on the ground. Only the TAG changes — traction, sink and the movement struct
-      //are still what the bake says, so this cannot move or slow anyone.
+      //under it, on the ground. The road's FOOTING (sink, the struct prints stamp from) was
+      //already taken in navmeshAt where the route names one; this is the tag for a road that
+      //names a sound and nothing more. Traction is the bake's either way.
       else if(ctx.getRoadAt){
         var rd = ctx.getRoadAt(x, z);
         if(rd && rd.tag && rd.state !== 3 && (rd.w == null || rd.w >= 0.5)){

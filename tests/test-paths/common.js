@@ -48,7 +48,8 @@ function loadPaths(){
       this.dispose = function(){};
     }
   };
-  _paths = loadALand(['core/curve.js', 'runtime/terrain/PathSolve.js',
+  //core/movement too: RouteMeshBuilder.footTagsFor resolves a road's footing through it, as a page does.
+  _paths = loadALand(['core/curve.js', 'core/movement.js', 'runtime/terrain/PathSolve.js',
                       'runtime/terrain/PathJunction.js',
                       'runtime/objects/RouteMeshBuilder.js']);
   return _paths;

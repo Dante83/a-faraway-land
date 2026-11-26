@@ -98,6 +98,7 @@ ALand.runtime = ALand.runtime || {};
           var ft = RMB.footTagsFor(director, list[list.length - 1], resolve || null);
           list[list.length - 1].tag = ft.tag;
           list[list.length - 1].deckTag = ft.deckTag;
+          list[list.length - 1].footing = ft.movement;
         }
         out.routes++;
         if(list[list.length - 1].surface) out.strips++;

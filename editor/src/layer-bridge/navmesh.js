@@ -250,7 +250,7 @@
   //asks, so a deck sounds the same in both): its strip material's surfaceType, and its kit's.
   function _routeFootTags(def, e){
     var RMBt = ALand.runtime && ALand.runtime.RouteMeshBuilder;
-    if(!RMBt || !RMBt.footTagsFor) return { tag: null, deckTag: null };
+    if(!RMBt || !RMBt.footTagsFor) return { tag: null, deckTag: null, movement: null };
     var p = def.params || {};
     var placements = (p.kitId && B._routePlacements) ? B._routePlacements(def, e) : null;
     var resolve = (B.objects && B.objects.getAsset) ? function(id){ return B.objects.getAsset(id); } : null;
@@ -282,7 +282,7 @@
       //road's sound instead of the kit's (2026-11-09). The bed stays the bed.
       var ft = _routeFootTags(def, e);
       out.push({ pathId: def.pathId, solve: e.solve, params: def.params || {},
-                 tag: ft.tag, deckTag: ft.deckTag,
+                 tag: ft.tag, deckTag: ft.deckTag, footing: ft.movement,
                  liftM: (RMBn && RMBn.surfaceLiftFor)
                           ? RMBn.surfaceLiftFor(mat, RMBn.worstReliefFor(B.director)) : 0,
                  //...and the end dive, so the footing runs out under the grass exactly where
@@ -355,7 +355,8 @@
         //baked bridge sounds like, and touches neither the op logs nor the materials above.
         var rft = _routeFootTags(rdefs[q].def, re);
         parts.push('route:' + rdefs[q].def.pathId + ':' + rsv.n + ':' + acc +
-                   ':' + LBP._spansSig(rsv) + ':' + (rft.tag || '') + '/' + (rft.deckTag || ''));
+                   ':' + LBP._spansSig(rsv) + ':' + (rft.tag || '') + '/' + (rft.deckTag || '') +
+                   ':' + JSON.stringify(rft.movement || null));
       }
     }
     return parts.join(';');

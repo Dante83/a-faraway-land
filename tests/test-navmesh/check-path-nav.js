@@ -176,8 +176,13 @@ console.log('--- a bridge deck is always a patch, and the gully under it stays a
                                  { params: { materialId: 'cobble' } }, null);
   assert(ftMap.tag === 'gravel' && ftMap.deckTag === 'gravel',
     'no library: map.json answers, and a kit-less deck takes the strip tag');
+  assert(ft.movement && ft.movement.animTag === 'gravel', 'and the road\'s FOOTING is its strip material\'s movement');
+  const ftOver = RMBf.footTagsFor({ mapJson: { materials: [{ name: 'c', surfaceType: 'stone', movement: { sinkDepthM: 0.002 } }] } },
+                                  { params: { materialId: 'c' } }, null);
+  near(ftOver.movement.sinkDepthM, 0.002, 1e-12, 'with the material\'s own movement overrides honoured');
   const none = RMBf.footTagsFor(null, { params: {} }, null);
-  assert(none.tag === null && none.deckTag === null, 'nothing set → null (PathNav falls back to its constants)');
+  assert(none.tag === null && none.deckTag === null && none.movement === null,
+    'nothing set → null (PathNav falls back to its constants, the bake to the terrain)');
 
   //And the grid marks those cells state 3, which is how the bake knows to leave the ground
   //beneath hostile and flag DECK_ABOVE rather than paving the gully floor.
@@ -745,6 +750,59 @@ console.log('--- the road you stand on is the road, to its own edge and its own 
   const t0 = Date.now();
   for(let k = 0; k < 20000; k++) fine(128 + (k % 9) - 4, 20 + (k % 200));
   assert(Date.now() - t0 < 250, `20k point queries in ${Date.now() - t0} ms`);
+}
+
+console.log('--- a road is its own ground: a stone street over a bog does not sink ---');
+{
+  //David, 2026-11-26: roads sounded right but still sank like the field under them, and took
+  //its prints. Flat bog, a stone road straight across it.
+  const Q = loadALand(['src/js/core/movement.js', 'src/js/runtime/terrain/NavmeshQueryCore.js']);
+  const QC = Q.runtime.terrain.NavmeshQueryCore;
+  const MV = Q.core.movement;
+  const stone = MV.resolveMovement({ surfaceType: 'stone' });
+  const flatAt = () => 0;
+  const sv = PS.solve({ points: [{ x: 128, y: 0, z: 20 }, { x: 128, y: 0, z: 220 }], curve: 'line',
+                        sampleHeight: flatAt, params: { widthM: 6, featherM: 2 } });
+  const route = { pathId: 'st', solve: sv, params: { widthM: 6 }, tag: 'stone', footing: stone };
+  const bogCtx = {
+    getHeightAt: flatAt, getNormalAt: () => ({ x: 0, y: 1, z: 0 }),
+    getMovementAt: () => MV.resolveMovement({ surfaceType: 'mud' }),
+    surfaces: [], refProfile: MV.REFERENCE
+  };
+  const roadAt = PN.pointSampler([route]);
+  const live = Object.assign({}, bogCtx, { getPathAt: roadAt, getRoadAt: roadAt });
+
+  //LIVE (a build with no bake).
+  const bare = QC.groundAt(bogCtx, 128, 120, { fromY: 0 });
+  const onRoad = QC.groundAt(live, 128, 120, { fromY: 0 });
+  assert(bare.sinkM > 0.15 && bare.movement.animTag === 'mud', `control: the bog sinks ${bare.sinkM.toFixed(3)} m`);
+  near(onRoad.sinkM, MV.sinkFor(stone, MV.REFERENCE), 1e-9, 'live: on the road you sink like stone');
+  assert(onRoad.movement.animTag === 'stone' && onRoad.movement.squish === stone.squish,
+    'and the struct a footprint stamps from is the road\'s');
+  assert(onRoad.zone === 0, `the road is walking ground, not deep-sink (zone ${onRoad.zone})`);
+  const beside = QC.groundAt(live, 140, 120, { fromY: 0 });
+  assert(beside.movement.animTag === 'mud' && beside.sinkM > 0.15, 'step off the road and it is bog again');
+  const lip = QC.groundAt(live, 128 + 3 + PN.EDGE_M * 0.9, 120, { fromY: 0 });
+  assert(lip.movement.animTag === 'mud', 'where the strip has dived into the verge the bog has it');
+
+  //BAKED: the tile has the road's sink, but no material. A HEAVIER body rescales the sink — from
+  //the road's movement, or it gets the bog back through the road.
+  const big = Object.assign({}, MV.REFERENCE, { massKg: 140 });
+  const tileSink = MV.sinkFor(stone, MV.REFERENCE);
+  const navAt = () => ({ traction: 1, slideMag: 0, sinkM: tileSink, zone: 0, flags: 16 });
+  const bakedNo = QC.navmeshAt(Object.assign({}, bogCtx, { navAt }), 128, 120, big);
+  const baked = QC.navmeshAt(Object.assign({}, bogCtx, { navAt, getRoadAt: roadAt }), 128, 120, big);
+  assert(bakedNo.sinkM > 0.15, `control: without the road's footing the rescale hands a big body the bog (${bakedNo.sinkM.toFixed(3)} m)`);
+  near(baked.sinkM, MV.sinkFor(stone, big), 1e-9, 'with it, a big body sinks like a big body on stone');
+  assert(baked.movement.animTag === 'stone', 'and stamps stone prints');
+
+  //THE BAKE'S GRIDS carry the same footing, and a junction cap takes its widest arm's.
+  const grids = PN.rasterizeGrids([route], { n: 128, worldX: WORLD, worldZ: WORLD });
+  const ci = Math.floor(120 / 2) * 128 + Math.floor(128 / 2);
+  near(grids.sink[ci], stone.sinkDepthM, 1e-9, 'rasterizeGrids writes the road\'s sink on its cells');
+  assert(Number.isNaN(grids.sink[Math.floor(120 / 2) * 128 + 10]), 'and NaN off the road (keep the terrain\'s)');
+  const bare2 = PN.rasterizeGrids([Object.assign({}, route, { footing: null })], { n: 128, worldX: WORLD, worldZ: WORLD });
+  assert(Number.isNaN(bare2.sink[ci]), 'a road that names no footing writes NaN even on its own cells');
 }
 
 finish('check-path-nav');

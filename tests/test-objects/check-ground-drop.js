@@ -220,6 +220,30 @@ function placedY(entry, i){ return entry.xf[i * 16 + 13]; }
     placedY(entry, 1).toFixed(2) + ', want ' + GROUND + ') — no float-then-snap on approach');
 }
 
+//--- 6b. an IN-PLACE rewrite of resident ground re-drops too ---------------------------------
+//The editor's fold composes sculpt layers into tiles that are ALREADY resident, so the residency
+//version never moves. Objects dropped on the pristine base before the fold hung 8-20 m off the
+//sculpted ground (Dante's objectDrop, 2026-11-26) until the camera came near. TileCache bumps
+//contentVersion on every tileTouched; the ground key carries it.
+{
+  const d = {
+    _ready: true, heightCache: { version: 3, contentVersion: 0 }, lift: 0,
+    getHeightAt: function(x, z, miss){ void miss; return GROUND + this.lift; },
+    camera: null
+  };
+  const entry = makeEntry([{ id: 'barrel', x: 4000, z: 0, scale: 1 }], 8);   //far from the camera
+  const b = binner(d);
+  const cam = { x: 0, y: 0, z: 0 };
+  b._rebin(entry, cam, 1);
+  b._rebin(entry, cam, 1);
+  C.check(C.near(placedY(entry, 0), GROUND, 1e-6), 'control: dropped on the pre-fold ground');
+  d.lift = -12; d.heightCache.contentVersion++;          //the fold digs 12 m; residency unchanged
+  b._rebin(entry, cam, 1);
+  C.check(C.near(placedY(entry, 0), GROUND - 12, 1e-6),
+    'a far instance follows an in-place ground rewrite (was ' + placedY(entry, 0).toFixed(2) +
+    ', want ' + (GROUND - 12) + ')');
+}
+
 //--- 7. the sweep is not a per-frame terrain scan ----------------------------------------------
 //It has to be gated, or it undoes the whole reason the transform cache was split out of the bin:
 //re-sampling the ground for every instance every time the camera nudges is the cost that made the

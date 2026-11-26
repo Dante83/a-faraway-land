@@ -101,7 +101,16 @@ ALand.runtime.streaming.TileCache.prototype.refreshLayer = function(tileId){
 //calls this instead. Safe on a tile with no layer (no array configured), which is what keeps
 //the node tests and any pre-array caller working unchanged.
 ALand.runtime.streaming.tileTouched = function(tile){
-  if(!tile || !tile.texture) return;
+  if(!tile) return;
+  //CONTENT VERSION. `version` (residency) deliberately ignores in-place writes, but a reader that
+  //caches something DERIVED from the pixels needs them: ObjectInstancer drops every object on
+  //the ground, and an editor fold rewrites resident height tiles in place — composing sculpt
+  //layers over the pristine base that objects were first dropped on. Without this the drop
+  //never heard about it and objects hung metres off the ground until the camera wandered close
+  //enough for the near sweep to catch them. Per cache, so a texture-paint dab (splat cache)
+  //never sends the height readers looking.
+  if(tile._cache) tile._cache.contentVersion = (tile._cache.contentVersion || 0) + 1;
+  if(!tile.texture) return;
   //⚠ NOT on a render-target attachment. A GPU-folded half's texture has no image.data to
   //re-upload FROM; raising needsUpdate on one asks three to upload nothing over a live
   //attachment. Its pixels are already current the moment the fold's render returned -- all
@@ -176,6 +185,7 @@ ALand.runtime.streaming.TileCache.prototype.set = function(tileId, tile){
     if(!this.array.blit(tile.layer, tile.texture)) this.array.clearLayer(tile.layer);
   }
   this.map.set(tileId, {tile: tile, lastUsed: ++this._tick});
+  tile._cache = this;     //so tileTouched can bump THIS cache's contentVersion (below)
   //RESIDENCY VERSION. Bumped whenever the id→tile mapping changes — a tile arriving, replacing a
   //placeholder, or being evicted. Readers that memoise a tile REFERENCE (TerrainDirector's
   //getHeightAt keeps the last one it resolved, because every caller samples tight clusters) watch

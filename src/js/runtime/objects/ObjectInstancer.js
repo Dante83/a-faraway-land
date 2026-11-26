@@ -1302,7 +1302,10 @@ ALand.runtime.ObjectInstancer = function(director){
     if(!d) return 'no-director';
     var hc = d.heightCache, v = hc && typeof hc.version === 'number' ? hc.version
                                 : (this._noVerTick = (this._noVerTick || 0) + 1);
-    return (d._ready ? 'r' : 'x') + ':' + v;
+    //...and in-place rewrites of resident tiles (an editor fold composing sculpt layers, a stale
+    //coarse tile re-composed): same residency, different ground. See TileCache.tileTouched.
+    var cv = hc && typeof hc.contentVersion === 'number' ? hc.contentVersion : 0;
+    return (d._ready ? 'r' : 'x') + ':' + v + ':' + cv;
   };
 
   //How long a single frame may spend dropping instances onto the terrain during a fill. Small
@@ -2448,9 +2451,10 @@ ALand.runtime.ObjectInstancer = function(director){
         'at lod 0, so this is a visible float and the re-drop sweep is not reaching it — check ' +
         '_sweepRedrop\'s triggers (camera step and residency key).';
     } else if(worst.length){
-      out.NOTE_FAR_COARSE = worst.length + ' instance(s) are more than 0.5 m off, all of them ' +
-        'beyond the re-drop radius. EXPECTED: out there the terrain itself is drawn at the same ' +
-        'coarse lod they were dropped on, so they are standing on the visible ground.';
+      out.WARN_FAR_FLOATING = worst.length + ' instance(s) beyond the near radius are more than ' +
+        '0.5 m off the ground under them. A residency or content change (groundKey) sweeps every ' +
+        'instance now, so these should settle within a few frames of the last tile write — if they ' +
+        'persist, the ground was rewritten without tileTouched (no contentVersion bump).';
     }
     return out;
   };

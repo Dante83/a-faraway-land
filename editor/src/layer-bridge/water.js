@@ -10,6 +10,15 @@
   var L = window.ALand && ALand.runtime && ALand.runtime.layers;
   if(!L){ console.warn('[a-faraway-land editor] layer-bridge: layer namespace missing'); return; }
   var LBP = B._layerBridge = B._layerBridge || {};
+  //ALand.debug.nearestFall (runtime/terrain/FallDebug.js) reads the live solve through these:
+  //the runtime may not reach into the editor, so the editor hands it what it has.
+  if(window.ALand){
+    ALand.debug = ALand.debug || {};
+    ALand.debug.fallDebugHooks = {
+      director: function(){ return B.director || null; },
+      solve: function(){ return B._waterSolve || null; }
+    };
+  }
 
   //Used by other layer-bridge parts, which reach them as LBP.<name> (see layer-bridge/core.js).
   LBP._rasterPaintOps = _rasterPaintOps;

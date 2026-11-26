@@ -231,6 +231,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     brinkDrawdown:      true,   //upstream of a fall the water draws down to critical depth at the
                                 //lip (gradually-varied flow), capping Manning's normal depth
     brinkReachM:        80,     //...integrated this far up the creek at most
+    fallHeadingMaxTurnDeg: 30,  //a fall's exported heading (the reach chord) may differ from its own
+                                //lip→foot run by at most this; past it the run wins (creek turning
+                                //at the lip: the sheet looped up and over to reach its foot)
     brinkMaxRiseM:      0,      //...and the surface may rise at most this much toward a lip (m per
                                 //step): a steep approach runs shallower than the brink's critical
                                 //depth, and flooring the lip at yc made it jut above the creek
@@ -2509,6 +2512,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var nx7 = (dnC % w) - (upC % w), ny7 = ((dnC - dnC % w) / w) - ((upC - upC % w) / w);
         var nl7 = Math.sqrt(nx7 * nx7 + ny7 * ny7);
         if(nl7 < 1e-6){ nx7 = (botEnd % w) - (top % w); ny7 = ((botEnd - botEnd % w) / w) - ((top - top % w) / w); nl7 = Math.sqrt(nx7 * nx7 + ny7 * ny7) || 1; }
+        //...unless the creek TURNS at the lip. A creek running across a hillside that drops
+        //straight down it reads a chord along the creek, 60-90° off where the water actually
+        //goes: a-water launched the sheet along the creek and it had to curl round, up and over,
+        //to reach a foot off to its side (Dante, 2026-11-26: "shoot up and bend before coming
+        //down"). Past fallHeadingMaxTurnDeg, head by the fall's own run, lip to foot.
+        var rx7 = (botEnd % w) - (top % w), ry7 = ((botEnd - botEnd % w) / w) - ((top - top % w) / w);
+        var rl7 = Math.sqrt(rx7 * rx7 + ry7 * ry7);
+        if(rl7 >= 1 && (nx7 * rx7 + ny7 * ry7) / (nl7 * rl7) < Math.cos(P.fallHeadingMaxTurnDeg * DEG2RAD)){
+          nx7 = rx7; ny7 = ry7; nl7 = rl7;
+        }
         waterfalls.push({
           cx0: top % w,    cy0: (top - top % w) / w,       h0: g[top],
           cx1: botEnd % w, cy1: (botEnd - botEnd % w) / w, h1: g[botEnd],

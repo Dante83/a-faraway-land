@@ -261,6 +261,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var inWater = evt.water && evt.water.depth > 0.005;
       var groundWet = mov && mov.wetnessRate >= 0.3;
       if(!inWater && !groundWet) wetAmt = Math.min(1, +print.wet);
+      //WHY A WET SOLE LEFT NO WATER (ALand.debug.prints()): the last few, for "my feet did not wet the ground"
+      else this._skip(inWater ? 'in water (' + (+evt.water.depth).toFixed(3) + ' m deep here)'
+                              : 'the ground is wet already (wetnessRate ' + mov.wetnessRate.toFixed(2) + ')', evt, print);
+    } else if(print && kind === 'step' && print.sole && print.wet != null){
+      this._skip('sole too dry to print (' + (+print.wet || 0).toFixed(3) + ' of 0.1)', evt, print);
     }
     if(!soft && !(wetAmt > 0)) return false;
 
@@ -322,6 +327,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     rec.depth = Math.min(rec.depth, mov.maxSinkM || rec.depth);
     rec.halfL = lenM / 2; rec.halfW = widM / 2;
     return this._add(rec);
+  };
+
+  ImpressionField.prototype._skip = function(why, evt, print){
+    var L = this.skipped || (this.skipped = []);
+    L.unshift({ why: why, t: +this.now.toFixed(1), x: +(+evt.x).toFixed(2), z: +(+evt.z).toFixed(2),
+                soleWet: +(+print.wet || 0).toFixed(3), surfaceId: evt.surfaceId || null });
+    if(L.length > 12) L.length = 12;
   };
 
   ImpressionField.prototype._add = function(rec){

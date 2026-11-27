@@ -359,6 +359,28 @@ AFRAME.registerComponent('land-terrain', {
       if(typeof ALand !== 'undefined'){
         ALand.debug = ALand.debug || {};
         ALand.debug.steps = function(n){ return contacts.recent(n); };
+        //ALand.debug.prints(n) — the last prints (soleWet: how wet the sole was, wet: the water it
+        //left, now) and the last wet steps that left NO water, with why (in water, ground wet
+        //already, sole too dry). null field: no contact has carried a print yet.
+        ALand.debug.prints = function(n){
+          var f = self._prints;
+          return f ? { recent: f.recent(n || 6), skipped: (f.skipped || []).slice(0, n || 6) } : null;
+        };
+        //ALand.debug.wallAt(x, z, fromY) — what stands at a point for a walker: the ground a-land
+        //answers there (null = no navmesh data: a wall to an avatar), its zone, and whether a
+        //placed object's collider pushes a 0.3 m body out of it (which asset).
+        ALand.debug.wallAt = function(x, z, fromY){
+          var d = self.director, ZN = ['walk', 'wade', 'swim', 'BLOCKED', 'deepsink'];
+          if(!d) return null;
+          var y0 = fromY != null ? fromY : d.getHeightAt(x, z, NaN);
+          var g = d.getGroundAt ? d.getGroundAt(x, z, { fromY: y0 }) : null;
+          var rb = d.resolveBody ? d.resolveBody(x, z, { radius: 0.3, fromY: y0, height: 1.75, stepUpM: 0.45 }) : null;
+          return {
+            terrainY: d.getHeightAt(x, z, NaN),
+            ground: g ? { y: g.y, zone: ZN[g.zone] || g.zone, surfaceId: g.surfaceId, slideKind: g.slideKind } : 'NONE (no ground data: an avatar treats this as a wall)',
+            object: rb && rb.hit ? { pushedTo: { x: rb.x, z: rb.z }, assetId: rb.assetId || null, instanceId: rb.instanceId != null ? rb.instanceId : null } : null
+          };
+        };
       }
 
       self.api = {

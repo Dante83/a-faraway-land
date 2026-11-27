@@ -277,6 +277,9 @@ ALand.runtime.ObjectColliders = (function(){
       if(count <= SHELL_MAX_PIECES){
         var out = [];
         for(var key2 in cells) if(cells.hasOwnProperty(key2)) out.push(Float32Array.from(cells[key2]));
+        //the tile it settled on, in metres at the asset's own scale: an instance placed larger
+        //stretches every piece with it (ObjectPhysics trades the shell for the exact mesh then)
+        out.tileM = Math.max(tile, slab) * bs;
         return out.length > 1 ? out : null;
       }
       tile *= 1.4; slab *= 1.4;
@@ -581,7 +584,9 @@ ALand.runtime.ObjectColliders = (function(){
     seeThrough: seeThrough,
     seeThroughSig: seeThroughSig,
     solidPointsOf: solidPointsOf,
+    solidMask: solidMask,
     shellParts: shellParts,
+    SHELL_MAX_M: SHELL_MAX_M,
     footprint: footprint,
     footprints: footprints,
     measure: measure,

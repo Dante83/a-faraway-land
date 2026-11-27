@@ -255,7 +255,7 @@ ALand.runtime = ALand.runtime || {};
   P._layout = function(){
     var d = this.desc, cw = this._cosWalk(), m = this._mats;
     this.trunkRig.visible = !!d && d.kind === 'trunk';
-    this.shapeRig.visible = !!d && (d.kind === 'hulls' || d.kind === 'compound' || d.kind === 'box');
+    this.shapeRig.visible = !!d && (d.kind === 'hulls' || d.kind === 'compound' || d.kind === 'box' || d.kind === 'mesh');
     if(d && d.kind === 'trunk'){
       this.trunkRig.position.set(d.c[0], d.c[1], d.c[2]);
       this.trunkFaces.scale.set(d.r, d.hh * 2, d.r); this.trunkEdges.scale.copy(this.trunkFaces.scale);
@@ -264,13 +264,14 @@ ALand.runtime = ALand.runtime || {};
       this.radiusHandle.position.set(d.r, 0, 0);
     }
     if(d && this.shapeRig.visible){
-      var sig = JSON.stringify([d.kind, d.kind === 'hulls' ? d.parts.map(function(p){ return [p.length, p[0], p[p.length - 1]]; })
+      var sig = JSON.stringify([d.kind, d.kind === 'mesh' ? [d.idx.length, d.verts.length] : d.kind === 'hulls' ? d.parts.map(function(p){ return [p.length, p[0], p[p.length - 1]]; })
                                 : d.kind === 'compound' ? d.parts.map(function(p){ return [p.type, p.c, p.q, p.h]; }) : [d.c, d.h],
                                 cw.toFixed(4), this.state.sel]);
       if(sig !== this._sig){
         this._clearShapes();
         this._sig = sig;
-        if(d.kind === 'hulls') this._buildHulls(d.parts, cw);
+        if(d.kind === 'mesh') this._buildMesh(d, cw);
+        else if(d.kind === 'hulls') this._buildHulls(d.parts, cw);
         else if(d.kind === 'compound') this._buildParts(d.parts, cw);
         else this._buildParts([{type: 'box', c: d.c, q: [0, 0, 0, 1], h: d.h}], cw, true);
       }
@@ -331,6 +332,18 @@ ALand.runtime = ALand.runtime || {};
     parent.add(lines);
     this._hullStats.faces += t.faces; this._hullStats.carry += t.carry; this._hullStats.parts++;
     return mesh;
+  };
+
+  //The exact mesh (ObjectPhysics' 'mesh' kind: an asset too big to shell): its solid triangles as they collide.
+  P._buildMesh = function(d, cw){
+    this._hullStats = {parts: 0, faces: 0, carry: 0};
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(d.verts), 3));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(d.idx), 1));
+    g = g.toNonIndexed();
+    g.computeVertexNormals();
+    this._addBody(g, [0, 0, 0, 1], cw, this._mats.edge, this.shapeRig);
+    this.p._dirty = true;
   };
 
   //Each hull part (describe frame) as flat-shaded tinted triangles plus edges.

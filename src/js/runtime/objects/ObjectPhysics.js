@@ -55,6 +55,19 @@ ALand.runtime.ObjectPhysics = (function(){
   var EVICT_AGE = 240;            //…queries since a collider was last near anything
   var HULL_MAX_PTS = 256;         //per part: decimate denser collision meshes before hulling
   var MAX_AUTO_PARTS = 24;        //Auto: hull each mesh part on its own, up to this many parts
+  //THE EXACT MESH, for what the shell cannot carve (David, 2026-11-27: an invisible wall in a canyon,
+  //ALoveableAvatar.debug.wall() naming a rock's instance where nothing stood). Two ways the shell failed:
+  //  * TOO BIG TO SHELL: past SHELL_MAX_PIECES the tiles grow, and after five tries shellParts gives up
+  //    and the asset fell back to ONE HULL OF THE WHOLE MODEL: a canyon piece became a solid block
+  //    across its own passage, an arch a slab across its opening.
+  //  * PLACED LARGER: the shell's tiles are sized at the asset's own scale; an instance at 10x stretches
+  //    every piece 10x, and a 2.5 m piece became 25 m of hull bridging every opening under it.
+  //Either way the asset now collides as its SOLID TRIANGLES (a Rapier trimesh: the route kits' shape,
+  //walked on and pushed out of the same way), exact in every concavity. Hollow, like the shell: a
+  //body cannot get inside a closed mesh it is pushed out of. Capped: a mesh over this many solid
+  //triangles keeps the hulls (a trimesh is built per nearby instance).
+  var MESH_MAX_TRIS = 200000;
+  var MESH_SCALE_SLACK = 1.5;     //an instance's shell piece may stretch to this x SHELL_MAX_M before the mesh takes over
 
   var R = null, world = null, loading = null, failed = false;
   var byHandle = {};              //collider handle -> { entry, i }
@@ -191,6 +204,38 @@ ALand.runtime.ObjectPhysics = (function(){
     return out;
   }
 
+  //The SOLID triangles of an asset (see-through faces left out unless `everything`), in the
+  //instancer's local frame (through each proto's .cl, as drawn): { verts: Float32Array, idx:
+  //Uint32Array, tris, plan (m, larger plan extent in model units) }, or null (no triangles / too many).
+  function solidTriMesh(protos, everything){
+    var OC = ALand.runtime.ObjectColliders, verts = [], idx = [], base = 0;
+    var lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+    for(var k = 0; k < (protos || []).length; k++){
+      var g = protos[k].geometry, pos = g && g.attributes && g.attributes.position;
+      if(!pos) continue;
+      var ix = g.index, n = ix ? ix.count : pos.count;
+      if(!ix && pos.count % 3) continue;                       //a point cloud
+      var keep = everything || !OC || !OC.solidMask ? null : OC.solidMask(protos[k]), el = protos[k].cl && protos[k].cl.elements;
+      for(var i = 0; i < pos.count; i++){
+        var vx = pos.getX ? pos.getX(i) : pos.array[i * 3], vy = pos.getY ? pos.getY(i) : pos.array[i * 3 + 1], vz = pos.getZ ? pos.getZ(i) : pos.array[i * 3 + 2];
+        var x = el ? el[0] * vx + el[4] * vy + el[8] * vz + el[12] : vx;
+        var y = el ? el[1] * vx + el[5] * vy + el[9] * vz + el[13] : vy;
+        var z = el ? el[2] * vx + el[6] * vy + el[10] * vz + el[14] : vz;
+        verts.push(x, y, z);
+        if(x < lo[0]) lo[0] = x; if(x > hi[0]) hi[0] = x; if(z < lo[1]) lo[1] = z; if(z > hi[1]) hi[1] = z;
+      }
+      for(var t = 0; t + 2 < n; t += 3){
+        var a = ix ? (ix.getX ? ix.getX(t) : ix.array[t]) : t, b = ix ? (ix.getX ? ix.getX(t + 1) : ix.array[t + 1]) : t + 1, c = ix ? (ix.getX ? ix.getX(t + 2) : ix.array[t + 2]) : t + 2;
+        if(keep && !(keep[a] && keep[b] && keep[c])) continue;
+        idx.push(base + a, base + b, base + c);
+        if(idx.length / 3 > MESH_MAX_TRIS) return null;
+      }
+      base += pos.count;
+    }
+    if(!idx.length) return null;
+    return { verts: Float32Array.from(verts), idx: Uint32Array.from(idx), tris: idx.length / 3, plan: Math.max(hi[0] - lo[0], hi[1] - lo[1]) };
+  }
+
   function _planBound(parts){
     var b = 0;
     for(var p = 0; p < parts.length; p++){
@@ -237,12 +282,27 @@ ALand.runtime.ObjectPhysics = (function(){
     var sets = shell || (OC && OC.solidPointsOf ? OC.solidPointsOf(entry.protos, 1, rule === 'solid') : [protoPoints(entry.protos)]);
     if(!sets.length && rule === 'solid') sets = [protoPoints(entry.protos)];
     if(!shell && sets.length > MAX_AUTO_PARTS) sets = [[].concat.apply([], sets)];
+    //THE EXACT MESH (MESH_MAX_TRIS above): an asset too big to shell collides as its solid triangles
+    //outright; a shelled one keeps them beside its pieces, for an instance placed large (_create).
+    var bsc = entry.baseScale || 1, OCs = OC && OC.SHELL_MAX_M ? OC.SHELL_MAX_M : 2.5;
+    var tm = solidTriMesh(entry.protos, rule === 'solid');
+    //(gave up on the shell, or settled on pieces bigger than a shell piece is for: its tiles grow on
+    //every retry, and a 13 m piece bridges a 6 m canyon as surely as one hull does)
+    if(tm && (shell ? shell.tileM > MESH_SCALE_SLACK * OCs : tm.plan * bsc > 2 * OCs)){
+      return { kind: 'mesh', verts: tm.verts, idx: tm.idx, bound: _planBound([tm.verts]), cosWalk: cosWalk,
+               source: shell ? 'mesh (shell too coarse)' : 'mesh (too big to shell)' };
+    }
     var hulls = [];
     for(var si = 0; si < sets.length; si++){
       var sp = supportPoints(sets[si]);
       if(sp.length >= 12) hulls.push(sp);
     }
-    if(hulls.length) return { kind: 'hulls', parts: hulls, bound: _planBound(hulls), cosWalk: cosWalk, source: shell ? 'shell' : 'auto' };
+    if(hulls.length){
+      var hd = { kind: 'hulls', parts: hulls, bound: _planBound(hulls), cosWalk: cosWalk, source: shell ? 'shell' : 'auto' };
+      //the scale past which a piece stretches beyond what the shell is for: the mesh takes over there
+      if(tm && shell && shell.tileM > 0){ hd.mesh = tm; hd.meshAtScale = MESH_SCALE_SLACK * OCs / shell.tileM; }
+      return hd;
+    }
     if(!sets.length) return null;                     //nothing solid at all
     return { kind: 'box', c: [m.cx, cy, m.cz], h: [m.hx, hy, m.hz], bound: m.bound, cosWalk: cosWalk };
   }
@@ -375,6 +435,16 @@ ALand.runtime.ObjectPhysics = (function(){
           .setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] })));
       }
       return out;
+    }
+    //THE EXACT MESH: an asset too big to shell, or a shelled one placed large enough to stretch its pieces
+    //across its own openings (describe's meshAtScale). Scale baked into the vertices, as for a hull.
+    var meshOf = desc.kind === 'mesh' ? desc : (desc.mesh && Math.max(sx, sy, sz) > desc.meshAtScale ? desc.mesh : null);
+    if(meshOf){
+      var mv = meshOf.verts, sv = new Float32Array(mv.length);
+      for(var vi = 0; vi < mv.length; vi += 3){ sv[vi] = mv[vi] * sx; sv[vi + 1] = mv[vi + 1] * sy; sv[vi + 2] = mv[vi + 2] * sz; }
+      cd = R.ColliderDesc.trimesh(sv, meshOf.idx);
+      if(cd){ out.push(world.createCollider(cd.setTranslation(D.t.x, D.t.y, D.t.z).setRotation(D.q))); return out; }
+      if(desc.kind === 'mesh') return out;
     }
     if(desc.kind === 'hulls'){
       for(var p = 0; p < desc.parts.length; p++){

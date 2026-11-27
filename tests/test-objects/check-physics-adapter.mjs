@@ -335,6 +335,42 @@ const atToe = (deg) => BODY.stepUpM / Math.tan(deg * Math.PI / 180);
   check(seams === 0, 'its top is footing at every point probed (' + seams + ' misses)');
 }
 
+//--- 4d2. THE EXACT MESH where the shell cannot carve (David, 2026-11-27: an invisible wall in a canyon) ----
+//Too big to shell, the asset fell back to one hull of the whole model (a canyon became a block across its own
+//passage); a shelled asset placed at a large scale stretched every piece across its openings.
+{
+  const opaque = { userData: {} };
+  const meshOf = (boxes) => {
+    const pos = [], idx = [];
+    for(const [x0, x1, y0, y1, z0, z1] of boxes){
+      const b = pos.length / 3;
+      for(const x of [x0, x1]) for(const y of [y0, y1]) for(const z of [z0, z1]) pos.push(x, y, z);
+      for(const f of [[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]]) idx.push(b+f[0], b+f[1], b+f[2], b+f[0], b+f[2], b+f[3]);
+    }
+    return { attributes: { position: { count: pos.length / 3, array: Float32Array.from(pos) } }, index: { count: idx.length, array: Uint32Array.from(idx) } };
+  };
+  const asset = (id, boxes, at) => ({ id, pts: [], protos: [{ geometry: meshOf(boxes), material: opaque, cl: null }], at: [at || [0, 0, 0, 0]] });
+
+  //a canyon: two walls 160 m long, 2 m thick, 25 m high, a 6 m passage between them, one mesh
+  const C = world([asset('canyon', [[-5, -3, 0, 25, -80, 80], [3, 5, 0, 25, -80, 80]])]);
+  const dc = OP.describe(C._byAsset.canyon);
+  check(dc && dc.kind === 'mesh', 'a canyon too big to shell finely collides as its exact mesh (' + (dc && dc.source) + ')');
+  check(!OP.resolve(C, 0, 0, BODY).hit && !OP.resolve(C, 0, 60, BODY).hit, 'walk down its passage: no invisible wall');
+  const cw = OP.resolve(C, 2.85, 0, BODY);
+  check(cw.hit && near(cw.x, 2.7, 0.03), `its wall stops you at the face (${cw.x.toFixed(3)})`);
+  check(OP.resolve(C, -2.85, 10, BODY).hit, 'and the other wall');
+
+  //an arch shelled at its own size, placed at 8x: the opening stays open (the mesh takes over)
+  const A8 = world([asset('arch8', [[-2, -1.2, 0, 2.5, -0.3, 0.3], [1.2, 2, 0, 2.5, -0.3, 0.3], [-2, 2, 2.5, 3.2, -0.3, 0.3]], [0, 0, 0, 0, 8])]);
+  check(OP.describe(A8._byAsset.arch8).source === 'shell', 'the arch is a shell at its own size');
+  check(!OP.resolve(A8, 0, 0, BODY).hit && !OP.resolve(A8, 7, 0, BODY).hit, 'at 8x, walk through its 19 m opening');
+  //(at its face: the mesh is hollow, like the shell, and a body walking in meets the face first)
+  const p8 = OP.resolve(A8, -9.45, 0, BODY);
+  check(p8.hit && near(p8.x, -9.3, 0.03), `its 8x pillar stops you at the face (${p8.x.toFixed(3)})`);
+  const A1 = world([asset('arch1', [[-2, -1.2, 0, 2.5, -0.3, 0.3], [1.2, 2, 0, 2.5, -0.3, 0.3], [-2, 2, 2.5, 3.2, -0.3, 0.3]])]);
+  check(!OP.resolve(A1, 0, 0, BODY).hit && OP.resolve(A1, -1.6, 0.5, BODY).hit, 'and at 1x it is unchanged');
+}
+
 //--- 4e. route kits: bent pieces are solid, as drawn (2026-11-09) ---------------------------------------
 //A kit piece (a railway's ballast and sleepers) is bent along its route, not placed: the engine never saw it and a
 //visitor walked through the ballast. RouteMeshBuilder now hands each route's bent pieces over as a world-space

@@ -260,7 +260,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(print && kind === 'step' && print.sole && +print.wet > 0.1){
       var inWater = evt.water && evt.water.depth > 0.005;
       var groundWet = mov && mov.wetnessRate >= 0.3;
-      if(!inWater && !groundWet) wetAmt = Math.min(1, +print.wet);
+      //how much water it leaves, seen: a thin film darkens nearly as much as a soaking (the grain is
+      //full either way), so a damp sole's print reads well before a soaked one's - sqrt, not linear
+      //(David, 2026-11-27: running out of the water, the trail of damp prints was too faint to see)
+      if(!inWater && !groundWet) wetAmt = Math.sqrt(Math.min(1, +print.wet));
       //WHY A WET SOLE LEFT NO WATER (ALand.debug.prints()): the last few, for "my feet did not wet the ground"
       else this._skip(inWater ? 'in water (' + (+evt.water.depth).toFixed(3) + ' m deep here)'
                               : 'the ground is wet already (wetnessRate ' + mov.wetnessRate.toFixed(2) + ')', evt, print);

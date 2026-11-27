@@ -243,7 +243,7 @@ const foot = (mov, x, z, print, extra) => Object.assign(
   assert(!f.stamp(foot(rock, 50, 50, { wet: 0.08 })), 'nor does a barely damp one (under 10 %)');
   assert(f.stamp(foot(rock, 50, 50, { wet: 0.8 })), 'a wet sole on rock leaves water');
   assert(depthAt(f, 50, 50 - 0.15) === 0 && rimAt(f, 50 + 0.06, 50 - 0.15) === 0, 'but never a dent or a rim');
-  near(wetAt(f, 50, 50 - 0.15), 0.8, 1e-6, 'as wet as the sole, where it bears');
+  near(wetAt(f, 50, 50 - 0.15), Math.sqrt(0.8), 1e-6, 'its water where it bears (sqrt of the sole: a thin film darkens nearly as much)');
   assert(wetAt(f, 50, 50 - 0.06) === 0, 'and not under the arch');
   const fw = fine();
   assert(!fw.stamp(foot(rock, 50, 50, { wet: 1 }, { water: { depth: 0.1 } })), 'no wet print in water');
@@ -300,14 +300,14 @@ const foot = (mov, x, z, print, extra) => Object.assign(
   const f = fine();
   assert(f.stamp(foot(wood, 50, 50, { wet: 0.8 }, { surfaceId: 'object:bridge' })), 'a wet sole on a deck leaves water');
   const v = f.valuesAt(50, 50 - 0.15);
-  near(v.objWet, 0.8, 1e-6, 'on the object\'s top (A), as wet as the sole');
+  near(v.objWet, Math.sqrt(0.8), 1e-6, 'on the object\'s top (A)');
   assert(v.wet === 0 && v.dent === 0, 'and none on the ground under it, nor a dent: ' + JSON.stringify(v));
   assert(f.recent(1)[0].onObject === true, 'the readout says so');
   const fs2 = fine();
   fs2.stamp(foot(sand, 50, 50, { wet: 0.8 }, { surfaceId: 'object:dune-prop' }));
   assert(fs2.valuesAt(50, 50 - 0.15).dent === 0, 'an object never dents, whatever its tag');
   const ft = fine(); ft.stamp(foot(rock, 50, 50, { wet: 0.8 }, { surfaceId: 'terrain' }));
-  near(ft.valuesAt(50, 50 - 0.15).wet, 0.8, 1e-6, 'terrain rock keeps it on the ground (G)');
+  near(ft.valuesAt(50, 50 - 0.15).wet, Math.sqrt(0.8), 1e-6, 'terrain rock keeps it on the ground (G)');
   assert(ft.valuesAt(50, 50 - 0.15).objWet === 0, 'not on objects');
 }
 

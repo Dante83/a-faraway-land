@@ -305,18 +305,61 @@ AFRAME.registerComponent('land-terrain', {
       //           index into simulation.waterTypes) }
       //so a footstep set can pick shallow-sea slosh vs river splash vs puddle from facts, with
       //the ground under the water still in animTag / materialMask.
-      var _contactFns = [];
+      //
+      //⚠ THE WATER MUST BE UNDER THE FOOT, NOT JUST UNDER THE POINT (David, 2026-11-27). The
+      //tiles are 2-D: asked at (x, z) they answer for the river whatever stands over it, so every
+      //step across a bridge reported the river 1.5 m deep and played as wading — the hiss under
+      //the planks that outlived both deck-tag fixes. So the GROUND decides, not the contact's own
+      //`y` (whose meaning — sole or hip — is the avatar's business): where a-land's getGroundAt
+      //stands this contact on a deck or an object surface clear of the water (_waterForFoot),
+      //the step is dry, whoever filled the field in. Wading or swimming you stand on the bed or
+      //the water plane — surfaceId 'terrain' — and keep it; so does anyone walking UNDER a
+      //bridge, whose step-up never reaches the deck.
+      //
+      //contacts.recent(n): the last steps, newest first — what each one CARRIED (kind, animTag,
+      //surfaceId, water) beside what a-land's own getGroundAt says is underfoot there. When a
+      //step sounds wrong, this says which side of the bus to look on.
+      var _contactFns = [], _recent = [], RECENT_MAX = 24;
+      function _groundOf(evt){
+        try {
+          return (self.director && self.director.getGroundAt && isFinite(evt.y))
+            ? self.director.getGroundAt(evt.x, evt.z, { fromY: evt.y, profile: evt.profile || undefined }) : null;
+        } catch(e){ return null; }
+      }
+      function _logContact(evt, g){
+        _recent.unshift({
+          t: evt.t, kind: evt.kind, x: evt.x, y: evt.y, z: evt.z,
+          sent: { animTag: evt.animTag != null ? evt.animTag : null, surfaceId: evt.surfaceId != null ? evt.surfaceId : null,
+                  movementTag: (evt.movement && evt.movement.animTag) || null,
+                  water: evt.water ? { depth: evt.water.depth, level: evt.water.level, body: evt.water.body } : null },
+          aland: g ? { animTag: g.animTag, surfaceId: g.surfaceId, y: g.y } : null,
+          agree: !!(g && g.animTag === evt.animTag)
+        });
+        if(_recent.length > RECENT_MAX) _recent.length = RECENT_MAX;
+      }
       var contacts = {
         on: function(fn){ if(_contactFns.indexOf(fn) === -1) _contactFns.push(fn); },
         off: function(fn){ var i = _contactFns.indexOf(fn); if(i !== -1) _contactFns.splice(i, 1); },
+        recent: function(n){ return _recent.slice(0, n || 10); },
         emit: function(evt){
-          if(evt && evt.water === undefined && isFinite(evt.x) && isFinite(evt.z)) evt.water = self._waterUnder(evt.x, evt.z);
+          var placed = evt && isFinite(evt.x) && isFinite(evt.z);
+          if(placed && evt.water === undefined) evt.water = self._waterUnder(evt.x, evt.z);
+          var g = placed ? _groundOf(evt) : null;
+          if(placed && evt.water) evt.water = self._waterForFoot(evt.water, g);
+          if(placed) _logContact(evt, g);
           self._footprint(evt);
           for(var i = 0; i < _contactFns.length; i++){
             try { _contactFns[i](evt); } catch(e){ console.error('[a-land] contact listener failed:', e); }
           }
         }
       };
+      //ALand.debug.steps(n) — the same log from the console, beside roadFooting(): `sent` is what
+      //the avatar's step carried, `aland` what getGroundAt says is underfoot, `agree` whether the
+      //two foley tags match. A disagreeing tag is the avatar's to fix; a wrong `aland` is ours.
+      if(typeof ALand !== 'undefined'){
+        ALand.debug = ALand.debug || {};
+        ALand.debug.steps = function(n){ return contacts.recent(n); };
+      }
 
       self.api = {
         isReady: function(){ return self.director.isReady(); },
@@ -1115,6 +1158,16 @@ AFRAME.registerComponent('land-terrain', {
     var pz = evt.print && isFinite(evt.print.z) ? evt.print.z : evt.z;
     f.follow(px, pz);
     f.stamp(evt);
+  },
+  //The water a footfall actually stands in: `water` (the tiles' answer at its x, z) unless a-land's
+  //ground `g` (getGroundAt) put the foot on a deck or object surface clear of the surface — a
+  //bridge over a river is dry underfoot. Terrain footing (the bed, the water plane) keeps it.
+  //See the `contacts` bus above.
+  WATER_CLEAR_M: 0.15,
+  _waterForFoot: function(water, g){
+    if(!water || !g || !g.surfaceId || g.surfaceId === 'terrain') return water || null;
+    if(!isFinite(water.level) || !isFinite(g.y)) return water;
+    return g.y > water.level + this.WATER_CLEAR_M ? null : water;
   },
   //The water under a point, in the contact bus's shape (see `contacts` above). null = dry or
   //not streamed yet.

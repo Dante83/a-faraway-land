@@ -34,5 +34,8 @@ echo
 echo "=== check-path-nav ==="
 node check-path-nav.js
 echo
+echo "=== check-contact-water ==="
+node check-contact-water.js
+echo
 echo "=== check-manifest ==="
 node check-manifest.js

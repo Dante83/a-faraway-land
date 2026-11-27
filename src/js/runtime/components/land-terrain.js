@@ -366,6 +366,38 @@ AFRAME.registerComponent('land-terrain', {
           var f = self._prints;
           return f ? { recent: f.recent(n || 6), skipped: (f.skipped || []).slice(0, n || 6) } : null;
         };
+        //ALand.debug.instance(assetId, instanceId) — one placed object, for a collider with nothing
+        //drawn where it stands (ALoveableAvatar.debug.wall() names both ids): where its record and
+        //its matrix put it, whether ANY level drew it this frame (and which levels have geometry at
+        //all), placed / ungrounded / floating, and its collision shape's world box beside the drawn
+        //bounds: `colliderOffsetM` is how far the collider's centre sits from the drawn object's.
+        ALand.debug.instance = function(assetId, instanceId){
+          var d = self.director, oi = d && d._objectInstancer, e = oi && oi._byAsset && oi._byAsset[assetId];
+          if(!e) return 'no asset "' + assetId + '" on the instancer';
+          var i = -1, r3 = function(v){ return Math.round(v * 100) / 100; };
+          for(var k = 0; k < e.insts.length; k++) if(e.insts[k].id === instanceId){ i = k; break; }
+          if(i < 0) return 'no instance "' + instanceId + '" in ' + assetId + ' (' + e.insts.length + ' instances): a collider for it is stale';
+          var inst = e.insts[i], drawn = [];
+          for(var L = 0; L < e.levels.length; L++){
+            var lv = e.levels[L];
+            for(var sI = 0; sI < lv.count; sI++) if(lv.slotInst[sI] === inst){ drawn.push(L); break; }
+          }
+          var OP = ALand.runtime.ObjectPhysics, box = OP && OP.colliderBox ? OP.colliderBox(e, i) : null;
+          var sph = e.sph ? [e.sph[i * 4], e.sph[i * 4 + 1], e.sph[i * 4 + 2], e.sph[i * 4 + 3]] : null;
+          var cc = box ? [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2] : null;
+          var a = e.assetRef || {};
+          return {
+            asset: { id: assetId, name: a.name || (a.config && a.config.name) || null, collider: (a.config && a.config.collider) || 'auto', uploadedCollisionMesh: !!a._colliderScene },
+            record: { x: r3(inst.x), z: r3(inst.z), y: inst.y != null ? r3(inst.y) : null, scale: inst.scale != null ? inst.scale : 1, scaleXYZ: inst.scaleXYZ || null },
+            matrixAt: e.xf ? [r3(e.xf[i * 16 + 12]), r3(e.xf[i * 16 + 13]), r3(e.xf[i * 16 + 14])] : null,
+            placed: !!(e._xfSrc && e._xfSrc[i]), ungrounded: !!(e._ungrounded && e._ungrounded[i]), floating: !!(e._held && e._held[i]),
+            drawnAtLevels: drawn.length ? drawn : 'NOT DRAWN this frame',
+            levelsWithGeometry: e.levels.map(function(lv){ return lv.protos.length > 0; }),
+            drawnBounds: sph ? { centre: [r3(sph[0]), r3(sph[1]), r3(sph[2])], radius: r3(sph[3]) } : null,
+            colliderBox: box ? { min: box.min.map(r3), max: box.max.map(r3), kind: box.kind, source: box.source } : null,
+            colliderOffsetM: cc && sph ? r3(Math.hypot(cc[0] - sph[0], cc[1] - sph[1], cc[2] - sph[2])) : null
+          };
+        };
         //ALand.debug.wallAt(x, z, fromY) — what stands at a point for a walker: the ground a-land
         //answers there (null = no navmesh data: a wall to an avatar), its zone, and whether a
         //placed object's collider pushes a 0.3 m body out of it (which asset).

@@ -842,6 +842,30 @@ ALand.runtime.ObjectPhysics = (function(){
     groundAt: groundAt,
     raycast: raycast,
     describe: describe,
+    //Where instance i's collision shape stands, as a world box { min:[x,y,z], max, kind, source }
+    //(ALand.debug.instance): its asset's shape through the instance's own matrix. null: no shape.
+    colliderBox: function(entry, i){
+      var P = entry && (entry._phys || null), d = P && P.desc ? P.desc : (entry ? describe(entry) : null);
+      if(!d || !entry.xf) return null;
+      var pts = [], k, j;
+      var corners = function(c, h){ for(var a = -1; a <= 1; a += 2) for(var b = -1; b <= 1; b += 2) for(var e = -1; e <= 1; e += 2) pts.push(c[0] + a * h[0], c[1] + b * h[1], c[2] + e * h[2]); };
+      if(d.kind === 'mesh') pts = Array.prototype.slice.call(d.verts);
+      else if(d.kind === 'hulls') for(k = 0; k < d.parts.length; k++) for(j = 0; j < d.parts[k].length; j++) pts.push(d.parts[k][j]);
+      else if(d.kind === 'compound') for(k = 0; k < d.parts.length; k++){
+        var pt = d.parts[k];
+        if(pt.type === 'hull') for(j = 0; j < pt.pts.length; j++) pts.push(pt.pts[j]);
+        else { var rr = pt.h ? Math.max(pt.h[0], pt.h[1], pt.h[2]) : Math.max(pt.r || 0, pt.hh || 0) + (pt.r || 0); corners(pt.c, [rr, rr, rr]); }
+      }
+      else if(d.kind === 'trunk') corners(d.c, [d.r, d.hh, d.r]);
+      else if(d.c && d.h) corners(d.c, d.h);
+      var m = entry.xf.subarray(i * 16, i * 16 + 16), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for(j = 0; j < pts.length; j += 3){
+        var x = pts[j], y = pts[j + 1], z = pts[j + 2];
+        var w = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+        for(k = 0; k < 3; k++){ if(w[k] < lo[k]) lo[k] = w[k]; if(w[k] > hi[k]) hi[k] = w[k]; }
+      }
+      return pts.length ? { min: lo, max: hi, kind: d.kind, source: d.source || null } : null;
+    },
     //The shape an asset WOULD get under a (draft) config, in the instancer's local frame — what
     //the Collision tab draws. Same describe(), fed protos measured off the asset's scene.
     describeAsset: function(asset, cfg){

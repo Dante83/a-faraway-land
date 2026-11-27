@@ -42,7 +42,9 @@
         {label: 'wet ground (bank/film/under)', wire: false, view: 11},
         {label: 'water glow (x20)', wire: false, view: 12},
         {label: 'water glow factors (sun/falloff/facing)', wire: false, view: 13},
-        {label: 'surf (territory/memory wet/near-far)', wire: false, view: 14}
+        {label: 'surf (territory/memory wet/near-far)', wire: false, view: 14},
+        {label: 'sun shadow terms (land/objects/clouds)', wire: false, view: 15},
+        {label: 'sun shadow: three shadow map', wire: false, view: 16}
       ];
 
       var chip = document.createElement('div');

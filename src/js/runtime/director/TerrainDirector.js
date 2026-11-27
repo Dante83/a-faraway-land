@@ -1619,6 +1619,12 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     for(var ipi = 0; ipi < this.patches.length; ipi++){
       this._applyImpressionUniforms(this.patches[ipi].material);
     }
+    //and the objects' tops: the wet prints a sole left on a rock or a deck (ObjectMaterial PRINT_GLSL)
+    var OMp = ALand.runtime.ObjectMaterial;
+    if(OMp && OMp.setPrintWindows){
+      var ptex = this._impressionField.ensureTextures(this.sceneEl && this.sceneEl.renderer);
+      OMp.setPrintWindows(ptex, this._impressionField);
+    }
   }
 
   var camX = this._tmpCamPos.x;
@@ -2485,6 +2491,9 @@ ALand.runtime.director.TerrainDirector.prototype.adoptExportedLighting = functio
 //against pre-regen shaders (no u_impressionOn uniform → nothing to write).
 ALand.runtime.director.TerrainDirector.prototype.setImpressionField = function(field){
   this._impressionField = field || null;
+  if(!field && ALand.runtime.ObjectMaterial && ALand.runtime.ObjectMaterial.setPrintWindows){
+    ALand.runtime.ObjectMaterial.setPrintWindows(null);
+  }
   if(!field){
     for(var i = 0; i < this.patches.length; i++){
       var u = this.patches[i].material && this.patches[i].material.uniforms;

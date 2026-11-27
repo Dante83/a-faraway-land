@@ -166,7 +166,18 @@ ALand.runtime = ALand.runtime || {};
     //a per-object ground tint would need its own streamed albedo map, which is a bigger
     //change than this term is worth. Seeded from LightBake.DEFAULT_ALBEDO.
     u_alandGndAlbedo: {value: _v3()},
-    u_alandGndOn:     {value: 0}
+    u_alandGndOn:     {value: 0},
+
+    //WET FOOTPRINTS ON OBJECTS: ImpressionField's windows (the same textures the terrain
+    //reads), whose A channel holds the water a wet sole left on a placed object or a deck
+    //(a rock's shoulder, a bridge's planks). Handed over by the director while a field lives
+    //(setPrintWindows); 0 = off. The NEAR window only (5 mm, ~10 m round the visitor): one
+    //texture unit on every object, where texture units are already counted (see GLSL3 below),
+    //and near is where a wet print on a plank is looked at.
+    u_alandPrintTex:       {value: null},
+    u_alandPrintOrigin:    {value: _v2()},
+    u_alandPrintExtent:    {value: _v2(1, 1)},
+    u_alandPrintOn:        {value: 0}
   };
 
   //The ground colour the bounce assumes before anyone says otherwise. Same mid-grey the
@@ -461,6 +472,29 @@ ALand.runtime = ALand.runtime || {};
     '  vec2 bxz = lm.gb * 2.0 - 1.0;',
     '  float bentY = sqrt(max(1.0 - dot(bxz, bxz), 0.0));',
     '  return lightColor * max(L.y, 0.0) * u_alandGndAlbedo * (1.0 - lm.a) * bentY;',
+    '}'
+  ].join('\n');
+
+  //WET FOOTPRINTS ON AN OBJECT'S TOP (David, 2026-11-27: "when running on rock or wood and our
+  //feet are wet, we should leave dark footprints behind that fade with time"). The water a sole
+  //left is ImpressionField's A channel (prints whose footing was an object or a deck; they dry
+  //on its own clock), read at the fragment's world XZ on surfaces that face up: planks and a
+  //rock's shoulder take it, a wall or a deck's underside never does. Wet wood and stone darken
+  //(water fills the grain) and gloss a little.
+  var PRINT_GLSL = [
+    'uniform sampler2D u_alandPrintTex;',
+    'uniform vec2 u_alandPrintOrigin;',
+    'uniform vec2 u_alandPrintExtent;',
+    'uniform float u_alandPrintOn;',
+    '',
+    'float alandObjectPrintWet(vec3 wpos, vec3 wn) {',
+    '  if (u_alandPrintOn < 0.5 || wn.y < 0.6) return 0.0;',
+    '  vec2 un = (wpos.xz - u_alandPrintOrigin) / u_alandPrintExtent;',
+    '  if (any(lessThan(un, vec2(0.0))) || any(greaterThan(un, vec2(1.0)))) return 0.0;',
+    '  // faded out over the window\'s last 10 %: no hard edge where it recentres',
+    '  vec2 e = min(un, 1.0 - un);',
+    '  float edge = smoothstep(0.0, 0.1, min(e.x, e.y));',
+    '  return smoothstep(0.6, 0.85, wn.y) * edge * clamp(textureLod(u_alandPrintTex, un, 0.0).a, 0.0, 1.0);',
     '}'
   ].join('\n');
 
@@ -2585,10 +2619,25 @@ ALand.runtime = ALand.runtime || {};
             'uniform float u_alandTime;',
             PROBE_GLSL,
             GROUND_GLSL,
+            PRINT_GLSL,
             SUN_GLSL,
             causticsOn ? _causticSpan() : '',
             causticsOn ? OBJ_CAUSTIC_LOOKUPS : '',
             _chunks(ext, 'objectPrelude')
+          ].join('\n'));
+
+        //Wet footprints (PRINT_GLSL): after the roughness map, so the gloss lands on the final
+        //roughness; diffuseColor is assembled by then.
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <roughnessmap_fragment>', [
+            '#include <roughnessmap_fragment>',
+            '{',
+            '  float alandPw = alandObjectPrintWet(vAlandWorldPos, normalize(vAlandWorldNormal));',
+            '  if (alandPw > 0.003) {',
+            '    diffuseColor.rgb *= mix(1.0, 0.55, alandPw);',
+            '    roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.25), 0.7 * alandPw);',
+            '  }',
+            '}'
           ].join('\n'));
 
         //Surface hook: after three has assembled diffuseColor from map/vertex colours.
@@ -2886,6 +2935,18 @@ ALand.runtime = ALand.runtime || {};
       u.u_alandGndOrigin.value.set(o[0], o[1]);
       u.u_alandGndExtent.value.set(Math.max(1e-6, e[0]), Math.max(1e-6, e[1]));
       u.u_alandGndOn.value = 1;
+    },
+
+    //The footprint windows (ImpressionField.ensureTextures' { near, far }: objects read the
+    //near one) and the field for its placement, or null: off. The director calls it every
+    //frame a field lives.
+    setPrintWindows: function(tex, f){
+      var u = _bus;
+      if(!tex || !tex.near || !f){ u.u_alandPrintOn.value = 0; u.u_alandPrintTex.value = null; return; }
+      u.u_alandPrintTex.value = tex.near;
+      u.u_alandPrintOrigin.value.set(f.originX, f.originZ);
+      u.u_alandPrintExtent.value.set(f.extentM, f.extentM);
+      u.u_alandPrintOn.value = 1;
     },
 
     //What the ground bounces, linear RGB 0..1. The bake's albedo grid is a bake INPUT and

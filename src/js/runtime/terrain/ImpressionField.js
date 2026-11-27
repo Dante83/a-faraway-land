@@ -35,7 +35,15 @@
 //         where the wall meets the surface to a crest 1.75 cm on, gone by RIM_M (sand, snow, mud)
 //  WET    a wet sole leaves water where it bears, rock included, drying in wetDryS
 //         (×1.6 on soft ground): the G channel, shaded with the bank's wet look
-//Channels: R = dent (m, down), G = water (0..1), B = rim (m, up). The ground moves by
+//  ON AN OBJECT a wet sole leaves water too (David, 2026-11-27: "when running on rock or wood
+//         and our feet are wet, we should leave dark footprints"): a step whose footing is a
+//         placed object or a deck (surfaceId not 'terrain': a rock's shoulder, a bridge) presses
+//         nothing and writes its water to the A channel, which ObjectMaterial reads on the tops
+//         of objects (alandObjectPrintWet); the terrain under a bridge stays dry. The window is
+//         2D: an object's top directly under a deck that was walked on would read the deck's
+//         prints too, which the upward-facing gate makes rare (and they dry within a minute).
+//Channels: R = dent (m, down), G = water on the terrain (0..1), B = rim (m, up), A = water on
+//an object's top (0..1). The ground moves by
 //dent − rim, the rim only where nothing is dented (a later print cuts through an old rim).
 //Several prints over one spot take the MAX per channel: a heavier press deepens a print,
 //a lighter one never un-presses it.
@@ -235,7 +243,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       kind = 'step';
     }
     var mov = evt.movement;
-    var soft = !!(MV && mov && mov.squish > 0 && mov.reboundTimeS > 0);
+    //footing on a placed object or a deck (not the terrain): it takes water, never a dent
+    var onObject = !!(evt.surfaceId && evt.surfaceId !== 'terrain' && evt.surfaceId !== 'flat');
+    var soft = !onObject && !!(MV && mov && mov.squish > 0 && mov.reboundTimeS > 0);
     //profile.printScale: the visitor's own say over how deep its prints go (a-loveable-avatar's
     //Footprint depth, 0..2; absent = 1). Prints only: the ground's drag stays the world's law.
     var ps = evt.profile.printScale, pScale = ps != null && isFinite(+ps) ? Math.max(0, Math.min(2, +ps)) : 1;
@@ -264,7 +274,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       rimK: soft ? 0.3 * mov.squish : 0,
       wallK: (mov && WALL_K[mov.animTag]) || WALL_K['default'], reach: 0,
       wet: 0, dryS: this.wetDryS, wetLife: 4 * this.wetDryS, t0: this.now,
-      sole: null, halfW: 0, halfL: 0, lean: 0
+      sole: null, halfW: 0, halfL: 0, lean: 0, obj: onObject ? 1 : 0
     };
 
     if(kind === 'step' && print && print.sole && print.sole.press){
@@ -364,7 +374,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //snow's stands), and the rim heaps just beyond it (rimBump).
   var _l = { r: 0, f: 0 }, _v = { d: 0, w: 0 };
   function printAt(p, x, z, now, out){
-    out.dent = 0; out.wet = 0; out.rim = 0;
+    out.dent = 0; out.wet = 0; out.rim = 0; out.objWet = 0;
     live(p, now - p.t0, _v);
     var w = _v.w;
     if(!(_v.d > 0) && !(w > 0)) return out;
@@ -397,20 +407,22 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(out.dent < 1e-6) out.dent = 0;
     //the rim crests just past where the wall meets the surface
     out.rim = fade * p.rimK * d * rimBump(sd - reach);
+    if(p.obj){ out.objWet = out.wet; out.wet = 0; }      //water on an object's top, not on the ground
     return out;
   }
 
   //The field at a world point, now (or at time t): { dent, wet, rim, height } — MAX of every
   //print per channel; height = how far the ground moves DOWN (dent, or −rim where undented).
   //The CPU twin of the GPU windows (tests, and anything that wants to ask one point).
-  var _o = { dent: 0, wet: 0, rim: 0 };
+  var _o = { dent: 0, wet: 0, rim: 0, objWet: 0 };
   ImpressionField.prototype.valuesAt = function(x, z, t){
-    var now = t != null ? t : this.now, res = { dent: 0, wet: 0, rim: 0, height: 0 };
+    var now = t != null ? t : this.now, res = { dent: 0, wet: 0, rim: 0, objWet: 0, height: 0 };
     for(var i = 0; i < this.prints.length; i++){
       printAt(this.prints[i], x, z, now, _o);
       if(_o.dent > res.dent) res.dent = _o.dent;
       if(_o.wet > res.wet) res.wet = _o.wet;
       if(_o.rim > res.rim) res.rim = _o.rim;
+      if(_o.objWet > res.objWet) res.objWet = _o.objWet;
     }
     res.height = res.dent - res.rim * (1 - smoothstep(0, RIM_HIDE, res.dent));
     return res;
@@ -426,7 +438,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       live(p, now - p.t0, _v);
       out.push({ kind: p.kindName, ground: p.tag, massKg: p.massKg, sole: p.kind !== KIND.ELLIPSE,
         depthCm: +(p.depth * 100).toFixed(2), nowCm: +(_v.d * 100).toFixed(2),
-        soleWet: +p.soleWet.toFixed(2), wet: +_v.w.toFixed(2),
+        soleWet: +p.soleWet.toFixed(2), wet: +_v.w.toFixed(2), onObject: !!p.obj,
         ageS: +(now - p.t0).toFixed(1), lifeS: +p.life.toFixed(0) });
     }
     return out;
@@ -464,7 +476,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     'in vec4 iC;   // depth, rebound, t0, rimK',
     'in vec4 iD;   // wet, dryS, halfW, halfL',
     'in vec4 iE;   // wallK, reach, life, wet life',
-    'in vec4 iF;   // lean',
+    'in vec4 iF;   // lean, on an object (1: its water goes to A)',
     'uniform vec2 u_origin;',
     'uniform float u_extent;',
     'out vec2 vLocal;',
@@ -528,7 +540,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  dent = dent < 1e-6 ? 0.0 : dent;',
     '  float rim = fade * vC.w * d * rimBump(sd - reach);',
     '  if (dent <= 0.0 && wet <= 0.0 && rim < 1e-6) discard;',
-    '  fragColor = vec4(dent, wet, rim, 0.0);',
+    '  fragColor = vec4(dent, wet * (1.0 - vF.y), rim, wet * vF.y);',
     '}'
   ].join('\n');
 
@@ -646,7 +658,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         B[j * 4] = b[0]; B[j * 4 + 1] = b[1]; B[j * 4 + 2] = b[2]; B[j * 4 + 3] = b[3];
         C[j * 4] = q.depth; C[j * 4 + 1] = q.rebound; C[j * 4 + 2] = q.t0; C[j * 4 + 3] = q.rimK;
         D[j * 4] = q.wet; D[j * 4 + 1] = q.dryS; D[j * 4 + 2] = q.halfW || 1; D[j * 4 + 3] = q.halfL || 1;
-        E[j * 4] = q.wallK; F[j * 4] = q.lean || 0;
+        E[j * 4] = q.wallK; F[j * 4] = q.lean || 0; F[j * 4 + 1] = q.obj || 0;
         E[j * 4 + 1] = q.reach; E[j * 4 + 2] = q.life; E[j * 4 + 3] = q.wetLife;
       }
       var geo = quadGeometry();

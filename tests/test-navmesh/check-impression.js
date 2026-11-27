@@ -294,6 +294,23 @@ const foot = (mov, x, z, print, extra) => Object.assign(
   assert(depthAt(fl, 50, 50 - 0.15) > depthAt(fw, 50, 50 - 0.15) && depthAt(fl, 50, 50 + 0.02) < depthAt(fw, 50, 50 + 0.02), 'lean +1: the ball deeper, the heel shallower');
 }
 
+//--- 6b: wet soles on objects (David, 2026-11-27: dark prints on rock and wood) --------
+{
+  const wood = MV.resolveMovement({ surfaceType: 'wood' });
+  const f = fine();
+  assert(f.stamp(foot(wood, 50, 50, { wet: 0.8 }, { surfaceId: 'object:bridge' })), 'a wet sole on a deck leaves water');
+  const v = f.valuesAt(50, 50 - 0.15);
+  near(v.objWet, 0.8, 1e-6, 'on the object\'s top (A), as wet as the sole');
+  assert(v.wet === 0 && v.dent === 0, 'and none on the ground under it, nor a dent: ' + JSON.stringify(v));
+  assert(f.recent(1)[0].onObject === true, 'the readout says so');
+  const fs2 = fine();
+  fs2.stamp(foot(sand, 50, 50, { wet: 0.8 }, { surfaceId: 'object:dune-prop' }));
+  assert(fs2.valuesAt(50, 50 - 0.15).dent === 0, 'an object never dents, whatever its tag');
+  const ft = fine(); ft.stamp(foot(rock, 50, 50, { wet: 0.8 }, { surfaceId: 'terrain' }));
+  near(ft.valuesAt(50, 50 - 0.15).wet, 0.8, 1e-6, 'terrain rock keeps it on the ground (G)');
+  assert(ft.valuesAt(50, 50 - 0.15).objWet === 0, 'not on objects');
+}
+
 //--- 7: the readout -------------------------------------------------------------------
 {
   const f = fine();

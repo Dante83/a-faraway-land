@@ -1084,6 +1084,11 @@ uniform sampler2D u_swashFarMap;
 uniform vec4  u_swashFarFrame;  // (centre x, centre z, half-width m, 1 = bound)
 // Debug view 14: (territory, memory wetness, the far map's share).
 vec3 g_dbgSwash = vec3(0.0);
+// Debug views 15 and 16 (the sun's shadow, term by term; David, 2026-11-27: shadows from
+// nothing, the sun plainly in view): x the land (horizon map), y the objects (sun cascades),
+// z the clouds (a-starry-sky), w three's own shadow map. 1 = lit. Written by light 0, the
+// light the cascades are fitted to.
+vec4 g_dbgSun = vec4(1.0);
 
 // How much one surf map owns this point: 1 inside, fading to 0 over its outer tenth, 0 outside
 // or unbound. uv = where to sample it.
@@ -2188,6 +2193,7 @@ void main() {
   // Nothing is counted twice: the water's absorption belongs to the water column, this to the
   // grains. Roughness and F0 are lit-path only and follow below.
   float wetDamp;
+  float printSealDark = 0.0;   // a wet print on SEALED ground: darkens it too (below)
   vec4 wetS = alandWetState(v_worldPos, slotId, slotW, wetDamp);
   // FOOTPRINTS (ImpressionField: .r dent m, .g water a wet sole left, .b rim m). The print's
   // own slope bends the shading normal at the window's texel (1 cm near), so a sole's shape
@@ -2216,6 +2222,10 @@ void main() {
         if (u_wetOn < 0.5) wetS.y = alandPorosity(slotId, slotW);
         wetS.x = max(wetS.x, printWet);
         wetDamp = max(wetDamp, printWet);
+        // A wet sole darkens stone and wood too, not only gloss it (David, 2026-11-27: dark
+        // footprints on rock). Ground the wet look calls sealed (porosity 0) took the water
+        // only as gloss; real rock drinks a little and goes visibly darker where a foot was.
+        printSealDark = printWet * (1.0 - wetS.y);
       }
     }
   }
@@ -2226,6 +2236,7 @@ void main() {
     albedo = max(mix(vec3(wLum), albedo, 1.0 + u_wetLook.y * wp), 0.0);
     N = normalize(mix(N, macroN, wetS.z * u_wetLook.w));
   }
+  if (printSealDark > 0.0) albedo *= mix(1.0, u_wetLook.x, 0.6 * printSealDark);
 
   // SURFACE CAPTURE returns HERE — the first point at which both albedo and N
   // are final, and before a single line of the PBR shading, the CSM lookups, the
@@ -2435,6 +2446,9 @@ void main() {
       // the horizon carries the land itself (which never rasterizes into a
       // cascade). Applied to every directional light, not just index 0 — a moon
       // is occluded by a ridge exactly like a sun is.
+      #if UNROLLED_LOOP_INDEX == 0
+        if (u_debugView == 15 || u_debugView == 16) g_dbgSun = vec4(horizonShadow(v_worldXZ, dirL), sunObjectShadow(v_worldPos), 1.0, dirShadow);
+      #endif
       dirShadow *= horizonShadow(v_worldXZ, dirL);
       // Objects' sun shadow, from the EVSM cascades. Index 0 ONLY: the cascades were fitted
       // to ONE light direction (the sun's), so applying them to a second directional light —
@@ -2450,6 +2464,7 @@ void main() {
       // too, so the shimmer and the ground bounce below lose the light with it.
       #ifdef ALAND_STARRY_CLOUD_SHADOW
         if (dot(dirL, starryLightDirectionWorld) > 0.9999) dlColor *= starryCloud.x;
+        if (dot(dirL, starryLightDirectionWorld) > 0.9999) g_dbgSun.z = starryCloud.x;
       #endif
       lit += ggxBRDF(N, V, dirL, albedo, roughness, metalness) * dlColor * dirShadow;
       #if UNROLLED_LOOP_INDEX == 0
@@ -2911,6 +2926,17 @@ void main() {
       // over dim ground. Black ground = no surf map here at all (the still-level band).
       dbg = mix(vec3(0.12) + 0.2 * max(dot(macroN, vec3(0.3, 0.9, 0.3)), 0.0),
                 g_dbgSwash, step(0.001, g_dbgSwash.x + g_dbgSwash.y + g_dbgSwash.z));
+    }
+    if (u_debugView == 15) {
+      // The sun's shadow, term by term, as SHADOW (1 - lit): red = the land (horizon map),
+      // green = the objects (sun cascades), blue = the clouds (a-starry-sky), over dim ground.
+      // A shadow on screen that shows no colour here is none of the three (try view 16).
+      vec3 shT = vec3(1.0) - clamp(g_dbgSun.xyz, 0.0, 1.0);
+      dbg = mix(vec3(0.12) + 0.2 * max(dot(macroN, vec3(0.3, 0.9, 0.3)), 0.0), shT, step(0.02, max(shT.x, max(shT.y, shT.z))));
+    } else if (u_debugView == 16) {
+      // three's own shadow map on that light (one with castShadow): white = shadowed.
+      float shM = 1.0 - clamp(g_dbgSun.w, 0.0, 1.0);
+      dbg = mix(vec3(0.12) + 0.2 * max(dot(macroN, vec3(0.3, 0.9, 0.3)), 0.0), vec3(shM), step(0.02, shM));
     }
     fragColor = vec4(dbg, 1.0);
   }

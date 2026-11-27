@@ -294,6 +294,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               slide: { x: 0, z: 0, mag: 0 }, sinkM: 0,
               movement: mov, materialMask: null, water: null,
               animTag: mov ? mov.animTag : (bestSurf.tag || 'default') };
+      //⚠ AN OBJECT UNDER WATER IS A BED, NOT A FLOOR (David, 2026-11-27: "when I hit an object
+      //under the water I switched momentarily to walking before teleporting back to the
+      //surface"). A swimmer asks from the water's surface, so a submerged rock's top passed the
+      //step-up test and came back as dry WALK footing: the avatar stood up on it under water,
+      //then bobbed back up the moment it left it. Footing below the water's surface now carries
+      //that water, its depth measured from the object's top, and the zone it makes for this
+      //body: a shallow ledge is a wade, a deep one is swimming over it (y = the water plane, as
+      //on the terrain). A deck clear of the water (a bridge) is untouched: still dry.
+      var ow = ctx.getWaterAt ? ctx.getWaterAt(x, z) : null;
+      if(ow && isFinite(ow.level) && ow.level > bestY + MIN_WADE_DEPTH){
+        var oww = {}, wk;
+        for(wk in ow) oww[wk] = ow[wk];
+        oww.depth = ow.level - bestY;
+        out.water = oww;
+        if(MV && MV.swimDepthFor && oww.depth >= MV.swimDepthFor(prof)){ out.zone = ZONE.SWIM; out.y = ow.level; }
+        else out.zone = ZONE.WADE;
+      }
     } else {
       var nv = navmeshAt(ctx, x, z, opts.profile);
       if(!nv) return null;

@@ -155,4 +155,26 @@ function bake(extra){
   assert(onRoof.surfaceId === 'top:barn', 'standing on the roof stays on the roof');
 }
 
+//--- an object's footing under water is a bed, not a floor (David, 2026-11-27) ------------
+//A swimmer asks from the water's surface; a submerged rock's top used to come back as dry WALK
+//footing, and the avatar stood up on it under water.
+{
+  const man = MV.REFERENCE;
+  const ctx = (rockY, water) => ({
+    getHeightAt: () => -10, getNormalAt: () => ({ x: 0, y: 1, z: 0 }), surfaces: [],
+    getWaterAt: () => water, refProfile: man,
+    objectGroundAt: (x, z, limit) => rockY <= limit ? { y: rockY, assetId: 'rock', tag: 'rock', normal: { x: 0, y: 1, z: 0 } } : null
+  });
+  const sea = { level: 0, depth: 10 };
+  const deep = QC.groundAt(ctx(-3, sea), 5, 5, { profile: man, fromY: 0 });
+  assert(deep.zone === QC.ZONE.SWIM && deep.y === 0 && near(deep.water.depth, 3, 1e-9, 'depth over the rock') !== false,
+    'a deep rock top under the sea: swimming over it, y the water plane: ' + JSON.stringify({ zone: deep.zone, y: deep.y, water: deep.water }));
+  assert(deep.surfaceId === 'object:rock', 'still the rock underfoot');
+  assert(sea.depth === 10, 'the world\'s water object is not edited');
+  const ledge = QC.groundAt(ctx(-0.3, sea), 5, 5, { profile: man, fromY: 0 });
+  assert(ledge.zone === QC.ZONE.WADE && ledge.y === -0.3 && near(ledge.water.depth, 0.3, 1e-9, 'ledge depth') !== false, 'a shallow ledge: a wade, stood on it');
+  const deck = QC.groundAt(ctx(1.5, sea), 5, 5, { profile: man, fromY: 1.5 });
+  assert(deck.zone === QC.ZONE.WALK && deck.water === null, 'a deck clear of the water stays dry');
+}
+
 finish('check-surfaces');

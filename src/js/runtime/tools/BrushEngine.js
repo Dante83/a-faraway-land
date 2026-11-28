@@ -439,6 +439,10 @@ ALand.runtime.tools.BrushEngine.prototype._applyHeightStroke = function(field, t
 
       var id = tileMath.tileId(0, tx, ty);
       var tile = field.cache.get(id);
+      //An off-screen fold (the editor's ground composer, layer-bridge/ground.js) wants the
+      //folded TILES it holds and nothing else: journaling a big brush's whole LOD-0 footprint
+      //there is a full-world replay's worth of work per composed tile, thrown away.
+      if(!tile && director._residentOnly) continue;
       var data = tile ? tile.data : null;
       var bbox = null, before = null, cb = null;
       if(tile){
@@ -1530,6 +1534,7 @@ ALand.runtime.tools.BrushEngine.prototype._journalRegion = function(field, final
   for(var ty = rg.y0; ty <= rg.y1; ty++){
     for(var tx = rg.x0; tx <= rg.x1; tx++){
       var id = tileMath.tileId(0, tx, ty), tile = field.cache.get(id);
+      if(!tile && director._residentOnly) continue;      //see _applyHeightStroke
       var originX = tx * S, originZ = ty * S;
       var pxMin = Math.max(0, Math.floor((minX - originX) / worldPerPixel));
       var pxMax = Math.min(S - 1, Math.ceil((maxX - originX) / worldPerPixel));

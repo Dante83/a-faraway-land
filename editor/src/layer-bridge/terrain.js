@@ -22,6 +22,7 @@
   LBP._groundGaps = _groundGaps;
   LBP._planGroups = _planGroups;
   LBP._recomposeStaleBakeTiles = _recomposeStaleBakeTiles;
+  LBP._replayCtx = _replayCtx;
   LBP._scheduleRecompute = _scheduleRecompute;
   LBP._scheduleResidencyRecompute = _scheduleResidencyRecompute;
   LBP._syncSeaLevelN = _syncSeaLevelN;

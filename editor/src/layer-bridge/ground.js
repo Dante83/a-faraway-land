@@ -154,7 +154,10 @@
 
   function _ground0Compose(rec, tx, ty){
     var id = ALand.core.tileMath.tileId(0, tx, ty);
-    return _composeHeightTileFromPristine(
+    //A non-additive stack (Replace/Raise/Lower, masks, fades …) folds; see _foldComposeTile.
+    var folded = _ground0FoldCompose(rec, tx, ty);
+    if(folded) return folded;
+    return _composeAdditive(
       { data: new Float32Array(rec.data), width: rec.width, height: rec.height,
         lod: 0, x: tx, y: ty }, id);
   }
@@ -482,13 +485,258 @@
   //Apply the stream-in composition to a freshly-sourced PRISTINE tile: journal first, then
   //every visible grid delta, against a stub so nothing leaks into the live session. The one
   //place that recipe lives for the bake path.
+  //⚠⚠ THE ADDITIVE RECIPE BELOW IS ONLY THE TRUTH FOR AN ADDITIVE STACK. `pristine + journal +
+  //grids` is what the fold does when every layer is Add at opacity 1 with no mask. The moment a
+  //layer is Replace / Raise / Lower, masked, faded, waterline-split or inside an isolating
+  //folder, the fold computes something else — TerrainCompositor._composeJournal says so in as
+  //many words ("non-add blends aren't modeled here") — and the resident tiles are put right by
+  //the next fold. A tile composed HERE never gets that fold. And this is where the road carve
+  //reads its ground.
+  //
+  //Dante's Sunken Shores: a hill built up by Add and Replace layers stacked over a flat seabed.
+  //The additive recipe stacked every Replace on top of everything beneath it instead of letting
+  //it win, so the "ground" the road was solved against stood metres above the real hill. The
+  //pre-carve subtraction is exact, but it was exact against the wrong surface: the road flew
+  //over the real hill on its imaginary one, and the carve (roadbed − imaginary ground, applied
+  //to the REAL ground) dug the hill out from under it. Every re-carve read the result back
+  //and ratcheted further.
+  //
+  //So a non-additive stack composes through THE FOLD ITSELF: TerrainCompositor.recompute run
+  //against a stub director holding only this tile (plus context), exactly as the
+  //compositor tests drive it. No second implementation of blend semantics to drift.
   function _composeHeightTileFromPristine(tile, id){
+    if(B._needsFold && B._needsFold()){
+      var folded = _foldComposeTile(tile, LBP._buildFoldPlan());
+      if(folded) return folded;
+    }
+    return _composeAdditive(tile, id);
+  }
+  function _composeAdditive(tile, id){
     var d = B.director;
     var stub = { _heightJournal: d._heightJournal, heightSource: d.heightSource };
     d._applyHeightJournalToTile.call(stub, tile);
     var bakes = LBP._visibleBakeEntries();
     for(var i = 0; i < bakes.length; i++){
       ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(stub, tile, id, bakes[i].asset, bakes[i].opacity);
+    }
+    return tile;
+  }
+
+  //--- fold-correct composition --------------------------------------------------------------
+  //Fold `plan` over pristine tiles, off to the side: a stub director whose height cache holds
+  //`tiles` (the ones we want back), any `context` tiles (pristine, same lod: edge context for
+  //neighbourhood brushes like Smooth whose window crosses a tile edge), and the coarser resident
+  //tiles above them at their pristine bytes (a brush painted from afar froze its read window at
+  //the pinned lod, see BrushEngine.chooseSnapLod, and without that lod in the cache it reads
+  //nothing). Returns the folded data for each of `tiles`, in order, or null if the fold could
+  //not run. Nothing here touches the live session: own cache, own journal, own layer cache.
+  //
+  //⚠ ONE FOLD FOR MANY TILES. A stroke's cost is its replay, not the tiles it lands on, so
+  //folding a corridor tile by tile replays the whole stack once per tile. `_residentOnly` keeps
+  //the brush from journaling the LOD-0 footprint the stub does not hold (BrushEngine).
+  function _foldComposeTiles(tiles, plan, context){
+    var d = B.director, TC = L.TerrainCompositor, T = ALand.runtime.tools;
+    if(!d || !d.heightSource || !TC || !T || !T.BrushEngine || !LBP._replayCtx || !plan || !tiles.length) return null;
+    var tm = ALand.core.tileMath, ts = d.heightSource.tileSize || 256;
+    var map = new Map(), HJ = ALand.core.heightJournal;
+    var stub = {
+      _ready: true, _residentOnly: true, heightSource: d.heightSource, heightPinLod: d.heightPinLod,
+      mapJson: d.mapJson, _seaLevelN: d._seaLevelN,
+      heightCache: { map: map,
+                     get: function(id){ var e = map.get(id); return e ? e.tile : null; },
+                     has: function(id){ return map.has(id); } },
+      worldAuthority: { invalidateTile: function(){} },
+      _modifiedHeightTiles: new Set(), _modifiedSplatTiles: new Set(),
+      _heightJournal: new Map(), _compBase: {},
+      _onTilePreEdit: function(id, lod, t){
+        if(stub._compBase[id] === undefined && t && t.data) stub._compBase[id] = t.data.slice();
+      },
+      addHeightJournalDelta: function(id, x, y, texel, w, h, delta){
+        HJ.add(this._heightJournal, id, x, y, texel, w, h, delta);
+      }
+    };
+    var eng = new T.BrushEngine(stub);
+    stub.getBrushEngine = function(){ return eng; };
+    stub.paintStroke = function(o){ return eng.applyStroke(o); };
+    function put(t, lod){
+      var id = tm.tileId(lod, t.x, t.y);
+      if(map.has(id)) return map.get(id).tile;
+      var copy = { data: new Float32Array(t.data), width: t.width, height: t.height, x: t.x, y: t.y, lod: lod };
+      map.set(id, { tile: copy, lastUsed: 0 });
+      return copy;
+    }
+    var lod = tiles[0].lod || 0, lws = ts * (1 << lod), out = [], i;
+    var bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
+    for(i = 0; i < tiles.length; i++){
+      out.push(put(tiles[i], lod));
+      bx0 = Math.min(bx0, (tiles[i].x - 1) * lws); bz0 = Math.min(bz0, (tiles[i].y - 1) * lws);
+      bx1 = Math.max(bx1, (tiles[i].x + 2) * lws); bz1 = Math.max(bz1, (tiles[i].y + 2) * lws);
+    }
+    for(i = 0; context && i < context.length; i++) put(context[i], lod);
+    //Coarse context, at PRISTINE bytes (the compositor's own base rule: a tile with no _compBase
+    //snapshot was never edited).
+    d.heightCache.map.forEach(function(e, id){
+      var t = e.tile;
+      if(!t || !t.data || !((t.lod || 0) > lod)) return;
+      var b = tm.tileBounds(t.x, t.y, t.lod, ts);
+      if(b.maxX < bx0 || b.minX > bx1 || b.maxZ < bz0 || b.minZ > bz1) return;
+      var pristine = (d._compBase && d._compBase[id]) || t.data;
+      if(pristine.length !== t.data.length) return;
+      put({ data: pristine, width: t.width, height: t.height, x: t.x, y: t.y }, t.lod);
+    });
+    var ctx = Object.create(LBP._replayCtx());
+    ctx.field = function(){ return new T.HeightField(stub); };
+    var LR = L.LayerReplay, sticky = LR.unresolvedGrid;
+    try {
+      TC.recompute(stub, plan, ctx);
+    } catch(err){
+      console.warn('[a-faraway-land editor] off-screen fold of ' + tiles.length + ' tile(s) failed — composing ' +
+                   'additively instead, which ignores Replace/Raise/Lower and masks:', err);
+      return null;
+    } finally { LR.unresolvedGrid = sticky; }
+    for(i = 0; i < out.length; i++) out[i] = out[i].data;
+    return out;
+  }
+  //One tile (the bake exporter's path: any lod, fetched one at a time).
+  function _foldComposeTile(tile, plan){
+    var r = _foldComposeTiles([tile], plan, null);
+    if(!r) return null;
+    tile.data = r[0];
+    return tile;
+  }
+
+  //The fold plan with the route-carve layer taken out: the ground BEFORE ANY ROAD, which is what
+  //every route solves and carves against. Folder table carried over (L.foldProgram reads it).
+  function _routeCarveLayerIds(){
+    var out = {}, ls = B.layers._stack.layers;
+    for(var i = 0; i < ls.length; i++){
+      if(ls[i].kind === 'terrain' && ls[i].name === LBP.ROUTE_CARVE_LAYER) out[ls[i].id] = true;
+    }
+    return out;
+  }
+  function _preCarvePlan(){
+    var plan = LBP._buildFoldPlan(), rc = _routeCarveLayerIds(), out = [], carves = [];
+    for(var i = 0; i < plan.length; i++){
+      if(rc[plan[i].layerId]) carves.push(plan[i]); else out.push(plan[i]);
+    }
+    out.groups = plan.groups;
+    return { plan: out, carves: carves, full: plan };
+  }
+  //What the pre-carve ground depends on: every non-carve layer's ops, blend, opacity, masks and
+  //order; the folders; the mask library; the sea line; which grid assets have arrived. NOT the
+  //route carves — so re-carving a road (the thing that happens on every road edit) reuses the
+  //folded tiles and only re-adds the carve grids on top.
+  function _preCarveSig(pc){
+    var s = '', p = pc.plan;
+    for(var i = 0; i < p.length; i++){
+      var e = p[i];
+      s += e.layerId + ':' + e.blend + ':' + e.opacity + ':' + e.aboveWater + ':' + e.belowWater + ':' +
+           JSON.stringify(e.mask || null) + ':' + JSON.stringify(e.maskRef || null) + ':' +
+           (e.gpath || []).join('/') + '[';
+      for(var j = 0; j < e.ops.length; j++){ var o = e.ops[j].op; s += (o && o.action != null ? o.action : '?') + '.'; }
+      s += ']';
+    }
+    s += '|g' + JSON.stringify(p.groups || null);
+    s += '|m' + (B.masks && B.masks.rev ? B.masks.rev() : 0);
+    s += '|s' + (B.director ? B.director._seaLevelN : '');
+    s += '|x' + (B._groundGaps ? B._groundGaps() : 0);
+    return s;
+  }
+  //tileId -> Float32Array: folded pre-carve LOD-0 ground, valid while _preCarveKey matches.
+  var _preCarve0 = {}, _preCarveOrder = [], _preCarveKey = null, _preCarveGen = -1, _preCarveNow = null;
+  //Once per _ground0Gen: rebuild the plan + signature, and drop the cache if anything under the
+  //roads changed. Returns { plan, carves, sig } or null when the stack is additive (the old
+  //recipe is exact there and needs no fold).
+  function _preCarveState(){
+    if(_preCarveGen === _ground0Gen) return _preCarveNow;
+    _preCarveGen = _ground0Gen;
+    if(!(B._needsFold && B._needsFold()) || !LBP._buildFoldPlan){ _preCarveNow = null; return null; }
+    var pc = _preCarvePlan();
+    pc.sig = _preCarveSig(pc);
+    if(pc.sig !== _preCarveKey){ _preCarve0 = {}; _preCarveOrder = []; _preCarveKey = pc.sig; }
+    _warnCarveNotOnTop(pc);
+    _preCarveNow = pc;
+    return pc;
+  }
+  //The carve is ADDED onto the pre-carve ground (that is what `ground0 − Σcarves = pre-carve`
+  //assumes, and what the fold does when the carve layer is the top Add layer at full strength).
+  //Anything absolute above it, or a fade/mask on it, and the terrain no longer carries the carve
+  //the roads were cut to. Said once per stack shape, not per sample.
+  var _carveTopWarned = null;
+  function _warnCarveNotOnTop(pc){
+    var full = pc.full, bad = null, seen = false;
+    for(var i = 0; i < full.length; i++){
+      var isCarve = false;
+      for(var c = 0; c < pc.carves.length; c++) if(pc.carves[c] === full[i]) isCarve = true;
+      if(isCarve){
+        seen = true;
+        if(full[i].blend !== 'add' || full[i].opacity < 0.999 || L.maskActive(full[i].mask) || full[i].maskRef)
+          bad = 'the "' + LBP.ROUTE_CARVE_LAYER + '" layer is not a plain Add layer at 100% (blend, opacity or mask changed)';
+      } else if(seen && full[i].ops.length && full[i].blend !== 'add'){
+        bad = 'a ' + full[i].blend + ' layer sits ABOVE "' + LBP.ROUTE_CARVE_LAYER + '" and overwrites the road cuts';
+      }
+    }
+    if(bad && _carveTopWarned !== bad){
+      console.warn('[a-faraway-land editor] roads: ' + bad + '. Roads are solved against the ground under ' +
+                   'that layer, so the terrain will not match them — keep "' + LBP.ROUTE_CARVE_LAYER +
+                   '" at the top of the terrain stack, Add, 100%.');
+    }
+    _carveTopWarned = bad;
+  }
+  //LOD-0 ground for a NON-ADDITIVE stack: the folded pre-carve tile (cached across road edits),
+  //with the route carves added on top the way the fold adds its top Add layer. Null → the
+  //caller composes additively (an additive stack, or the fold could not run).
+  //
+  //A miss folds a BATCH: every pristine tile already in hand within FOLD_BATCH_R tiles that has
+  //no folded copy yet, plus the ring around them as edge context. A road asks for its corridor
+  //tile after tile, and they are warmed together (ensureGround0Along), so one replay of the
+  //stack serves a neighbourhood instead of one tile.
+  var FOLD_BATCH_R = 2;
+  function _ground0FoldCompose(rec, tx, ty){
+    var pc = _preCarveState();
+    if(!pc) return null;
+    var tm = ALand.core.tileMath;
+    var id = tm.tileId(0, tx, ty);
+    var pre = _preCarve0[id];
+    if(!pre){
+      var want = [{ data: rec.data, width: rec.width, height: rec.height, x: tx, y: ty }], ids = [id], inBatch = {};
+      inBatch[id] = true;
+      var R = FOLD_BATCH_R, dx, dz, nid, nrec;
+      for(dz = -R; dz <= R; dz++) for(dx = -R; dx <= R; dx++){
+        nid = tm.tileId(0, tx + dx, ty + dz);
+        if(inBatch[nid] || _preCarve0[nid]) continue;
+        nrec = _ground0Src[nid];
+        if(!nrec) continue;
+        inBatch[nid] = true; ids.push(nid);
+        want.push({ data: nrec.data, width: nrec.width, height: nrec.height, x: tx + dx, y: ty + dz });
+      }
+      var context = [];
+      for(dz = -R - 1; dz <= R + 1; dz++) for(dx = -R - 1; dx <= R + 1; dx++){
+        nid = tm.tileId(0, tx + dx, ty + dz);
+        if(inBatch[nid]) continue;
+        nrec = _ground0Src[nid];
+        if(nrec) context.push({ data: nrec.data, width: nrec.width, height: nrec.height, x: tx + dx, y: ty + dz });
+      }
+      var res = _foldComposeTiles(want, pc.plan, context);
+      if(!res) return null;
+      for(var k = 0; k < ids.length; k++){
+        _preCarve0[ids[k]] = res[k];
+        //Bounded like the pristine bytes: a whole-field bake walks every tile in the world.
+        _preCarveOrder.push(ids[k]);
+      }
+      while(_preCarveOrder.length > GROUND0_SRC_CAP) delete _preCarve0[_preCarveOrder.shift()];
+      pre = _preCarve0[id];
+    }
+    var tile = { data: new Float32Array(pre), width: rec.width, height: rec.height, lod: 0, x: tx, y: ty };
+    var stub = { heightSource: B.director.heightSource };
+    for(var i = 0; i < pc.carves.length; i++){
+      var e = pc.carves[i];
+      for(var j = 0; j < e.ops.length; j++){
+        var op = e.ops[j].op, p = op && op.payload;
+        if(!op || op.kind !== 'bake' || !p || !p.bakeId) continue;
+        var a = B._bakeAssets ? B._bakeAssets[p.bakeId] : null;
+        if(a && a.delta) L.LayerReplay.applyBakeAssetToTile(stub, tile, id, a, e.opacity);
+      }
     }
     return tile;
   }

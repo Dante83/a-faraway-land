@@ -218,6 +218,53 @@ ALand.runtime = ALand.runtime || {};
     return entry;
   }
 
+  //Plan-view coverage of a prototype set (see topCoverageFor): rasterize every triangle, as
+  //placed by its `cl` (Matrix4, column-major `elements`), onto a G×G grid of cell centres over
+  //the entry's X/Z extent, and report the filled fraction. Vertical faces project to slivers and
+  //fill nothing, so a box reads as its top. Pure arithmetic — no THREE objects needed.
+  var TOP_COVER_GRID = 48;
+  function _topCoverage(entry, G){
+    var x0 = entry.minX, x1 = entry.maxX, z0 = entry.minZ, z1 = entry.maxZ;
+    if(!(x1 > x0) || !(z1 > z0) || !entry.protos || !entry.protos.length) return null;
+    var cw = (x1 - x0) / G, ch = (z1 - z0) / G, grid = new Uint8Array(G * G), filled = 0;
+    for(var p = 0; p < entry.protos.length; p++){
+      var pr = entry.protos[p], geo = pr.geometry, pos = geo && geo.getAttribute && geo.getAttribute('position');
+      if(!pos) continue;
+      var e = pr.cl.elements, arr = pos.array, st = pos.itemSize || 3, nv = pos.count;
+      var X = new Float32Array(nv), Z = new Float32Array(nv);
+      for(var v = 0; v < nv; v++){
+        var px = arr[v * st], py = arr[v * st + 1], pz = arr[v * st + 2];
+        X[v] = e[0] * px + e[4] * py + e[8] * pz + e[12];
+        Z[v] = e[2] * px + e[6] * py + e[10] * pz + e[14];
+      }
+      var idx = geo.getIndex ? geo.getIndex() : null, ia = idx ? idx.array : null;
+      var nt = ia ? (ia.length / 3) | 0 : (nv / 3) | 0;
+      for(var t = 0; t < nt; t++){
+        var a = ia ? ia[3 * t] : 3 * t, b = ia ? ia[3 * t + 1] : 3 * t + 1, c = ia ? ia[3 * t + 2] : 3 * t + 2;
+        var ax = X[a], az = Z[a], bx = X[b], bz = Z[b], cx = X[c], cz = Z[c];
+        var area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+        if(area > -1e-12 && area < 1e-12) continue;            //edge-on: a wall, not a top
+        var i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / cw - 0.5));
+        var i1 = Math.min(G - 1, Math.ceil((Math.max(ax, bx, cx) - x0) / cw - 0.5));
+        var j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / ch - 0.5));
+        var j1 = Math.min(G - 1, Math.ceil((Math.max(az, bz, cz) - z0) / ch - 0.5));
+        for(var j = j0; j <= j1; j++){
+          var qz = z0 + (j + 0.5) * ch;
+          for(var i = i0; i <= i1; i++){
+            var k = j * G + i;
+            if(grid[k]) continue;
+            var qx = x0 + (i + 0.5) * cw;
+            var w0 = (bx - ax) * (qz - az) - (qx - ax) * (bz - az);
+            var w1 = (cx - bx) * (qz - bz) - (qx - bx) * (cz - bz);
+            var w2 = (ax - cx) * (qz - cz) - (qx - cx) * (az - cz);
+            if((w0 >= 0 && w1 >= 0 && w2 >= 0) || (w0 <= 0 && w1 <= 0 && w2 <= 0)){ grid[k] = 1; filled++; }
+          }
+        }
+      }
+    }
+    return filled / (G * G);
+  }
+
   //Base-height sampler along a route's centerline, cached per quarter-metre of arc.
   //SURFACE/STAIRS spans conform to the ACTUAL terrain (director.getHeightAt — whatever
   //the fold has really produced, carve landed or not; the carve digs the stair terraces
@@ -1548,6 +1595,18 @@ ALand.runtime = ALand.runtime || {};
       director._routeWorstRelief = { n: n, ref: lib, v: worst };
       return worst;
     },
+
+    //How much of a kit piece's plan rectangle its mesh actually COVERS seen from above, 0..1, or
+    //null when the model is not loaded. A ballast slab is ~1; paving stones, cobbles or
+    //stepping slabs laid with gaps are well under. The editor decides from this whether a kit
+    //earns a ballast trough (layer-bridge/routes.js _routeTrough): a trough is the right call
+    //under a slab that hides it and the wrong one under stones whose gaps show the pit — they
+    //look like they hover over it.
+    topCoverageFor: function(asset){
+      if(!asset || !asset.scene) return null;
+      return _topCoverage(_protosFor(asset), TOP_COVER_GRID);
+    },
+    _topCoverage: _topCoverage,                    //exported for the Node checks
 
     //Pure, so the index packing can be pinned from Node. This IS the function _bendProto calls.
     packIndicesByMaterial: _packIndicesByMaterial,

@@ -124,6 +124,7 @@ function App() {
   const [state, setState] = useState({ ...DEFAULT_STATE, toolValues: {} });
   const [modal, setModal] = useState(null); // "import" | "compile" | "history" | "undoLimit" | null
   const [materialTarget, setMaterialTarget] = useState(null); // texture layerId the import modal assigns to
+  const [materialPick, setMaterialPick] = useState(null);     // { onPick, label } — a caller that wants a name back
   const [ambienceTarget, setAmbienceTarget] = useState(null); // bed layerId the playlist library assigns to
 
   // Boot gate: Start Page → (New Project wizard) → Loading → the editor shell above.
@@ -319,7 +320,12 @@ function App() {
   // Decoupled entry points: any control can open an asset library by dispatching an event
   // — avoids prop-drilling onAction. Material importer optionally targets a texture layer.
   useEffect(() => {
-    const openImp = (e) => { setMaterialTarget((e.detail && e.detail.layerId) || null); setModal("import"); };
+    const openImp = (e) => {
+      const d = e.detail || {};
+      setMaterialTarget(d.layerId || null);
+      setMaterialPick(typeof d.onPick === "function" ? { onPick: d.onPick, label: d.pickLabel || null } : null);
+      setModal("import");
+    };
     const openObj = () => setModal("object");
     const openSnd = () => setModal("sound");
     const openCke = () => setModal("cookie");
@@ -511,7 +517,7 @@ function App() {
         <StatusBar state={state} onOpenUndoLimit={() => setModal("undoLimit")} />
       )}
 
-      {modal === "import"    && <ImportModal    layerId={materialTarget} onClose={() => { setModal(null); setMaterialTarget(null); }} />}
+      {modal === "import"    && <ImportModal    layerId={materialTarget} onPick={materialPick && materialPick.onPick} pickLabel={materialPick && materialPick.label} onClose={() => { setModal(null); setMaterialTarget(null); setMaterialPick(null); }} />}
       {modal === "object"    && <AssetBrowseModal kind="object"    onClose={() => setModal(null)} onSelect={useObjectAsset} />}
       {modal === "sound"     && <AssetBrowseModal kind="sound"     onClose={() => setModal(null)} onSelect={useSoundClip} />}
       {modal === "cookie"    && <AssetBrowseModal kind="cookie"    onClose={() => setModal(null)} onSelect={useCookie} />}

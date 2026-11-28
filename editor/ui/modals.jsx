@@ -86,7 +86,10 @@ const MAT_SLOTS = [
   { key: "emissive",     label: tn("Emissive"),     hint: tn("glow / self-illum"),  cs: "sRGB" },
 ];
 
-function ImportModal({ onClose, layerId }) {
+function ImportModal({ onClose, layerId, onPick, pickLabel }) {
+  // Two ways to PICK rather than browse: a texture layer (layerId) or any caller that just wants a
+  // material name back (onPick — the road tool's Surface Material strip).
+  const picking = !!(layerId || onPick);
   const { t } = useTranslation();
   const B = window.ALandEditor;
   const [version, setVersion] = useState(0);            // bump to re-read the (non-reactive) library
@@ -376,7 +379,8 @@ function ImportModal({ onClose, layerId }) {
   };
 
   const assign = () => {
-    if (layerId && sel && B && B.layers && B.layers.setTextureMaterial) {
+    if (onPick && sel) onPick(sel.name);
+    else if (layerId && sel && B && B.layers && B.layers.setTextureMaterial) {
       B.layers.setTextureMaterial(layerId, sel.name);
     }
     onClose();
@@ -440,7 +444,7 @@ function ImportModal({ onClose, layerId }) {
             <div key={m.name} data-pick={active === m.name ? "on" : "off"}
                  className={`gcard ${active === m.name ? "active" : ""}`}
                  onClick={() => setActive(m.name)}
-                 onDoubleClick={() => (layerId ? assign() : openEdit(m))}>
+                 onDoubleClick={() => (picking ? assign() : openEdit(m))}>
               <div className="thumb" style={{ background: thumbBg(m) }} />
               <div className="badge">{t("PBR")}</div>
               <div className="dot" />
@@ -857,10 +861,10 @@ function ImportModal({ onClose, layerId }) {
         <div className="mfoot">
           {step === "browse" ? (
             <>
-              <span className="hint">{layerId ? t("Double-click a material (or select + Assign) to set this layer") : t("Double-click a material to edit it, or New to add one")}</span>
+              <span className="hint">{onPick ? t("Double-click a material (or select + Use) to pick it") : layerId ? t("Double-click a material (or select + Assign) to set this layer") : t("Double-click a material to edit it, or New to add one")}</span>
               <div className="grow" />
-              <button className="btn" onClick={onClose}>{layerId ? t("Cancel") : t("Close")}</button>
-              {layerId && <button className="btn primary" disabled={!sel} onClick={assign}><I.Check /> {t("Assign to Layer")}</button>}
+              <button className="btn" onClick={onClose}>{picking ? t("Cancel") : t("Close")}</button>
+              {picking && <button className="btn primary" disabled={!sel} onClick={assign}><I.Check /> {onPick ? (pickLabel || t("Use Material")) : t("Assign to Layer")}</button>}
             </>
           ) : (
             <>

@@ -807,6 +807,13 @@ function PathMaterialField({ value, onChange }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [real.length]);
   const cur = value || null;
+  // The first ten, plus the current pick when it lives further down the library — otherwise a
+  // material chosen from the library would show as selected nowhere on the strip.
+  const shown = real.slice(0, 10);
+  if (cur && !shown.some((m) => m.name === cur)) {
+    const m = real.find((x) => x.name === cur);
+    if (m) shown[shown.length ? shown.length - 1 : 0] = m;
+  }
   const sw = (m) => thumbs[m.name]
     ? { backgroundImage: `url(${thumbs[m.name]})`, backgroundSize: "cover", backgroundPosition: "center" }
     : { background: matGrad(m.name) };
@@ -818,12 +825,17 @@ function PathMaterialField({ value, onChange }) {
         <div className={`m ${!cur ? "active" : ""}`} data-pick={!cur ? "on" : "off"} title={t("No ribbon texture")}
              style={{ background: "#20242c", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}
              onClick={() => onChange && onChange(null)}>—</div>
-        {real.slice(0, 10).map((m) => (
+        {shown.map((m) => (
           <div key={m.name} className={`m ${cur === m.name ? "active" : ""}`} data-pick={cur === m.name ? "on" : "off"} title={m.name}
                style={sw(m)}
                onClick={() => onChange && onChange(m.name)} />
         ))}
-        <div className="m more" title={t("Open the material library")} onClick={openImporter}><I.More /></div>
+        {/* The library opens in PICK mode: double-click (or select + Use) hands the name back
+            here. It used to open the plain browser, which could only edit materials — so any
+            material past the first ten could never be chosen for a road. */}
+        <div className="m more" title={t("Choose from the material library")}
+             onClick={() => window.dispatchEvent(new CustomEvent("aland:open-import", { detail: {
+               onPick: (name) => onChange && onChange(name), pickLabel: t("Use for Road") } }))}><I.More /></div>
       </div>
     </div>
   );
@@ -1880,7 +1892,7 @@ function ToolOptions({ toolId, state, setState }) {
       // a texture strip keeps its surface on the ground and tucks its EDGES this much
       // deeper instead (dirt rolled in from the sides).
       case "pathSink":  return <Slider key={f} label="Sink" value={v.pathSink ?? 4} min={0} max={30} onChange={(x) => set("pathSink", x)} unit="cm" />;
-      case "pathBlend": return <Slider key={f} label="Blend" value={v.pathBlend ?? 2} min={0} max={10} onChange={(x) => set("pathBlend", x)} unit="m" />;
+      case "pathBlend": return <Slider key={f} label="Blend" value={v.pathBlend ?? 2} min={0} max={10} onChange={(x) => set("pathBlend", x)} unit="m" step={0.1} />;
       // Auto-states, each its own opt-in. Bridges default OFF: the gap test is a local one
       // and on rolling ground every ordinary dale clears it, so a grassland road came back
       // as five viaducts. Stairs default Auto — they only fire above 45% ground grade.
@@ -2429,6 +2441,13 @@ function RouteInspector() {
           the smooth bed. Falloff = how far in from each side vertices are affected. */}
       {surfMode !== "Texture" && (
         <>
+          {/* Ballast trough: the ground dug out under the pieces so a thin slab is never poked
+              through by the terrain. Auto digs it only under pieces that are solid seen from
+              above — under paving stones with gaps the pit shows and the stones look like they
+              hover. */}
+          <Seg label="Trough" options={["Auto", "On", "Off"]}
+               value={({ on: "On", off: "Off" })[common("troughMode")] || "Auto"}
+               onChange={(x) => patch({ troughMode: x.toLowerCase() })} />
           <Seg label="Blend Edges" options={["Off", "On"]} value={common("edgeBlend") ? "On" : "Off"}
                onChange={(x) => patch({ edgeBlend: x === "On" })} />
           {common("edgeBlend") && (
@@ -2457,7 +2476,7 @@ function RouteInspector() {
           )}
         </>
       )}
-      <Slider label="Blend" value={common("blendM") ?? 2} min={0} max={10} unit="m" onCommit={(x) => patch({ blendM: x, featherM: x })} />
+      <Slider label="Blend" value={common("blendM") ?? 2} min={0} max={10} unit="m" step={0.1} onCommit={(x) => patch({ blendM: x, featherM: x })} />
       <Seg label="Surface" options={["Texture", "Mesh", "Both"]} value={surfMode}
            onChange={(x) => {
              if (x === "Texture") patch({ surface: "texture", kitId: null });

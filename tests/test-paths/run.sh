@@ -27,6 +27,9 @@ echo
 echo "=== check-ribbon-kit ==="
 node check-ribbon-kit.js
 echo
+echo "=== check-kit-coverage ==="
+node check-kit-coverage.js
+echo
 echo "=== check-states ==="
 node check-states.js
 echo

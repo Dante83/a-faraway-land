@@ -56,7 +56,41 @@
     return w;
   }
   B._routeKitWidth = _routeKitWidth;
+  //A kit's road pieces are SOLID seen from above when they cover at least this much of their
+  //plan rectangle. Below it they are stones with gaps, and a trough under them is a visible pit.
+  var TROUGH_SOLID_COVER = 0.9;
+  //The least plan coverage among the kit's road pieces (RouteMeshBuilder.topCoverageFor), or
+  //null when none could be measured. Measured once per piece and REMEMBERED on the kit piece
+  //(`topCoverage`, saved with objects.json): the trough is part of the route signature, so a
+  //value that only appeared once the model finished loading would re-solve and re-carve every
+  //road on every boot.
+  function _routeKitCoverage(p){
+    if(!p || p.surface === 'texture' || !p.kitId || !B.pathKits || !B.objects) return null;
+    var kit = B.pathKits.getKit(p.kitId), RMB = ALand.runtime.RouteMeshBuilder;
+    if(!kit || !kit.pieces) return null;
+    var least = null;
+    for(var i = 0; i < kit.pieces.length; i++){
+      var pc = kit.pieces[i];
+      if(pc.state === 'bridge' || pc.state === 'stairs' || pc.role === 'pier') continue;
+      var cov = (typeof pc.topCoverage === 'number') ? pc.topCoverage : null;
+      if(cov == null && RMB && RMB.topCoverageFor){
+        cov = RMB.topCoverageFor(B.objects.getAsset(pc.assetId));
+        if(cov != null) pc.topCoverage = cov = +cov.toFixed(3);
+      }
+      if(cov != null && (least == null || cov < least)) least = cov;
+    }
+    return least;
+  }
+  B._routeKitCoverage = _routeKitCoverage;
+  //params.troughMode: 'auto' (default — a trough only under solid pieces), 'on', 'off'.
   function _routeTrough(p){
+    var mode = (p && p.troughMode) || 'auto';
+    if(mode === 'off') return null;
+    if(mode === 'auto'){
+      //Unmeasured (model not loaded, never measured) keeps the old behaviour: a trough.
+      var cov = _routeKitCoverage(p);
+      if(cov != null && cov < TROUGH_SOLID_COVER) return null;
+    }
     var w = _routeKitWidth(p);
     var full = w - 2 * (TROUGH_EDGE_M + TROUGH_FEATHER_M);
     if(!(full > 0)) return null;

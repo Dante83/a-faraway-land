@@ -359,6 +359,16 @@
                    ':' + JSON.stringify(rft.movement || null));
       }
     }
+    //OBJECTS' COLLIDERS (David, 2026-11-27: a bone kit's primitives fixed, the bake still walled the
+    //area off and never said it was stale). An asset's import scale, collider and its primitives
+    //decide the blockers and decks the bake reads (_gatherNavmeshBoxes), and touch no layer's op log.
+    var OCf = ALand.runtime.ObjectColliders, assets = (B.objects && B.objects.getAssets) ? B.objects.getAssets() : [];
+    for(var ai = 0; ai < assets.length; ai++){
+      var as = assets[ai], c = (as && as.config) || {};
+      parts.push('obj:' + as.id + ':' + [c.scale, c.upAxis, c.collider, c.colliderPartsScale, c.colliderRadiusM, c.walkSlopeDeg,
+        c.walkOn, c.walkable, c.occlusion, c.collides, c.surfaceType, as._colliderScene ? 1 : 0,
+        OCf && OCf.partsSig ? OCf.partsSig(c) : ''].join(','));
+    }
     return parts.join(';');
   }
   B.navmeshBakeStale = function(){
@@ -371,7 +381,7 @@
   //If strokes landed DURING a bake, the chain re-checks staleness and goes again.
   var _navRebakeTimer = null;
   function _scheduleNavAutoRebake(){
-    if(!B._navmeshBake || !B.ui || B.ui.mode !== 'navmesh') return;
+    if(!B._navmeshBake || !B.ui || (B.ui.mode !== 'navmesh' && !B._avatarSeated)) return;
     if(_navRebakeTimer) clearTimeout(_navRebakeTimer);
     _navRebakeTimer = setTimeout(function(){
       _navRebakeTimer = null;
@@ -382,6 +392,33 @@
     }, 1200);
   }
   B._scheduleNavAutoRebake = _scheduleNavAutoRebake;
+
+  //AN AVATAR IN THE WORLD BAKES ITS OWN GROUND (David, 2026-11-27: "That gets baked... FAST so it might be
+  //something worth just doing when we import an avatar"). The bake is a few seconds on a worker, and a stale
+  //one walls a visitor in with blockers from a collider since fixed. So when an avatar claims the seat
+  //(aland-avatar-slot), a missing or stale bake is baked there and then; and while one is seated, any edit
+  //that stales it is re-baked (debounced, the auto re-bake above) in every mode, not only Navmesh. A check
+  //every NAV_SEATED_POLL_MS catches what no edit hook announces (an asset's Collision tab, its scale).
+  var NAV_SEATED_POLL_MS = 3000, _navSeatPoll = null;
+  function _onAvatarClaimed(){
+    B._avatarSeated = true;
+    if(!B._navmeshBake || (B.navmeshBakeStale && B.navmeshBakeStale())){
+      B.generateNavmeshBake({}).then(function(){ if(B.navmeshBakeStale && B.navmeshBakeStale()) _scheduleNavAutoRebake(); });
+    }
+    if(!_navSeatPoll) _navSeatPoll = setInterval(function(){
+      if(B._avatarSeated && !B._navmeshBakePromise && B.navmeshBakeStale && B.navmeshBakeStale()) _scheduleNavAutoRebake();
+    }, NAV_SEATED_POLL_MS);
+  }
+  function _onAvatarReleased(){
+    B._avatarSeated = false;
+    if(_navSeatPoll){ clearInterval(_navSeatPoll); _navSeatPoll = null; }
+  }
+  (function hookSeat(){
+    var sc = typeof document !== 'undefined' && document.querySelector('a-scene');
+    if(!sc){ if(typeof setTimeout !== 'undefined') setTimeout(hookSeat, 500); return; }
+    sc.addEventListener('aland-avatar-claimed', _onAvatarClaimed);
+    sc.addEventListener('aland-avatar-released', _onAvatarReleased);
+  })();
 
   //Run the navmesh bake against the LIVE world. params: { resolution } (default the
   //native bake res capped at 1024 — worker transfer stays ~50 MB). Returns Promise<

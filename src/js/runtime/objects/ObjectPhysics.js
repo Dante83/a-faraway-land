@@ -770,8 +770,9 @@ ALand.runtime.ObjectPhysics = (function(){
           var under = c1.y - (n.x * (p.x - c1.x) + n.z * (p.z - c1.z)) / n.y;
           if(under <= feetLimit) return;
         }
-        var nx = n.x, nz = n.z, nh = Math.sqrt(nx * nx + nz * nz);
+        var nx = n.x, nz = n.z, nh = Math.sqrt(nx * nx + nz * nz), deep = false, ny0 = n.y, py0 = k.point1.y;
         if(nh < 0.3){
+          deep = true;
           pd.x = p.x; pd.z = p.z;
           var kd = col.contactShape(deepCap, pd, ROT0, 0, _tgt);
           if(!kd || !(kd.distance < 0)) return;
@@ -783,15 +784,22 @@ ALand.runtime.ObjectPhysics = (function(){
         //capped so a near-horizontal-normal sliver cannot fling the body.
         var push = Math.min(depth / nh, depth * 4);
         if(!best || push > best.push){
-          var inst = entry.insts[i];
+          var inst = entry.insts[i], Lc = P.live && P.live[i];
           best = { push: push, nx: nx / nh, nz: nz / nh, assetId: entry.assetId,
-                   instanceId: inst && inst.id != null ? inst.id : null };
+                   instanceId: inst && inst.id != null ? inst.id : null,
+                   //WHAT IT MET, for an invisible wall (ALoveableAvatar.debug.wall()): which of the instance's
+                   //colliders, the face's normal, where the contact is against the feet, and whether the
+                   //sideways-only deep probe (DEEP_M down) decided it
+                   contact: { piece: Lc ? Lc.cols.indexOf(col) : -1, pieces: Lc ? Lc.cols.length : 0, kind: P.desc.kind,
+                              normal: [+n.x.toFixed(3), +ny0.toFixed(3), +n.z.toFixed(3)], contactY: +py0.toFixed(3),
+                              feetY: +opts.fromY.toFixed(3), carriesUpTo: +feetLimit.toFixed(3), depthM: +depth.toFixed(4),
+                              walkableFace: ny0 >= P.desc.cosWalk, deepProbe: deep } };
         }
       });
       if(!best) break;
       p.x += best.nx * (best.push + 1e-4);
       p.z += best.nz * (best.push + 1e-4);
-      out.hit = true; out.assetId = best.assetId; out.instanceId = best.instanceId;
+      out.hit = true; out.assetId = best.assetId; out.instanceId = best.instanceId; out.contact = best.contact;
     }
     out.x = p.x; out.z = p.z;
     if(out.hit){

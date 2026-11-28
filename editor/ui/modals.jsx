@@ -1151,7 +1151,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   // COLLISION TAB → the preview (after the mount effect, for the same reason as Buoyancy's).
   // It draws ObjectPhysics.describeAsset(asset, draft) and hands back what it drew; handle drags
   // patch the draft ({colliderParts} / {colliderRadiusM}), and Save commits it like anything else.
-  const collKey = collTab ? JSON.stringify([draftCfg.collider, draftCfg.colliderParts, draftCfg.colliderRadiusM, draftCfg.walkSlopeDeg,
+  const collKey = collTab ? JSON.stringify([draftCfg.collider, draftCfg.colliderParts, draftCfg.colliderPartsScale, draftCfg.colliderRadiusM, draftCfg.walkSlopeDeg,
     draftCfg.collides, draftCfg.upAxis, draftCfg.scale, draftCfg.wind, draftCfg.occlusion, draftCfg.colliderMesh, draftCfg.colliderTris, collSel]) : "";
   useEffect(() => {
     if (!collTab || view !== "inspect" || !prev || !prev.setCollision || !sel) { if (!collTab && collDesc) setCollDesc(null); return; }
@@ -1788,16 +1788,24 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                  : [w * 0.5, h * 0.5, dp * 0.5];
       return { type, offset: [0, 0, 0], rot: [0, 0, 0], size: size.map(r3) };
     };
-    const parts = draftCfg.colliderParts || [];
+    // THE IMPORT SCALE THE PARTS WERE AUTHORED AT (ObjectColliders.partsCarry): every write records it
+    // (colliderPartsScale), and a list from before that — or authored at another scale — is first
+    // rewritten at this one, so the part edited and the parts beside it never disagree.
+    const OCm = window.ALand && ALand.runtime && ALand.runtime.ObjectColliders;
+    const carryOf = (p) => (OCm && OCm.partsCarry)
+      ? OCm.partsCarry({ ...p, collider: "parts" }, p.scale != null ? +p.scale : 1, Math.max(cs[0], cs[1], cs[2])) : 1;
+    const stamped = (p, list) => ({ ...p, colliderParts: list, colliderPartsScale: p.scale != null ? +p.scale : 1 });
+    const carried = (p) => (OCm && OCm.carryParts) ? OCm.carryParts(p.colliderParts || [], carryOf(p)) : (p.colliderParts || []);
+    const parts = carried(draftCfg);   // what the fields show and edit: at the current scale
     const pickShape = (v) => {
       if (v === "mesh" && !hasMesh) { colliderFileRef.current && colliderFileRef.current.click(); return; }
       setDraftCfg(p => {
         if (v === "auto") return { ...p, collider: "box" };
-        if (v === "parts") return { ...p, collider: "parts", colliderParts: (p.colliderParts && p.colliderParts.length) ? p.colliderParts : [newPart("box")] };
+        if (v === "parts") return stamped({ ...p, collider: "parts" }, (p.colliderParts && p.colliderParts.length) ? carried(p) : [newPart("box")]);
         return { ...p, collider: v };
       });
     };
-    const setParts = (fn) => setDraftCfg(p => ({ ...p, colliderParts: fn((p.colliderParts || []).slice()) }));
+    const setParts = (fn) => setDraftCfg(p => stamped(p, fn(carried(p).slice())));
     const sp = Math.min(collSel, parts.length - 1);
     const part = parts[sp] || null;
     const dpart = (d && d.kind === "compound" && d.parts[sp]) || null;   // resolved (model units)
@@ -1820,7 +1828,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
         prev.generateCollision(sel.id, draftCfg, genMethod, genDetail).then((list) => {
           setGenBusy(false);
           if (!list) { window.alert(t("Couldn't generate a shape for this model.")); return; }
-          setDraftCfg(p => ({ ...p, collider: "parts", colliderParts: list }));
+          setDraftCfg(p => stamped({ ...p, collider: "parts" }, list));
           setCollSel(0);
         }, (err) => { setGenBusy(false); console.warn("[a-land] generate collision failed", err); });
       }, 30);

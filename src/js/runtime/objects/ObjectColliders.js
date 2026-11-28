@@ -93,20 +93,22 @@ ALand.runtime.ObjectColliders = (function(){
     var ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z, iz = qw * z + qx * y - qy * x, iw = -qx * x - qy * y - qz * z;
     return [ix * qw + iw * -qx + iy * -qz - iz * -qy, iy * qw + iw * -qy + iz * -qx - ix * -qz, iz * qw + iw * -qz + ix * -qy - iy * -qx];
   }
-  function partsOf(cfg, bc, bs){
+  //`carry` (default 1): the stored metres were authored at another import scale, and ride along with
+  //the model by this factor (partsCarry).
+  function partsOf(cfg, bc, bs, carry){
     var list = cfg && cfg.collider === 'parts' && cfg.colliderParts;
     if(!list || !list.length) return null;
     list = list.filter(function(p){ return p && PART_TYPES.indexOf(p.type) >= 0 && (p.type !== 'hull' || (p.points && p.points.length >= 12)); });
     if(!list.length) return null;
     if(!bc) return list;
-    bs = bs || 1;
+    bs = (bs || 1) / (carry > 0 ? carry : 1);         //metres x carry / bs, folded into one divisor
     return list.map(function(p){
       var o = p.offset || [0, 0, 0], sz = p.size || [1, 1, 1];
-      var d = function(i){ return Math.max(0.01, +sz[i] || 0.01) / bs; };
+      var d = function(i){ return Math.max(0.01 / (carry > 0 ? carry : 1), +sz[i] || 0.01) / bs; };
       var out = { type: p.type, c: [bc[0] + (+o[0] || 0) / bs, bc[1] + (+o[1] || 0) / bs, bc[2] + (+o[2] || 0) / bs],
                   q: eulerQuat(p.rot || [0, 0, 0]) };
       if(p.type === 'box') out.h = [d(0) / 2, d(1) / 2, d(2) / 2];
-      else if(p.type === 'plane') out.h = [d(0) / 2, PLANE_M / bs / 2, d(2) / 2];
+      else if(p.type === 'plane') out.h = [d(0) / 2, PLANE_M / (bs * (carry > 0 ? carry : 1)) / 2, d(2) / 2];   //a fixed thickness, never carried
       else if(p.type === 'sphere'){ out.r = d(0) / 2; out.h = [out.r, out.r, out.r]; }
       else if(p.type === 'cylinder'){ out.r = d(0) / 2; out.hh = d(1) / 2; out.h = [out.r, out.hh, out.r]; }
       else if(p.type === 'capsule'){ out.r = d(0) / 2; out.hh = Math.max(0, d(1) / 2 - out.r); out.h = [out.r, out.hh + out.r, out.r]; }
@@ -122,6 +124,40 @@ ALand.runtime.ObjectColliders = (function(){
       return out;
     });
   }
+  //PRIMITIVES AUTHORED AT ANOTHER IMPORT SCALE (David, 2026-11-27: an invisible wall 110 m from a
+  //1.7 m bone - ALand.debug.instance showed obj-93's collider as a 180 x 257 x 266 m box). The parts
+  //are METRES at import scale, but nothing said WHICH import scale: fitted to a model that imported
+  //huge (centimetres read as metres) and then scaled down to fit, they stayed the huge size. The
+  //buoyancy box solved this long ago (buoyancy.scale: "carry the box along with the model"); the
+  //parts now record config.colliderPartsScale when the editor writes them, and ride along by
+  //scale / colliderPartsScale. A list written before that (no colliderPartsScale) is judged by size:
+  //where it fits the model at scale 1 far better (PARTS_LEGACY_K) than at the scale it has now, it
+  //was authored at 1. Returns the factor (1 = as stored).
+  var PARTS_LEGACY_K = 8;
+  function partsCarry(cfg, bs, modelSpan){
+    bs = bs || 1;
+    var at = cfg && +cfg.colliderPartsScale;
+    if(at > 0 && isFinite(at)) return bs / at;
+    if(bs === 1 || !(modelSpan > 0)) return 1;
+    var raw = partsOf(cfg, [0, 0, 0], 1);
+    if(!raw) return 1;
+    var b = partsBounds(raw), span = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+    if(!(span > 0)) return 1;
+    var off1 = Math.abs(Math.log(span / modelSpan)), offS = Math.abs(Math.log(span / (modelSpan * bs)));
+    return off1 + Math.log(PARTS_LEGACY_K) < offS ? bs : 1;
+  }
+  //A stored list carried by `k` (the editor rewrites it at the current scale before it edits one part).
+  function carryParts(list, k){
+    if(!list || !(k > 0) || k === 1) return list;
+    var m = function(a){ return a ? a.map(function(v){ return +(+v * k).toFixed(4); }) : a; };
+    return list.map(function(p){
+      var q = Object.assign({}, p);
+      if(p.offset) q.offset = m(p.offset);
+      if(p.size) q.size = m(p.size);
+      if(p.points) q.points = m(p.points);
+      return q;
+    });
+  }
   //Axis-aligned bounds of resolved parts: [minX, minY, minZ, maxX, maxY, maxZ].
   function partsBounds(parts){
     var b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -135,7 +171,7 @@ ALand.runtime.ObjectColliders = (function(){
     return b;
   }
   //Cache-signature part for the primitives.
-  function partsSig(cfg){ var l = partsOf(cfg); return l ? JSON.stringify(l) : ''; }
+  function partsSig(cfg){ var l = partsOf(cfg); return l ? JSON.stringify(l) + '@' + (cfg.colliderPartsScale || '') : ''; }
 
   //SEE-THROUGH FACES ARE NOT SOLID. A face drawn with an alpha-cut or alpha-blended texture (a
   //grass card, a leaf, a chain-link fence, a decal) is mostly air: its triangle is not where the
@@ -427,8 +463,14 @@ ALand.runtime.ObjectColliders = (function(){
       var ab = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], all = solidPointsOf(protos, stride, true);
       for(var si = 0; si < all.length; si++){ var A = all[si]; for(i = 0; i < A.length; i += 3){ for(k = 0; k < 3; k++){ if(A[i + k] < ab[k]) ab[k] = A[i + k]; if(A[i + k] > ab[k + 3]) ab[k + 3] = A[i + k]; } } }
       shape.baseY = ab[1];                              //where the instancer grounds the model (its lowest point)
-      var parts = partsOf(cfg, [(ab[0] + ab[3]) / 2, (ab[1] + ab[4]) / 2, (ab[2] + ab[5]) / 2], bs), pb = partsBounds(parts);
+      var carry = partsCarry(cfg, bs, Math.max(ab[3] - ab[0], ab[4] - ab[1], ab[5] - ab[2]));
+      var parts = partsOf(cfg, [(ab[0] + ab[3]) / 2, (ab[1] + ab[4]) / 2, (ab[2] + ab[5]) / 2], bs, carry), pb = partsBounds(parts);
+      if(carry !== 1 && !(cfg.colliderPartsScale > 0) && typeof console !== 'undefined' && !(cfg._warnedPartsScale)){
+        try { Object.defineProperty(cfg, '_warnedPartsScale', { value: true, enumerable: false }); } catch(e){}
+        console.warn('[a-land] collision primitives fitted at import scale 1, the asset now at ' + bs + ': they ride along with the model (x' + carry + '). Open its Collision tab and Save to record the scale.');
+      }
       shape.parts = parts;
+      shape.partsCarry = carry;
       shape.minX = pb[0]; shape.minY = pb[1]; shape.minZ = pb[2]; shape.maxX = pb[3]; shape.maxY = pb[4]; shape.maxZ = pb[5];
       shape.cx = (pb[0] + pb[3]) / 2; shape.cz = (pb[2] + pb[5]) / 2;
       shape.hx = (pb[3] - pb[0]) / 2; shape.hz = (pb[5] - pb[2]) / 2;
@@ -585,6 +627,8 @@ ALand.runtime.ObjectColliders = (function(){
     seeThroughSig: seeThroughSig,
     solidPointsOf: solidPointsOf,
     solidMask: solidMask,
+    partsCarry: partsCarry,
+    carryParts: carryParts,
     shellParts: shellParts,
     SHELL_MAX_M: SHELL_MAX_M,
     footprint: footprint,

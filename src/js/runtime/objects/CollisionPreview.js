@@ -603,6 +603,10 @@ ALand.runtime = ALand.runtime || {};
     if(!this.onChange) return;
     var list = (this.state.cfg.colliderParts || []).slice(), i = this.state.sel;
     if(!list[i]) return;
+    //parts authored at another import scale: the whole list rewritten at this one first (ObjectColliders.partsCarry),
+    //and the scale recorded with it, so the part dragged and the parts beside it agree
+    var OCp = ALand.runtime.ObjectColliders, carry = this.desc && this.desc.partsCarry;
+    if(OCp && OCp.carryParts && carry > 0 && carry !== 1) list = OCp.carryParts(list, carry);
     var sc = this.state.scale, bc = this._bounds, r3 = function(v){ return +(+v).toFixed(3); };
     var eu = new THREE.Euler().setFromQuaternion(q, 'XYZ');
     var part = Object.assign({}, list[i], {
@@ -615,7 +619,7 @@ ALand.runtime = ALand.runtime || {};
       part.size = size;
     }
     list[i] = part;
-    this.onChange({colliderParts: list});
+    this.onChange({colliderParts: list, colliderPartsScale: sc});
   };
 
   P._up = function(){

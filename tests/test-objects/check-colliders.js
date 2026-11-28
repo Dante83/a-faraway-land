@@ -198,4 +198,28 @@ const BODY = { radius: 0.3, fromY: 0, height: 1.7, stepUpM: 0.35 };
   check(OC.footprints(OC.measure([{ geometry: geo(archPts), cl: null }], {}, 1), 1, [1, 1, 1], 0).length === 1, 'no pieces: one footprint, as before');
 }
 
+//--- primitives authored at another import scale ride along with the model (David, 2026-11-27) ----------------
+//obj-93: a bone kit imported in centimetres (huge), a box fitted at import scale 1, then the asset scaled to 0.01
+//to fit: the box stayed 170 m in metres, a 180 x 257 x 266 m invisible wall around a 1.7 m bone.
+{
+  const bonePts = boxPts(-85, 85, 0, 170, -20, 20);                      //raw model units (cm): 170 x 170 x 40
+  const box = { type: 'box', offset: [0, 0, 0], size: [170, 170, 40] }; //fitted at scale 1: metres = raw units
+  const at = (cfg, bs) => { const sh = OC.measure([{ geometry: geo(bonePts), cl: null }], cfg, bs); return [(sh.maxX - sh.minX) * bs, sh.partsCarry]; };
+  const [legacyW, legacyK] = at({ collider: 'parts', colliderParts: [box] }, 0.01);
+  check(near(legacyW, 1.7, 1e-6) && legacyK === 0.01, 'an unrecorded list that fits the model at scale 1 rides along: 1.7 m, not 170 (' + legacyW.toFixed(3) + ')');
+  const [stampW] = at({ collider: 'parts', colliderParts: [box], colliderPartsScale: 1 }, 0.01);
+  check(near(stampW, 1.7, 1e-6), 'a recorded authoring scale carries it the same way');
+  const fitted = { type: 'box', offset: [0, 0, 0], size: [1.7, 1.7, 0.4] };   //fitted at 0.01: already metres for it
+  const [okW, okK] = at({ collider: 'parts', colliderParts: [fitted] }, 0.01);
+  check(near(okW, 1.7, 1e-6) && okK === 1, 'an unrecorded list fitted at the scale it has is left alone');
+  const [s1W] = at({ collider: 'parts', colliderParts: [box] }, 1);
+  check(near(s1W, 170, 1e-6), 'and at scale 1 nothing changes');
+  const [twiceW] = at({ collider: 'parts', colliderParts: [fitted], colliderPartsScale: 0.01 }, 0.02);
+  check(near(twiceW, 3.4, 1e-6), 'recorded at 0.01, the asset rescaled to 0.02: twice the size, with the model');
+  const plane = OC.measure([{ geometry: geo(bonePts), cl: null }], { collider: 'parts', colliderParts: [{ type: 'plane', offset: [0, 0, 0], size: [170, 0, 40] }], colliderPartsScale: 1 }, 0.01);
+  check(near(plane.parts[0].h[1] * 0.01 * 2, 0.06, 1e-6), 'a plane keeps its fixed 6 cm thickness when carried');
+  const carried = OC.carryParts([box], 0.01)[0];
+  check(near(carried.size[0], 1.7, 1e-9) && near(carried.size[2], 0.4, 1e-9), 'carryParts rewrites a list at the new scale (the editor, before an edit)');
+}
+
 finish();

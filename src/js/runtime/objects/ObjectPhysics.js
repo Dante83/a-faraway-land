@@ -266,7 +266,7 @@ ALand.runtime.ObjectPhysics = (function(){
     var cy = (m.minY + m.maxY) / 2, hy = (m.maxY - m.minY) / 2;
     if(m.kind === 'trunk') return { kind: 'trunk', c: [m.cx, cy, m.cz], r: m.r, hh: hy, bound: m.bound, cosWalk: cosWalk };
     //PRIMITIVES placed on the Collision tab (collider 'parts', ObjectColliders.partsOf).
-    if(m.parts) return { kind: 'compound', parts: m.parts, bound: m.bound, cosWalk: cosWalk, source: 'parts' };
+    if(m.parts) return { kind: 'compound', parts: m.parts, bound: m.bound, cosWalk: cosWalk, source: 'parts', partsCarry: m.partsCarry || 1 };
     //AUTO on something solid: the convex hull of the mesh you SEE, not its bounding box — a rock
     //collides as the rock, and its gentle shoulders carry you (groundAt). Auto is stored as
     //collider 'box' (the name predates the hull).

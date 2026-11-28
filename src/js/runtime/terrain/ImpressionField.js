@@ -66,6 +66,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //Below these a print is gone (and pruned). Small: the lifetime envelope takes a print to
   //exactly zero, so the cut is never a visible step (a 2 mm cut popped deep prints out).
   var DENT_EPS = 0.0005, WET_EPS = 0.003;
+  //A sole at least this wet leaves a full-strength wet print (wetAmt 1); below, in proportion.
+  var PRINT_FULL_WET = 0.35;
   var RIM_HIDE = 0.002;              //a dent this deep hides any rim under it
   //HOW HARD A STEP CAME DOWN: evt.forceN over the body's weight, against a walking step's (WALK_LOAD x its weight,
   //the reference every material's depth is tuned at): settling the weight standing still presses ~0.8 of a walking
@@ -170,7 +172,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //uncapped). Snow keeps a print for an hour by its table; land-terrain caps a live trail
     //(its `footprint-hold`) so it fades out behind a walker.
     this.maxHoldS = Math.max(0, +opts.maxHoldS || 0);
-    this.wetDryS = +opts.wetDryS > 0 ? +opts.wetDryS : 25;   //sealed ground (stone); porous ×1.6
+    this.wetDryS = +opts.wetDryS > 0 ? +opts.wetDryS : 60;   //sealed ground (stone); porous ×1.6 (25 s was gone before you looked back)
     this.maxPrints = opts.maxPrints | 0 || 4096;
     this.prints = [];
     this.now = 0;                                    //the field's own clock, s (tick advances it)
@@ -260,10 +262,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(print && kind === 'step' && print.sole && +print.wet > 0.1){
       var inWater = evt.water && evt.water.depth > 0.005;
       var groundWet = mov && mov.wetnessRate >= 0.3;
-      //how much water it leaves, seen: a thin film darkens nearly as much as a soaking (the grain is
-      //full either way), so a damp sole's print reads well before a soaked one's - sqrt, not linear
-      //(David, 2026-11-27: running out of the water, the trail of damp prints was too faint to see)
-      if(!inWater && !groundWet) wetAmt = Math.sqrt(Math.min(1, +print.wet));
+      //how much water it leaves, seen: a sole wetter than PRINT_FULL_WET leaves a FULL print (the grain
+      //is just as full under a damp foot as a soaked one), and only below that does the trail fade, to
+      //the last print at 0.1 (David, 2026-11-27: "I *barely* see them, but not for long and not that well")
+      if(!inWater && !groundWet) wetAmt = Math.min(1, +print.wet / PRINT_FULL_WET);
       //WHY A WET SOLE LEFT NO WATER (ALand.debug.prints()): the last few, for "my feet did not wet the ground"
       else this._skip(inWater ? 'in water (' + (+evt.water.depth).toFixed(3) + ' m deep here)'
                               : 'the ground is wet already (wetnessRate ' + mov.wetnessRate.toFixed(2) + ')', evt, print);

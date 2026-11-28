@@ -2236,7 +2236,7 @@ void main() {
     albedo = max(mix(vec3(wLum), albedo, 1.0 + u_wetLook.y * wp), 0.0);
     N = normalize(mix(N, macroN, wetS.z * u_wetLook.w));
   }
-  if (printSealDark > 0.0) albedo *= mix(1.0, u_wetLook.x, 0.6 * printSealDark);
+  if (printSealDark > 0.0) albedo *= mix(1.0, u_wetLook.x, 0.85 * printSealDark);
 
   // SURFACE CAPTURE returns HERE — the first point at which both albedo and N
   // are final, and before a single line of the PBR shading, the CSM lookups, the

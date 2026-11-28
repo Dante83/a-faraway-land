@@ -367,6 +367,17 @@ const atToe = (deg) => BODY.stepUpM / Math.tan(deg * Math.PI / 180);
   //(at its face: the mesh is hollow, like the shell, and a body walking in meets the face first)
   const p8 = OP.resolve(A8, -9.45, 0, BODY);
   check(p8.hit && near(p8.x, -9.3, 0.03), `its 8x pillar stops you at the face (${p8.x.toFixed(3)})`);
+  //THE HOLLOW MESH IS NOT FOOTING FROM INSIDE (David, 2026-11-27: a bridge's lip a little over Step Up, then knee-deep
+  //in the deck): a 160 m deck slab 0.3 m thick whose top is 0.6 m up (over a 0.45 Step Up) is too big to shell
+  const rails = (y0) => [[-80, 80, y0, 1.6, 1.9, 2], [-80, 80, y0, 1.6, -2, -1.9]];   //side rails, clear of the probe
+  const D = world([asset('deck', [[-80, 80, 0.3, 0.6, -2, 2]].concat(rails(0.3)))]);
+  check(OP.describe(D._byAsset.deck).kind === 'mesh', 'a 160 m deck collides as its exact mesh');
+  const gIn = OP.groundAt(D, 0, 0, 0 + 0.45);
+  check(!gIn, 'from the ground (feet 0, Step Up 0.45 inside the slab): no footing on its underside (' + JSON.stringify(gIn && gIn.y) + ')');
+  const gTop = OP.groundAt(D, 0, 0, 0.6 + 0.45);
+  check(gTop && near(gTop.y, 0.6, 1e-3), 'standing on it: its top carries (' + (gTop && gTop.y.toFixed(3)) + ')');
+  const gLow = OP.groundAt(world([asset('deck2', [[-80, 80, 0.1, 0.4, -2, 2]].concat(rails(0.1)))]), 0, 0, 0.45);
+  check(gLow && near(gLow.y, 0.4, 1e-3), 'a lip within Step Up: stepped onto, on its top (' + (gLow && gLow.y.toFixed(3)) + ')');
   const A1 = world([asset('arch1', [[-2, -1.2, 0, 2.5, -0.3, 0.3], [1.2, 2, 0, 2.5, -0.3, 0.3], [-2, 2, 2.5, 3.2, -0.3, 0.3]])]);
   check(!OP.resolve(A1, 0, 0, BODY).hit && OP.resolve(A1, -1.6, 0.5, BODY).hit, 'and at 1x it is unchanged');
 }

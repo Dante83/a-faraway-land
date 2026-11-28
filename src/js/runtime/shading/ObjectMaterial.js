@@ -2634,8 +2634,8 @@ ALand.runtime = ALand.runtime || {};
             '{',
             '  float alandPw = alandObjectPrintWet(vAlandWorldPos, normalize(vAlandWorldNormal));',
             '  if (alandPw > 0.003) {',
-            '    diffuseColor.rgb *= mix(1.0, 0.55, alandPw);',
-            '    roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.25), 0.7 * alandPw);',
+            '    diffuseColor.rgb *= mix(1.0, 0.45, alandPw);',                                     //soaked in: dark...
+            '    roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.35), 0.3 * alandPw);',  //...more than glossy
             '  }',
             '}'
           ].join('\n'));

@@ -2194,6 +2194,7 @@ void main() {
   // grains. Roughness and F0 are lit-path only and follow below.
   float wetDamp;
   float printSealDark = 0.0;   // a wet print on SEALED ground: darkens it too (below)
+  float printDarkK = 0.0;      // a wet print's own darkening, on top of the wet look (below)
   vec4 wetS = alandWetState(v_worldPos, slotId, slotW, wetDamp);
   // FOOTPRINTS (ImpressionField: .r dent m, .g water a wet sole left, .b rim m). The print's
   // own slope bends the shading normal at the window's texel (1 cm near), so a sole's shape
@@ -2220,7 +2221,11 @@ void main() {
       if (imp.y > 0.003) {
         float printWet = clamp(imp.y, 0.0, 1.0);
         if (u_wetOn < 0.5) wetS.y = alandPorosity(slotId, slotW);
-        wetS.x = max(wetS.x, printWet);
+        // A print is water soaked INTO the grain more than a film on it: it darkens far more than it
+        // shines (David, 2026-11-27: "they have more reflection than a darkening effect"). A third of
+        // a puddle's gloss, and its own darkening below.
+        wetS.x = max(wetS.x, 0.35 * printWet);
+        printDarkK = printWet;
         wetDamp = max(wetDamp, printWet);
         // A wet sole darkens stone and wood too, not only gloss it (David, 2026-11-27: dark
         // footprints on rock). Ground the wet look calls sealed (porosity 0) took the water
@@ -2237,6 +2242,7 @@ void main() {
     N = normalize(mix(N, macroN, wetS.z * u_wetLook.w));
   }
   if (printSealDark > 0.0) albedo *= mix(1.0, u_wetLook.x, 0.85 * printSealDark);
+  if (printDarkK > 0.0) albedo *= mix(1.0, 0.8, printDarkK);
 
   // SURFACE CAPTURE returns HERE — the first point at which both albedo and N
   // are final, and before a single line of the PBR shading, the CSM lookups, the

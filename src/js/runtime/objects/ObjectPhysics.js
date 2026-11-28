@@ -443,7 +443,11 @@ ALand.runtime.ObjectPhysics = (function(){
       var mv = meshOf.verts, sv = new Float32Array(mv.length);
       for(var vi = 0; vi < mv.length; vi += 3){ sv[vi] = mv[vi] * sx; sv[vi + 1] = mv[vi + 1] * sy; sv[vi + 2] = mv[vi + 2] * sz; }
       cd = R.ColliderDesc.trimesh(sv, meshOf.idx);
-      if(cd){ out.push(world.createCollider(cd.setTranslation(D.t.x, D.t.y, D.t.z).setRotation(D.q))); return out; }
+      if(cd){
+        var mc = world.createCollider(cd.setTranslation(D.t.x, D.t.y, D.t.z).setRotation(D.q));
+        mc._alandHollow = true;                         //a surface, not a solid: see _insideHollow
+        out.push(mc); return out;
+      }
       if(desc.kind === 'mesh') return out;
     }
     if(desc.kind === 'hulls'){
@@ -683,6 +687,28 @@ ALand.runtime.ObjectPhysics = (function(){
   //straight down from `limit`; a face steeper than the asset's walk slope is not footing (the
   //body is pushed off it by resolve instead), and a ray that STARTS inside a shape means its top
   //is out of reach. { y, normal:{x,y,z}, assetId, instanceId, tag } or null.
+  //IS A POINT INSIDE A HOLLOW MESH (the exact-mesh colliders: a surface with no inside). A ray that starts
+  //inside a hull hits at 0 and is refused as footing ("its top is out of reach"); a trimesh has no inside,
+  //so the same ray went straight through and stood the body on the UNDERSIDE of a deck slab: a bridge lip a
+  //little over Step Up was a wall until the body came close enough for the ray to start inside the slab,
+  //then it stepped up onto the slab's bottom face, knee-deep in the deck (David, 2026-11-27). Parity: the
+  //mesh's surfaces straight above the point, counted down from high over it; odd = inside. Indifferent to
+  //winding (asset meshes are not reliably oriented, which Rapier's ORIENTED flag would need).
+  var _rayUp = null, HOLLOW_PROBE_M = 500, HOLLOW_MAX_HITS = 64;
+  function _insideHollow(col, x, y, z){
+    _rayUp = _rayUp || new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+    var oy = y + HOLLOW_PROBE_M, n = 0;
+    for(var k = 0; k < HOLLOW_MAX_HITS; k++){
+      _rayUp.origin.x = x; _rayUp.origin.y = oy; _rayUp.origin.z = z;
+      var h = col.castRayAndGetNormal(_rayUp, oy - y, false);
+      if(!h) break;
+      var t = h.timeOfImpact != null ? h.timeOfImpact : h.toi;
+      if(!(t >= 0) || oy - t <= y) break;
+      n++; oy = oy - t - 1e-4;
+    }
+    return (n & 1) === 1;
+  }
+
   var _ray = null;
   function groundAt(instancer, x, z, limit){
     if(!R || !(limit > -Infinity) || !isFinite(limit)) return null;
@@ -692,6 +718,10 @@ ALand.runtime.ObjectPhysics = (function(){
     _each(instancer, x, z, x, z, 0, function(col, entry, i, P){
       var h = col.castRayAndGetNormal(_ray, 1e4, true);
       if(!h || !(h.timeOfImpact > 0)) return;
+      if(col._alandHollow){
+        if(_insideHollow(col, x, limit, z)) return;     //starts inside the mesh: its top is out of reach
+        if(h.normal.y < 0) h = { timeOfImpact: h.timeOfImpact, normal: { x: -h.normal.x, y: -h.normal.y, z: -h.normal.z } };   //a face hit from above faces up, whatever its winding
+      }
       if(h.normal.y < P.desc.cosWalk) return;
       var y = limit - h.timeOfImpact;
       if(best && y <= best.y) return;

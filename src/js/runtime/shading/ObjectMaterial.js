@@ -2302,6 +2302,15 @@ ALand.runtime = ALand.runtime || {};
       } catch(e){ return false; }
     },
 
+    //The AO / roughness / metalness maps a material arrived with from its file, recorded on first
+    //sight (userData._alandOrmShipped) so a config that later clears a channel can restore it.
+    shippedOrm: function(m){
+      if(!m) return { ao: null, rough: null, metal: null };
+      var ud = m.userData || (m.userData = {});
+      if(!ud._alandOrmShipped) ud._alandOrmShipped = { ao: m.aoMap || null, rough: m.roughnessMap || null, metal: m.metalnessMap || null };
+      return ud._alandOrmShipped;
+    },
+
     //The channel routing a freshly-assigned surface map should default to.
     defaultOrmChannels: function(tex){
       return this.textureIsGreyscale(tex)
@@ -2354,6 +2363,9 @@ ALand.runtime = ALand.runtime || {};
       for(var i = 0; i < slots.length; i++){
         var s = slots[i], c = matCfg[s.key], m = s.material;
         if(!c) continue;
+        //The surface maps THE FILE shipped with, captured once before any config touches them —
+        //so the channel switches below can take a shipped map's channel away AND give it back.
+        var shipped = this.shippedOrm(m);
         if(c.hasOwnProperty('albedo')) put(m, ['map'], c.albedo, true);
         if(c.hasOwnProperty('normal')) put(m, ['normalMap'], c.normal, false);
         //THE SURFACE MAP, routed per channel. Only the channels this map actually supplies get
@@ -2366,6 +2378,15 @@ ALand.runtime = ALand.runtime || {};
             m.roughnessMap = (ormT && c.ormRough !== false) ? ormT : null;
             m.metalnessMap = (ormT && c.ormMetal !== false) ? ormT : null;
           }
+        } else if(c.hasOwnProperty('ormAo') || c.hasOwnProperty('ormRough') || c.hasOwnProperty('ormMetal')){
+          //⚠ A MAP THE FILE SHIPPED WITH OBEYS THE CHANNEL SWITCHES TOO (David, 2026-11-29: "the
+          //slider for metalness doesn't seem to work when I disable that tag"). These switches used
+          //to be read only when the surface map was assigned in the editor (`c.orm`). A GLB's own
+          //ORM map showed the chips, took the click, and stayed bound: metalness stayed pinned to
+          //1 by the factor rule below, and the slider that appeared could not move it.
+          m.aoMap        = c.ormAo    === false ? null : shipped.ao;
+          m.roughnessMap = c.ormRough === false ? null : shipped.rough;
+          m.metalnessMap = c.ormMetal === false ? null : shipped.metal;
         }
         if(c.hasOwnProperty('emissive')){
           put(m, ['emissiveMap'], c.emissive, true);

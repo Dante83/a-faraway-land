@@ -132,6 +132,18 @@ applyTo(mixed, { MX: { orm: 'rough.png', ormAo: false, ormRough: true, ormMetal:
 C.check(mixed.roughness === 1, 'a stale roughness slider cannot darken the roughness map behind it');
 C.check(mixed.metalness === 0.8, 'the slider still drives the channel that has no map');
 
+//A surface map THE FILE SHIPPED (no `orm` in the config) obeys the channel switches too — the
+//metalness slider did nothing on an imported GLB's own ORM map because only an editor-assigned map
+//read them: the map stayed bound, the factor stayed pinned at 1, and the slider could not move it.
+var shippedT = tex('glbOrm');
+var glb = mat('G', { aoMap: shippedT, roughnessMap: shippedT, metalnessMap: shippedT, metalness: 1 });
+applyTo(glb, { G: { ormMetal: false, metalnessValue: 0.35 } }, {});
+C.check(glb.metalnessMap === null, "switching off a shipped map's metalness takes it off the material");
+C.check(glb.metalness === 0.35, '…and the metalness slider drives it (' + glb.metalness + ')');
+C.check(glb.roughnessMap === shippedT && glb.aoMap === shippedT, '…while its other channels keep the shipped map');
+applyTo(glb, { G: { ormMetal: true, metalnessValue: 0.35 } }, {});
+C.check(glb.metalnessMap === shippedT && glb.metalness === 1, 'switching it back on restores the shipped map (factor pinned to 1 again)');
+
 //--- 6. face sidedness --------------------------------------------------------------------------
 var sides = mat('S', { side: 0 });
 applyTo(sides, { S: { sides: 'double' } }, {});

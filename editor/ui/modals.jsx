@@ -2145,7 +2145,14 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   {slots.map((s, si) => {
                     const mc = s.cfg || {};
                     const m = s.material;
-                    const hasOrm = !!(m.aoMap || m.roughnessMap || m.metalnessMap);
+                    // The surface map this slot HAS, whether or not every channel is switched on:
+                    // what is on the material now, else what the file shipped, else what was
+                    // assigned here. Reading only the live maps hid the chips (and so any way back)
+                    // the moment all three channels were switched off.
+                    const shippedOrm = (m.userData && m.userData._alandOrmShipped) || {};
+                    const ormTex = m.aoMap || m.roughnessMap || m.metalnessMap ||
+                                   shippedOrm.ao || shippedOrm.rough || shippedOrm.metal || null;
+                    const hasOrm = !!(ormTex || mc.orm);
                     return (
                       <div key={s.key} style={{ border: "1px solid var(--border)", borderRadius: 6, padding: 10,
                                                 display: "flex", flexDirection: "column", gap: 7 }}>
@@ -2167,7 +2174,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                           // same as one assigned here.
                           const live = ch.key === "albedo" ? m.map
                                      : ch.key === "normal" ? m.normalMap
-                                     : ch.key === "orm" ? (m.aoMap || m.roughnessMap || m.metalnessMap)
+                                     : ch.key === "orm" ? (ormTex || (mc.orm ? true : null))
                                      : m.emissiveMap;
                           const thumb = live ? objTexThumb(live) : null;
                           const assigned = typeof mc[ch.key] === "string";

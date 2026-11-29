@@ -130,7 +130,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             }
           }
 
-          var tanT = Math.sqrt(dhdx * dhdx + dhdz * dhdz);
+          //⚠ STAIRS ARE THEIR TREADS (David, 2026-11-29: "I still go sliding off the painted steps").
+          //The solver terraces a stairs span into Step Rise treads, but its profile is stored at
+          //~2 m samples and a tread on stairs-steep ground is a few decimetres long — so every
+          //reader in between (this grid, frameAt, the carve) sees a straight line at the AVERAGE
+          //slope: 50°+ on exactly the ground stairs exist to climb, and the body slid down it.
+          //A stair is climbed tread by tread, each one flat: no slope for traction or slide.
+          var tanT = (onPath && pathState === 2) ? 0 : Math.sqrt(dhdx * dhdx + dhdz * dhdz);
 
           //── 2: material movement under the cell ──
           var muS, muK, mSink, mMaxSink;

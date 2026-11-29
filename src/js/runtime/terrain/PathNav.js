@@ -403,10 +403,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //The footing's normal and slide direction come from this on a road — the terrain's
             //normal there is the hillside the road was benched into, which points downhill OFF
             //the road and slid you back as if you were on the cliff.
-            var gr = ds > 1e-6 ? (y1 - y0) / ds : 0, sl2 = Math.sqrt(L2);
+            //…except on STAIRS, whose walk surface is their treads: flat. The profile between
+            //samples is the average climb, steep by definition on a stairs span (NavmeshBake).
+            var gr = (ds > 1e-6 && st !== 2) ? (y1 - y0) / ds : 0, sl2 = Math.sqrt(L2);
             best = { state: st, w: wEdge, tag: tagHere, mov: movHere,
                      y: y0 + (y1 - y0) * t + ln.offAt(sAt) - ln.diveAt(sAt) + ln.lift,
-                     tanT: ds > 1e-6 ? Math.abs(y1 - y0) / ds : 0,
+                     tanT: Math.abs(gr),
                      gx: sl2 > 1e-9 ? gr * dx / sl2 : 0, gz: sl2 > 1e-9 ? gr * dz / sl2 : 0 };
           }
         }

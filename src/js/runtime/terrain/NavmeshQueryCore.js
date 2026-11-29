@@ -84,7 +84,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(ctx.getPathAt){
       onPath = ctx.getPathAt(x, z);
       if(onPath && onPath.state !== 3){
-        tanT = onPath.tanT;
+        //Stairs are their treads: flat (see NavmeshBake — the profile between samples is the
+        //average climb, not the steps).
+        tanT = onPath.state === 2 ? 0 : onPath.tanT;
         pFlags = FLAG_PATH | (onPath.state === 2 ? FLAG_STAIRS : 0);
         if(muS < PATH_MU) muS = PATH_MU;
         if(muK < PATH_MU * 0.8) muK = PATH_MU * 0.8;

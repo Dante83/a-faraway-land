@@ -111,6 +111,22 @@ const mid = (n / 2) * n + (n / 2);
   assert((r.flags[iStairs] & NB.FLAG.STAIRS) !== 0, 'stairs span flags STAIRS');
   assert(r.traction[10 * n + 20] < 0.05, 'off the road the 50° slope is still hostile');
 
+  //STAIRS CLIMBING THE SLOPE (2026-11-29: "I still go sliding off the painted steps"). A stairs
+  //span's profile reaches the grid as its AVERAGE climb (the treads are shorter than the solve's
+  //samples), so pg.y here rises at the full 50°. Treads are flat: walkable, no slide. A SURFACE
+  //road up the same face stays as hostile as its grade — only stairs are judged by their treads.
+  const pgClimb = { cover: new Float32Array(N), y: new Float32Array(N), state: new Uint8Array(N) };
+  for(let x = 4; x < n - 4; x++){
+    for(const z of [20, 21, 22]){ const i = z * n + x; pgClimb.cover[i] = 1; pgClimb.y[i] = steep[i] * vrange; pgClimb.state[i] = 2; }
+    for(const z of [40, 41, 42]){ const i = z * n + x; pgClimb.cover[i] = 1; pgClimb.y[i] = steep[i] * vrange; pgClimb.state[i] = 1; }
+  }
+  const rc = bake(steep, { pathGrids: pgClimb });
+  const iUp = 21 * n + 30, iRamp = 41 * n + 30;
+  assert(rc.traction[iUp] > 0.9 && rc.slideMag[iUp] === 0,
+         'stairs straight up a 50° face are climbable, tread by tread (traction ' + rc.traction[iUp].toFixed(2) + ', slide ' + rc.slideMag[iUp] + ')');
+  assert((rc.flags[iUp] & NB.FLAG.STAIRS) !== 0, '…and still flag STAIRS');
+  assert(rc.traction[iRamp] < 0.3, 'a surface road up the same 50° face is as hostile as its grade (traction ' + rc.traction[iRamp].toFixed(2) + ')');
+
   //Bridge: deck above a valley — ground cells keep their own slope, flag DECK_ABOVE.
   const pgBridge = { cover: new Float32Array(N), y: new Float32Array(N), state: new Uint8Array(N) };
   for(let z = 0; z < n; z++){ const i = z * n + 31; pgBridge.cover[i] = 1; pgBridge.y[i] = 120; pgBridge.state[i] = 3; }

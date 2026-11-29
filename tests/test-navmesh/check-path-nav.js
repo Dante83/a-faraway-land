@@ -467,6 +467,23 @@ console.log('--- you stand ON the road, not in it ---');
     near(go.normal.x, -SLOPE / nl, 1e-6, 'off the road the hillside\'s normal is untouched');
   }
 
+  //STAIRS ARE THEIR TREADS, live as baked (2026-11-29: sliding off painted steps). A real Stairs
+  //route straight up the 50° hillside: its profile between samples is the average climb.
+  {
+    const svS = PS.solve({ points: [{ x: 90, y: 0, z: 200 }, { x: 150, y: 0, z: 200 }], curve: 'line', sampleHeight: hill,
+                           params: { widthM: 3, forceState: 'stairs', maxGradePct: 0, autoStairs: false, autoBridge: false } });
+    assert(svS && svS.spans.some(sp => sp.state === 'stairs'), 'setup: the route solves as stairs');
+    const smpS = PN.pointSampler([{ pathId: 'st', solve: svS, params: svS.params }]);
+    const ps = smpS(120, 200);
+    assert(ps && ps.state === 2, 'the sampler finds the stairs');
+    assert(ps.tanT === 0 && ps.gx === 0 && ps.gz === 0, 'stairs report the slope of their treads: flat (tanT ' + ps.tanT + ')');
+    const sctx = { getHeightAt: hill, getNormalAt: () => ({ x: -SLOPE / nl, y: 1 / nl, z: 0 }),
+                   getMovementAt: () => MV.resolveMovement({ surfaceType: 'grass' }), getPathAt: smpS, getRoadAt: smpS,
+                   surfaces: [], refProfile: MV.REFERENCE };
+    const nvS = QC.navmeshAt(sctx, 120, 200);
+    assert(nvS.traction > 0.9 && nvS.slideMag === 0, 'and the live navmesh lets you climb them (traction ' + nvS.traction.toFixed(2) + ', slide ' + nvS.slideMag + ')');
+  }
+
   //⚠ AND NO KERB OF ITS OWN. Reporting the road's height across a hard band and the terrain a
   //millimetre outside it builds a wall the height of the draw-lift around every road in the
   //world — "I can't get onto the road but I can fall through it. The block is only on one

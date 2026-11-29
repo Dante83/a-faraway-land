@@ -2511,8 +2511,15 @@ function RouteInspector() {
              onChange={(x) => patch({ textureAs: x.toLowerCase() })} />
       )}
       {surfMode !== "Mesh" && (
+        <>
         <Seg label="Tex Rotate" options={["0°", "90°", "180°", "270°"]} value={(common("uvRot") || 0) + "°"}
              onChange={(x) => patch({ uvRot: parseInt(x, 10) || 0 })} />
+        {/* The PAINTED texture under the route: Follow turns it to run along the trail (and Tex
+            Rotate turns it from there); World keeps the terrain's usual world-aligned tiling. */}
+        <Seg label="Paint Direction" options={["Follow", "World"]}
+             value={common("paintFollows") === false ? "World" : "Follow"}
+             onChange={(x) => patch({ paintFollows: x === "Follow" })} />
+        </>
       )}
       {surfMode !== "Mesh" && (() => {
         // High Relief on the surface material makes the ground under the strip undulate

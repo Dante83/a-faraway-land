@@ -182,7 +182,13 @@ var _roadReliefUniforms = {
   u_roadFlatTex:       {value: null},
   u_roadFlatCenter:    {value: null},   //THREE.Vector2, world XZ
   u_roadFlatHalfWidth: {value: 1.0},
-  u_roadFlatOn:        {value: 0.0}
+  u_roadFlatOn:        {value: 0.0},
+  //THE ROAD PAINT UV FIELD (RouteMeshBuilder): path coordinates for a painted trail's own
+  //material, so its texture follows the trail (terrain.frag alandMatUV). Same sharing.
+  u_roadUVTex:         {value: null},
+  u_roadUVCenter:      {value: null},   //THREE.Vector2, world XZ
+  u_roadUVHalfWidth:   {value: 1.0},
+  u_roadUVOn:          {value: 0.0}
 };
 
 var _waterFieldUniforms = {
@@ -587,6 +593,7 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_waterDispFlattenBandM = _waterFieldUniforms.u_waterDispFlattenBandM;
   //...and the road relief field. See _roadReliefUniforms.
   if(!_roadReliefUniforms.u_roadFlatCenter.value) _roadReliefUniforms.u_roadFlatCenter.value = new THREE.Vector2();
+  if(!_roadReliefUniforms.u_roadUVCenter.value) _roadReliefUniforms.u_roadUVCenter.value = new THREE.Vector2();
   for(var rk in _roadReliefUniforms) this.uniforms[rk] = _roadReliefUniforms[rk];
   if(!_waterFieldUniforms.u_wetBand.value) _waterFieldUniforms.u_wetBand.value = new THREE.Vector4(1, 0, 1, 0.05);
   //The wet LOOK is the world's settings from the start, not a neutral stand-in: a wet sole's footprint
@@ -1028,6 +1035,22 @@ ALand.runtime.TerrainMaterial.setRoadReliefField = function(params){
   _roadReliefUniforms.u_roadFlatCenter.value.set(params.center.x, params.center.z);
   _roadReliefUniforms.u_roadFlatHalfWidth.value = params.halfWidth;
   _roadReliefUniforms.u_roadFlatOn.value = 1.0;
+  return true;
+};
+
+//Bind (or clear, with null) the road paint UV field for every terrain material at once.
+//  params: { texture, center: {x, z}, halfWidth }   (RouteMeshBuilder, beside the relief field)
+ALand.runtime.TerrainMaterial.setRoadUVField = function(params){
+  if(!params || !params.texture){
+    _roadReliefUniforms.u_roadUVTex.value = null;
+    _roadReliefUniforms.u_roadUVOn.value = 0.0;
+    return false;
+  }
+  if(!_roadReliefUniforms.u_roadUVCenter.value) _roadReliefUniforms.u_roadUVCenter.value = new THREE.Vector2();
+  _roadReliefUniforms.u_roadUVTex.value = params.texture;
+  _roadReliefUniforms.u_roadUVCenter.value.set(params.center.x, params.center.z);
+  _roadReliefUniforms.u_roadUVHalfWidth.value = params.halfWidth;
+  _roadReliefUniforms.u_roadUVOn.value = 1.0;
   return true;
 };
 

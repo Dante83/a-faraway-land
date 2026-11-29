@@ -351,14 +351,22 @@ ALand.runtime = ALand.runtime || {};
   function _reliefTick(director, camX, camZ){
     var st = director._roadRelief, TM = ALand.runtime.TerrainMaterial;
     if(!st || !TM || !TM.setRoadReliefField) return;
-    if(!st.bands.length){
-      if(st.bound){ TM.setRoadReliefField(null); st.bound = false; }
-      return;
+    //Two fields, one window: the relief field and the paint UV field (_paintUVTick) re-centre
+    //together, so a camera move costs one decision and both stay on the same centre.
+    if(st.paintMiss){
+      var libN = (director.materialLibrary && director.materialLibrary.materials) ? director.materialLibrary.materials.length : 0;
+      if(libN !== st.paintLibN && _paintResolve(st, director) < (st.paintSrc || []).length) st.dirty = true;
     }
+    var hasRelief = st.bands.length > 0, hasPaint = !!(st.paint && st.paint.length);
+    if(!hasRelief && st.bound){ TM.setRoadReliefField(null); st.bound = false; }
+    if(!hasPaint && st.uvBound && TM.setRoadUVField){ TM.setRoadUVField(null); st.uvBound = false; }
+    if(!hasRelief && !hasPaint){ st.dirty = false; return; }
     var moved = !(Math.abs(camX - st.cx) < RELIEF_RECENTER && Math.abs(camZ - st.cz) < RELIEF_RECENTER);
     if(!st.dirty && !moved) return;
     var cell = 2 * RELIEF_HALF / RELIEF_N;
     if(moved || st.cx !== st.cx){ st.cx = Math.round(camX / cell) * cell; st.cz = Math.round(camZ / cell) * cell; }
+    if(hasPaint) _paintUVTick(st, director);
+    if(!hasRelief){ st.dirty = false; return; }
     if(!st.data) st.data = new Uint8Array(RELIEF_N * RELIEF_N);
     var any = _reliefRasterize(st);
     st.dirty = false;
@@ -386,6 +394,108 @@ ALand.runtime = ALand.runtime || {};
     var i1 = Math.min(N - 1, i + 1), j1 = Math.min(N - 1, j + 1), d = st.data;
     return ((d[j * N + i] * (1 - tx) + d[j * N + i1] * tx) * (1 - tz) +
             (d[j1 * N + i] * (1 - tx) + d[j1 * N + i1] * tx) * tz) / 255;
+  }
+
+  //--- ROAD PAINT UV FIELD: painted trail textures that follow the path --------------------
+  //A route's paint goes into the terrain's splat as a plain material weight, and the terrain
+  //samples every material in WORLD X/Z (hex-tiled), so a painted trail's texture ran north-south
+  //whichever way the trail went, and Tex Rotate did nothing to it. This field gives the trail's
+  //own material PATH coordinates instead: per texel (u, v) = (across, along) the nearest route,
+  //turned by the route's uvRot, plus the frame's angle (for the normal map's tangents) and the
+  //material it applies to. terrain.frag samples that one material at these coordinates
+  //(alandMatUV / alandMatD) and every other material as before.
+  //
+  //RGBA32F at 1 m texels: u and v are SMOOTH fields (linear across, arc length along), so the
+  //shader's own bilinear over four texelFetches reconstructs them to well under a millimetre,
+  //and float32 keeps arc length exact at any route length (a half float would be centimetres
+  //out by a hundred metres). Texel = (u, v, angle of the u axis, ±(material index + 1)), the sign
+  //marking a mirrored frame (uvRot 90/270 swap the axes, as the strip does); 0 = no paint here.
+  //Opt-out per route: params.paintFollows === false (the inspector's Paint Direction: World).
+  var PAINTUV_N = 768, PAINTUV_HALF = 384, PAINTUV_MARGIN = 1.5;
+  function _paintUVRasterize(st){
+    var N = PAINTUV_N, cell = 2 * PAINTUV_HALF / N, data = st.uvData, dist = st.uvDist;
+    data.fill(0); dist.fill(1e9);
+    var x0w = st.cx - PAINTUV_HALF, z0w = st.cz - PAINTUV_HALF, any = false;
+    for(var b = 0; b < st.paint.length; b++){
+      var B = st.paint[b], sv = B.solve, reach = B.halfW;
+      for(var k = 0; k < sv.n - 1; k++){
+        var ax = sv.x[k], az = sv.z[k], bx = sv.x[k + 1], bz = sv.z[k + 1];
+        var i0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - x0w) / cell));
+        var i1 = Math.min(N - 1, Math.ceil((Math.max(ax, bx) + reach - x0w) / cell));
+        var j0 = Math.max(0, Math.floor((Math.min(az, bz) - reach - z0w) / cell));
+        var j1 = Math.min(N - 1, Math.ceil((Math.max(az, bz) + reach - z0w) / cell));
+        if(i1 < i0 || j1 < j0) continue;
+        var dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+        if(L2 < 1e-12) continue;
+        var L = Math.sqrt(L2), tx = dx / L, tz = dz / L, rx = tz, rz = -tx;
+        for(var j = j0; j <= j1; j++){
+          var pz = z0w + (j + 0.5) * cell;
+          for(var i = i0; i <= i1; i++){
+            var px = x0w + (i + 0.5) * cell;
+            var t = ((px - ax) * dx + (pz - az) * dz) / L2;
+            if(t < 0) t = 0; else if(t > 1) t = 1;
+            var cx = ax + dx * t, cz = az + dz * t;
+            var qx = px - cx, qz = pz - cz, d = Math.sqrt(qx * qx + qz * qz);
+            var o = j * N + i;
+            if(d >= reach || d >= dist[o]) continue;
+            dist[o] = d;
+            //Path coordinates of this texel: across = signed offset along `right`, along = arc
+            //length at the foot point plus the remainder along the tangent (exact on a straight
+            //segment, and what keeps texels past a segment's end continuous with the next one).
+            var lat = qx * rx + qz * rz;
+            var s = sv.s[k] + t * L + (qx * tx + qz * tz);
+            var u, v, ux, uz, mirror;
+            switch(B.rot){
+              case 90:  u = s;    v = lat;  ux = tx;  uz = tz;  mirror = true;  break;
+              case 180: u = -lat; v = -s;   ux = -rx; uz = -rz; mirror = false; break;
+              case 270: u = -s;   v = -lat; ux = -tx; uz = -tz; mirror = true;  break;
+              default:  u = lat;  v = s;    ux = rx;  uz = rz;  mirror = false;
+            }
+            data[o * 4] = u; data[o * 4 + 1] = v; data[o * 4 + 2] = Math.atan2(uz, ux);
+            data[o * 4 + 3] = (B.mat + 1) * (mirror ? -1 : 1);
+            any = true;
+          }
+        }
+      }
+    }
+    return any;
+  }
+  //paintSrc → paint bands with material indices. Returns how many names did not resolve yet;
+  //reliefTick re-runs this (and re-rasterizes) when the library grows while any are pending.
+  function _paintResolve(st, director){
+    var lib = director && director.materialLibrary, out = [], miss = 0;
+    var src = st.paintSrc || [];
+    for(var i = 0; i < src.length; i++){
+      var pq = src[i].params;
+      var mi = (lib && lib.getIndex) ? lib.getIndex(pq.materialId) : undefined;
+      if(mi === undefined || mi === null || mi < 0){ miss++; continue; }
+      var blendP = Math.max(pq.blendM || 0, pq.featherM || 0);
+      out.push({ solve: src[i].solve, mat: mi, rot: +pq.uvRot || 0,
+                 halfW: (pq.widthM || 3) / 2 + blendP + PAINTUV_MARGIN });
+    }
+    st.paint = out;
+    st.paintMiss = miss;
+    st.paintLibN = (lib && lib.materials) ? lib.materials.length : 0;
+    return miss;
+  }
+  function _paintUVTick(st, director){
+    var TM = ALand.runtime.TerrainMaterial;
+    if(!TM || !TM.setRoadUVField) return;
+    if(!st.paint || !st.paint.length){
+      if(st.uvBound){ TM.setRoadUVField(null); st.uvBound = false; }
+      return;
+    }
+    if(!st.uvData){ st.uvData = new Float32Array(PAINTUV_N * PAINTUV_N * 4); st.uvDist = new Float32Array(PAINTUV_N * PAINTUV_N); }
+    var any = _paintUVRasterize(st);
+    if(!st.uvTex && typeof THREE !== 'undefined' && THREE.DataTexture){
+      st.uvTex = new THREE.DataTexture(st.uvData, PAINTUV_N, PAINTUV_N, THREE.RGBAFormat, THREE.FloatType);
+      st.uvTex.magFilter = THREE.NearestFilter; st.uvTex.minFilter = THREE.NearestFilter;
+      st.uvTex.wrapS = st.uvTex.wrapT = THREE.ClampToEdgeWrapping;
+      st.uvTex.generateMipmaps = false;
+    }
+    if(st.uvTex) st.uvTex.needsUpdate = true;
+    TM.setRoadUVField(any && st.uvTex ? { texture: st.uvTex, center: { x: st.cx, z: st.cz }, halfWidth: PAINTUV_HALF } : null);
+    st.uvBound = !!(any && st.uvTex);
   }
 
   //WHAT IS UNDERFOOT ON A KIT ROAD: a stone, or the gap between stones? (footPiecesFor)
@@ -1458,6 +1568,19 @@ ALand.runtime = ALand.runtime || {};
         if(!(hw > 0)) continue;
         rst.bands.push({ solve: rr.solve, halfW: hw, carve: PSr.bridgeWeight ? PSr.bridgeWeight(rr.solve) : null });
       }
+      //…and painted trails whose texture follows the path (road paint UV field). The band reaches
+      //the paint's whole extent (half-width + its blend) plus a margin, so the material never
+      //switches back to world coordinates where it still shows.
+      //Material names resolve to library indices at RASTERIZE time (_paintResolve): the library
+      //can finish loading after the roads sync, and a trail must not stay world-aligned for ever
+      //because it was drawn first.
+      rst.paintSrc = [];
+      for(var rp2 = 0; rp2 < (routes || []).length; rp2++){
+        var rq = routes[rp2], pq = (rq && rq.params) || {};
+        if(!rq || !rq.solve || !pq.materialId || pq.paintFollows === false) continue;
+        rst.paintSrc.push({ solve: rq.solve, params: pq });
+      }
+      _paintResolve(rst, director);
       rst.dirty = true;
       //Junctions, and the solves to trim against. Resolved by the caller (which knows the
       //whole world) and handed in, so this stays a builder rather than a second place that
@@ -1861,6 +1984,9 @@ ALand.runtime = ALand.runtime || {};
     reliefTick: _reliefTick,
     reliefWeightAt: _reliefWeightAt,
     _reliefRasterize: _reliefRasterize,
+    _paintUVRasterize: _paintUVRasterize,
+    _paintResolve: _paintResolve,
+    PAINTUV_N: PAINTUV_N, PAINTUV_HALF: PAINTUV_HALF,
     _reliefState: _reliefState,
     RELIEF_HALF: RELIEF_HALF, RELIEF_N: RELIEF_N,
 

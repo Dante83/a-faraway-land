@@ -1342,6 +1342,76 @@ vec3 triplanarWeights(vec3 macroN) {
   return w / (w.x + w.y + w.z + 0.0001);
 }
 
+// ----- painted trails follow their path ------------------------------------
+//
+// A route's paint lands in the splat as a plain material weight, and every material here is
+// sampled in WORLD X/Z — so a painted trail's texture ran north-south whichever way the trail
+// went, and Tex Rotate meant nothing to it. RouteMeshBuilder's road paint UV field gives the
+// trail's own material PATH coordinates: per texel (u, v) = (across, along) the nearest route,
+// turned by the route's uvRot, the angle of the u axis, and ±(material index + 1) (sign: the
+// frame is mirrored, as uvRot 90/270 swap the strip's axes too; 0 = no trail here). RGBA32F,
+// unfilterable on some GPUs, so the bilinear is done here over four texelFetches.
+//
+// alandRoadUVSetup runs ONCE in main() (it reads derivatives' inputs, not derivatives — those
+// stay main()'s dWdx/dWdy) and fills the g_ru* globals. From then on every ground-facing
+// sampler maps its coordinates through alandMatUV / alandMatD by LAYER: only the trail's own
+// material changes; every other one keeps world X/Z exactly as before. The map is the frame's
+// linearisation around this fragment, so POM's marched points and the height blend read the
+// same texture position the albedo does.
+uniform sampler2D u_roadUVTex;
+uniform vec2  u_roadUVCenter;
+uniform float u_roadUVHalfWidth;
+uniform float u_roadUVOn;
+bool g_ruOn = false;
+int  g_ruMat = -1;
+vec2 g_ruUV0 = vec2(0.0);
+vec2 g_ruXZ0 = vec2(0.0);
+vec2 g_ruU = vec2(1.0, 0.0);
+vec2 g_ruV = vec2(0.0, 1.0);
+void alandRoadUVSetup(vec2 xz) {
+  g_ruOn = false;
+  if (u_roadUVOn < 0.5) return;
+  vec2 rel = xz - u_roadUVCenter;
+  float hw = u_roadUVHalfWidth;
+  if (max(abs(rel.x), abs(rel.y)) >= hw * 0.99) return;
+  ivec2 size = textureSize(u_roadUVTex, 0);
+  vec2 p = (rel / (2.0 * hw) + 0.5) * vec2(size) - 0.5;
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  ivec2 lo = clamp(ivec2(i), ivec2(0), size - 1);
+  ivec2 hi = clamp(ivec2(i) + 1, ivec2(0), size - 1);
+  vec4 t00 = texelFetch(u_roadUVTex, lo, 0);
+  vec4 t10 = texelFetch(u_roadUVTex, ivec2(hi.x, lo.y), 0);
+  vec4 t01 = texelFetch(u_roadUVTex, ivec2(lo.x, hi.y), 0);
+  vec4 t11 = texelFetch(u_roadUVTex, hi, 0);
+  // All four must be the same trail: same material + mirror code, and coordinates that agree
+  // (two routes meeting, or a loop's seam, put unrelated (u, v) side by side — interpolating
+  // those would smear the texture, so the fragment keeps world coordinates instead).
+  if (t00.a == 0.0 || t10.a != t00.a || t01.a != t00.a || t11.a != t00.a) return;
+  vec2 c00 = t00.rg, c10 = t10.rg, c01 = t01.rg, c11 = t11.rg;
+  vec2 span = max(max(abs(c10 - c00), abs(c01 - c00)), abs(c11 - c00));
+  if (max(span.x, span.y) > 4.0) return;
+  g_ruUV0 = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+  g_ruXZ0 = xz;
+  float th = t00.b;
+  g_ruU = vec2(cos(th), sin(th));
+  vec2 perp = vec2(-g_ruU.y, g_ruU.x);
+  g_ruV = t00.a < 0.0 ? -perp : perp;
+  g_ruMat = int(abs(t00.a) + 0.5) - 1;
+  g_ruOn = true;
+}
+// The coordinates a ground-facing sampler should use for `layer` at world `xz` (and the same map
+// for a derivative): the trail's path frame for the trail's own material, world X/Z otherwise.
+vec2 alandMatUV(int layer, vec2 xz) {
+  if (!g_ruOn || layer != g_ruMat) return xz;
+  vec2 d = xz - g_ruXZ0;
+  return g_ruUV0 + vec2(dot(d, g_ruU), dot(d, g_ruV));
+}
+vec2 alandMatD(int layer, vec2 d) {
+  if (!g_ruOn || layer != g_ruMat) return d;
+  return vec2(dot(d, g_ruU), dot(d, g_ruV));
+}
+
 // ----- hex stochastic tiling ---------------------------------------------
 //
 // Anti-repeat for the ground-facing (Y) projection. The texture plane is
@@ -1441,7 +1511,7 @@ vec3 sampleHexEmissive(vec2 uv, int layer, vec2 duvdx, vec2 duvdy) {
 // here to become UV-space derivatives.
 vec3 triplanarAlbedo(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {
   vec3 sX = w.x > 0.0 ? sampleHexArray(u_albedoArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) : vec3(0.0);
-  vec3 sY = w.y > 0.0 ? sampleHexArray(u_albedoArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) : vec3(0.0);
+  vec3 sY = w.y > 0.0 ? sampleHexArray(u_albedoArray, alandMatUV(layer, yProjXZ) * uvScale, layer, alandMatD(layer, dWdx) * uvScale, alandMatD(layer, dWdy) * uvScale) : vec3(0.0);
   vec3 sZ = w.z > 0.0 ? sampleHexArray(u_albedoArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) : vec3(0.0);
   return sX * w.x + sY * w.y + sZ * w.z;
 }
@@ -1449,7 +1519,7 @@ vec3 triplanarAlbedo(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvSca
 // ORM convention: R = ambient occlusion, G = roughness, B = metalness.
 vec3 triplanarORM(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {
   vec3 sX = w.x > 0.0 ? sampleHexArray(u_ormArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) : vec3(0.0);
-  vec3 sY = w.y > 0.0 ? sampleHexArray(u_ormArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) : vec3(0.0);
+  vec3 sY = w.y > 0.0 ? sampleHexArray(u_ormArray, alandMatUV(layer, yProjXZ) * uvScale, layer, alandMatD(layer, dWdx) * uvScale, alandMatD(layer, dWdy) * uvScale) : vec3(0.0);
   vec3 sZ = w.z > 0.0 ? sampleHexArray(u_ormArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) : vec3(0.0);
   return sX * w.x + sY * w.y + sZ * w.z;
 }
@@ -1469,10 +1539,12 @@ vec3 triplanarORM(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale,
 // valid because the offsets don't rotate the tangent frame.
 vec3 triplanarNormalWorld(int layer, vec3 worldPos, vec2 yProjXZ, vec3 macroN, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {
   vec3 nX = w.x > 0.0 ? sampleHexArray(u_normalArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
-  vec3 nY = w.y > 0.0 ? sampleHexArray(u_normalArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
+  vec3 nY = w.y > 0.0 ? sampleHexArray(u_normalArray, alandMatUV(layer, yProjXZ) * uvScale, layer, alandMatD(layer, dWdx) * uvScale, alandMatD(layer, dWdy) * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
   vec3 nZ = w.z > 0.0 ? sampleHexArray(u_normalArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
   vec3 wX = vec3(abs(nX.z) * macroN.x, nX.x + macroN.y, nX.y + macroN.z);
-  vec3 wY = vec3(nY.x + macroN.x, abs(nY.z) * macroN.y, nY.y + macroN.z);
+  // On a trail's own material the tangent frame is the path's: nY.x runs along u, nY.y along v.
+  vec2 pY = (g_ruOn && layer == g_ruMat) ? nY.x * g_ruU + nY.y * g_ruV : nY.xy;
+  vec3 wY = vec3(pY.x + macroN.x, abs(nY.z) * macroN.y, pY.y + macroN.z);
   vec3 wZ = vec3(nZ.x + macroN.x, nZ.y + macroN.y, abs(nZ.z) * macroN.z);
   return wX * w.x + wY * w.y + wZ * w.z;
 }
@@ -1641,7 +1713,7 @@ vec3 LTC_Evaluate(const in vec3 N, const in vec3 V, const in vec3 P, const in ma
 // displacement would tile on its own lattice and visibly disagree with the
 // surface drawn over it. 3 taps per active channel per POM step.
 float triplanarHeight(int layer, vec2 yProjXZ, float uvScale, vec2 dWdx, vec2 dWdy) {
-  return sampleHexArray(u_heightArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale).r;
+  return sampleHexArray(u_heightArray, alandMatUV(layer, yProjXZ) * uvScale, layer, alandMatD(layer, dWdx) * uvScale, alandMatD(layer, dWdy) * uvScale).r;
 }
 
 // One slot's height-blend term: the material's own sampled height NORMALIZED to its
@@ -1956,7 +2028,7 @@ vec3 macroNormalBlended(vec2 thisUV) {
 // Triplanar emissive, LINEAR colour (0..1 per channel; the caller scales it to nits).
 vec3 triplanarEmissive(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {
   vec3 sX = sampleHexEmissive(worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale);
-  vec3 sY = sampleHexEmissive(yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale);
+  vec3 sY = sampleHexEmissive(alandMatUV(layer, yProjXZ) * uvScale, layer, alandMatD(layer, dWdx) * uvScale, alandMatD(layer, dWdy) * uvScale);
   vec3 sZ = sampleHexEmissive(worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale);
   vec3 c = sX * w.x + sY * w.y + sZ * w.z;
   return pow(max(c, vec3(0.0)), vec3(2.2));
@@ -2069,6 +2141,9 @@ void main() {
   // unaffected.
   vec3 dPdx = dFdx(v_worldPos);
   vec3 dPdy = dFdy(v_worldPos);
+  // A painted trail's own material samples in its path frame from here on (alandMatUV) —
+  // set up before the height blend and POM, which sample material heights too.
+  alandRoadUVSetup(v_worldXZ);
 
   // ---- Height-aware splat transitions --------------------------------------
   // A material that ships a height map fades by MATERIAL HEIGHT instead of a plain

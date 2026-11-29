@@ -115,7 +115,8 @@
             ';j' + JSON.stringify(def.joins || null) +
             ';a' + JSON.stringify((B._routeAnchors && B._routeAnchors[def.pathId]) || null) + ';';
     var pts = def.points || [];
-    for(var i = 0; i < pts.length; i++) s += pts[i].x.toFixed(2) + ',' + (pts[i].y || 0).toFixed(2) + ',' + pts[i].z.toFixed(2) + '|';
+    for(var i = 0; i < pts.length; i++) s += pts[i].x.toFixed(2) + ',' + (pts[i].y || 0).toFixed(2) + ',' + pts[i].z.toFixed(2) +
+                                           (pts[i].sink ? '~' + pts[i].sink.toFixed(3) : '') + '|';
     //Every param is solve- or ribbon-relevant; fingerprint them all so a retarget always
     //re-solves (params are a small flat object built by _routeParams — stable key order).
     s += ';' + JSON.stringify(def.params || {});

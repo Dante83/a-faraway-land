@@ -448,7 +448,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(!points || points.length < 2 || !B._placePath) return;
     var def = {
       pathId: 'path-' + (B._pathSeq = (B._pathSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
-      points: points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }),   //y default 0 — not surface-locked
+      points: points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z, sink: p.sink }; }),   //y default 0 — not surface-locked
       curve: curve, seed: (Math.random() * 2147483647) | 0,
       params: _snapshotPathParams(), palette: _snapshotObjectPalette()
     };
@@ -581,7 +581,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(params.forceState) closed = false;
     var def = {
       pathId: 'route-' + (B._routeSeq = (B._routeSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
-      points: points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }),
+      points: points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z, sink: p.sink }; }),
       curve: 'curve', seed: (Math.random() * 2147483647) | 0,
       //A ring, not a line: closed by clicking back on its own first point — or simply by
       //ending where it started, which is the same thing drawn less precisely.
@@ -608,7 +608,7 @@ window.ALandEditor = window.ALandEditor || {};
         var d2 = dx * dx + dz * dz;
         if(d2 < reach * reach && (!best || d2 < best.d2)){
           best = { pathId: k, nodeIndex: i, d2: d2,
-                   points: pts.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
+                   points: pts.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z, sink: p.sink }; }) };
         }
       }
     }

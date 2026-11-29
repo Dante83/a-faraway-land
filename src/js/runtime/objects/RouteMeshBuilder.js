@@ -225,6 +225,12 @@ ALand.runtime = ALand.runtime || {};
   //fill nothing, so a box reads as its top. Pure arithmetic — no THREE objects needed.
   var TOP_COVER_GRID = 48;
   function _topCoverage(entry, G){
+    var m = _topMask(entry, G);
+    return m ? m.coverage : null;
+  }
+  //The plan-view occupancy grid itself → { grid: Uint8Array G×G (row = local Z), G, minX, maxX,
+  //minZ, maxZ (unscaled local units, as _protosFor measures them), coverage }, or null.
+  function _topMask(entry, G){
     var x0 = entry.minX, x1 = entry.maxX, z0 = entry.minZ, z1 = entry.maxZ;
     if(!(x1 > x0) || !(z1 > z0) || !entry.protos || !entry.protos.length) return null;
     var cw = (x1 - x0) / G, ch = (z1 - z0) / G, grid = new Uint8Array(G * G), filled = 0;
@@ -263,7 +269,61 @@ ALand.runtime = ALand.runtime || {};
         }
       }
     }
-    return filled / (G * G);
+    return { grid: grid, G: G, minX: x0, maxX: x1, minZ: z0, maxZ: z1, coverage: filled / (G * G) };
+  }
+
+  //WHAT IS UNDERFOOT ON A KIT ROAD: a stone, or the gap between stones? (footPiecesFor)
+  //Built from the route's placements; each piece's plan mask is measured the first time a foot
+  //lands near it and kept on the asset (`_routeFootMask`), so a model that loads after the road
+  //was set up — the normal case in a build — simply starts answering once it is there.
+  function _footPieces(route, resolveAsset){
+    var pl = (route && route.placements) || [];
+    if(!pl.length || !resolveAsset) return null;
+    var list = [];
+    for(var i = 0; i < pl.length; i++){
+      if(pl[i] && !pl[i].pier && pl[i].assetId) list.push(pl[i]);
+    }
+    if(!list.length) return null;
+    list.sort(function(a, b){ return a.s - b.s; });
+    var MV = ALand.core && ALand.core.movement;
+    function info(aid){
+      var a = resolveAsset(aid);
+      if(!a || !a.scene) return null;
+      if(a._routeFootMask && a._routeFootMask.assetRef === a) return a._routeFootMask;
+      var ent = _protosFor(a), m = _topMask(ent, TOP_COVER_GRID);
+      var tag = (a.config && a.config.surfaceType) || null;
+      var rec = { assetRef: a, mask: m, scale: (a.config && a.config.scale) || 1, tag: tag,
+                  mov: (tag && MV && MV.resolveMovement) ? MV.resolveMovement({ surfaceType: tag }) : null };
+      a._routeFootMask = rec;
+      return rec;
+    }
+    //Longest reach of any piece from its own `s`, for the candidate window (a piece's local Z
+    //can start anywhere relative to its origin). Grows as masks are measured.
+    var reach = 4;
+    return {
+      //(at, lat) → { tag, mov } on a piece, false in a gap, null when it cannot tell (a model
+      //not loaded yet) — the caller keeps the road's own answer then.
+      at: function(at, lat){
+        var lo = 0, hi = list.length - 1;
+        while(lo < hi){ var mid = (lo + hi) >> 1; if(list[mid].s < at - reach) lo = mid + 1; else hi = mid; }
+        var unknown = false;
+        for(var k = lo; k < list.length && list[k].s <= at + reach; k++){
+          var p = list[k], r = info(p.assetId);
+          if(!r){ unknown = true; continue; }
+          var M = r.mask;
+          if(!M) continue;
+          var zs = (p.scaleZ || 1) * r.scale;
+          var span = Math.max(Math.abs(M.minZ), Math.abs(M.maxZ)) * zs;
+          if(span > reach) reach = span;
+          var lz = (at - p.s) / zs, lx = lat / r.scale;
+          if(lz < M.minZ || lz > M.maxZ || lx < M.minX || lx > M.maxX) continue;
+          var gi = Math.min(M.G - 1, Math.floor((lx - M.minX) / (M.maxX - M.minX) * M.G));
+          var gj = Math.min(M.G - 1, Math.floor((lz - M.minZ) / (M.maxZ - M.minZ) * M.G));
+          if(M.grid[gj * M.G + gi]) return { tag: r.tag, mov: r.mov };
+        }
+        return unknown ? null : false;
+      }
+    };
   }
 
   //Base-height sampler along a route's centerline, cached per quarter-metre of arc.
@@ -402,7 +462,7 @@ ALand.runtime = ALand.runtime || {};
   //of either side, a vertex eases from the solved bed toward the ground under it — keeping its
   //height above the piece's bottom — fully on the side itself, smoothstepped to none inward. So
   //the middle of a track stays on its smooth bed and only its flanks settle into the land.
-  function _bendProto(solve, proto, placements, scale, minY, sink, groundAtS, maxY, edge){
+  function _bendProto(solve, proto, placements, scale, minY, sink, groundAtS, maxY, edge, sinkAtS){
     var PS = ALand.runtime.terrain.PathSolve;
     var src = proto.geometry;
     var pos = src.getAttribute('position');
@@ -432,7 +492,9 @@ ALand.runtime = ALand.runtime || {};
       var zScale = placements[p].scaleZ || 1;
       var pier = placements[p].pier ? placements[p] : null;
       var pf = pier ? PS.frameAt(solve, s0) : null;
-      var pTop = pier ? pier.topY - sink : 0, pBot = pier ? pier.baseY - PIER_BURY : 0;
+      //Per-node sink (PathSolve.nodeSinkAt) lowers the deck where it lowers it, so a pier
+      //follows the same number to the underside it holds up.
+      var pTop = pier ? pier.topY - sink - (sinkAtS ? sinkAtS(s0) : 0) : 0, pBot = pier ? pier.baseY - PIER_BURY : 0;
       var pH = Math.max(1e-3, ((maxY || 0) - minY) * scale);
       for(var i = 0; i < vertsPer; i++){
         v.fromBufferAttribute(pos, i).applyMatrix4(proto.cl).multiplyScalar(scale);
@@ -446,7 +508,8 @@ ALand.runtime = ALand.runtime || {};
           var sv2 = s0 + v.z * zScale;
           f = PS.frameAt(solve, sv2);
           outPos[o3]     = f.x + f.rightX * v.x;
-          outPos[o3 + 1] = groundAtS(sv2) + (v.y - minY * scale) - sink;
+          var sinkHere = sink + (sinkAtS ? sinkAtS(sv2) : 0);
+          outPos[o3 + 1] = groundAtS(sv2) + (v.y - minY * scale) - sinkHere;
           outPos[o3 + 2] = f.z + f.rightZ * v.x;
           if(edge){
             var dEdge = Math.min(v.x - edge.minX, edge.maxX - v.x);
@@ -458,7 +521,7 @@ ALand.runtime = ALand.runtime || {};
                 //The ground as it would be without our own trough: an edge settles onto the
                 //LAND, not into the clearance cut for the ballast.
                 gE += edge.trough(sv2, v.x < 0 ? -v.x : v.x);
-                var yE = gE + (v.y - minY * scale) - sink;
+                var yE = gE + (v.y - minY * scale) - sinkHere;
                 outPos[o3 + 1] += (yE - outPos[o3 + 1]) * we;
               }
             }
@@ -1340,6 +1403,9 @@ ALand.runtime = ALand.runtime || {};
           //route sinks at most KIT_SINK_MAX_FRAC of its THINNEST piece — one number for the whole
           //route, so mixed pieces keep their bases level and a pier still meets the deck underside.
           var pieceSink = sink;
+          //Per-node sink on top (the node panel's Sink): an explicit override, so the thin-piece
+          //cap below does not apply to it — a negative node sink lifts a stretch proud.
+          var nodeSinkAt = ALand.runtime.terrain.PathSolve.nodeSinkAt(route.solve);
           for(var sa in byAsset){
             if(!byAsset.hasOwnProperty(sa) || byAsset[sa][0].pier) continue;
             var sAsset = ctx.resolveAsset(sa);
@@ -1364,12 +1430,12 @@ ALand.runtime = ALand.runtime || {};
             var ownCollider = solidKit && acfg.collider === 'mesh' && asset._colliderScene ? _colliderProtosFor(asset) : null;
             if(ownCollider){
               for(var cq = 0; cq < ownCollider.length; cq++){
-                var cgeo2 = _bendProto(route.solve, ownCollider[cq], byAsset[aid], scale, entry.minY, pieceSink, kitAtS, entry.maxY, null);
+                var cgeo2 = _bendProto(route.solve, ownCollider[cq], byAsset[aid], scale, entry.minY, pieceSink, kitAtS, entry.maxY, null, nodeSinkAt);
                 if(cgeo2 && cgeo2.index) routeColliders.push({ pathId: route.pathId, positions: cgeo2.attributes.position.array, indices: cgeo2.index.array, tag: acfg.surfaceType || 'default' });
               }
             }
             for(var q = 0; q < entry.protos.length; q++){
-              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, pieceSink, kitAtS, entry.maxY, edge);
+              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, pieceSink, kitAtS, entry.maxY, edge, nodeSinkAt);
               if(!geo) continue;
               if(solidKit && !ownCollider && geo.index && !(OCk && OCk.seeThrough && [].concat(entry.protos[q].material).every(OCk.seeThrough))){
                 routeColliders.push({ pathId: route.pathId, positions: geo.attributes.position.array, indices: geo.index.array, tag: acfg.surfaceType || 'default' });
@@ -1636,6 +1702,10 @@ ALand.runtime = ALand.runtime || {};
       return _topCoverage(_protosFor(asset), TOP_COVER_GRID);
     },
     _topCoverage: _topCoverage,                    //exported for the Node checks
+    _topMask: _topMask,
+    //A kit road's per-point "stone or gap" answer for the footing (PathNav.pointSampler reads it
+    //as route.pieces). Null for a route with no kit pieces.
+    footPiecesFor: _footPieces,
 
     //Pure, so the index packing can be pinned from Node. This IS the function _bendProto calls.
     packIndicesByMaterial: _packIndicesByMaterial,

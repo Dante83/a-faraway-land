@@ -724,7 +724,7 @@ window.ALandEditor = window.ALandEditor || {};
           var rdef = rdefs[rpid];
           if(rdef){
             routeDragSession = { pathId: rpid, nodeIndex: picked.nodeIndex,
-              points: rdef.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }), moved: false };
+              points: rdef.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z, sink: p.sink }; }), moved: false };
             try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
           }
           return;

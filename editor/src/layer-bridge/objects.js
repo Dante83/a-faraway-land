@@ -184,7 +184,7 @@
     for(var pid in have){
       if(!have.hasOwnProperty(pid) || have[pid] !== total[pid] || !defs[pid]) continue;
       var d = defs[pid];
-      out[pid] = { points: (d.points || []).map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }),
+      out[pid] = { points: (d.points || []).map(function(p){ return { x: p.x, y: p.y || 0, z: p.z, sink: p.sink }; }),
                    curve: d.curve, seed: d.seed, params: d.params, palette: d.palette };
     }
     return out;
@@ -209,7 +209,7 @@
         insts.push(c); ids.push(c.id);
       }
       B._placePath({ pathId: npid, curve: d.curve, seed: d.seed, params: d.params, palette: d.palette, instances: insts,
-        points: d.points.map(function(p){ return { x: p.x + (dx || 0), y: p.y || 0, z: p.z + (dz || 0) }; }) }, toolId);
+        points: d.points.map(function(p){ return { x: p.x + (dx || 0), y: p.y || 0, z: p.z + (dz || 0), sink: p.sink }; }) }, toolId);
     }
     if(loose.length){
       var made = [];
@@ -299,7 +299,7 @@
     var paths = B._objectPaths(), def = paths[pathId];
     if(!def || !newPoints || newPoints.length < 2) return false;
     var next = { pathId: pathId, curve: def.curve, seed: def.seed, params: def.params, palette: def.palette,
-                 points: newPoints.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
+                 points: newPoints.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z, sink: p.sink }; }) };
     if(!B._rebakePath) return false;                       //bridge supplies the deterministic baker
     next.instances = B._rebakePath(next);
     return B._placePath(next, 'path-edit');

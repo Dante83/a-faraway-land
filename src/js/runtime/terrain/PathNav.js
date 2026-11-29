@@ -316,6 +316,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
         lanes.push({ sv: sv, halfW: halfW, edge: edge, lift: lift, spans: _routeSpans(rt),
                      tag: rt.tag || null, footing: rt.footing || null,
+                     pieces: rt.pieces || null,
                      offAt: PS.surfaceOffsetAt(sv),
                      diveAt: PS.endDiveAt(sv, rt.diveM || 0),
                      bx0: bx0, bz0: bz0, gw: gw, gh: gh, cell: cell, bins: bins });
@@ -386,7 +387,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             for(var q2 = 0; q2 < sp.length; q2++){
               if(sAt >= sp[q2].s0 && sAt <= sp[q2].s1){ st = STATE_CODE[sp[q2].state] || 1; break; }
             }
-            best = { state: st, w: wEdge, tag: ln.tag, mov: ln.footing,
+            //STONE OR GAP. A kit road used to sound like its paint everywhere (the pieces' own
+            //tag only reached bridge decks), so walking on the cobbles played the dirt between
+            //them. On a piece its asset's sound and footing win; in a gap the road's paint (or,
+            //with none, the terrain) answers, exactly as before.
+            var tagHere = ln.tag, movHere = ln.footing;
+            if(ln.pieces && st !== 3 && L2 > 1e-12){
+              var sl = Math.sqrt(L2);
+              var lat = (x - (px + dx * t)) * (dz / sl) + (z - (pz + dz * t)) * (-dx / sl);
+              var pc = ln.pieces.at(sAt, lat);
+              if(pc){ if(pc.tag) tagHere = pc.tag; if(pc.mov) movHere = pc.mov; }
+            }
+            best = { state: st, w: wEdge, tag: tagHere, mov: movHere,
                      y: y0 + (y1 - y0) * t + ln.offAt(sAt) - ln.diveAt(sAt) + ln.lift,
                      tanT: ds > 1e-6 ? Math.abs(y1 - y0) / ds : 0 };
           }

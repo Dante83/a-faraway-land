@@ -688,10 +688,13 @@ window.ALandEditor = window.ALandEditor || {};
     var defs = B.routeDefs ? B.routeDefs() : {};
     var def = defs[pathId];
     if(!def || !def.points || nodeIndex == null || !def.points[nodeIndex] || !B._editRoute) return;
-    var pts = def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; });
+    var pts = def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z, sink: p.sink }; });
     if(patch.x != null) pts[nodeIndex].x = patch.x;
     if(patch.z != null) pts[nodeIndex].z = patch.z;
     if(patch.y != null) pts[nodeIndex].y = patch.y;
+    //Per-node SINK (metres, + deeper, − proud): how far this stretch's kit pieces sit into the
+    //ground, on top of the route's Sink. 0 clears it rather than storing a zero.
+    if(patch.sink !== undefined) pts[nodeIndex].sink = patch.sink ? patch.sink : undefined;
     B._editRoute(pathId, pts, _computeRouteJoins(pts, pathId));
   };
 
@@ -706,7 +709,7 @@ window.ALandEditor = window.ALandEditor || {};
       out[ids[i]] = def.points.map(function(p){
         var ox = p.x - pvx, oz = p.z - pvz;
         return { x: pvx + sc * (ca * ox - sa * oz) + (xp.dx || 0), y: p.y || 0,
-                 z: pvz + sc * (sa * ox + ca * oz) + (xp.dz || 0) };
+                 z: pvz + sc * (sa * ox + ca * oz) + (xp.dz || 0), sink: p.sink };
       });
     }
     B._routeXfPreview = out;

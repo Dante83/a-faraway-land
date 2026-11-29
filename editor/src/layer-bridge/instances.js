@@ -109,7 +109,10 @@
       var tagged = routes.map(function(r){
         var ft = RMB.footTagsFor(B.director, r, resolve);
         return { pathId: r.pathId, solve: r.solve, params: r.params, tag: ft.tag, deckTag: ft.deckTag,
-                 footing: ft.movement };
+                 footing: ft.movement,
+                 //Stone or gap underfoot (RouteMeshBuilder.footPiecesFor): a cobble sounds like a
+                 //cobble, the dirt between them like the dirt.
+                 pieces: RMB.footPiecesFor ? RMB.footPiecesFor(r, resolve) : null };
       });
       nr.setRoadFooting(tagged, ctx.junctions);
     }

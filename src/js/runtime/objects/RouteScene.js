@@ -102,6 +102,9 @@ ALand.runtime = ALand.runtime || {};
           list[list.length - 1].deckTag = ft.deckTag;
           list[list.length - 1].footing = ft.movement;
         }
+        //Stone or gap underfoot on a kit road (PathNav.pointSampler reads it). Masks are measured
+        //lazily, so pieces whose models are still loading start answering once they arrive.
+        if(RMB.footPiecesFor) list[list.length - 1].pieces = RMB.footPiecesFor(list[list.length - 1], resolve || null);
         out.routes++;
         if(list[list.length - 1].surface) out.strips++;
         out.kitPieces += (r.placements || []).length;

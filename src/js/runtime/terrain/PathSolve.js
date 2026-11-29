@@ -295,8 +295,46 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return t * t * (3 - 2 * t);
   }
 
+  //Each control point's arc position (the nearest densified sample, searched FORWARD from the
+  //previous node so a route that crosses itself cannot send a node back to the wrong pass) with
+  //its sink. Null when no node has one — the common case costs nothing downstream.
+  function _nodeSinks(points, x, z, s, n){
+    var any = false, k;
+    for(k = 0; k < points.length; k++) if(points[k] && points[k].sink) any = true;
+    if(!any) return null;
+    var out = [], from = 0;
+    for(k = 0; k < points.length; k++){
+      var p = points[k], best = from, bd = Infinity;
+      for(var i = from; i < n; i++){
+        var dx = x[i] - p.x, dz = z[i] - p.z, d = dx * dx + dz * dz;
+        if(d < bd){ bd = d; best = i; }
+      }
+      out.push([+s[best].toFixed(3), +(p.sink || 0)]);
+      from = best;
+    }
+    return out;
+  }
+
   var PathSolve = {
     DEFAULTS: DEFAULTS,
+
+    //fn(at) → the per-node sink at arc position `at` (metres; + deeper), linear between nodes
+    //and held past the ends. Returns null for a route with no per-node sink, so callers can skip
+    //the per-vertex call entirely.
+    nodeSinkAt: function(sv){
+      var ns = sv && sv.params && sv.params.nodeSinks;
+      if(!ns || !ns.length) return null;
+      return function(at){
+        if(at <= ns[0][0]) return ns[0][1];
+        for(var i = 1; i < ns.length; i++){
+          if(at <= ns[i][0]){
+            var span = ns[i][0] - ns[i - 1][0];
+            return span > 1e-6 ? ns[i - 1][1] + (ns[i][1] - ns[i - 1][1]) * (at - ns[i - 1][0]) / span : ns[i][1];
+          }
+        }
+        return ns[ns.length - 1][1];
+      };
+    },
 
     //Solve one route.
     //  opts = { points:[{x,y,z}], curve:'curve'|'line', sampleHeight(x,z)→worldY,
@@ -324,6 +362,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
       var length = s[n - 1];
       if(length < 1e-3) return null;
+      //PER-NODE SINK → a profile along the arc ([[s, metres], …] in P.nodeSinks, read back by
+      //PathSolve.nodeSinkAt). It rides in params because params is what packSolve ships, so a
+      //build lays the same stones the editor did. Only kit PIECES read it — not the carve, not
+      //the bed — so it is a placement tweak, never an earthworks change.
+      P.nodeSinks = _nodeSinks(opts.points || [], x, z, s, n);
       for(i = 0; i < n; i++) g[i] = opts.sampleHeight(x[i], z[i]);
 
       //Grade-limited roadbed: two O(n) Lipschitz envelopes (see header), blended by

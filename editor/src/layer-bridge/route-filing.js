@@ -82,7 +82,7 @@
   B._editRoute = function(pathId, newPoints, joins){
     var defs = B.routeDefs(), def = defs[pathId];
     if(!def || !newPoints || newPoints.length < 2) return false;
-    var pts2 = newPoints.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; });
+    var pts2 = newPoints.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z, sink: p.sink }; });
     //Dragging a node until the two ends meet closes the ring. A ring STAYS closed though: a
     //loop closed by clicking its first point stores no duplicate end point, so its last node
     //sits a whole edge from its first and the geometry test alone would reopen it on the
@@ -106,7 +106,7 @@
       for(k in patch){ if(patch.hasOwnProperty(k)) params[k] = patch[k]; }
       var next = { pathId: def.pathId, curve: def.curve, seed: def.seed, palette: def.palette,
                    joins: def.joins || null, closed: !!def.closed, params: params,
-                   points: def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
+                   points: def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z, sink: p.sink }; }) };
       if(_refileRoute(next, 'route-retarget')) n++;
     }
     return n;
@@ -127,7 +127,7 @@
                    //A ring has no free ends, so closing drops the joins its ends carried;
                    //re-opening leaves it to the next edit to find them again.
                    joins: want ? null : (def.joins || null),
-                   points: def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
+                   points: def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z, sink: p.sink }; }) };
       if(_refileRoute(next, 'route-close')) n++;
     }
     return n;
@@ -145,7 +145,7 @@
       var pts = def.points.map(function(p){
         var ox = p.x - pvx, oz = p.z - pvz;
         return { x: pvx + sc * (ca * ox - sa * oz) + (xp.dx || 0), y: p.y || 0,
-                 z: pvz + sc * (sa * ox + ca * oz) + (xp.dz || 0) };
+                 z: pvz + sc * (sa * ox + ca * oz) + (xp.dz || 0), sink: p.sink };
       });
       var next = { pathId: def.pathId, curve: def.curve, seed: def.seed, params: def.params,
                    palette: def.palette, closed: !!def.closed, points: pts,
@@ -170,7 +170,7 @@
                    closed: !!def.closed,
                    //Same as a transform: the copy sits somewhere else, so it finds its own.
                    joins: null,
-                   points: def.points.map(function(p){ return { x: p.x + (dx || 0), y: p.y || 0, z: p.z + (dz || 0) }; }) };
+                   points: def.points.map(function(p){ return { x: p.x + (dx || 0), y: p.y || 0, z: p.z + (dz || 0), sink: p.sink }; }) };
       if(_refileRoute(next, 'route-duplicate')) out.push(next.pathId);
     }
     return out;

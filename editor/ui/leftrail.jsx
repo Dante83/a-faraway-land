@@ -2410,6 +2410,13 @@ function RouteInspector() {
             </div>
             <Slider label="Node Height" value={Math.round((pt.y || 0) * 100)} min={-1000} max={1000} unit="cm"
                     onCommit={(x) => { if (B.patchRouteNode) B.patchRouteNode(routes[0].pathId, idx, { y: x / 100 }); force(); }} />
+            {/* How far the kit pieces sit INTO the ground around this node, on top of the
+                route's Sink — blended to the neighbouring nodes. Negative lifts them. Moves the
+                pieces only: the ground and the road's bed stay where they are. */}
+            {(routes[0].params || {}).kitId && (
+              <Slider label="Node Sink" value={Math.round((pt.sink || 0) * 100)} min={-20} max={20} unit="cm"
+                      onCommit={(x) => { if (B.patchRouteNode) B.patchRouteNode(routes[0].pathId, idx, { sink: x / 100 }); force(); }} />
+            )}
           </>
         );
       })()}

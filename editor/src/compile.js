@@ -1563,6 +1563,13 @@
       if(!rel || typeof rel !== 'string' || rel.indexOf('data:') === 0) return Promise.resolve(null);
       return ML.prototype._loadImage(B.projectUrl(rel))['catch'](function(){ return null; });
     };
+    //⚠ LET EACH MATERIAL'S IMAGES GO BEFORE THE NEXT ONE LOADS. This pass walks every terrain
+    //material in turn, and a decoded 4K image is 64 MB that a browser keeps until it decides to
+    //collect it; across thirty materials Firefox ran out and crashed outright (2026-11-29). An
+    //image with no src drops its decoded pixels immediately.
+    var release = function(imgs){
+      for(var i = 0; i < imgs.length; i++){ var im = imgs[i]; if(im && 'src' in im){ try { im.removeAttribute('src'); im.src = ''; } catch(e){} } }
+    };
     var colourSet = function(m){
       return Promise.all([load(m.albedo), load(m.normal), load(m.orm)]).then(function(im){
         return {albedo: im[0], normal: im[1], orm: im[2]};
@@ -1589,6 +1596,7 @@
             return Promise.all([colourSet(m), load(m.height), load(m.emissive)]).then(function(r){
               var sz = ML._maxSize({albedo: r[0].albedo, normal: r[0].normal, orm: r[0].orm, height: r[1], emissive: r[2]});
               if(sz){ natW = Math.max(natW, sz.w); natH = Math.max(natH, sz.h); }
+              release([r[0].albedo, r[0].normal, r[0].orm, r[1], r[2]]);
             });
           });
         }, Promise.resolve()).then(function(){
@@ -1600,7 +1608,11 @@
             return chain.then(function(){
               step('terrain textures: drawing ' + m.name, k, n);
               return colourSet(m).then(function(set){
-                var lay = ML.prototype._rasterizeLayer(set, {normalFlipY: !!m.normalFlipY, ormRouting: m.ormRouting || null}, W, H);
+                //colorOnly: this pass ships albedo/normal/ORM, so the height and emissive layers
+                //are never built. The sources are let go the moment they are drawn.
+                var lay = ML.prototype._rasterizeLayer(set, {normalFlipY: !!m.normalFlipY, ormRouting: m.ormRouting || null,
+                                                             colorOnly: true}, W, H);
+                release([set.albedo, set.normal, set.orm]);
                 var send = function(map, bytes){
                   var q = 'project=' + encodeURIComponent(B.projectId) + '&job=' + job + '&map=' + map +
                           '&layer=' + k + '&w=' + W + '&h=' + H;

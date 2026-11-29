@@ -803,7 +803,13 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
   var bytesPerLayer = w * h * 4;
   var canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
-  var ctx = canvas.getContext('2d');
+  //⚠ A SOFTWARE CANVAS, AND IT IS FREED BEFORE THIS RETURNS. Every caller reads the pixels
+  //straight back (getImageData), which is exactly what willReadFrequently is for: without it a
+  //browser may put the canvas on the GPU, read each layer back across the bus, and keep a
+  //layer-sized GPU surface alive per call until the garbage collector gets to it. Compile Land
+  //calls this once per material at the array size (4096² is 64 MB a surface), one material after
+  //another — Firefox's GPU process ran out and took the browser down with it (2026-11-29).
+  var ctx = canvas.getContext('2d', { willReadFrequently: true });
 
   function solid(r, g, b, a){
     var arr = new Uint8Array(bytesPerLayer);
@@ -834,6 +840,12 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
   var aData = opts.heightOnly ? null : rasterize(images.albedo, function(){ return solid(128, 128, 128, 255); });
   var nData = opts.heightOnly ? null : rasterize(images.normal, function(){ return solid(128, 128, 255, 255); });
   var oData = opts.heightOnly ? null : rasterize(images.orm,    function(){ return solid(255, 230, 0,   255); });
+  //opts.colorOnly: the compile's KTX2 pass, which ships albedo/normal/ORM only. Skip the height
+  //and emissive layers it would throw away (one or two more layer-sized buffers per material).
+  if(opts.colorOnly){
+    _alFreeCanvas(canvas);
+    return _alSwizzle({ aData: aData, nData: nData, oData: oData }, images, opts);
+  }
   var hasHeight = !!images.height;
   //Mid-grey 128 = "neutral surface" in the POM convention (1.0 = at the surface, 0.0 =
   //deepest valley), so a material with no height map costs a constant offset you can't see.
@@ -864,29 +876,40 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
     hData[ei + 3] = eData ? eData[ei + 2] : 0;
   }
 
-  //DX→GL normal: flip green. (No-op on the flat fallback, which is symmetric in G.)
+  _alFreeCanvas(canvas);
+  var out = _alSwizzle({ aData: aData, nData: nData, oData: oData }, images, opts);
+  out.hData = hData; out.hasHeight = hasHeight; out.hasEmissive = hasEmissive;
+  out.heightLo = hRange ? hRange.lo : 0; out.heightHi = hRange ? hRange.hi : 1;
+  return out;
+};
+//Release a canvas's backing store NOW rather than whenever the collector runs (a 0×0 canvas holds
+//nothing). The layer bytes already read out of it are plain arrays and stay valid.
+function _alFreeCanvas(canvas){ try { canvas.width = 0; canvas.height = 0; } catch(e){} }
+//The colour layers' fix-ups, shared by the full and the colour-only rasterization:
+//DX→GL normal (flip green; a no-op on the flat fallback, which is symmetric in G), and a combined
+//ORM swizzled into canonical R=AO, G=Rough, B=Metal when the source order differs — in place, one
+//texel at a time (the old copy of the whole layer to swizzle from was one more layer-sized buffer).
+function _alSwizzle(out, images, opts){
+  var nData = out.nData, oData = out.oData;
   if(opts.normalFlipY && images.normal && nData){
     for(var ni = 0; ni < nData.length; ni += 4) nData[ni+1] = 255 - nData[ni+1];
   }
-  //Swizzle a combined ORM into canonical R=AO,G=Rough,B=Metal when the source order differs.
   if(images.orm && opts.ormRouting && oData){
     var CH = { r:0, g:1, b:2 }, rt = opts.ormRouting;
     var ao = CH[rt.ao] != null ? CH[rt.ao] : 0,
         rg = CH[rt.rough] != null ? CH[rt.rough] : 1,
         mt = CH[rt.metal] != null ? CH[rt.metal] : 2;
     if(ao !== 0 || rg !== 1 || mt !== 2){
-      var src = oData.slice();
       for(var oi = 0; oi < oData.length; oi += 4){
-        oData[oi]   = src[oi + ao];
-        oData[oi+1] = src[oi + rg];
-        oData[oi+2] = src[oi + mt];
+        var c0 = oData[oi], c1 = oData[oi + 1], c2 = oData[oi + 2];
+        oData[oi]     = ao === 0 ? c0 : (ao === 1 ? c1 : c2);
+        oData[oi + 1] = rg === 0 ? c0 : (rg === 1 ? c1 : c2);
+        oData[oi + 2] = mt === 0 ? c0 : (mt === 1 ? c1 : c2);
       }
     }
   }
-  return { aData: aData, nData: nData, oData: oData, hData: hData, hasHeight: hasHeight,
-           hasEmissive: hasEmissive,
-           heightLo: hRange ? hRange.lo : 0, heightHi: hRange ? hRange.hi : 1 };
-};
+  return out;
+}
 
 //Grow (or shrink) the atlas to (newW,newH), re-rasterizing EVERY existing layer from its
 //retained `_sources` at the new size. The four DataArrayTextures have an immutable size, so

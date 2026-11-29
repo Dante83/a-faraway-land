@@ -72,7 +72,10 @@
       routes.push({
         pathId: def.pathId, solve: e.solve, params: p,
         placements: (p.kitId && B._routePlacements) ? B._routePlacements(def, e) : null,
-        surface: (p.materialId && B._routeSurfaceMaterial) ? B._routeSurfaceMaterial(p.materialId) : null
+        //Paint-only texture (RouteMeshBuilder.stripFor) draws no strip: the texture layer the
+        //route paints into the terrain is the whole of it.
+        surface: (p.materialId && B._routeSurfaceMaterial && (!RMB.stripFor || RMB.stripFor(p)))
+          ? B._routeSurfaceMaterial(p.materialId) : null
       });
     }
     var ctx = _objectReplayCtx();

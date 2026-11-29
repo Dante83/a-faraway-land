@@ -34,6 +34,7 @@ ALand.runtime = ALand.runtime || {};
   var STRIP_LIFT = 0.02;     //strip floats a hair over the carved bed (kills z-fight with ground)
   var STRIP_SKIRT = 0.45;    //how far the strip's edge columns bend down into the dirt
   var STRIP_STEP = 2;        //metres between strip cross-section rows (bend resolution)
+  var KIT_SINK_MAX_FRAC = 0.4; //a kit piece sinks at most this share of its own thickness
 
   //How far the ribbon buries itself: its outer columns drop this far into the dirt, and at an
   //open route's END the whole surface tucks to the same depth so the road runs out under the
@@ -1333,6 +1334,20 @@ ALand.runtime = ALand.runtime || {};
             var pl = route.placements[p];
             (byAsset[pl.assetId] = byAsset[pl.assetId] || []).push(pl);
           }
+          //⚠ SINK NEVER BURIES A PIECE. Sink (default 4 cm) was sized for a ballast slab: push it
+          //into its bed so no daylight shows under it. A 2-3 cm paving stone sunk 4 cm is simply
+          //underground, and the terrain's material relief covers what is left in spots. So the
+          //route sinks at most KIT_SINK_MAX_FRAC of its THINNEST piece — one number for the whole
+          //route, so mixed pieces keep their bases level and a pier still meets the deck underside.
+          var pieceSink = sink;
+          for(var sa in byAsset){
+            if(!byAsset.hasOwnProperty(sa) || byAsset[sa][0].pier) continue;
+            var sAsset = ctx.resolveAsset(sa);
+            if(!sAsset || !sAsset.scene) continue;
+            var sEnt = _protosFor(sAsset), sSc = (sAsset.config && sAsset.config.scale) || 1;
+            var thick = (sEnt.maxY - sEnt.minY) * sSc;
+            if(thick > 0) pieceSink = Math.min(pieceSink, KIT_SINK_MAX_FRAC * thick);
+          }
           for(var aid in byAsset){
             if(!byAsset.hasOwnProperty(aid)) continue;
             var asset = ctx.resolveAsset(aid);
@@ -1349,12 +1364,12 @@ ALand.runtime = ALand.runtime || {};
             var ownCollider = solidKit && acfg.collider === 'mesh' && asset._colliderScene ? _colliderProtosFor(asset) : null;
             if(ownCollider){
               for(var cq = 0; cq < ownCollider.length; cq++){
-                var cgeo2 = _bendProto(route.solve, ownCollider[cq], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY, null);
+                var cgeo2 = _bendProto(route.solve, ownCollider[cq], byAsset[aid], scale, entry.minY, pieceSink, kitAtS, entry.maxY, null);
                 if(cgeo2 && cgeo2.index) routeColliders.push({ pathId: route.pathId, positions: cgeo2.attributes.position.array, indices: cgeo2.index.array, tag: acfg.surfaceType || 'default' });
               }
             }
             for(var q = 0; q < entry.protos.length; q++){
-              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY, edge);
+              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, pieceSink, kitAtS, entry.maxY, edge);
               if(!geo) continue;
               if(solidKit && !ownCollider && geo.index && !(OCk && OCk.seeThrough && [].concat(entry.protos[q].material).every(OCk.seeThrough))){
                 routeColliders.push({ pathId: route.pathId, positions: geo.attributes.position.array, indices: geo.index.array, tag: acfg.surfaceType || 'default' });
@@ -1602,6 +1617,20 @@ ALand.runtime = ALand.runtime || {};
     //earns a ballast trough (layer-bridge/routes.js _routeTrough): a trough is the right call
     //under a slab that hides it and the wrong one under stones whose gaps show the pit — they
     //look like they hover over it.
+    //Does this route draw its texture as a raised STRIP MESH (true), or only as paint in the
+    //terrain under it (false)? params.textureAs: 'strip' | 'paint'; unset → a Both route
+    //(kit pieces over a texture) paints only — the texture is the ground under the pieces, and
+    //a strip there is a second surface with a skirt diving into the dirt round every stone —
+    //while a Texture route keeps its strip, as it always has. The editor and RouteScene both
+    //ask this, so a build draws exactly what the editor did.
+    stripFor: function(params){
+      var p = params || {};
+      if(!p.materialId) return false;
+      if(p.textureAs === 'paint') return false;
+      if(p.textureAs === 'strip') return true;
+      return p.surface !== 'both';
+    },
+
     topCoverageFor: function(asset){
       if(!asset || !asset.scene) return null;
       return _topCoverage(_protosFor(asset), TOP_COVER_GRID);

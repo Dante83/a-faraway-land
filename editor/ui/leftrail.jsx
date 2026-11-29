@@ -367,7 +367,7 @@ const TOOL_OPTS = {
                info: tn("Paint where still water can't stand, for the ocean and lakes alike (a strip across a bay mouth drains the bay). Flowing water still crosses. Shift-drag restores. Solve Water applies it; the sea updates live.") },
 
   // ── Paths — each route type shapes terrain itself; grade/blend are per-route settings ──
-  road:      { title: tn("Road / Trail"),       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","pathGrade","cutBias","surfaceOffset","pathShoulder","endFade","pathSink","autoStairs","stepRise","autoBridge","maxDeck","pathBlend"],
+  road:      { title: tn("Road / Trail"),       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","texAs","kit","pathGrade","cutBias","surfaceOffset","pathShoulder","endFade","pathSink","autoStairs","stepRise","autoBridge","maxDeck","pathBlend"],
                info: tn("Click to drop route points; double-click or Enter finishes, Esc cancels. The route levels the ground under it, paints its material and lays its kit. With Stairs on, too-steep spans become steps. Bridges are off by default; turn them on for a kit with Bridge pieces. Drag a point to reshape; Shift-click one to delete the route.") },
   stairs:    { title: tn("Stairs"),              sub: "PTH·02", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","stepRise","surfaceOffset","pathShoulder","pathBlend"],
                info: tn("Click points from the bottom of the climb to the top (or the other way); double-click or Enter finishes. The whole route becomes one flight of steps, cut into the slope, starting and ending on the ground where you clicked. Stair bits in the kit lay one per step.") },
@@ -1914,6 +1914,13 @@ function ToolOptions({ toolId, state, setState }) {
       case "pathMaterial": return (v.surfaceMode ?? "Texture") === "Mesh" ? null : <PathMaterialField key={f} value={v.pathMaterial} onChange={(m) => set("pathMaterial", m)} />;
       // Strip UV orientation: Along = texture V runs down the road (our authoring
       // convention); 90° serves materials authored across. Roads don't come at 45°.
+      case "texAs": {
+        // Paint = the texture is painted into the terrain only; Strip = also a raised strip mesh
+        // with skirts (the old Texture look). Both defaults to Paint: the pavers are the surface.
+        const sm = v.surfaceMode ?? "Texture";
+        if (sm === "Mesh") return null;
+        return <Seg key={f} label="Texture As" options={["Paint", "Strip"]} value={v.texAs ?? (sm === "Both" ? "Paint" : "Strip")} onChange={(x) => set("texAs", x)} />;
+      }
       case "texRot":    return (v.surfaceMode ?? "Texture") === "Mesh" ? null : <Seg key={f} label="Tex Rotate" options={["0°", "90°"]} value={v.texRot ?? "0°"} onChange={(x) => set("texRot", x)} />;
       // The Bridge tool has no Surface field: a deck is always mesh, so its kit always shows.
       case "kit":       return (v.surfaceMode ?? (toolId === "autoBridge" ? "Mesh" : "Texture")) === "Texture" ? null : (
@@ -2484,6 +2491,11 @@ function RouteInspector() {
              else patch({ surface: "both" });
            }} />
       {surfMode !== "Mesh" && <PathMaterialField value={common("materialId")} onChange={(m) => patch({ materialId: m })} />}
+      {surfMode !== "Mesh" && (
+        <Seg label="Texture As" options={["Paint", "Strip"]}
+             value={common("textureAs") === "paint" ? "Paint" : common("textureAs") === "strip" ? "Strip" : (surfMode === "Both" ? "Paint" : "Strip")}
+             onChange={(x) => patch({ textureAs: x.toLowerCase() })} />
+      )}
       {surfMode !== "Mesh" && (
         <Seg label="Tex Rotate" options={["0°", "90°"]} value={common("uvRot") === 90 ? "90°" : "0°"}
              onChange={(x) => patch({ uvRot: x === "90°" ? 90 : 0 })} />

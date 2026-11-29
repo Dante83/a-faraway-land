@@ -1203,11 +1203,36 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             place(kit.start.key, sp.s0 + kit.start.lenM / 2);
             cursor = sp.s0 + kit.start.lenM + gap;
           }
-          while(rep.length && guard2++ < CAP && out.length < CAP){
+          //⚠ THE SLACK GOES INTO THE JOINTS, NOT BEFORE THE END CAP. This used to lay pieces at
+          //their natural length until the next one did not fit, then drop the end cap at the
+          //route's very end — so everything left over, up to a whole piece, was bare ground
+          //between the last stone and the cap (Dante's cobbles: the end cluster sat a metre and
+          //more off the run). Choose the count that lands NEAREST the span instead (one more
+          //piece when overrunning by it is closer than stopping short), then share the
+          //difference across every joint: a few cm each, invisible, and the pieces keep their
+          //own shapes — stretching stones the way a bridge deck stretches would not.
+          var run2 = [], used = 0, avail = stop - cursor;
+          while(rep.length && guard2++ < CAP && out.length + run2.length < CAP){
             var rp = pickFrom(rep);
-            if(!rp || cursor + rp.lenM > stop + 1e-6) break;
-            place(rp.key, cursor + rp.lenM / 2);
-            cursor += rp.lenM + gap;
+            if(!rp) break;
+            var next = used + (run2.length ? gap : 0) + rp.lenM;
+            if(next > avail + 1e-6){
+              //Overrun with this piece, or stop short without it — whichever misses by less,
+              //and never squeeze a joint by more than a quarter of the piece.
+              var over = next - avail, under = avail - used;
+              if(run2.length && over < under && over / (run2.length + 1) < rp.lenM / 4){ run2.push(rp); used = next; }
+              else if(!run2.length && avail > rp.lenM * 0.75){ run2.push(rp); used = next; }
+              break;
+            }
+            run2.push(rp); used = next;
+          }
+          //Joints that share the slack: between pieces, plus the one before the end cap. With no
+          //end cap the run simply spreads to the span's end.
+          var joints = (run2.length - 1) + (endLen ? 1 : 0);
+          var extra = (run2.length && joints > 0) ? (avail - used) / joints : 0;
+          for(var rq = 0; rq < run2.length && out.length < CAP; rq++){
+            place(run2[rq].key, cursor + run2[rq].lenM / 2);
+            cursor += run2[rq].lenM + gap + extra;
           }
           if(endLen) place(kit.end.key, sp.s1 - endLen / 2);
         }

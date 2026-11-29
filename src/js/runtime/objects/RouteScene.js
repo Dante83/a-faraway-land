@@ -84,7 +84,9 @@ ALand.runtime = ALand.runtime || {};
           //`materialId` names a map.json material; the builder pulls its source images out of
           //the MaterialLibrary the terrain already loaded, so a road's texture costs no extra
           //download — it is the same material the ribbon under it was painted with.
-          surface: RMB.surfaceMaterialFor(director, (r.params && r.params.materialId) || null)
+          //…unless the route paints its texture only (RMB.stripFor): then the paint is all there is.
+          surface: (!RMB.stripFor || RMB.stripFor(r.params || solve.params))
+            ? RMB.surfaceMaterialFor(director, (r.params && r.params.materialId) || null) : null
         });
         //How far this road's surface is drawn above its bed, and how far it DIVES at an open
         //route's ends — the navmesh needs both to put the avatar on the road rather than in it,

@@ -53,6 +53,27 @@ const PS = loadSolver();
   assert(midPiece.y > sv.y[0] - 0.01 && midPiece.y < sv.y[sv.n - 1] + 0.01, 'piece height rides the profile');
   assert(Math.abs(midPiece.pitch - Math.atan(0.06)) < 0.02, `mid-route pitch ≈ the ramp grade (got ${midPiece.pitch.toFixed(3)} rad)`);
 
+  //THE END CAP MEETS THE RUN. Lengths that do not divide the route used to leave everything left
+  //over (up to a whole piece) as bare ground before the end cap — Dante's detached end cobbles.
+  //The slack is shared across the joints instead: every joint the same, none of them big.
+  {
+    const odd = { start: { key: 'S', lenM: 0.9 }, end: { key: 'E', lenM: 0.9 },
+                  repeat: [{ key: 'A', lenM: 1.7, weight: 1 }, { key: 'B', lenM: 1.3, weight: 1 }] };
+    const lens = { S: 0.9, E: 0.9, A: 1.7, B: 1.3 };
+    for(const gapM of [0, 0.1]){
+      for(const seed of [1, 2, 3, 42]){
+        const w = PS.layoutKit(sv, odd, { gapM, rand: mulberry32(seed) });
+        let worst = 0, least = Infinity;
+        for(let i = 1; i < w.length; i++){
+          const joint = (w[i].s - lens[w[i].key] / 2) - (w[i - 1].s + lens[w[i - 1].key] / 2);
+          worst = Math.max(worst, joint); least = Math.min(least, joint);
+        }
+        assert(w[w.length - 1].key === 'E' && worst - gapM < 0.15 && least > gapM - 0.15,
+               `gap ${gapM}, seed ${seed}: every joint within 15 cm of the kit gap, the one before the end cap included (${least.toFixed(3)}..${worst.toFixed(3)} m)`);
+      }
+    }
+  }
+
   //No pieces → empty walk, never a throw.
   assert(PS.layoutKit(sv, { repeat: [] }, {}).length === 0, 'empty kit → empty walk');
 

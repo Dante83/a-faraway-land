@@ -487,6 +487,9 @@ window.ALandEditor = window.ALandEditor || {};
       materialId:  mode === 'Mesh' ? null : (tv.pathMaterial || null),
       kitId:       mode === 'Texture' ? null : (tv.kit || null),
       uvRot:       tv.texRot === '90°' ? 90 : 0,
+      //Texture as a raised strip mesh or as paint only (RouteMeshBuilder.stripFor). Unset =
+      //the mode's default: Both paints, Texture strips.
+      textureAs:   tv.texAs === 'Paint' ? 'paint' : (tv.texAs === 'Strip' ? 'strip' : null),
       sinkM:       (typeof tv.pathSink === 'number') ? tv.pathSink / 100 : 0.04,
       stepRiseM:   (typeof tv.stepRise === 'number') ? tv.stepRise / 100 : 0.17,
       maxDeckM:    (typeof tv.maxDeck === 'number') ? tv.maxDeck : 120,

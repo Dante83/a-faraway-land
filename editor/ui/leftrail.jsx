@@ -2462,6 +2462,12 @@ function RouteInspector() {
           <Seg label="Trough" options={["Auto", "On", "Off"]}
                value={({ on: "On", off: "Off" })[common("troughMode")] || "Auto"}
                onChange={(x) => patch({ troughMode: x.toLowerCase() })} />
+          {/* The terrain's material relief (height-map displacement) under the pieces: Flatten
+              draws the ground there as the smooth carved bed the pieces sit on, so thin stones
+              neither drown in bumps nor hover over dips. Keep leaves the relief as painted. */}
+          <Seg label="Ground Relief" options={["Flatten", "Keep"]}
+               value={common("flattenRelief") === false ? "Keep" : "Flatten"}
+               onChange={(x) => patch({ flattenRelief: x === "Flatten" })} />
           <Seg label="Blend Edges" options={["Off", "On"]} value={common("edgeBlend") ? "On" : "Off"}
                onChange={(x) => patch({ edgeBlend: x === "On" })} />
           {common("edgeBlend") && (

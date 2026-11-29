@@ -33,6 +33,9 @@ echo
 echo "=== check-kit-footing ==="
 node check-kit-footing.js
 echo
+echo "=== check-road-relief ==="
+node check-road-relief.js
+echo
 echo "=== check-states ==="
 node check-states.js
 echo

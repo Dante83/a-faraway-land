@@ -1591,6 +1591,11 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   }
   this._lastCamPos.copy(this._tmpCamPos);
 
+  //Kit roads flatten the material relief under their pieces: keep the camera-centred field
+  //current (RouteMeshBuilder.reliefTick — free unless the roads changed or the camera wandered).
+  var RMBt = ALand.runtime.RouteMeshBuilder;
+  if(RMBt && RMBt.reliefTick && this._roadRelief) RMBt.reliefTick(this, this._tmpCamPos.x, this._tmpCamPos.z);
+
   //Sort placed objects into their LOD levels. Free unless something actually has levels, and
   //self-throttled on camera translation inside — see ObjectInstancer.tickLod.
   if(this._objectInstancer && this._objectInstancer.tickLod){
@@ -2816,7 +2821,10 @@ ALand.runtime.director.TerrainDirector.prototype.getDisplacementAt = function(wo
     var mip = Math.log2(Math.max(spacing * inv * levels[0].w, 1));
     disp += (_alSampleHex(levels, worldX * inv, worldZ * inv, mip) - 0.5) * (wgt / sum) * lib.dispScale[i];
   }
-  return disp * gate;
+  //…and none under a kit road's pieces (terrain.vert alandRoadDispKeep, the same field's bytes).
+  var RMBd = ALand.runtime.RouteMeshBuilder;
+  var roadKeep = (RMBd && RMBd.reliefWeightAt) ? 1 - RMBd.reliefWeightAt(this, worldX, worldZ) : 1;
+  return disp * gate * roadKeep;
 };
 ALand.runtime.director.TerrainDirector.prototype.getDrawnHeightAt = function(worldX, worldZ, miss){
   var h = this.getHeightAt(worldX, worldZ, NaN);

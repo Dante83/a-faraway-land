@@ -202,6 +202,25 @@ float alandWaterDispKeep(vec2 worldXZ) {
   return 1.0 - w * nearWater * inCascade;
 }
 
+// KIT ROADS FLATTEN THE MATERIAL RELIEF TOO. A road's kit pieces (paving stones, cobbles,
+// sleepers) sit on the smooth carved bed, which is the heightfield; the per-material displacement
+// above then moved the drawn ground by up to half a material's relief around them, so thin stones
+// drowned in the bumps and hovered over the dips. RouteMeshBuilder's road relief field marks
+// where pieces lie (R8, 1 = under a piece, feathered at the sides), centred on the camera like
+// the water cascade, and the relief fades out under it. TerrainDirector.getDisplacementAt reads
+// the same bytes so feet plant on what is drawn. u_roadFlatOn = 0 whenever no field is bound.
+uniform sampler2D u_roadFlatTex;
+uniform vec2  u_roadFlatCenter;
+uniform float u_roadFlatHalfWidth;
+uniform float u_roadFlatOn;
+// 1 = keep the full material relief, 0 = flat heightfield (under a kit piece).
+float alandRoadDispKeep(vec2 worldXZ) {
+  if (u_roadFlatOn < 0.5) return 1.0;
+  vec2 rel = worldXZ - u_roadFlatCenter;
+  if (max(abs(rel.x), abs(rel.y)) >= u_roadFlatHalfWidth) return 1.0;
+  return 1.0 - textureLod(u_roadFlatTex, rel / (2.0 * u_roadFlatHalfWidth) + 0.5, 0.0).r;
+}
+
 out vec3 v_worldPos;
 out vec2 v_worldXZ;
 out float v_morphT;
@@ -470,7 +489,7 @@ void main() {
         vec4 mp = matParams(slotId[i]);   // r = 1/tiling, b = relief depth (metres)
         hDisp += dispChannel(slotId[i], slotW[i], mp.r, worldXZ, vertexSpacing, heightTexSize) * mp.b;
       }
-      worldY += hDisp * dispScale * alandWaterDispKeep(worldXZ);
+      worldY += hDisp * dispScale * alandWaterDispKeep(worldXZ) * alandRoadDispKeep(worldXZ);
     }
   }
 

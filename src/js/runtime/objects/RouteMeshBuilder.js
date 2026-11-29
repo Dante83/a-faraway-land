@@ -272,6 +272,122 @@ ALand.runtime = ALand.runtime || {};
     return { grid: grid, G: G, minX: x0, maxX: x1, minZ: z0, maxZ: z1, coverage: filled / (G * G) };
   }
 
+  //--- ROAD RELIEF FIELD: no material displacement under kit pieces --------------------------
+  //THE GROUND UNDER A KIT ROAD IS DRAWN FLAT. terrain.vert displaces every drawn vertex by its
+  //painted materials' height maps — zero-mean, up to half the relief depth up or down — and
+  //nothing on this side ever sees it: the pieces sit on the smooth carved bed, which matches the
+  //heightfield to the centimetre, and then the GPU moves the ground by tens of centimetres round
+  //2-3 cm paving stones. Some stones drowned in bumps, the next stood proud over a dip (Dante:
+  //"ready to trip me, or sinking beneath the ground completely").
+  //
+  //So, as flowing creeks already do (alandWaterDispKeep): a camera-centred R8 field marks where
+  //kit pieces lie, feathered at the sides, and the vertex stage multiplies the relief by
+  //1 − field (alandRoadDispKeep). Displacement only exists near the camera (the lod-0 morph
+  //ring), so a window is all it needs. TerrainDirector.getDisplacementAt reads the same bytes,
+  //so feet plant on what is drawn here too.
+  //
+  //A route opts out with params.flattenRelief === false (the inspector's Ground Relief: Keep).
+  var RELIEF_N = 1536, RELIEF_HALF = 384, RELIEF_RECENTER = 128;
+  var RELIEF_MARGIN = 0.15, RELIEF_FEATHER = 0.6;
+  function _reliefState(director){
+    return director._roadRelief || (director._roadRelief = { bands: [], data: null, tex: null,
+                                                              cx: NaN, cz: NaN, dirty: true, bound: false });
+  }
+  //The kit's lateral half-extent as drawn (the widest non-pier piece), metres, or 0.
+  function _kitHalfWidth(route, resolveAsset){
+    var pl = route.placements || [], seen = {}, half = 0;
+    for(var i = 0; i < pl.length; i++){
+      var aid = pl[i] && pl[i].assetId;
+      if(!aid || seen[aid] || pl[i].pier) continue;
+      seen[aid] = 1;
+      var a = resolveAsset ? resolveAsset(aid) : null;
+      if(!a || !a.scene) continue;
+      var e = _protosFor(a), sc = (a.config && a.config.scale) || 1;
+      half = Math.max(half, Math.abs(e.minX) * sc, Math.abs(e.maxX) * sc);
+    }
+    return half;
+  }
+  function _reliefRasterize(st){
+    var N = RELIEF_N, cell = 2 * RELIEF_HALF / N, data = st.data;
+    data.fill(0);
+    var x0w = st.cx - RELIEF_HALF, z0w = st.cz - RELIEF_HALF, any = false;
+    for(var b = 0; b < st.bands.length; b++){
+      //Full weight one TEXEL past the pieces (the carve's plateau rule): the GPU filters this field
+      //bilinearly, and holding 1 only to the edge leaves the last half-texel under the piece blended
+      //with the feather — the outermost stones would keep a few percent of the relief.
+      var B = st.bands[b], sv = B.solve, full = B.halfW + RELIEF_MARGIN + cell, reach = full + RELIEF_FEATHER;
+      for(var k = 0; k < sv.n - 1; k++){
+        var ax = sv.x[k], az = sv.z[k], bx = sv.x[k + 1], bz = sv.z[k + 1];
+        //PathSolve.bridgeWeight is the CARVE's mask: 1 on the ground, 0 under a deck. A deck flies,
+        //and the ground far below it keeps its relief.
+        if(B.carve && B.carve((sv.s[k] + sv.s[k + 1]) / 2) < 0.5) continue;
+        var i0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - x0w) / cell));
+        var i1 = Math.min(N - 1, Math.ceil((Math.max(ax, bx) + reach - x0w) / cell));
+        var j0 = Math.max(0, Math.floor((Math.min(az, bz) - reach - z0w) / cell));
+        var j1 = Math.min(N - 1, Math.ceil((Math.max(az, bz) + reach - z0w) / cell));
+        if(i1 < i0 || j1 < j0) continue;
+        var dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+        for(var j = j0; j <= j1; j++){
+          var pz = z0w + (j + 0.5) * cell;
+          for(var i = i0; i <= i1; i++){
+            var px = x0w + (i + 0.5) * cell;
+            var t = L2 > 1e-12 ? ((px - ax) * dx + (pz - az) * dz) / L2 : 0;
+            if(t < 0) t = 0; else if(t > 1) t = 1;
+            var qx = ax + dx * t - px, qz = az + dz * t - pz, d = Math.sqrt(qx * qx + qz * qz);
+            if(d >= reach) continue;
+            var w = d <= full ? 1 : 1 - (d - full) / RELIEF_FEATHER;
+            w = w * w * (3 - 2 * w);
+            var v = Math.round(w * 255), o = j * N + i;
+            if(v > data[o]){ data[o] = v; any = true; }
+          }
+        }
+      }
+    }
+    return any;
+  }
+  //Per frame, from TerrainDirector.tick: re-centre (and re-rasterize) when the camera has
+  //wandered RELIEF_RECENTER from the window's centre or the roads changed, and keep the terrain
+  //materials bound to it. Free when nothing is dirty and the camera is near the centre.
+  function _reliefTick(director, camX, camZ){
+    var st = director._roadRelief, TM = ALand.runtime.TerrainMaterial;
+    if(!st || !TM || !TM.setRoadReliefField) return;
+    if(!st.bands.length){
+      if(st.bound){ TM.setRoadReliefField(null); st.bound = false; }
+      return;
+    }
+    var moved = !(Math.abs(camX - st.cx) < RELIEF_RECENTER && Math.abs(camZ - st.cz) < RELIEF_RECENTER);
+    if(!st.dirty && !moved) return;
+    var cell = 2 * RELIEF_HALF / RELIEF_N;
+    if(moved || st.cx !== st.cx){ st.cx = Math.round(camX / cell) * cell; st.cz = Math.round(camZ / cell) * cell; }
+    if(!st.data) st.data = new Uint8Array(RELIEF_N * RELIEF_N);
+    var any = _reliefRasterize(st);
+    st.dirty = false;
+    if(!st.tex && typeof THREE !== "undefined" && THREE.DataTexture){
+      st.tex = new THREE.DataTexture(st.data, RELIEF_N, RELIEF_N, THREE.RedFormat, THREE.UnsignedByteType);
+      st.tex.magFilter = THREE.LinearFilter; st.tex.minFilter = THREE.LinearFilter;
+      st.tex.wrapS = st.tex.wrapT = THREE.ClampToEdgeWrapping;
+      st.tex.generateMipmaps = false;
+    }
+    if(st.tex) st.tex.needsUpdate = true;
+    st.any = any;
+    TM.setRoadReliefField(any && st.tex ? { texture: st.tex, center: { x: st.cx, z: st.cz }, halfWidth: RELIEF_HALF } : null);
+    st.bound = !!(any && st.tex);
+  }
+  //The field's weight at a world point, bilinear over the same texel centres the GPU filters —
+  //0 off every kit road or outside the window. TerrainDirector.getDisplacementAt multiplies by
+  //1 − this, so the CPU's "drawn ground" stays the drawn ground.
+  function _reliefWeightAt(director, x, z){
+    var st = director && director._roadRelief;
+    if(!st || !st.bound || !st.data) return 0;
+    var N = RELIEF_N, cell = 2 * RELIEF_HALF / N;
+    var fx = (x - (st.cx - RELIEF_HALF)) / cell - 0.5, fz = (z - (st.cz - RELIEF_HALF)) / cell - 0.5;
+    if(fx < 0 || fz < 0 || fx > N - 1 || fz > N - 1) return 0;
+    var i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    var i1 = Math.min(N - 1, i + 1), j1 = Math.min(N - 1, j + 1), d = st.data;
+    return ((d[j * N + i] * (1 - tx) + d[j * N + i1] * tx) * (1 - tz) +
+            (d[j1 * N + i] * (1 - tx) + d[j1 * N + i1] * tx) * tz) / 255;
+  }
+
   //WHAT IS UNDERFOOT ON A KIT ROAD: a stone, or the gap between stones? (footPiecesFor)
   //Built from the route's placements; each piece's plan mask is measured the first time a foot
   //lands near it and kept on the asset (`_routeFootMask`), so a model that loads after the road
@@ -1324,6 +1440,18 @@ ALand.runtime = ALand.runtime || {};
       var routeColliders = [];
       this.clear(director);
       var groundAt = (ctx && ctx.groundAt) || null;
+      //Kit roads flatten the terrain's material relief under their pieces (road relief field).
+      var rst = _reliefState(director), PSr = ALand.runtime.terrain.PathSolve;
+      rst.bands = [];
+      for(var rb = 0; rb < (routes || []).length; rb++){
+        var rr = routes[rb];
+        if(!rr || !rr.solve || !rr.placements || !rr.placements.length) continue;
+        if(rr.params && rr.params.flattenRelief === false) continue;
+        var hw = _kitHalfWidth(rr, ctx && ctx.resolveAsset);
+        if(!(hw > 0)) continue;
+        rst.bands.push({ solve: rr.solve, halfW: hw, carve: PSr.bridgeWeight ? PSr.bridgeWeight(rr.solve) : null });
+      }
+      rst.dirty = true;
       //Junctions, and the solves to trim against. Resolved by the caller (which knows the
       //whole world) and handed in, so this stays a builder rather than a second place that
       //decides where roads meet.
@@ -1706,6 +1834,13 @@ ALand.runtime = ALand.runtime || {};
     //A kit road's per-point "stone or gap" answer for the footing (PathNav.pointSampler reads it
     //as route.pieces). Null for a route with no kit pieces.
     footPiecesFor: _footPieces,
+    //The road relief field (see its banner): per-frame tick, CPU weight, and the pure rasterizer
+    //for the Node checks.
+    reliefTick: _reliefTick,
+    reliefWeightAt: _reliefWeightAt,
+    _reliefRasterize: _reliefRasterize,
+    _reliefState: _reliefState,
+    RELIEF_HALF: RELIEF_HALF, RELIEF_N: RELIEF_N,
 
     //Pure, so the index packing can be pinned from Node. This IS the function _bendProto calls.
     packIndicesByMaterial: _packIndicesByMaterial,

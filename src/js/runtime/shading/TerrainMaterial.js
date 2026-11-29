@@ -175,6 +175,16 @@ var _causticUniforms = {
 //than breaks.
 var _bedOverlayEnabled = false;
 
+//THE ROAD RELIEF FIELD (RouteMeshBuilder): where kit road pieces lie, so the vertex stage drops
+//the material relief there (terrain.vert alandRoadDispKeep). Shared by reference like the water
+//field — one setRoadReliefField write reaches every patch.
+var _roadReliefUniforms = {
+  u_roadFlatTex:       {value: null},
+  u_roadFlatCenter:    {value: null},   //THREE.Vector2, world XZ
+  u_roadFlatHalfWidth: {value: 1.0},
+  u_roadFlatOn:        {value: 0.0}
+};
+
 var _waterFieldUniforms = {
   u_waterFieldCascade0:  {value: null},
   u_waterFieldCascade1:  {value: null},
@@ -575,6 +585,9 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_waterClipOn         = _waterFieldUniforms.u_waterClipOn;
   this.uniforms.u_waterFieldOn        = _waterFieldUniforms.u_waterFieldOn;
   this.uniforms.u_waterDispFlattenBandM = _waterFieldUniforms.u_waterDispFlattenBandM;
+  //...and the road relief field. See _roadReliefUniforms.
+  if(!_roadReliefUniforms.u_roadFlatCenter.value) _roadReliefUniforms.u_roadFlatCenter.value = new THREE.Vector2();
+  for(var rk in _roadReliefUniforms) this.uniforms[rk] = _roadReliefUniforms[rk];
   if(!_waterFieldUniforms.u_wetBand.value) _waterFieldUniforms.u_wetBand.value = new THREE.Vector4(1, 0, 1, 0.05);
   //The wet LOOK is the world's settings from the start, not a neutral stand-in: a wet sole's footprint
   //(ImpressionField .g) wets the ground with it before, or without, any sibling's water field binds.
@@ -1000,6 +1013,22 @@ ALand.runtime.TerrainMaterial.setCausticsEnabled = function(on){
 //           halfWidths: [m, m, m]}
 ALand.runtime.TerrainMaterial.setBedOverlayEnabled = function(on){
   _bedOverlayEnabled = !!on;
+};
+
+//Bind (or clear, with null) the road relief field for every terrain material at once.
+//  params: { texture, center: {x, z}, halfWidth }   (RouteMeshBuilder.reliefTick)
+ALand.runtime.TerrainMaterial.setRoadReliefField = function(params){
+  if(!params || !params.texture){
+    _roadReliefUniforms.u_roadFlatTex.value = null;
+    _roadReliefUniforms.u_roadFlatOn.value = 0.0;
+    return false;
+  }
+  if(!_roadReliefUniforms.u_roadFlatCenter.value) _roadReliefUniforms.u_roadFlatCenter.value = new THREE.Vector2();
+  _roadReliefUniforms.u_roadFlatTex.value = params.texture;
+  _roadReliefUniforms.u_roadFlatCenter.value.set(params.center.x, params.center.z);
+  _roadReliefUniforms.u_roadFlatHalfWidth.value = params.halfWidth;
+  _roadReliefUniforms.u_roadFlatOn.value = 1.0;
+  return true;
 };
 
 ALand.runtime.TerrainMaterial.setWaterField = function(params){

@@ -1368,6 +1368,11 @@ vec2 g_ruUV0 = vec2(0.0);
 vec2 g_ruXZ0 = vec2(0.0);
 vec2 g_ruU = vec2(1.0, 0.0);
 vec2 g_ruV = vec2(0.0, 1.0);
+// How much of the trail's material follows the path here (1) versus keeping world tiling (0):
+// RouteMeshBuilder fades it out where the path frame stretches or squeezes the texture on a tight
+// bend. Packed into .b beside the angle as angle + 8·round(100·w).
+float g_ruW = 0.0;
+float alandRuWeight(float b) { return floor((b + 4.0) / 8.0) * 0.01; }
 void alandRoadUVSetup(vec2 xz) {
   g_ruOn = false;
   if (u_roadUVOn < 0.5) return;
@@ -1391,9 +1396,12 @@ void alandRoadUVSetup(vec2 xz) {
   vec2 c00 = t00.rg, c10 = t10.rg, c01 = t01.rg, c11 = t11.rg;
   vec2 span = max(max(abs(c10 - c00), abs(c01 - c00)), abs(c11 - c00));
   if (max(span.x, span.y) > 4.0) return;
+  g_ruW = mix(mix(alandRuWeight(t00.b), alandRuWeight(t10.b), f.x),
+              mix(alandRuWeight(t01.b), alandRuWeight(t11.b), f.x), f.y);
+  if (g_ruW <= 0.001) return;      // fully faded: this fragment keeps world tiling
   g_ruUV0 = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
   g_ruXZ0 = xz;
-  float th = t00.b;
+  float th = t00.b - 8.0 * floor((t00.b + 4.0) / 8.0);
   g_ruU = vec2(cos(th), sin(th));
   vec2 perp = vec2(-g_ruU.y, g_ruU.x);
   g_ruV = t00.a < 0.0 ? -perp : perp;
@@ -2228,8 +2236,19 @@ void main() {
   for (int i = 0; i < SPLAT_SLOTS; i++) {
     if (slotW[i] <= 0.001) continue;
     float uvScaleI = matParams(slotId[i]).r;
-    blendChannel(slotId[i], slotW[i], uvScaleI, dWdx, dWdy, dPdx, dPdy,
-                 macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
+    if (g_ruOn && slotId[i] == g_ruMat && g_ruW < 0.999) {
+      // A painted trail fading back to world tiling on a tight bend: its share at path
+      // coordinates, the rest at world X/Z (the same material, sampled the usual way).
+      blendChannel(slotId[i], slotW[i] * g_ruW, uvScaleI, dWdx, dWdy, dPdx, dPdy,
+                   macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
+      g_ruOn = false;
+      blendChannel(slotId[i], slotW[i] * (1.0 - g_ruW), uvScaleI, dWdx, dWdy, dPdx, dPdy,
+                   macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
+      g_ruOn = true;
+    } else {
+      blendChannel(slotId[i], slotW[i], uvScaleI, dWdx, dWdy, dPdx, dPdy,
+                   macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
+    }
     vec4 ep = matParams3(slotId[i]);
     if (ep.a > 0.0) {
       emissive += triplanarEmissive(slotId[i], v_worldPos, yProjXZ, tpW, uvScaleI, dWdx, dWdy, dPdx, dPdy)

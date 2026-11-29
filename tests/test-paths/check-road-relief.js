@@ -83,7 +83,9 @@ check(binds[binds.length - 1] === null && w(0, 10) === 0, '§3 no kit roads → 
     const t00 = T(i, j), t10 = T(i + 1, j), t01 = T(i, j + 1), t11 = T(i + 1, j + 1);
     if(!t00[3] || t10[3] !== t00[3] || t01[3] !== t00[3] || t11[3] !== t00[3]) return null;
     const m = (k) => (t00[k] * (1 - fx) + t10[k] * fx) * (1 - fz) + (t01[k] * (1 - fx) + t11[k] * fx) * fz;
-    return { u: m(0), v: m(1), th: t00[2], code: t00[3] };
+    const wOf = (t) => Math.floor((t[2] + 4) / 8) * 0.01;          //terrain.frag alandRuWeight
+    const w = (wOf(t00) * (1 - fx) + wOf(t10) * fx) * (1 - fz) + (wOf(t01) * (1 - fx) + wOf(t11) * fx) * fz;
+    return { u: m(0), v: m(1), th: t00[2] - 8 * Math.floor((t00[2] + 4) / 8), code: t00[3], w };
   }
   function exact(x, z){        //true (across, along) off the densified centreline
     let best = null;
@@ -136,6 +138,21 @@ check(binds[binds.length - 1] === null && w(0, 10) === 0, '§3 no kit roads → 
   const p2 = readUV(st5, 40, 0.5);
   check(p2 && Math.abs(p2.u - p0.v) < 1e-4 && Math.abs(p2.v - p0.u) < 1e-4 && p2.code === -3, '§5 Tex Rotate 90 swaps the axes, as the strip does, and marks the frame mirrored');
   check(readUV(st5, 0, 0) === null, '§5 off the trail: no paint coordinates (world X/Z stays)');
+  run(0);
+  const gentle = readUV(st5, 39 * Math.cos(0.7), 39 * Math.sin(0.7));
+  check(gentle && gentle.w > 0.99 && Math.abs(Math.hypot(Math.cos(gentle.th), Math.sin(gentle.th)) - 1) < 1e-6,
+        '§6 a 40 m-radius bend barely stretches the texture: it follows fully (w ' + (gentle && gentle.w.toFixed(2)) + ')');
+  //A hairpin of radius 3 m: across a 2 m trail + 1 m blend the inside squeezes by half.
+  const pin = [];
+  for(let a = -90; a <= 90; a += 10) pin.push({ x: 3 * Math.cos(a * Math.PI / 180), y: 0, z: 3 * Math.sin(a * Math.PI / 180) });
+  const svP = PS.solve({ points: [{ x: -30, y: 0, z: -3 }, { x: -10, y: 0, z: -3 }].concat(pin).concat([{ x: -10, y: 0, z: 3 }, { x: -30, y: 0, z: 3 }]),
+                        curve: 'curve', sampleHeight: () => 10, params: { widthM: 2 } });
+  st5.paintSrc = [{ solve: svP, params: { materialId: 'dirt', widthM: 2, blendM: 1 } }];
+  RMB._paintResolve(st5, d5); st5.dirty = true; RMB.reliefTick(d5, 0, 0);
+  const inside = readUV(st5, 1.6, 0), outside = readUV(st5, 3.9, 0), straight = readUV(st5, -20, -3.4);
+  check(inside && inside.w < 0.15, '§6 the inside of a 3 m hairpin fades back to world tiling (w ' + (inside && inside.w.toFixed(2)) + ')');
+  check(outside && outside.w > 0.2 && outside.w < 0.95, '§6 its outside 0.9 m out, stretched ~30%, is part-way faded (w ' + (outside && outside.w.toFixed(2)) + ')');
+  check(straight && straight.w > 0.99, '§6 the straight approach follows fully (w ' + (straight && straight.w.toFixed(2)) + ')');
   //A trail whose material is not in the library yet waits, then appears once it loads.
   const d6 = { materialLibrary: { materials: [{}], getIndex: () => undefined } };
   const st6 = RMB._reliefState(d6); st6.bands = [];

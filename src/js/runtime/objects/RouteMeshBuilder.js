@@ -412,12 +412,32 @@ ALand.runtime = ALand.runtime || {};
   //marking a mirrored frame (uvRot 90/270 swap the axes, as the strip does); 0 = no paint here.
   //Opt-out per route: params.paintFollows === false (the inspector's Paint Direction: World).
   var PAINTUV_N = 768, PAINTUV_HALF = 384, PAINTUV_MARGIN = 1.5;
+  //Stretch (as |ln f|, f = texture metres per ground metre) where a painted trail starts fading
+  //back to world tiling, and where it has fully: ~12% and ~42% squeeze or stretch.
+  var PAINTUV_FADE0 = 0.12, PAINTUV_FADE1 = 0.35;
+  //Signed curvature per centreline sample (1/m, + = turning toward `right`): the turn between
+  //the segments either side of the sample over their mean length. Ends copy their neighbour.
+  function _curvatures(sv){
+    var n = sv.n, kap = new Float32Array(n);
+    for(var k = 1; k < n - 1; k++){
+      var px = sv.x[k] - sv.x[k - 1], pz = sv.z[k] - sv.z[k - 1];
+      var qx = sv.x[k + 1] - sv.x[k], qz = sv.z[k + 1] - sv.z[k];
+      var lp = Math.sqrt(px * px + pz * pz), lq = Math.sqrt(qx * qx + qz * qz);
+      if(lp < 1e-6 || lq < 1e-6) continue;
+      //toward `right` (= (tz, −tx)) is positive: dot(q, right_p) = qx·pz − qz·px.
+      var turn = Math.atan2(qx * pz - qz * px, px * qx + pz * qz);
+      kap[k] = turn / ((lp + lq) / 2);
+    }
+    if(n > 1){ kap[0] = kap[1 < n ? 1 : 0]; kap[n - 1] = kap[n > 2 ? n - 2 : 0]; }
+    return kap;
+  }
   function _paintUVRasterize(st){
     var N = PAINTUV_N, cell = 2 * PAINTUV_HALF / N, data = st.uvData, dist = st.uvDist;
     data.fill(0); dist.fill(1e9);
     var x0w = st.cx - PAINTUV_HALF, z0w = st.cz - PAINTUV_HALF, any = false;
     for(var b = 0; b < st.paint.length; b++){
       var B = st.paint[b], sv = B.solve, reach = B.halfW;
+      var kap = _curvatures(sv);
       for(var k = 0; k < sv.n - 1; k++){
         var ax = sv.x[k], az = sv.z[k], bx = sv.x[k + 1], bz = sv.z[k + 1];
         var i0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - x0w) / cell));
@@ -451,7 +471,21 @@ ALand.runtime = ALand.runtime || {};
               case 270: u = -s;   v = -lat; ux = -tx; uz = -tz; mirror = true;  break;
               default:  u = lat;  v = s;    ux = rx;  uz = rz;  mirror = false;
             }
-            data[o * 4] = u; data[o * 4 + 1] = v; data[o * 4 + 2] = Math.atan2(uz, ux);
+            //HOW FAR THE PATH FRAME STRETCHES HERE. Along-coordinates are arc length on the
+            //centreline, so at `lat` across a bend of curvature κ (+ = turning toward `right`)
+            //a metre of ground carries (1 − lat·κ) metres of texture: squeezed on the inside,
+            //stretched on the outside, and folded past the bend's centre. Where that passes
+            //PAINTUV_FADE0 the trail's material fades back to world tiling (terrain.frag mixes
+            //the two samples by this weight), fully by PAINTUV_FADE1.
+            var kHere = kap[k] + (kap[k + 1] - kap[k]) * t;
+            var f = 1 - lat * kHere;
+            var dist2 = f > 0.05 ? Math.abs(Math.log(f)) : Infinity;
+            var wf = dist2 <= PAINTUV_FADE0 ? 1 : (dist2 >= PAINTUV_FADE1 ? 0 : 1 - (dist2 - PAINTUV_FADE0) / (PAINTUV_FADE1 - PAINTUV_FADE0));
+            wf = wf * wf * (3 - 2 * wf);
+            //Packed beside the angle: B = angle + 8·round(100·w). The angle stays in [−π, π], so
+            //terrain.frag splits them with one floor(); and the four-texel "same trail" test
+            //(the A channel) is untouched by a weight that varies texel to texel.
+            data[o * 4] = u; data[o * 4 + 1] = v; data[o * 4 + 2] = Math.atan2(uz, ux) + 8 * Math.round(wf * 100);
             data[o * 4 + 3] = (B.mat + 1) * (mirror ? -1 : 1);
             any = true;
           }
@@ -1986,7 +2020,7 @@ ALand.runtime = ALand.runtime || {};
     _reliefRasterize: _reliefRasterize,
     _paintUVRasterize: _paintUVRasterize,
     _paintResolve: _paintResolve,
-    PAINTUV_N: PAINTUV_N, PAINTUV_HALF: PAINTUV_HALF,
+    PAINTUV_N: PAINTUV_N, PAINTUV_HALF: PAINTUV_HALF, _curvatures: _curvatures,
     _reliefState: _reliefState,
     RELIEF_HALF: RELIEF_HALF, RELIEF_N: RELIEF_N,
 

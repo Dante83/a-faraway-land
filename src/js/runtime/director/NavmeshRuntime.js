@@ -154,9 +154,10 @@ ALand.runtime.director = ALand.runtime.director || {};
   };
 
   //WHAT THE ROADS ARE MADE OF, for an app that does not hand its routes over through setRoutes —
-  //the editor, whose roads walk through its bake and live field instead. Tag and footing only:
-  //this touches no surface and no getPathAt, so it cannot change where anyone stands — just what
-  //they hear and how far they sink. routes as PathNav takes them, carrying `tag` and `footing`
+  //the editor, whose roads walk through its bake and live field instead. Mostly tag and footing:
+  //it touches no surface patch. It IS the roadbed for the live derivation wherever the bake has no
+  //answer (getPathAt in the query ctx), which is what keeps a road from deriving the cliff it was
+  //cut into before the editor's first bake lands. routes as PathNav takes them, carrying `tag` and `footing`
   //(RouteMeshBuilder.footTagsFor).
   NavmeshRuntime.prototype.setRoadFooting = function(routes, junctions){
     var PN = ALand.runtime.terrain && ALand.runtime.terrain.PathNav;
@@ -302,11 +303,14 @@ ALand.runtime.director = ALand.runtime.director || {};
       getMaterialMaskAt: function(x, z){ return d.getMaterialMaskAt(x, z); },
       getWaterAt: function(x, z){ return d.getWaterAt(x, z); },
       navAt: function(x, z){ return self.navAt(x, z); },
-      //Only offered when there is no baked field to answer from. A bake already folded the
-      //roadbed into every path cell it wrote, so handing deriveLive a second opinion there
-      //would just be a slower way to get the same number — and would quietly override the
-      //bake on any cell where the two disagreed.
-      getPathAt: (self._liveSampler || self._wrote) ? null : self._routeCover,
+      //THE ROADS, FOR WHEREVER THE BAKE HAS NO ANSWER. deriveLive only runs when navAt returned
+      //nothing — so this can never second-guess a baked cell. It used to be withheld whenever a
+      //bake EXISTED, which left every point the bake could not answer (a tile still loading, one
+      //that failed to load, the seconds before the editor's first bake lands) deriving the
+      //TERRAIN's grip with the road ignored: a flat trail benched into a cliff slid you off it
+      //like the cliff (David, 2026-11-29). And the editor hands its roads over as _roadFooting,
+      //never _routeCover, so there it was withheld always.
+      getPathAt: self._routeCover || self._roadFooting,
       //WHICH ROAD IS UNDERFOOT, for its sound — offered whether or not a bake exists, because a
       //bake writes a road's slope and friction into its cells but never which road it was, and a
       //cobbled street over a muddy field must still click like cobbles — and not sink like mud.
@@ -484,12 +488,41 @@ ALand.runtime.director = ALand.runtime.director || {};
                              : (nr._wrote ? 'suppressed (a navmesh BAKE outranks it)' : 'NONE'))) : 'n/a',
       surfacePatches: nr ? (nr.surfaces || []).length : 0
     };
-    var pc = (nr && nr._routeCover) ? nr._routeCover(x, z) : null;
+    //The editor hands its roads over as a TAG sampler (_roadFooting) rather than setRoutes, so ask
+    //whichever exists — asking only _routeCover reported "not on a road" on every editor road.
+    var roadSmp = nr ? (nr._routeCover || nr._roadFooting) : null;
+    var pc = roadSmp ? roadSmp(x, z) : null;
     out.road = pc ? ('surface ' + pc.y.toFixed(3) + ' m, ' + Math.round(pc.w * 100) + '% road, ' +
-                     'state ' + pc.state) : 'not on a road here';
+                     ['?', 'surface', 'STAIRS', 'deck'][pc.state] + ', its slope ' +
+                     (Math.atan(pc.tanT || 0) * 180 / Math.PI).toFixed(1) + '°') : 'not on a road here';
     var g = director.getGroundAt(x, z, { fromY: director.getHeightAt(x, z) });
     out.standsAt = g ? +g.y.toFixed(3) : null;
     out.via = g ? g.surfaceId : 'null';
+    //GRIP: what decides whether you slide (2026-11-29: "I still go sliding off" a flat painted
+    //trail on a cliff). Traction / slide / flags come from ONE of three places, named here, and
+    //the slope the body is handed is the normal below — a road's own, or the terrain's.
+    if(g){
+      var fl = g.flags || 0, names = [];
+      if(fl & 16) names.push('PATH'); if(fl & 32) names.push('STAIRS'); if(fl & 8) names.push('PAINTED');
+      var nY = g.normal && g.normal.y;
+      out.grip = {
+        traction: g.traction != null ? +g.traction.toFixed(3) : null,
+        slideG: g.slide ? +(g.slide.mag || 0).toFixed(3) : 0,
+        slideKind: g.slideKind || null, zone: g.zone, flags: names.join('|') || 'none',
+        slopeHanded: (nY > 0) ? (Math.acos(Math.min(1, nY)) * 180 / Math.PI).toFixed(1) + '°' : '?',
+        terrainSlope: (function(){ var n2 = director.getNormalAt(x, z); return n2 && n2.y > 0 ? (Math.acos(Math.min(1, n2.y)) * 180 / Math.PI).toFixed(1) + '°' : '?'; })(),
+        from: !nr ? 'n/a' : nr._liveSampler ? 'the editor\'s live navmesh field (a bake)'
+              : (nr._wrote ? (nr.navAt(x, z) ? 'a baked navmesh tile' : 'derived live — this tile is unwritten or still loading (roads NOT consulted)')
+                           : 'derived live from the terrain + roads (no bake)')
+      };
+      //The two ways a flat road still slides: the navmesh never heard of the road here (no PATH
+      //flag), or it heard of a steep one (the road's own slope above).
+      out.gripVerdict = (fl & 16)
+        ? ((g.slide && g.slide.mag > 0.01) ? 'the navmesh knows this is road, and its slope here slides you'
+                                            : 'the navmesh knows this is road and it holds you')
+        : (pc && pc.state !== 3 ? 'ON A ROAD, BUT THE NAVMESH DOES NOT KNOW IT — traction is the terrain\'s here'
+                                : 'open ground');
+    }
     //THE ROAD ON SCREEN. Everything above is arithmetic; this is the mesh.
     var dr = _drawnRoadAt(director, x, z);
     out.drawn = dr ? (dr.y.toFixed(3) + ' m (' + dr.kind + ' of ' + dr.of + ')')

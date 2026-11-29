@@ -155,6 +155,34 @@ function bake(extra){
   assert(onRoof.surfaceId === 'top:barn', 'standing on the roof stays on the roof');
 }
 
+//--- a flat road benched into a cliff holds you wherever the bake has no answer (2026-11-29) ----
+//deriveLive used to be handed the roads only when no bake EXISTED. So the editor before its
+//first bake (its roads arrive as _roadFooting, never _routeCover) and a build at any tile the
+//bake could not answer (loading, failed, unwritten) derived the CLIFF's grip under a flat road.
+{
+  const S = Math.tan(50 * Math.PI / 180), nl = Math.hypot(S, 1);
+  const cliffDir = {
+    mapJson: { sources: {}, bounds: { verticalRange: vr } },
+    getHeightAt: () => 100, getNormalAt: () => ({ x: -S / nl, y: 1 / nl, z: 0 }),
+    getMovementAt: () => MV.resolveMovement({ surfaceType: 'grass' }),
+    getMaterialMaskAt: () => ({ grass: 1 }), getWaterAt: () => null, _urlForTile: () => 'x'
+  };
+  const flatRoad = (x, z) => (Math.abs(x - 128) < 1.5 ? { state: 1, y: 100, w: 1, tanT: 0, gx: 0, gz: 0, tag: null, mov: null } : null);
+  const bare = new NavmeshRuntime(cliffDir).getGroundAt(140, 128, { fromY: 100 });
+  assert(bare.traction < 0.05, 'control: the bare 50° cliff has no grip (' + bare.traction.toFixed(2) + ')');
+
+  const ed = new NavmeshRuntime(cliffDir);
+  ed._roadFooting = flatRoad;                              //the editor's hand-over, before any bake
+  const gEd = ed.getGroundAt(128, 128, { fromY: 100 });
+  assert(gEd.traction > 0.9 && (!gEd.slide || gEd.slide.mag === 0) && (gEd.flags & 16),
+         'editor, no bake yet: the flat road across the cliff holds you (traction ' + gEd.traction.toFixed(2) + ')');
+
+  const build = new NavmeshRuntime(cliffDir);
+  build._routeCover = flatRoad; build._wrote = { '9_9': true };   //a bake exists, but not for this tile
+  const gB = build.getGroundAt(128, 128, { fromY: 100 });
+  assert(gB.traction > 0.9 && (gB.flags & 16), 'build, the bake cannot answer here: still the road\'s grip (traction ' + gB.traction.toFixed(2) + ')');
+}
+
 //--- an object's footing under water is a bed, not a floor (David, 2026-11-27) ------------
 //A swimmer asks from the water's surface; a submerged rock's top used to come back as dry WALK
 //footing, and the avatar stood up on it under water.

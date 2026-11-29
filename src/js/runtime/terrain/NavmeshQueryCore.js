@@ -120,8 +120,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //stored gradient direction, only a magnitude, and downhill on a road runs the same way
       //downhill on the ground it was cut into. The MAGNITUDE above is the road's, which is
       //the part that decides whether you slide at all.
-      var hl = Math.sqrt(nm.x * nm.x + nm.z * nm.z);
-      if(hl > 1e-9){ sx = nm.x / hl * slide; sz = nm.z / hl * slide; }
+      //…unless the road knows its own downhill (PathNav's gradient): on a switchback the ground's
+      //downhill runs off the SIDE of the road, and that is the one direction the road is level.
+      var pgl = (onPath && onPath.state !== 3 && onPath.gx != null) ? Math.sqrt(onPath.gx * onPath.gx + onPath.gz * onPath.gz) : 0;
+      if(pgl > 1e-9){ sx = -onPath.gx / pgl * slide; sz = -onPath.gz / pgl * slide; }
+      else {
+        var hl = Math.sqrt(nm.x * nm.x + nm.z * nm.z);
+        if(hl > 1e-9){ sx = nm.x / hl * slide; sz = nm.z / hl * slide; }
+      }
     }
     if(zone === ZONE.WALK && sink > 0.12 * ref.heightM && traction > 0) zone = ZONE.DEEPSINK;
     //`pathY` rides out with the rest: the height of the road's own SURFACE here, which is not
@@ -342,13 +348,38 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var w = (nv.pathW != null) ? nv.pathW : 1;
         if(w > 0) footY = terrainY + (nv.pathY - terrainY) * w;
       }
-      out = { y: footY, normal: ctx.getNormalAt(x, z), surfaceId: 'terrain',
+      //⚠ ON A ROAD, THE ROAD'S NORMAL AND THE ROAD'S DOWNHILL (David, 2026-11-29: "a road on a
+      //steep incline … throws me rapidly backwards as if it were the navmesh of the cliff"). The
+      //terrain normal under a road is the hillside it was benched into — and near the bench's
+      //edge, the bank above or below it — so a road climbing a cliff reported the cliff's slope
+      //to the body walking it, and its slide pointed down the CLIFF (off the side of a switchback,
+      //back down the fall line on a climb). The road sampler carries the road's own gradient
+      //(PathNav: its grade along the tangent, level across); blend toward it by how much of this
+      //ground is road, and point the slide down the ROAD. The slide's MAGNITUDE stays the
+      //navmesh's — that part was already the road's grade, floored at PATH_MU friction.
+      var rdG = ctx.getRoadAt ? ctx.getRoadAt(x, z) : null;
+      var nTerr = ctx.getNormalAt(x, z), nFoot = nTerr;
+      var onRoad = !!(rdG && rdG.state !== 3 && rdG.gx != null);
+      if(onRoad){
+        var wR = rdG.w == null ? 1 : Math.max(0, Math.min(1, rdG.w));
+        if(wR > 0){
+          var rl = Math.sqrt(rdG.gx * rdG.gx + 1 + rdG.gz * rdG.gz);
+          var nx = nTerr.x + (-rdG.gx / rl - nTerr.x) * wR, ny = nTerr.y + (1 / rl - nTerr.y) * wR,
+              nz = nTerr.z + (-rdG.gz / rl - nTerr.z) * wR, nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+          nFoot = { x: nx / nl, y: ny / nl, z: nz / nl };
+        }
+      }
+      out = { y: footY, normal: nFoot, surfaceId: 'terrain',
               zone: nv.zone, flags: nv.flags || 0, slideKind: nv.slideKind || 'none',
               traction: nv.traction, slide: nv.slide, sinkM: nv.sinkM,
               movement: nv.movement,
               materialMask: ctx.getMaterialMaskAt ? ctx.getMaterialMaskAt(x, z) : null,
               water: nv.water,
               animTag: nv.movement ? nv.movement.animTag : 'default' };
+      if(onRoad && (rdG.w == null || rdG.w >= 0.5) && nv.slide && nv.slide.mag > 0){
+        var gl = Math.sqrt(rdG.gx * rdG.gx + rdG.gz * rdG.gz);
+        if(gl > 1e-9) out.slide = { x: -rdG.gx / gl * nv.slide.mag, z: -rdG.gz / gl * nv.slide.mag, mag: nv.slide.mag };
+      }
       //Swimming: the support surface is the water plane, not the bed.
       if(nv.zone === ZONE.SWIM && nv.water && nv.water.level != null) out.y = nv.water.level;
       //⚠ A ROAD SOUNDS LIKE THE ROAD, NOT THE FIELD IT WAS CUT THROUGH (David, 2026-11-26). The
@@ -360,7 +391,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //already taken in navmeshAt where the route names one; this is the tag for a road that
       //names a sound and nothing more. Traction is the bake's either way.
       else if(ctx.getRoadAt){
-        var rd = ctx.getRoadAt(x, z);
+        var rd = rdG;
         if(rd && rd.tag && rd.state !== 3 && (rd.w == null || rd.w >= 0.5)){
           var rmv = (MV && MV.resolveMovement) ? MV.resolveMovement({ surfaceType: rd.tag }) : null;
           out.animTag = rmv ? rmv.animTag : rd.tag;

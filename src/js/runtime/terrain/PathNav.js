@@ -348,7 +348,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var tj = Math.sqrt((D.jn.gradeX || 0) * (D.jn.gradeX || 0) +
                              (D.jn.gradeZ || 0) * (D.jn.gradeZ || 0));
           void gx;
-          return { state: 1, y: g + D.off + D.lift, w: 1, tanT: tj, tag: D.tag, mov: D.footing };
+          return { state: 1, y: g + D.off + D.lift, w: 1, tanT: tj, tag: D.tag, mov: D.footing,
+                   gx: D.jn.gradeX || 0, gz: D.jn.gradeZ || 0 };
         }
         var best = null, bestD = Infinity;
         for(var L = 0; L < lanes.length; L++){
@@ -398,9 +399,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               var pc = ln.pieces.at(sAt, lat);
               if(pc){ if(pc.tag) tagHere = pc.tag; if(pc.mov) movHere = pc.mov; }
             }
+            //The road's own GRADIENT (dy/dx, dy/dz): its grade along the tangent, level across.
+            //The footing's normal and slide direction come from this on a road — the terrain's
+            //normal there is the hillside the road was benched into, which points downhill OFF
+            //the road and slid you back as if you were on the cliff.
+            var gr = ds > 1e-6 ? (y1 - y0) / ds : 0, sl2 = Math.sqrt(L2);
             best = { state: st, w: wEdge, tag: tagHere, mov: movHere,
                      y: y0 + (y1 - y0) * t + ln.offAt(sAt) - ln.diveAt(sAt) + ln.lift,
-                     tanT: ds > 1e-6 ? Math.abs(y1 - y0) / ds : 0 };
+                     tanT: ds > 1e-6 ? Math.abs(y1 - y0) / ds : 0,
+                     gx: sl2 > 1e-9 ? gr * dx / sl2 : 0, gz: sl2 > 1e-9 ? gr * dz / sl2 : 0 };
           }
         }
         return best;

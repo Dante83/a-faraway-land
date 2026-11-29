@@ -86,6 +86,7 @@
   function _ground0Park(id, rec){
     if(!_ground0Src.hasOwnProperty(id)) _ground0Order.push(id);
     _ground0Src[id] = rec;
+    if(rec) _neighbourArrived(id);
     while(_ground0Order.length > GROUND0_SRC_CAP){
       var old = _ground0Order.shift();
       delete _ground0Src[old];
@@ -653,7 +654,7 @@
     if(!(B._needsFold && B._needsFold()) || !LBP._buildFoldPlan){ _preCarveNow = null; return null; }
     var pc = _preCarvePlan();
     pc.sig = _preCarveSig(pc);
-    if(pc.sig !== _preCarveKey){ _preCarve0 = {}; _preCarveOrder = []; _preCarveKey = pc.sig; }
+    if(pc.sig !== _preCarveKey){ _preCarve0 = {}; _preCarveCtx = {}; _preCarveOrder = []; _preCarveKey = pc.sig; }
     _warnCarveNotOnTop(pc);
     _preCarveNow = pc;
     return pc;
@@ -682,6 +683,43 @@
                    '" at the top of the terrain stack, Add, 100%.');
     }
     _carveTopWarned = bad;
+  }
+  //⚠ A TILE FOLDED WITHOUT ITS NEIGHBOUR IS WRONG AT THAT EDGE, AND THE NEIGHBOUR WILL NOT AGREE.
+  //Smooth, Flatten, Erode read a window that crosses tile edges. Fold tile A while B (next door)
+  //is not in hand and A's edge is smoothed against nothing; fold B later WITH A as context and
+  //B's edge is smoothed properly. The two copies of the shared edge then differ — a step exactly
+  //on the tile boundary (1.7 cm from two small strokes in check-ground-fold §7; metres from a big
+  //brush), and the road solved across it jutted up or down right there (Dante: "when the road
+  //gets drawn over one of the region intersections … it juts hard up or down").
+  //So each folded tile remembers which of its eight neighbours were in hand, and a neighbour that
+  //arrives later drops it to be folded again — and stales the roads over it, which were solved on
+  //the bad edge.
+  var _preCarveCtx = {};       //tileId -> bitmask of the 8 neighbours present at fold time
+  function _neighbourBit(dx, dz){ var b = (dz + 1) * 3 + (dx + 1); return b > 4 ? b - 1 : b; }
+  function _neighbourMask(tx, ty){
+    var m = 0;
+    for(var dz = -1; dz <= 1; dz++) for(var dx = -1; dx <= 1; dx++){
+      if(!dx && !dz) continue;
+      if(_ground0Src[ALand.core.tileMath.tileId(0, tx + dx, ty + dz)]) m |= 1 << _neighbourBit(dx, dz);
+    }
+    return m;
+  }
+  function _neighbourArrived(id){
+    var TM = ALand.core.tileMath, t = TM.tileIdCoords ? TM.tileIdCoords(id) : null;
+    if(!t || t.lod !== 0) return;
+    var ts = (B.director && B.director.heightSource) ? B.director.heightSource.tileSize : 256;
+    for(var dz = -1; dz <= 1; dz++) for(var dx = -1; dx <= 1; dx++){
+      if(!dx && !dz) continue;
+      var nid = TM.tileId(0, t.x + dx, t.y + dz);
+      if(!_preCarve0[nid]) continue;
+      //The arriving tile sits at (−dx, −dz) as seen from the neighbour.
+      if(_preCarveCtx[nid] & (1 << _neighbourBit(-dx, -dz))) continue;
+      delete _preCarve0[nid]; delete _preCarveCtx[nid]; delete _ground0[nid];
+      if(B._invalidateRouteSolvesIn){
+        var x0 = (t.x + dx) * ts, z0 = (t.y + dz) * ts;
+        B._invalidateRouteSolvesIn(x0, z0, x0 + ts, z0 + ts);
+      }
+    }
   }
   //LOD-0 ground for a NON-ADDITIVE stack: the folded pre-carve tile (cached across road edits),
   //with the route carves added on top the way the fold adds its top Add layer. Null → the
@@ -721,6 +759,7 @@
       if(!res) return null;
       for(var k = 0; k < ids.length; k++){
         _preCarve0[ids[k]] = res[k];
+        _preCarveCtx[ids[k]] = _neighbourMask(want[k].x, want[k].y);
         //Bounded like the pristine bytes: a whole-field bake walks every tile in the world.
         _preCarveOrder.push(ids[k]);
       }

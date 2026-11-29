@@ -195,5 +195,33 @@ function minusCarves(data, ids){
     H.ok(w6 < 1e-5, '§6 …and Raise/Smooth/Lower across the tile corner land as the all-resident fold has them (worst ' + (w6 * 100).toFixed(4) + ' m)');
   }
 
+  //--- §7 a tile composed before its neighbour loaded is redone when it does (no seam) ------------
+  //Smooth reads across the tile edge. Tile A composed alone smooths against nothing on the far
+  //side; its neighbour B, composed later WITH A beside it, smooths properly — and the shared edge
+  //no longer agrees: a step exactly on the tile boundary, which every road crossing it rode over
+  //("it juts hard up or down" where the road crosses a region intersection).
+  {
+    const W = 4 * TS, Z0 = 2 * TS;
+    director.mapJson.bounds.size = [W, W];
+    B.getWorldSize = () => [W, W];
+    const A = tm.tileId(0, 0, 2), Bt = tm.tileId(0, 1, 2);
+    director._compBase[A] = new Float32Array(TS * TS); director._compBase[Bt] = new Float32Array(TS * TS);
+    const hillOp = { id: 'h7', blend: 'add', ops: [stroke('h7', 'raise', 30, Z0 + 16, 14), stroke('h7', 'raise', 36, Z0 + 12, 5)] };
+    const sm = { id: 's7', blend: 'replace', ops: [stroke('s7', 'smooth', TS, Z0 + 16, 9), stroke('s7', 'smooth', TS + 1, Z0 + 14, 9)] };
+    const list7 = [hillOp, sm, carves('carve1')];
+    setStack(list7);
+    await B.ensureGround0(0, Z0, TS - 1, Z0 + TS - 1);      //only A is in hand
+    const a1 = (await LBP._composedLod0Tile(0, 2)).data;
+    await B.ensureGround0(TS, Z0, 2 * TS - 1, Z0 + TS - 1); //now B arrives
+    const a2 = (await LBP._composedLod0Tile(0, 2)).data, b2 = (await LBP._composedLod0Tile(1, 2)).data;
+    let seam = 0, before = 0;
+    for(let r = 0; r < TS; r++){
+      seam = Math.max(seam, Math.abs(a2[r * TS + TS - 1] - b2[r * TS]));
+      before = Math.max(before, Math.abs(a1[r * TS + TS - 1] - b2[r * TS]));
+    }
+    H.ok(before > 1e-4, '§7 control: composed alone, A\'s edge disagrees with B\'s (' + (before * 100).toFixed(2) + ' cm) — the step this guards against');
+    H.ok(seam < 1e-6, '§7 once B is in hand, A is redone and the shared edge agrees (' + (seam * 100).toFixed(4) + ' cm)');
+  }
+
   H.done('check-ground-fold');
 })().catch(e => { console.error(e); process.exit(1); });

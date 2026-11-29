@@ -450,6 +450,23 @@ console.log('--- you stand ON the road, not in it ---');
   const off = QC.groundAt(ctx, 160, 120, { fromY: carved(160, 120) });
   near(off.y, carved(160, 120), 1e-6, 'and off the road you stand on the ground, as before');
 
+  //⚠ THE ROAD'S NORMAL, NOT THE CLIFF'S (2026-11-29: "a road on a steep incline … throws me
+  //rapidly backwards as if it were the navmesh of the cliff"). The terrain normal under this road
+  //is the 50° hillside it was benched into; a body standing on the road must be told the ROAD's
+  //slope — level across, its own grade along — or it slides down the fall line off the road.
+  {
+    const rctx = Object.assign({}, ctx, { getRoadAt: pathAt });
+    const gr = QC.groundAt(rctx, 128, 120, { fromY: carved(128, 120) });
+    const rp = pathAt(128, 120);
+    assert(rp && rp.gx != null && rp.gz != null, 'the road sampler carries the road\'s own gradient');
+    const want = Math.hypot(rp.gx, 1, rp.gz);
+    near(gr.normal.y, 1 / want, 1e-6,
+      `on the road the normal is the road's (y ${gr.normal.y.toFixed(3)}), not the 50° hillside's (y ${(1 / nl).toFixed(3)})`);
+    assert(Math.abs(gr.normal.x) < 0.05, 'and it does not lean down the fall line off the side of the road (x ' + gr.normal.x.toFixed(3) + ')');
+    const go = QC.groundAt(rctx, 160, 120, { fromY: carved(160, 120) });
+    near(go.normal.x, -SLOPE / nl, 1e-6, 'off the road the hillside\'s normal is untouched');
+  }
+
   //⚠ AND NO KERB OF ITS OWN. Reporting the road's height across a hard band and the terrain a
   //millimetre outside it builds a wall the height of the draw-lift around every road in the
   //world — "I can't get onto the road but I can fall through it. The block is only on one

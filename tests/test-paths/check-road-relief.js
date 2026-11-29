@@ -47,5 +47,23 @@ check(binds.length === before + 1 && w(0, 50) === 0, '§3 a far move re-centres;
 st.bands = []; RMB.reliefTick(dir, 0, 50);
 check(binds[binds.length - 1] === null && w(0, 10) === 0, '§3 no kit roads → unbound, weight 0');
 
+//§4 texture trails flatten too, and their strip no longer rides over the relief.
+{
+  check(RMB.flattensRelief({ materialId: 'dirt', surface: 'texture' }), '§4 a painted / strip trail flattens the relief under itself');
+  check(RMB.flattensRelief({ kitId: 'k', surface: 'mesh' }), '§4 a kit road flattens');
+  check(!RMB.flattensRelief({ materialId: 'dirt', flattenRelief: false }), '§4 …unless set to Keep');
+  check(!RMB.flattensRelief({ kitId: 'k', surface: 'texture' }) && !RMB.flattensRelief({}), '§4 a route with no surface does not');
+  const mat = { _dispM: 0.4 };
+  const kept = RMB.surfaceLiftFor(mat, 0.4, { materialId: 'dirt', flattenRelief: false });
+  const flat = RMB.surfaceLiftFor(mat, 0.4, { materialId: 'dirt' });
+  check(Math.abs(flat - 0.02) < 1e-9 && kept > 0.2,
+        '§4 a flattened trail\'s strip sits 2 cm over the ground (kept: ' + kept.toFixed(3) + ' m), so −8 cm of carve reads as a rut');
+  check(Math.abs(RMB.surfaceLiftFor(mat, 0.4) - kept) < 1e-9, '§4 callers that pass no params keep the old lift');
+  //A paint-only trail gets a band at its own width through sync's rule (widthM / 2).
+  st.bands = [{ solve: sv, halfW: 3 / 2, carve: PS.bridgeWeight(sv) }]; st.dirty = true;
+  RMB.reliefTick(dir, 0, 50);
+  check(w(1.5, 50) > 0.999 && w(3.5, 50) === 0, '§4 a 3 m trail is flat across its width, relief kept 3.5 m out');
+}
+
 if(fail){ console.log('FAIL check-road-relief: ' + fail); process.exit(1); }
 console.log('all checks passed');

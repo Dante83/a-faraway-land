@@ -486,7 +486,7 @@ window.ALandEditor = window.ALandEditor || {};
       surface:     mode.toLowerCase(),
       materialId:  mode === 'Mesh' ? null : (tv.pathMaterial || null),
       kitId:       mode === 'Texture' ? null : (tv.kit || null),
-      uvRot:       tv.texRot === '90°' ? 90 : 0,
+      uvRot:       ({ '90°': 90, '180°': 180, '270°': 270 })[tv.texRot] || 0,
       //Texture as a raised strip mesh or as paint only (RouteMeshBuilder.stripFor). Unset =
       //the mode's default: Both paints, Texture strips.
       textureAs:   tv.texAs === 'Paint' ? 'paint' : (tv.texAs === 'Strip' ? 'strip' : null),

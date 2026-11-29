@@ -93,7 +93,8 @@ ALand.runtime = ALand.runtime || {};
         //and over grass rather than over a ribbon that has ducked under the terrain. Same two
         //functions the mesh lays its vertices with, so they cannot drift apart.
         list[list.length - 1].liftM = RMB.surfaceLiftFor(list[list.length - 1].surface,
-                                                        RMB.worstReliefFor(director));
+                                                        RMB.worstReliefFor(director),
+                                                        list[list.length - 1].params);
         list[list.length - 1].diveM = RMB.endDiveFor(r.params || {});
         //...and what it is made of, so a bridge deck's footsteps are the deck's (footTagsFor).
         if(RMB.footTagsFor){

@@ -152,7 +152,7 @@
       var wDef2 = defs[widest.pathId] || null;
       var A = RMB.capArraysForTest(jn, outline, {
         groundAt: function(x, z){ return d.getHeightAt(x, z); },
-        lift: RMB.surfaceLiftFor(mat, RMB.worstReliefFor(d)),
+        lift: RMB.surfaceLiftFor(mat, RMB.worstReliefFor(d), (wDef2 && wDef2.params) || null),
         surfaceOffsetM: (oSolve.params && oSolve.params.surfaceOffsetM) || 0,
         sinkM: (wDef2 && wDef2.params && wDef2.params.sinkM) || 0,
         tilingM: 8, uvRot: 0,
@@ -174,7 +174,7 @@
       //Reporting the raw difference made a perfectly placed cap read as "floating by 0.245 m" on
       //every junction in the world — the same number every time, which is the tell: a constant
       //is a convention, not a measurement.
-      var lift = RMB.surfaceLiftFor(mat, RMB.worstReliefFor(d));
+      var lift = RMB.surfaceLiftFor(mat, RMB.worstReliefFor(d), (wDef2 && wDef2.params) || null);
       //⚠⚠ THIS USED TO BE A TAUTOLOGY, AND IT REPORTED −0.000 … 0.000 m ON A JUNCTION BURIED
       //UNDER FOUR METRES OF HILL. The cap above is built with `groundAt: getHeightAt`, so every
       //vertex y IS `getHeightAt + lift` — and subtracting the lift back off and comparing to

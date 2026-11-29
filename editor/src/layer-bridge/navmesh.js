@@ -284,7 +284,7 @@
       out.push({ pathId: def.pathId, solve: e.solve, params: def.params || {},
                  tag: ft.tag, deckTag: ft.deckTag, footing: ft.movement,
                  liftM: (RMBn && RMBn.surfaceLiftFor)
-                          ? RMBn.surfaceLiftFor(mat, RMBn.worstReliefFor(B.director)) : 0,
+                          ? RMBn.surfaceLiftFor(mat, RMBn.worstReliefFor(B.director), def.params || {}) : 0,
                  //...and the end dive, so the footing runs out under the grass exactly where
                  //the ribbon does instead of standing half a metre over a buried road.
                  diveM: (RMBn && RMBn.endDiveFor) ? RMBn.endDiveFor(def.params || {}) : 0 });

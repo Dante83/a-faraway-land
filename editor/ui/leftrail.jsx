@@ -1921,7 +1921,7 @@ function ToolOptions({ toolId, state, setState }) {
         if (sm === "Mesh") return null;
         return <Seg key={f} label="Texture As" options={["Paint", "Strip"]} value={v.texAs ?? (sm === "Both" ? "Paint" : "Strip")} onChange={(x) => set("texAs", x)} />;
       }
-      case "texRot":    return (v.surfaceMode ?? "Texture") === "Mesh" ? null : <Seg key={f} label="Tex Rotate" options={["0°", "90°"]} value={v.texRot ?? "0°"} onChange={(x) => set("texRot", x)} />;
+      case "texRot":    return (v.surfaceMode ?? "Texture") === "Mesh" ? null : <Seg key={f} label="Tex Rotate" options={["0°", "90°", "180°", "270°"]} value={v.texRot ?? "0°"} onChange={(x) => set("texRot", x)} />;
       // The Bridge tool has no Surface field: a deck is always mesh, so its kit always shows.
       case "kit":       return (v.surfaceMode ?? (toolId === "autoBridge" ? "Mesh" : "Texture")) === "Texture" ? null : (
         <React.Fragment key={f}>
@@ -2453,6 +2453,13 @@ function RouteInspector() {
       <Slider label="Sink" value={Math.round((common("sinkM") ?? 0.04) * 100)} min={0} max={30} unit="cm" onCommit={(x) => patch({ sinkM: x / 100 })} />
       {/* Edge blend: a kit's flanks settle onto the ground beside it while the middle stays on
           the smooth bed. Falloff = how far in from each side vertices are affected. */}
+      {/* The terrain's material relief (height-map displacement) under the road: Flatten draws
+          the ground there as the smooth carved bed — thin stones neither drown in bumps nor hover
+          over dips, a strip lies 2 cm over the ground, and a sunk trail reads as worn in. Keep
+          leaves the relief as painted (and a strip rides high enough to clear it). */}
+      <Seg label="Ground Relief" options={["Flatten", "Keep"]}
+           value={common("flattenRelief") === false ? "Keep" : "Flatten"}
+           onChange={(x) => patch({ flattenRelief: x === "Flatten" })} />
       {surfMode !== "Texture" && (
         <>
           {/* Ballast trough: the ground dug out under the pieces so a thin slab is never poked
@@ -2462,12 +2469,6 @@ function RouteInspector() {
           <Seg label="Trough" options={["Auto", "On", "Off"]}
                value={({ on: "On", off: "Off" })[common("troughMode")] || "Auto"}
                onChange={(x) => patch({ troughMode: x.toLowerCase() })} />
-          {/* The terrain's material relief (height-map displacement) under the pieces: Flatten
-              draws the ground there as the smooth carved bed the pieces sit on, so thin stones
-              neither drown in bumps nor hover over dips. Keep leaves the relief as painted. */}
-          <Seg label="Ground Relief" options={["Flatten", "Keep"]}
-               value={common("flattenRelief") === false ? "Keep" : "Flatten"}
-               onChange={(x) => patch({ flattenRelief: x === "Flatten" })} />
           <Seg label="Blend Edges" options={["Off", "On"]} value={common("edgeBlend") ? "On" : "Off"}
                onChange={(x) => patch({ edgeBlend: x === "On" })} />
           {common("edgeBlend") && (
@@ -2510,8 +2511,8 @@ function RouteInspector() {
              onChange={(x) => patch({ textureAs: x.toLowerCase() })} />
       )}
       {surfMode !== "Mesh" && (
-        <Seg label="Tex Rotate" options={["0°", "90°"]} value={common("uvRot") === 90 ? "90°" : "0°"}
-             onChange={(x) => patch({ uvRot: x === "90°" ? 90 : 0 })} />
+        <Seg label="Tex Rotate" options={["0°", "90°", "180°", "270°"]} value={(common("uvRot") || 0) + "°"}
+             onChange={(x) => patch({ uvRot: parseInt(x, 10) || 0 })} />
       )}
       {surfMode !== "Mesh" && (() => {
         // High Relief on the surface material makes the ground under the strip undulate

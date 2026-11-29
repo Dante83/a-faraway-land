@@ -590,7 +590,7 @@ ALand.runtime.director = ALand.runtime.director || {};
     var halfW = (params.widthM || 3) / 2;
     var worst = RMB.worstReliefFor(director);
     var reliefRoad = (mat && mat._dispM != null) ? mat._dispM : 0.15;
-    var lift = RMB.surfaceLiftFor(mat, worst);
+    var lift = RMB.surfaceLiftFor(mat, worst, params);
     //How much of this texel the road actually paints — the same sampler the texture fold uses,
     //so this is the blend the shader will really see rather than a guess at it.
     var cover = PS.ribbonSampler(best.rt.solve, params.widthM, params.featherM)(x, z);

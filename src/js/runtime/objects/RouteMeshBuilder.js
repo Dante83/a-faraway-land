@@ -751,7 +751,14 @@ ALand.runtime = ALand.runtime || {};
   //`lift` is the WHOLE draw-lift from RouteMeshBuilder.surfaceLiftFor — STRIP_LIFT plus half
   //the worst relief the terrain can displace by. It is not added to here: one definition, and a
   //caller that forgets STRIP_LIFT is a road 2 cm into its own bed.
-  //params.uvRot (0|90) swaps the UV axes for materials authored across instead of along.
+  //params.uvRot: 0 | 90 | 180 | 270. 90 swaps the UV axes for materials authored across instead of
+  //along (as it always has); 180 turns the pattern round; 270 is 90 turned round.
+  function _uvRotate(u, v, deg, uvA, o2){
+    if(deg === 90){ uvA[o2] = v; uvA[o2 + 1] = u; }
+    else if(deg === 180){ uvA[o2] = -u; uvA[o2 + 1] = -v; }
+    else if(deg === 270){ uvA[o2] = -v; uvA[o2 + 1] = -u; }
+    else { uvA[o2] = u; uvA[o2 + 1] = v; }
+  }
   //`trims` are the arc-length intervals junctions swallow on this route ({s0, s1}, from
   //PathJunction.trims). The strip has to STOP at each one: the junction lays a cap over that
   //ground, and a ribbon that keeps running underneath it is the old two-roads-overlapping
@@ -777,7 +784,7 @@ ALand.runtime = ALand.runtime || {};
     //and meets itself at the seam (PathSolve.tilingFor); on an open route this is the
     //material's own tiling, unchanged.
     var til = PS.tilingFor(solve, tilingM);
-    var rot = params.uvRot === 90;
+    var rot = +params.uvRot || 0;
     var diveAt = PS.endDiveAt(solve, _endDiveFor(params));
     var xs = _crossSection(solve, params, lift);
     var lat = xs.lat, drop = xs.drop, buried = xs.buried || [];
@@ -851,8 +858,7 @@ ALand.runtime = ALand.runtime || {};
           : top - drop[c];
         posA[o3 + 2] = vz;
         o3 += 3;
-        if(rot){ uvA[o2] = at / til; uvA[o2 + 1] = lat[c] / til; }
-        else   { uvA[o2] = lat[c] / til; uvA[o2 + 1] = at / til; }
+        _uvRotate(lat[c] / til, at / til, rot, uvA, o2);
         o2 += 2;
       }
     }
@@ -1142,7 +1148,7 @@ ALand.runtime = ALand.runtime || {};
     var off = opts.surfaceOffsetM || 0;
     var groundAt = opts.groundAt || null;
     var fr = opts.frame || null;
-    var rot = opts.uvRot === 90;
+    var rot = +opts.uvRot || 0;
     var skirt = STRIP_SKIRT + sink + lift;
     var i, j2;
 
@@ -1166,7 +1172,7 @@ ALand.runtime = ALand.runtime || {};
         u = (dx * fr.rightX + dz * fr.rightZ) / til;
         v = (fr.s + dx * fr.tanX + dz * fr.tanZ) / til;
       } else { u = x / til; v = z / til; }
-      if(rot){ uvA[o2] = v; uvA[o2 + 1] = u; } else { uvA[o2] = u; uvA[o2 + 1] = v; }
+      _uvRotate(u, v, rot, uvA, o2);
     }
 
     //── the rim, in the caller's own order (it is what carries edgeOpen and the skirt) ──
@@ -1445,9 +1451,10 @@ ALand.runtime = ALand.runtime || {};
       rst.bands = [];
       for(var rb = 0; rb < (routes || []).length; rb++){
         var rr = routes[rb];
-        if(!rr || !rr.solve || !rr.placements || !rr.placements.length) continue;
-        if(rr.params && rr.params.flattenRelief === false) continue;
-        var hw = _kitHalfWidth(rr, ctx && ctx.resolveAsset);
+        if(!rr || !rr.solve || !this.flattensRelief(rr.params)) continue;
+        //The band: the kit's drawn width, or the road's own width under a strip or paint.
+        var hw = (rr.placements && rr.placements.length) ? _kitHalfWidth(rr, ctx && ctx.resolveAsset) : 0;
+        if(rr.params && rr.params.materialId) hw = Math.max(hw, (rr.params.widthM || 3) / 2);
         if(!(hw > 0)) continue;
         rst.bands.push({ solve: rr.solve, halfW: hw, carve: PSr.bridgeWeight ? PSr.bridgeWeight(rr.solve) : null });
       }
@@ -1503,7 +1510,7 @@ ALand.runtime = ALand.runtime || {};
           if(ALand.runtime.ObjectMaterial){
             ALand.runtime.ObjectMaterial.adopt(route.surface, director && director.materialExtensions);
           }
-          var stripLift = this.surfaceLiftFor(route.surface, worstRelief);
+          var stripLift = this.surfaceLiftFor(route.surface, worstRelief, route.params);
           var sgeo = _buildStrip(route.solve, route.params || {}, route.surface._tilingM || 8,
                                  groundAtS, stripLift,
                                  PJ0 ? PJ0.trims(route.pathId, junctions || []) : null,
@@ -1626,11 +1633,11 @@ ALand.runtime = ALand.runtime || {};
           //carve wrote. Without it the cap would reconstruct off the bare plane and step at every
           //mouth by (cross-slope x half-width).
           solveY: function(x, z){ return PJ.heightAt(jn, x, z); },
-          lift: this.surfaceLiftFor(owner.surface, worstRelief),
+          lift: this.surfaceLiftFor(owner.surface, worstRelief, owner.params),
           surfaceOffsetM: (oSolve.params && oSolve.params.surfaceOffsetM) || 0,
           sinkM: (owner.params && owner.params.sinkM) || 0,
           tilingM: PS0.tilingFor(oSolve, owner.surface._tilingM || 8),
-          uvRot: (owner.params && owner.params.uvRot) === 90 ? 90 : 0,
+          uvRot: +(owner.params && owner.params.uvRot) || 0,
           frame: { x: oFrame.x, z: oFrame.z, s: widest.s,
                    rightX: oFrame.rightX, rightZ: oFrame.rightZ,
                    tanX: oFrame.tanX, tanZ: oFrame.tanZ }
@@ -1702,7 +1709,12 @@ ALand.runtime = ALand.runtime || {};
     //largest relief the terrain can displace by anywhere (the director's material library max),
     //and the lift is sized for it. Omitted, it falls back to the material's own — the old
     //behaviour, for a caller that has no library to ask.
-    surfaceLiftFor: function(material, worstReliefM){
+    surfaceLiftFor: function(material, worstReliefM, params){
+      //A route that flattens the relief under itself (flattensRelief) has the plain heightfield
+      //under its strip — nothing to clear but z-fighting. Lifting it by half the worst relief
+      //anyway stood every "worn-in" trail ABOVE the grass beside it: −8 cm of carve under
+      //+9.5 cm or more of lift is a ridge, not a rut.
+      if(params && this.flattensRelief(params)) return STRIP_LIFT;
       var disp = (material && material._dispM != null) ? material._dispM : 0.15;
       if(worstReliefM > disp) disp = worstReliefM;
       return STRIP_LIFT + disp * 0.5;
@@ -1817,6 +1829,16 @@ ALand.runtime = ALand.runtime || {};
     //a strip there is a second surface with a skirt diving into the dirt round every stone —
     //while a Texture route keeps its strip, as it always has. The editor and RouteScene both
     //ask this, so a build draws exactly what the editor did.
+    //Does this route flatten the terrain's material relief under itself (the road relief field)?
+    //Every route with a surface — kit pieces, a strip, or paint — unless it says Keep
+    //(params.flattenRelief === false). A worn trail is compacted ground, and a strip or a stone
+    //can only sit right on ground that is drawn where the heightfield says it is.
+    flattensRelief: function(params){
+      var p = params || {};
+      if(p.flattenRelief === false) return false;
+      return !!((p.kitId && p.surface !== 'texture') || p.materialId);
+    },
+
     stripFor: function(params){
       var p = params || {};
       if(!p.materialId) return false;

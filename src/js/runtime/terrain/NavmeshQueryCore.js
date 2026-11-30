@@ -52,6 +52,25 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return (sample.w == null || sample.w >= 0.5) ? sample.mov : null;
   }
 
+  //A PAINTED ROAD IS WALKED ON THE GROUND UNDER ITS PAINT (PathNav._paintOnly): nothing is drawn
+  //above the terrain, so the footing's height is the terrain's and its GRADE is the terrain's along
+  //the road — level across, the way a trail is engineered — not the solved profile's. Where the carve
+  //landed the two agree; where it is stale the profile is a road that is not there (sunken-shores'
+  //route-8 read a 39 degree climb the ground does not have). Returns the sample unchanged for any
+  //drawn road, a deck, stairs (their treads are the carve's), and a junction disc (no tangent).
+  function paintFooting(ctx, s, x, z){
+    if(!s || !s.paint || s.state === 3 || s.state === 2 || s.tx == null || !ctx.getNormalAt) return s;
+    var nm = ctx.getNormalAt(x, z);
+    if(!nm || !(nm.y > 1e-6)) return s;
+    var along = (-nm.x / nm.y) * s.tx + (-nm.z / nm.y) * s.tz;   //dh/ds along the road
+    var o = {}, k;
+    for(k in s) o[k] = s[k];
+    o.tanT = Math.abs(along);
+    o.gx = along * s.tx; o.gz = along * s.tz;
+    o.y = null;                                                    //stand on the terrain
+    return o;
+  }
+
   //Path friction floor — the same number NavmeshBake applies to a baked path cell. A road is
   //engineered footing whatever it was cut through.
   var PATH_MU = 0.9;
@@ -82,7 +101,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //itself answers through a surface patch in groundAt.
     var pFlags = 0, onPath = null;
     if(ctx.getPathAt){
-      onPath = ctx.getPathAt(x, z);
+      onPath = paintFooting(ctx, ctx.getPathAt(x, z), x, z);
       if(onPath && onPath.state !== 3){
         //Stairs are their treads: flat (see NavmeshBake — the profile between samples is the
         //average climb, not the steps).
@@ -134,7 +153,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(zone === ZONE.WALK && sink > 0.12 * ref.heightM && traction > 0) zone = ZONE.DEEPSINK;
     //`pathY` rides out with the rest: the height of the road's own SURFACE here, which is not
     //the terrain's. groundAt puts the avatar on it — see there for why it is not optional.
-    return { pathY: (onPath && onPath.state !== 3) ? onPath.y : null,
+    return { pathY: (onPath && onPath.state !== 3 && onPath.y != null) ? onPath.y : null,
              //How much of this ground is road: 1 across the top, easing to 0 as the strip
              //buries its edge. groundAt blends by it so a road has no kerb of its own.
              pathW: (onPath && onPath.state !== 3) ? (onPath.w != null ? onPath.w : 1) : 0,
@@ -175,6 +194,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var ref = ctx.refProfile || (MV && MV.REFERENCE);
     var prof = profile || ref;
     var t = ctx.navAt ? ctx.navAt(x, z) : null;
+    //A BAKE THAT NEVER HEARD OF THE ROAD UNDERFOOT DOES NOT GET THE LAST WORD (David, 2026-11-29,
+    //sunken-shores: "on roads drawn along cliffs, the original cliff angle seems to hold"). Its
+    //navmesh.json was baked on Nov 27 and its roads painted on the 29th; ⌘B reused the old tiles
+    //and Compile shipped them, so all sixteen held ZERO path cells and every road answered with
+    //the cliff it was cut into. The routes ship with the build and are never older than the world,
+    //so where one is underfoot and the tile carries no PATH flag, the tile predates it: derive
+    //live, road included. A cell the bake DID mark as road, a painted override, and a blocked
+    //cell (an object's footprint) still answer from the bake.
+    if(t && ctx.getPathAt && !(t.flags & (FLAG_PATH | FLAG_PAINTED)) && t.zone !== ZONE.BLOCKED){
+      var op = ctx.getPathAt(x, z);
+      if(op && op.state !== 3) t = null;
+    }
     var mov = null, water = null;
     if(!t){
       t = deriveLive(ctx, x, z, ref);            //derive against the REFERENCE first —
@@ -359,7 +390,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //(PathNav: its grade along the tangent, level across); blend toward it by how much of this
       //ground is road, and point the slide down the ROAD. The slide's MAGNITUDE stays the
       //navmesh's — that part was already the road's grade, floored at PATH_MU friction.
-      var rdG = ctx.getRoadAt ? ctx.getRoadAt(x, z) : null;
+      var rdG = ctx.getRoadAt ? paintFooting(ctx, ctx.getRoadAt(x, z), x, z) : null;
       var nTerr = ctx.getNormalAt(x, z), nFoot = nTerr;
       var onRoad = !!(rdG && rdG.state !== 3 && rdG.gx != null);
       if(onRoad){

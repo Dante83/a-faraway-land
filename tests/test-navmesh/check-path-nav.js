@@ -121,6 +121,16 @@ console.log('--- elevated stretches, and ONLY elevated stretches, earn a patch -
 
   //With NO ground sampler the comparison cannot be made, so only bridges come back — which
   //is exactly what this replaced, and what a caller with no director must not crash on.
+  //A PAINTED road (textureAs 'paint', no kit) draws nothing above the ground, so the same bed
+  //flying over the same dip is a stale solve, not an embankment: no invisible ramp (David,
+  //2026-11-29, sunken-shores: "bounced up into the air as if the road pushed them up").
+  const painted = [{ pathId: 'r1', solve: sv, params: { widthM: 6, surface: 'texture', textureAs: 'paint', materialId: 'Dirt' } }];
+  assert(PN.paintOnly(painted[0]) && !PN.paintOnly(routes[0]), 'paintOnly tells a painted road from a drawn one');
+  assert(PN.surfaceChords(painted, { terrainAt: dip }).length === 0,
+    'a painted road whose bed stands clear of the ground earns NO patch');
+  const ps = PN.pointSampler(painted)(130, 128);
+  assert(ps && ps.paint === true && Math.abs(Math.hypot(ps.tx, ps.tz) - 1) < 1e-6,
+    'its point samples say paint and carry the road\'s unit tangent');
   assert(PN.surfaceChords(routes, {}).length === 0, 'no ground sampler → no non-bridge patches');
   assert(PN.surfaceChords([], { terrainAt: dip }).length === 0, 'no routes → no patches, no throw');
 }

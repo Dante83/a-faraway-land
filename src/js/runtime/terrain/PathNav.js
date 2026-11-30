@@ -120,6 +120,29 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     }
     return null;
   }
+  //A ROAD THAT IS ONLY PAINT (David, 2026-11-29, sunken-shores: "my avatar got bounced up into the
+  //air as if the road pushed them up with an invisible navmesh"). textureAs 'paint' with no kit draws
+  //NO geometry at all: the road is the terrain, coloured. Its solved bed is where the road WOULD stand
+  //if the carve had landed, and where the carve is stale that bed floats over the ground you can see —
+  //by 10 m on sunken-shores' loop at (657, 509). Taking it as footing (a surface patch, or the
+  //roadbed height in groundAt) built invisible ramps and kerbs out of thin air. A painted road's
+  //walk surface is the ground under the paint; only its engineering (friction, level across,
+  //never tumbles) is the road's.
+  function _paintOnly(rt){
+    var p = (rt && rt.params) || {};
+    return p.textureAs === 'paint' && !p.kitId && p.surface !== 'kit' && p.surface !== 'both';
+  }
+  //A junction is paint when every arm it joins is.
+  function _junctionPaint(jn, routes){
+    var arms = jn.arms || [];
+    if(!arms.length) return false;
+    for(var a = 0; a < arms.length; a++){
+      var hit = null;
+      for(var q = 0; q < routes.length; q++) if(routes[q] && routes[q].pathId === arms[a].pathId){ hit = routes[q]; break; }
+      if(!hit || !_paintOnly(hit)) return false;
+    }
+    return true;
+  }
   function _junctionTag(jn, routes){ var r = _widestArmRoute(jn, routes); return (r && r.tag) || null; }
   function _junctionFooting(jn, routes){ var r = _widestArmRoute(jn, routes); return (r && r.footing) || null; }
 
@@ -278,6 +301,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //top, easing to 0 by the time the strip is buried — and the caller blends the road's height
     //to the terrain's by it, which is the shape that is actually drawn.
     EDGE_M: EDGE_M,
+    paintOnly: _paintOnly,
     pointSampler: function(routes, opts){
       var PS = ALand.runtime.terrain.PathSolve;
       opts = opts || {};
@@ -314,7 +338,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             (bins[bi] || (bins[bi] = [])).push(k);
           }
         }
-        lanes.push({ sv: sv, halfW: halfW, edge: edge, lift: lift, spans: _routeSpans(rt),
+        lanes.push({ sv: sv, halfW: halfW, edge: edge, lift: lift, spans: _routeSpans(rt), paint: _paintOnly(rt),
                      tag: rt.tag || null, footing: rt.footing || null,
                      pieces: rt.pieces || null,
                      offAt: PS.surfaceOffsetAt(sv),
@@ -333,7 +357,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(!jn) continue;
         discs.push({ jn: jn, lift: _junctionLift(jn, routes), off: _junctionOffset(jn, routes),
                      r: (jn.footprintM > 0 ? jn.footprintM : jn.radiusM),
-                     tag: _junctionTag(jn, routes), footing: _junctionFooting(jn, routes) });
+                     tag: _junctionTag(jn, routes), footing: _junctionFooting(jn, routes),
+                     paint: _junctionPaint(jn, routes) });
       }
 
       var fn = function(x, z){
@@ -349,7 +374,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                              (D.jn.gradeZ || 0) * (D.jn.gradeZ || 0));
           void gx;
           return { state: 1, y: g + D.off + D.lift, w: 1, tanT: tj, tag: D.tag, mov: D.footing,
-                   gx: D.jn.gradeX || 0, gz: D.jn.gradeZ || 0 };
+                   gx: D.jn.gradeX || 0, gz: D.jn.gradeZ || 0, paint: D.paint };
         }
         var best = null, bestD = Infinity;
         for(var L = 0; L < lanes.length; L++){
@@ -406,10 +431,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //…except on STAIRS, whose walk surface is their treads: flat. The profile between
             //samples is the average climb, steep by definition on a stairs span (NavmeshBake).
             var gr = (ds > 1e-6 && st !== 2) ? (y1 - y0) / ds : 0, sl2 = Math.sqrt(L2);
+            //`paint` + the unit tangent (tx, tz): a painted road is walked on the TERRAIN, so its
+            //grade is the ground's along this tangent, level across (NavmeshQueryCore.paintFooting).
             best = { state: st, w: wEdge, tag: tagHere, mov: movHere,
                      y: y0 + (y1 - y0) * t + ln.offAt(sAt) - ln.diveAt(sAt) + ln.lift,
                      tanT: Math.abs(gr),
-                     gx: sl2 > 1e-9 ? gr * dx / sl2 : 0, gz: sl2 > 1e-9 ? gr * dz / sl2 : 0 };
+                     gx: sl2 > 1e-9 ? gr * dx / sl2 : 0, gz: sl2 > 1e-9 ? gr * dz / sl2 : 0,
+                     paint: ln.paint,
+                     tx: sl2 > 1e-9 ? dx / sl2 : 0, tz: sl2 > 1e-9 ? dz / sl2 : 0 };
           }
         }
         return best;
@@ -478,10 +507,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var drawn = rt.liftM || 0;
         var offAt = PS.surfaceOffsetAt(sv);
         var diveAt = PS.endDiveAt(sv, rt.diveM || 0);
-        var spans = _routeSpans(rt);
+        var spans = _routeSpans(rt), paint = _paintOnly(rt);
         for(var i = 0; i < spans.length; i++){
           var isBridge = spans[i].state === 'bridge';
-          if(!isBridge && !terrainAt) continue;
+          //A painted road draws nothing to stand on above the ground, so a bed that measures
+          //clear of it is a STALE solve, not an embankment (see _paintOnly).
+          if(!isBridge && (!terrainAt || paint)) continue;
           var s0 = spans[i].s0, s1 = spans[i].s1;
           if(!(s1 > s0)) continue;
           var nSeg = Math.max(1, Math.ceil((s1 - s0) / segM));

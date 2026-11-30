@@ -344,6 +344,24 @@
     }
     return out;
   };
+  //EVERY route def in the world ({pathId: def}), from every paths layer, hidden ones included —
+  //for anything that starts from a road it already has the id of: a filed carve, a junction arm,
+  //a dirty route. The carves all live in ONE terrain layer whichever paths layer drew the road,
+  //and hiding a paths layer does not retire them, so asking only the ACTIVE layer (routeDefs
+  //below) reported every carve of every other layer as "gone" — sunken-shores, three paths
+  //layers: 20 false alarms per compile — and left those roads out of Re-carve, carve sharing,
+  //the stale-road gate and the junction depth.
+  B.allRouteDefsById = function(){
+    var stack = B.layers._stack, out = {};
+    for(var i = 0; i < stack.layers.length; i++){
+      var l = stack.layers[i];
+      if(l.kind !== 'paths') continue;
+      ALand.runtime.layers.ObjectCompositor.fold(l);
+      var defs = (l.paths && l.paths.paths) || {};
+      for(var k in defs) if(defs.hasOwnProperty(k)) out[k] = defs[k];
+    }
+    return out;
+  };
   //The active paths layer's route defs ({pathId: def}), for the overlay + node editing.
   B.routeDefs = function(){
     var id = _targetPathsLayerId(), l = id ? B.layers._stack.find(id) : null;

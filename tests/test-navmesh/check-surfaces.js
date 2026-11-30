@@ -183,6 +183,42 @@ function bake(extra){
   assert(gB.traction > 0.9 && (gB.flags & 16), 'build, the bake cannot answer here: still the road\'s grip (traction ' + gB.traction.toFixed(2) + ')');
 }
 
+//--- a STALE bake does not outrank the road underfoot (David, 2026-11-29, sunken-shores) ---------
+//Its navmesh.json was baked before its roads were painted, so every tile answered with the
+//cliff: no PATH flag, no grip, a slide. Where a road is underfoot and the tile does not know it,
+//the road answers; a tile that does know it, a painted override, and a blocked cell still win.
+{
+  const S = Math.tan(50 * Math.PI / 180), nl = Math.hypot(S, 1);
+  const cliffN = { x: -S / nl, y: 1 / nl, z: 0 };            //the cliff falls away along -x
+  const road = (extra) => (x, z) => (Math.abs(x - 128) < 1.5 ? Object.assign({ state: 1, y: 100, w: 1, tanT: 0, gx: 0, gz: 0, tag: null, mov: null }, extra || {}) : null);
+  const ctx = (tile, path, h) => ({
+    getHeightAt: h || (() => 100), getNormalAt: () => cliffN,
+    getMovementAt: () => MV.resolveMovement({ surfaceType: 'grass' }), getMaterialMaskAt: () => null,
+    getWaterAt: () => null, navAt: () => tile, getPathAt: path, getRoadAt: path, surfaces: [], refProfile: MV.REFERENCE
+  });
+  const cliffTile = { traction: 0, slideMag: 0.3, sinkM: 0, zone: QC.ZONE.WALK, flags: 0 };
+  const g = QC.groundAt(ctx(cliffTile, road()), 128, 128, { fromY: 100 });
+  assert(g.traction > 0.9 && g.slide.mag === 0 && (g.flags & 16),
+    'a tile baked before the road: the road\'s grip, not the cliff\'s (traction ' + g.traction.toFixed(2) + ', slide ' + g.slide.mag.toFixed(2) + ')');
+  const off = QC.groundAt(ctx(cliffTile, road()), 140, 128, { fromY: 100 });
+  assert(off.traction === 0 && off.slide.mag > 0.2, 'off the road the stale tile still answers (the cliff)');
+  const known = { traction: 0.5, slideMag: 0.05, sinkM: 0, zone: QC.ZONE.WALK, flags: 16 };
+  assert(QC.groundAt(ctx(known, road()), 128, 128, { fromY: 100 }).traction === 0.5, 'a tile that knows the road keeps its answer');
+  const blocked = { traction: 0, slideMag: 0, sinkM: 0, zone: QC.ZONE.BLOCKED, flags: 0 };
+  assert(QC.groundAt(ctx(blocked, road()), 128, 128, { fromY: 100 }).zone === QC.ZONE.BLOCKED, 'a blocked cell on a road stays blocked');
+
+  //A PAINTED road is walked on the ground under the paint: its stale bed 3 m up is not a floor,
+  //and its grade is the ground's ALONG the road (here level: the road runs along z, the cliff
+  //falls across it), never the stale profile's 40 degrees.
+  const stale = road({ y: 103, paint: true, tanT: Math.tan(40 * Math.PI / 180), gx: 0, gz: 0.84, tx: 0, tz: 1 });
+  const gp = QC.groundAt(ctx(null, stale), 128, 128, { fromY: 100 });
+  assert(gp.y === 100, 'a painted road stands you on the terrain, not its bed 3 m up (y ' + gp.y + ')');
+  assert(gp.traction > 0.9 && gp.slide.mag === 0, 'and holds you across the cliff it was painted along (traction ' + gp.traction.toFixed(2) + ')');
+  assert(Math.abs(gp.normal.x) < 1e-6 && Math.abs(gp.normal.z) < 1e-6, 'its footing normal is level along a level road');
+  const drawn = QC.groundAt(ctx(null, road({ y: 100.5 })), 128, 128, { fromY: 100 });
+  assert(Math.abs(drawn.y - 100.5) < 1e-9, 'a DRAWN road still stands you on its surface');
+}
+
 //--- an object's footing under water is a bed, not a floor (David, 2026-11-27) ------------
 //A swimmer asks from the water's surface; a submerged rock's top used to come back as dry WALK
 //footing, and the avatar stood up on it under water.

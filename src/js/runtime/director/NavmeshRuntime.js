@@ -512,7 +512,11 @@ ALand.runtime.director = ALand.runtime.director || {};
         slopeHanded: (nY > 0) ? (Math.acos(Math.min(1, nY)) * 180 / Math.PI).toFixed(1) + '°' : '?',
         terrainSlope: (function(){ var n2 = director.getNormalAt(x, z); return n2 && n2.y > 0 ? (Math.acos(Math.min(1, n2.y)) * 180 / Math.PI).toFixed(1) + '°' : '?'; })(),
         from: !nr ? 'n/a' : nr._liveSampler ? 'the editor\'s live navmesh field (a bake)'
-              : (nr._wrote ? (nr.navAt(x, z) ? 'a baked navmesh tile' : 'derived live — this tile is unwritten or still loading (roads NOT consulted)')
+              : (nr._wrote ? (nr.navAt(x, z)
+                                ? ((pc && pc.state !== 3 && !(nr.navAt(x, z).flags & 24))
+                                    ? 'derived live from the terrain + roads — the baked tile here predates this road'
+                                    : 'a baked navmesh tile')
+                                : 'derived live from the terrain + roads — this tile is unwritten or still loading')
                            : 'derived live from the terrain + roads (no bake)')
       };
       //The two ways a flat road still slides: the navmesh never heard of the road here (no PATH

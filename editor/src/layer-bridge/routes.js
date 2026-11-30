@@ -508,7 +508,7 @@
     for(var a = 0; a < (jn.arms || []).length; a++){
       if(!widest || jn.arms[a].halfW > widest.halfW) widest = jn.arms[a];
     }
-    var wDef = widest ? (B.routeDefs()[widest.pathId] || null) : null;
+    var wDef = widest ? (B.allRouteDefsById()[widest.pathId] || null) : null;
     var off = (wDef && wDef.params && wDef.params.surfaceOffsetM);
     if(off == null && wDef && wDef.params && wDef.params.carveDepthM != null) off = -wDef.params.carveDepthM;
     if(off == null) off = -0.08;
@@ -565,7 +565,7 @@
     var prev = B._routeAnchors || {}, moved = null;
     for(var r = 0; r < SETTLE_ROUNDS; r++){
       B._routeJunctions();                       //builds, publishes anchors, stales the solves
-      var defs = B.routeDefs();
+      var defs = B.allRouteDefsById();
       for(var id in defs){                       //…and re-solve NOW, so the next build sees the bend
         if(defs.hasOwnProperty(id)) B._ensureRouteSolve(defs[id]);
       }
@@ -602,7 +602,7 @@
     var dirty = B._anchorDirty || null;
     if(dirty){
       B._anchorDirty = null;
-      var rdefs = B.routeDefs();
+      var rdefs = B.allRouteDefsById();
       LBP._carveCascading = true;
       for(var dk in dirty){
         if(!dirty.hasOwnProperty(dk) || !rdefs[dk]) continue;
@@ -736,7 +736,7 @@
   var NR = ALand.runtime.director && ALand.runtime.director.NavmeshRuntime;
   if(NR && NR.setDebugHost) NR.setDebugHost({
     routes: function(){
-      var solves = B._routeSolves, defs = B.routeDefs ? B.routeDefs() : {}, out = [];
+      var solves = B._routeSolves, defs = B.allRouteDefsById ? B.allRouteDefsById() : {}, out = [];
       if(!solves) return out;
       for(var rk in solves){
         if(!solves.hasOwnProperty(rk)) continue;

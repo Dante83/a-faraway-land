@@ -511,6 +511,12 @@
   //Bare worlds skip it (resolves false) — the runtime derives live instead.
   window.ALandEditor.refreshNavmeshForBake = function(){
     var wants = !!B._navmeshBake;
+    //...and a bake ALREADY ON DISK is a previous bake to keep fresh, whether or not this session
+    //made one. B._navmeshBake lives in memory only, so after a reload a world with no navmesh
+    //paint and no movement overrides skipped this step and Compile shipped the old tiles as they
+    //were: sunken-shores went out on Nov 29 with a Nov 27 navmesh that held none of its roads.
+    var mj = B.director && B.director.mapJson;
+    if(mj && ((mj.sources && mj.sources.navmesh) || mj.physics)) wants = true;
     var stack = B.layers && B.layers._stack;
     if(!wants && stack) for(var i = 0; i < stack.layers.length; i++){
       var l = stack.layers[i];

@@ -707,6 +707,8 @@ ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth, channe
   tex.wrapT = THREE.RepeatWrapping;
   tex.generateMipmaps = true;
   tex.needsUpdate = true;
+  //Marks the first real GPU upload, after which updateMaterial may re-upload one layer.
+  tex.onUpdate = function(){ tex._alandUploaded = true; };
   return tex;
 };
 
@@ -1176,7 +1178,9 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   //The target is fitted to the budget like everywhere else, and may also SHRINK: replacing the
   //library's only 4K map with a 1K one hands the other layers their memory back.
   var target = this._targetAtlas({ index: index, set: merged });
+  var resized = false;
   if(target && (target.w !== w || target.h !== h)){
+    resized = true;
     this._resizeAtlas(target.w, target.h);
     w = this._w; h = this._h; bytesPerLayer = w * h * 4;
     ALand.runtime.MaterialLibrary._reportFit(target);
@@ -1190,10 +1194,17 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   this._ormData.set(   lay.oData, off);
   this._heightData.set(ALand.runtime.MaterialLibrary._packHeight(lay.hData, hs), index * w * h * hs);
   //The arrays share these backing buffers (see _makeArrayTex) → flag for GPU re-upload.
-  if(this.albedoArray) this.albedoArray.needsUpdate = true;
-  if(this.normalArray) this.normalArray.needsUpdate = true;
-  if(this.ormArray)    this.ormArray.needsUpdate = true;
-  if(this.heightArray) this.heightArray.needsUpdate = true;
+  //ONLY THIS LAYER when the atlas kept its size: a whole-array upload of four multi-GB
+  //arrays for one material edit was a crash-hunt suspect (2026-11-29). addLayerUpdate is
+  //safe only on an array that has already been uploaded once — on a fresh one three.js
+  //would upload just the listed layers and leave the rest undefined — so a resized atlas
+  //(new arrays) and a never-uploaded array take the full path.
+  [this.albedoArray, this.normalArray, this.ormArray, this.heightArray].forEach(function(arr){
+    if(!arr) return;
+    //`_alandUploaded` is stamped by onUpdate (see _makeArrayTex) after the first real upload.
+    if(!resized && arr._alandUploaded && typeof arr.addLayerUpdate === 'function') arr.addLayerUpdate(index);
+    arr.needsUpdate = true;
+  });
 
   //Update metadata + retained state. Name is deliberately left alone.
   if(spec.tiling != null){ mat.tiling = spec.tiling; if(this.tiling) this.tiling[index] = spec.tiling; }
@@ -1408,6 +1419,7 @@ ALand.runtime.MaterialLibrary.renderPreview = function(images, opts){
   if(!P){
     var SIZE = 256;
     var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    if (typeof window !== 'undefined' && window.ALandMemWatch) window.ALandMemWatch.label(renderer, 'material thumbnails');
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));   //sharper readback
     renderer.setSize(SIZE, SIZE);
     renderer.setClearColor(0x000000, 0);

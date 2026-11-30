@@ -583,7 +583,15 @@ function _alForkRecord(asset, level, matKey){
 //an edit at level 0 can change what level 2 renders.
 function _alApplyMatCfg(self, asset){
   if(!_alApplyMatCfgCore(self._objTexCache || (self._objTexCache = {}), asset)) return;
-  _alRenderThumb(self, asset, null);
+  //Trailing debounce on the thumbnail: a slider drag lands here every tick, and the card
+  //thumbnail only needs the value you let go at.
+  clearTimeout(asset._thumbTimer);
+  asset._thumbTimer = setTimeout(function(){
+    asset._thumbTimer = null;
+    if(self.assets.indexOf(asset) < 0 || !asset.scene) return;
+    _alRenderThumb(self, asset, null);
+    self._changed();
+  }, 250);
   self._changed();
 }
 
@@ -794,7 +802,13 @@ ALand.runtime.ObjectLibrary.prototype.setMaterialTexture = function(id, level, m
   var url = URL.createObjectURL(file);
   new THREE.TextureLoader().load(url, function(tex){
     self._objTextures[name] = { file: file, persisted: false };
-    (self._objTexCache || (self._objTexCache = {}))[name] = tex;
+    var texCache = self._objTexCache || (self._objTexCache = {});
+    //The persist name is deterministic per (asset, level, material, channel), so re-picking a
+    //map REPLACES the texture under the same key. The old one is bound nowhere once the
+    //config is re-applied below; free it (and its colour-space clone) or it stays on the GPU.
+    var prev = texCache[name];
+    texCache[name] = tex;
+    if(prev && prev !== tex) setTimeout(function(){ ALand.runtime.disposeTextureAndClones(prev); }, 0);
     var rec = _alForkRecord(asset, level, matKey);
     rec[channel] = name;
     //A packed ORM and a lone greyscale roughness map look identical in a file picker, and
@@ -1116,9 +1130,17 @@ ALand.runtime.ObjectLibrary.prototype.countMeshTris = function(file, cb){
 ALand.runtime.ObjectLibrary.prototype.removeAsset = function(id){
   for(var i = 0; i < this.assets.length; i++){
     if(this.assets[i].id === id){
-      if(this.assets[i].url) URL.revokeObjectURL(this.assets[i].url);
+      var gone = this.assets[i];
+      if(gone.url) URL.revokeObjectURL(gone.url);
       this.assets.splice(i, 1);
       this._changed();
+      //FREE ITS GPU MEMORY. Removing the entry alone left every geometry and full-size texture
+      //of a deleted import uploaded for the rest of the session. Deferred so the instancer's
+      //scheduled refresh has stopped drawing it first; dispose() is never destructive in
+      //three.js (anything still drawing it simply re-uploads), so the delay is about churn,
+      //not safety.
+      var scenes = [gone.scene, gone._colliderScene].concat(gone._lodScenes || []);
+      setTimeout(function(){ scenes.forEach(ALand.runtime.disposeSceneGPU); }, 2000);
       return true;
     }
   }
@@ -1308,7 +1330,15 @@ function _alParseBuffer(format, buffer, filename, onLoad, onError, imagesByName,
             'default one is imported. Export the parts you want as one scene if something is missing.');
         }
         var fmt = (format === 'glb' ? 'GLB' : 'glTF') + ((gltf.asset && gltf.asset.version) ? ' ' + gltf.asset.version : '');
-        onLoad({ scene: sc, animations: gltf.animations || [], format: fmt });
+        var done = function(){ onLoad({ scene: sc, animations: gltf.animations || [], format: fmt }); };
+        //EDITOR PREVIEW TEXTURES: shrink the maps before the scene is handed on, so the full-size
+        //copy never reaches the GPU (see editor/src/texture-budget.js). Absent cap = as before.
+        var cap = ALand.runtime.previewTextureCap();
+        if(cap && sc) ALand.runtime.downscaleGltfTextures(sc, gltf.parser, cap).then(done, function(err){
+          console.warn('[a-land] preview downscale failed for ' + (filename || 'object') + '; using full size', err);
+          done();
+        });
+        else done();
       }, onError);
     } catch(e){ onError(e); }
     return;
@@ -1816,11 +1846,183 @@ ALand.runtime.ObjectLibrary.prototype.importBuffer = function(buffer, meta, cb){
   });
 };
 
+//Approximate GPU bytes of every texture an object's materials reference (RGBA8 + mips, or
+//the compressed payload). An estimate for budgeting secondary renderers, not a ledger —
+//editor/src/mem-watch.js measures the real allocations.
+ALand.runtime.sceneTextureBytes = function(root){
+  var seen = new Set(), total = 0;
+  if(!root || !root.traverse) return 0;
+  root.traverse(function(o){
+    if(!o.material) return;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+      if(!m) return;
+      for(var k in m){
+        var t = m[k];
+        if(!t || !t.isTexture || seen.has(t)) continue;
+        seen.add(t);
+        var img = t.image || {}, w = img.width || 0, h = img.height || 0;
+        if(t.isCompressedTexture && t.mipmaps && t.mipmaps.length){
+          for(var i = 0; i < t.mipmaps.length; i++) total += (t.mipmaps[i].data && t.mipmaps[i].data.byteLength) || 0;
+        } else total += w * h * 4 * (t.generateMipmaps !== false || (t.mipmaps && t.mipmaps.length) ? 4 / 3 : 1);
+      }
+    });
+  });
+  return total;
+};
+
+//---- Editor preview textures -------------------------------------------------------------
+//The longest edge object textures may have on the GPU, or 0 for native size. Set only by the
+//editor (window.ALandTextureBudget, editor/src/texture-budget.js); a compiled world has none.
+ALand.runtime.previewTextureCap = function(){
+  var b = (typeof window !== 'undefined') && window.ALandTextureBudget;
+  return (b && b.objectCap > 0) ? b.objectCap : 0;
+};
+
+//Full-size originals of downscaled images, keyed by three's texture.SOURCE (shared by every
+//clone of a texture): { blob, w, h }. The blob is the image's compressed bytes straight out of
+//the GLB, so keeping it costs about the file size, not the decoded size.
+ALand.runtime._fullTextureSources = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+
+//Shrink every texture of a freshly parsed glTF scene whose longest edge is over `cap`.
+//Only images whose original bytes can be recovered from the file are touched (an embedded
+//bufferView): those are the ones Save can swap back in (withFullTextures) before a re-export,
+//so a preview-sized map can never be written over the real one. Resolves when done.
+ALand.runtime.downscaleGltfTextures = function(scene, parser, cap){
+  var FULL = ALand.runtime._fullTextureSources;
+  if(!scene || !parser || !parser.json || !parser.associations || !FULL ||
+     typeof createImageBitmap === 'undefined') return Promise.resolve(0);
+  //Grouped by IMAGE, not by texture: GLTFLoader makes a separate Texture (and Source) per
+  //texture definition, and two definitions can share one image. Every Source holding an image
+  //gets the same small copy; the original is left to the GC rather than close()d, because a
+  //Source we could not see (a clone outside any material) may still hold it.
+  var json = parser.json, byImage = new Map();
+  scene.traverse(function(o){
+    if(!o.material) return;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+      if(!m) return;
+      for(var k in m){
+        var t = m[k];
+        if(!t || !t.isTexture || t.isCompressedTexture || !t.source) continue;
+        var img = t.source.data, w = img && (img.width || img.naturalWidth), h = img && (img.height || img.naturalHeight);
+        if(!(w > cap || h > cap)) continue;
+        var e = byImage.get(img);
+        if(!e){ e = { sources: new Set(), idef: null, w: w, h: h }; byImage.set(img, e); }
+        e.sources.add(t.source);
+        if(e.idef) continue;
+        var assoc = parser.associations.get(t);
+        var tdef = assoc && assoc.textures != null ? (json.textures || [])[assoc.textures] : null;
+        var ex = tdef && tdef.extensions;
+        var srcIdx = tdef ? (ex && ex.EXT_texture_webp ? ex.EXT_texture_webp.source :
+                             ex && ex.EXT_texture_avif ? ex.EXT_texture_avif.source : tdef.source) : null;
+        var idef = srcIdx != null ? (json.images || [])[srcIdx] : null;
+        if(idef && idef.bufferView != null) e.idef = idef;
+      }
+    });
+  });
+  var jobs = [];
+  byImage.forEach(function(e, img){
+    if(!e.idef) return;   //no recoverable original → leave full size
+    var sc = cap / Math.max(e.w, e.h);
+    var nw = Math.max(1, Math.round(e.w * sc)), nh = Math.max(1, Math.round(e.h * sc));
+    jobs.push(parser.getDependency('bufferView', e.idef.bufferView).then(function(ab){
+      var full = { blob: new Blob([ab], { type: e.idef.mimeType || 'image/png' }), w: e.w, h: e.h };
+      return createImageBitmap(img, { resizeWidth: nw, resizeHeight: nh, resizeQuality: 'medium',
+                                      premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+        .then(function(small){
+          e.sources.forEach(function(source){
+            FULL.set(source, full);
+            source.data = small;
+            source.needsUpdate = true;
+          });
+        });
+    })['catch'](function(){ /* keep this one full size */ }));
+  });
+  return Promise.all(jobs).then(function(){ return jobs.length; });
+};
+
+//Put every downscaled image under `scene` back to full size for the duration of `fn` (an
+//export). Resolves to fn's result; the preview images are restored afterwards whatever fn
+//did. With no downscaled images this is just fn().
+ALand.runtime.withFullTextures = function(scene, fn){
+  var FULL = ALand.runtime._fullTextureSources, swaps = [];
+  if(FULL && scene && scene.traverse){
+    var seen = new Set();
+    scene.traverse(function(o){
+      if(!o.material) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+        if(!m) return;
+        for(var k in m){
+          var t = m[k];
+          if(!t || !t.isTexture || !t.source || seen.has(t.source)) continue;
+          seen.add(t.source);
+          var f = FULL.get(t.source);
+          if(f) swaps.push({ source: t.source, full: f });
+        }
+      });
+    });
+  }
+  if(!swaps.length) return Promise.resolve().then(fn);
+  return Promise.all(swaps.map(function(sw){
+    return createImageBitmap(sw.full.blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+      .then(function(big){ sw.small = sw.source.data; sw.big = big; sw.source.data = big; });
+  })).then(function(){
+    var restore = function(){
+      swaps.forEach(function(sw){
+        if(sw.big){ sw.source.data = sw.small; if(sw.big.close) sw.big.close(); }
+      });
+    };
+    return Promise.resolve().then(fn).then(function(r){ restore(); return r; }, function(err){ restore(); throw err; });
+  }, function(err){
+    //Could not decode an original: restore what was swapped and refuse, rather than export a
+    //preview-sized map as if it were the real one.
+    swaps.forEach(function(sw){ if(sw.big){ sw.source.data = sw.small; if(sw.big.close) sw.big.close(); } });
+    throw err;
+  });
+};
+
+//Dispose a texture plus any colour-space clones ObjectMaterial.applyMaterialConfig made of it.
+ALand.runtime.disposeTextureAndClones = function(t){
+  if(!t || !t.dispose) return;
+  var OM = ALand.runtime.ObjectMaterial, per = OM && OM._csClones && OM._csClones.get(t);
+  if(per){ for(var k in per) if(per[k] && per[k].dispose) per[k].dispose(); OM._csClones.delete(t); }
+  t.dispose();
+};
+
+//Dispose every geometry, material and texture under `root` (GPU side only: images and
+//attribute arrays stay in JS, so a later draw would re-upload rather than break).
+ALand.runtime.disposeSceneGPU = function(root){
+  if(!root || !root.traverse) return;
+  var seen = new Set();
+  root.traverse(function(o){
+    if(o.geometry && !seen.has(o.geometry)){ seen.add(o.geometry); o.geometry.dispose(); }
+    if(!o.material) return;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+      if(!m || seen.has(m)) return;
+      seen.add(m);
+      for(var k in m){ var t = m[k]; if(t && t.isTexture && !seen.has(t)){ seen.add(t); t.dispose(); } }
+      m.dispose();
+    });
+  });
+};
+
+//Free a SECONDARY renderer's whole GPU context (thumbnails, previews). renderer.dispose()
+//alone frees only render lists and programs: textures shared with the main view stay
+//uploaded in this context until they are themselves disposed, which a shared texture never
+//is. Losing the context is the one call that frees them without touching the textures.
+ALand.runtime.releaseRenderer = function(renderer){
+  if(!renderer) return;
+  try { renderer.dispose(); } catch(e){ /* already gone */ }
+  try { renderer.forceContextLoss(); } catch(e){ /* no WEBGL_lose_context */ }
+  var el = renderer.domElement;
+  if(el && el.parentNode) el.parentNode.removeChild(el);
+};
+
 //Lazily build (once) a tiny offscreen renderer + scene used to snapshot thumbnails.
 ALand.runtime.ObjectLibrary.prototype._ensureThumb = function(){
   if(this._thumb) return this._thumb;
   var SIZE = 128;
   var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  if (typeof window !== 'undefined' && window.ALandMemWatch) window.ALandMemWatch.label(renderer, 'object thumbnails');
   renderer.setSize(SIZE, SIZE);
   renderer.setClearColor(0x000000, 0);
   if('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1830,7 +2032,7 @@ ALand.runtime.ObjectLibrary.prototype._ensureThumb = function(){
   var dir = new THREE.DirectionalLight(0xffffff, 1.4);
   dir.position.set(1, 1.4, 0.8);
   scene.add(hemi); scene.add(dir);
-  this._thumb = { renderer: renderer, scene: scene, camera: camera, size: SIZE };
+  this._thumb = { renderer: renderer, scene: scene, camera: camera, size: SIZE, heldBytes: 0, idleTimer: null, drawn: new WeakSet() };
   return this._thumb;
 };
 
@@ -1860,7 +2062,33 @@ ALand.runtime.ObjectLibrary.prototype._renderThumbnail = function(objScene, box)
 
   t.scene.remove(holder);
   holder.remove(objScene);   //hand the scene back to the asset, undamaged
+
+  //FREE THE THUMBNAIL CONTEXT'S COPIES. Every texture this renderer drew stays uploaded in
+  //ITS context until the texture itself is disposed — and the asset still needs it in the
+  //main view, so it never is. Measured 2026-11-29: 1.77 GB held here after loading
+  //island-sholes-redux (the ship's 20 × 4096² maps, a second time). The only per-renderer
+  //release three.js offers is losing the whole context, so: drop it once it holds more than
+  //THUMB_CONTEXT_BUDGET, and in any case shortly after the last thumbnail of a batch.
+  if(!t.drawn.has(objScene)){ t.drawn.add(objScene); t.heldBytes += ALand.runtime.sceneTextureBytes(objScene); }
+  var self = this;
+  if(t.heldBytes > ALand.runtime.ObjectLibrary.THUMB_CONTEXT_BUDGET) this._dropThumb();
+  else {
+    clearTimeout(t.idleTimer);
+    t.idleTimer = setTimeout(function(){ if(self._thumb === t) self._dropThumb(); }, 1500);
+  }
   return url;
+};
+
+ALand.runtime.ObjectLibrary.THUMB_CONTEXT_BUDGET = 384 * 1048576;
+
+//Tear the thumbnail renderer down, freeing everything uploaded into its context; the next
+//thumbnail lazily builds a fresh one (_ensureThumb).
+ALand.runtime.ObjectLibrary.prototype._dropThumb = function(){
+  var t = this._thumb;
+  if(!t) return;
+  clearTimeout(t.idleTimer);
+  this._thumb = null;
+  ALand.runtime.releaseRenderer(t.renderer);
 };
 
 //Free GPU/blob resources (e.g. on project close). Safe to call once.
@@ -1868,6 +2096,5 @@ ALand.runtime.ObjectLibrary.prototype.dispose = function(){
   for(var i = 0; i < this.assets.length; i++){
     if(this.assets[i].url) URL.revokeObjectURL(this.assets[i].url);
   }
-  if(this._thumb && this._thumb.renderer) this._thumb.renderer.dispose();
-  this._thumb = null;
+  this._dropThumb();
 };

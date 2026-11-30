@@ -11,6 +11,9 @@
     <link rel="stylesheet" href="/editor/ui/styles.css" />
 
     <!-- Runtime: dogfood a-land from source (same as hello-world, dev mode). -->
+    <!-- Memory ledger: must run before ANY WebGL context exists (wraps getContext). -->
+    <script src="/editor/src/mem-watch.js"></script>
+    <script src="/editor/src/texture-budget.js"></script>
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js" integrity="sha384-0nzB/34DtXT1GWsehXMX2j/S7AbYlJlWXVIwqrarmRBSaEji9RHq4NQatiUyckOC" crossorigin="anonymous"></script>
 
     <script src="/src/js/ALand.js"></script>

@@ -123,6 +123,53 @@ function isCrossOrigin(req) {
   if (!origin) return false;
   try { return new URL(origin).host !== req.headers.host; } catch (e) { return true; }
 }
+
+//System memory snapshot for /editor-api/sys-mem. RAM from /proc/meminfo; the browser's
+//processes from /proc/<pid>/status (RssAnon + RssShmem; shmem is counted once overall,
+//since content and parent processes map the same WebGL upload buffers); VRAM from
+//nvidia-smi, cached for 1.5 s (it costs ~50 ms). Linux only; every field may be null.
+const BROWSER_PROC_RE = /^(firefox|firefox-bin|Isolated Web Co|Isolated Servic|Web Content|WebExtensions|GPU Process|RDD Process|Utility Process|Socket Process|chrome|chromium)$/;
+let _vramCache = {t: 0, v: null};
+async function sysMem() {
+  const out = {ramTotalMB: null, ramAvailMB: null, swapFreeMB: null, browser: null, vram: null};
+  try {
+    const mi = await fs.readFile('/proc/meminfo', 'utf8');
+    const kb = (k) => { const m = mi.match(new RegExp('^' + k + ':\\s+(\\d+)', 'm')); return m ? Math.round(+m[1] / 1024) : null; };
+    out.ramTotalMB = kb('MemTotal'); out.ramAvailMB = kb('MemAvailable'); out.swapFreeMB = kb('SwapFree');
+  } catch { /* not linux */ }
+  try {
+    const procs = [];
+    for (const pid of await fs.readdir('/proc')) {
+      if (!/^\d+$/.test(pid)) continue;
+      let st;
+      try { st = await fs.readFile('/proc/' + pid + '/status', 'utf8'); } catch { continue; }
+      const name = (st.match(/^Name:\s+(.*)$/m) || [])[1] || '';
+      if (!BROWSER_PROC_RE.test(name)) continue;
+      const f = (k) => { const m = st.match(new RegExp('^' + k + ':\\s+(\\d+)', 'm')); return m ? Math.round(+m[1] / 1024) : 0; };
+      procs.push({pid: +pid, name, anonMB: f('RssAnon'), shmemMB: f('RssShmem')});
+    }
+    if (procs.length) {
+      procs.sort((a, b) => b.anonMB - a.anonMB);
+      const anon = procs.reduce((s, p) => s + p.anonMB, 0);
+      const shmem = Math.max(...procs.map((p) => p.shmemMB));
+      out.browser = {anonMB: anon, shmemMB: shmem, totalMB: anon + shmem, top: procs.slice(0, 4)};
+    }
+  } catch { /* no /proc */ }
+  if (Date.now() - _vramCache.t > 1500) {
+    _vramCache = {t: Date.now(), v: _vramCache.v};
+    try {
+      const {execFile} = await import('node:child_process');
+      const txt = await new Promise((ok, no) => execFile('nvidia-smi',
+        ['--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits'], {timeout: 2000},
+        (e, so) => e ? no(e) : ok(so)));
+      const [used, total] = txt.trim().split('\n')[0].split(',').map((s) => +s.trim());
+      _vramCache.v = (used >= 0 && total > 0) ? {usedMB: used, totalMB: total} : null;
+    } catch { _vramCache.v = null; }
+  }
+  out.vram = _vramCache.v;
+  return out;
+}
+
 function sameOriginGuard(req, res, next) {
   if (!isCrossOrigin(req)) return next();
   res.statusCode = 403;
@@ -283,6 +330,14 @@ function editorApiPlugin() {
         const ffmpeg = await ffmpegVersion().catch(() => null);
         try { sendJson(res, 200, {tools: (await ktx2.probe()).map((t) => t.kind + ' ' + t.version), ffmpeg}); }
         catch (err) { sendJson(res, 200, {tools: [], ffmpeg, error: String(err && err.message || err)}); }
+      });
+      //Real memory numbers for the status bar. Firefox has no performance.memory, and the
+      //editor's hard crashes were KERNEL OOM kills of firefox-bin (the process holding the
+      //WebGL context: the NVIDIA GL driver pages over-subscribed VRAM into system RAM), so
+      //the only honest readout is the OS's. Linux only; anything missing comes back null.
+      server.middlewares.use('/editor-api/sys-mem', async (req, res, next) => {
+        if (req.method !== 'POST' && req.method !== 'GET') return next();
+        sendJson(res, 200, await sysMem());
       });
       server.middlewares.use('/editor-api/ktx2-layer', async (req, res, next) => {
         if (req.method !== 'POST') return next();

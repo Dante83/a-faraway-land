@@ -1129,11 +1129,52 @@ function HotkeysSection() {
   );
 }
 
+// Editor texture budget (editor/src/texture-budget.js): how large object maps may be on the
+// GPU while editing. Builds and Compile Land always use the originals.
+const TEXTURE_MODES = [
+  { id: "preview",  label: tn("Preview"),  detail: tn("Objects 512 px. Lightest; enough to tell what is what.") },
+  { id: "balanced", label: tn("Balanced"), detail: tn("Objects 1024 px.") },
+  { id: "full",     label: tn("Full"),     detail: tn("Every texture at its own size. Heaviest.") },
+];
+function PerformanceSection() {
+  const { t } = useTranslation();
+  const TB = window.ALandTextureBudget;
+  const loaded = TB ? TB.mode : "full";
+  const [pick, setPick] = React.useState(() => { try { return localStorage.getItem("aland.editorTextures") || loaded; } catch (e) { return loaded; } });
+  if (!TB) return <div className="pref-empty">{t("Not available here.")}</div>;
+  return (
+    <>
+      <div className="pref-head">
+        <div className="pref-title">{t("Editor textures")}</div>
+        <div className="pref-sub">{t("How large object textures are while you edit. Compiled worlds always use the originals. Takes effect after a reload.")}</div>
+      </div>
+      <div className="pref-content">
+        <div className="lang-list" role="listbox" aria-label={t("Editor textures")}>
+          {TEXTURE_MODES.map((m) => (
+            <button key={m.id} type="button" role="option" aria-selected={m.id === pick}
+                    className={`lang-item ${m.id === pick ? "active" : ""}`}
+                    onClick={() => { if (TB.set(m.id)) setPick(m.id); }}>
+              <span>{t(m.label)} <span style={{ opacity: 0.6 }}>· {t(m.detail)}</span></span>
+              {m.id === pick && <I.Check />}
+            </button>
+          ))}
+        </div>
+        {pick !== loaded && (
+          <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 10 }}>
+            <span className="pref-sub" style={{ margin: 0 }}>{t("Save your work, then reload to apply.")}</span>
+            <button className="btn" onClick={() => window.location.reload()}>{t("Reload")}</button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 function PreferencesModal({ onClose }) {
   const { t } = useTranslation();
   const [section, setSection] = React.useState("language");
   const [lang, setLang] = React.useState(readLocale);
-  const SECTIONS = [{ id: "language", label: tn("Language") }, { id: "hotkeys", label: tn("Hotkeys") }];
+  const SECTIONS = [{ id: "language", label: tn("Language") }, { id: "hotkeys", label: tn("Hotkeys") }, { id: "performance", label: tn("Performance") }];
   const current = LANGUAGES.find((l) => l.code === lang) || LANGUAGES[0];
   return (
     <div className="scrim" onClick={onClose}>
@@ -1173,6 +1214,7 @@ function PreferencesModal({ onClose }) {
               </>
             )}
             {section === "hotkeys" && <HotkeysSection />}
+            {section === "performance" && <PerformanceSection />}
           </div>
         </div>
         <div className="mfoot">

@@ -19,6 +19,7 @@ ALand.runtime.MaterialPreview = function(){
   this.minR = 2.6; this.maxR = 7.0;
 
   var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  if (typeof window !== 'undefined' && window.ALandMemWatch) window.ALandMemWatch.label(renderer, 'material preview');
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setSize(this.size, this.size);
   renderer.setClearColor(0x000000, 0);

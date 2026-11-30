@@ -274,7 +274,7 @@ window.ALandEditor = window.ALandEditor || {};
   //marker (they accumulate so you can drop a human + tree + box to compare); they persist across
   //tool, mode AND layer changes, and are removed only by the "Clear markers" button.
   function _clearScaleRef(){
-    if(B._scaleRefs){ for(var i = 0; i < B._scaleRefs.length; i++){ var g = B._scaleRefs[i]; if(g.parent) g.parent.remove(g); } }
+    if(B._scaleRefs){ for(var i = 0; i < B._scaleRefs.length; i++){ var g = B._scaleRefs[i]; if(g.parent) g.parent.remove(g); if(ALand.runtime.disposeSceneGPU) ALand.runtime.disposeSceneGPU(g); } }
     B._scaleRefs = [];
   }
   B.clearScaleRef = _clearScaleRef;

@@ -795,7 +795,20 @@ window.ALandEditor = window.ALandEditor || {};
     if(!a._persisted) a._persistFile = null;
   }
 
+  //PREVIEW TEXTURES ARE NEVER EXPORTED. The editor shows objects with shrunken maps
+  //(editor/src/texture-budget.js); every re-export swaps the full-size originals back in for
+  //the duration of the export (ALand.runtime.withFullTextures). If an original cannot be
+  //decoded the export fails rather than writing a preview-sized map as the real one.
   function _sceneToGLB(scene){
+    var W = (typeof ALand !== 'undefined') && ALand.runtime && ALand.runtime.withFullTextures;
+    if(!W) return _sceneToGLBRaw(scene);
+    return W(scene, function(){ return _sceneToGLBRaw(scene); })['catch'](function(err){
+      console.warn('[a-faraway-land editor] GLB export refused: a full-size texture could not be restored', err);
+      return null;
+    });
+  }
+
+  function _sceneToGLBRaw(scene){
     return new Promise(function(resolve){
       if(!scene || !window.THREE || !THREE.GLTFExporter){ resolve(null); return; }
       var restore = _stripPrivateUserData(scene);

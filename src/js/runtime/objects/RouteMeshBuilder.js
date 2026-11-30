@@ -1531,6 +1531,17 @@ ALand.runtime = ALand.runtime || {};
       var cache = director._routeSurfaceMats || (director._routeSurfaceMats = {});
       var cached = cache[materialId];
       if(cached && cached._srcRef === m) return cached;
+      //A stale entry (the terrain material was edited/replaced) held three full-size copies of
+      //its maps on the GPU for the rest of the session. Free them once the rebuild that asked
+      //for this replacement has swapped the strips over (dispose is never destructive: a strip
+      //still drawing the old material would just re-upload).
+      if(cached){
+        var stale = cached;
+        setTimeout(function(){
+          [stale.map, stale.normalMap, stale.roughnessMap, stale.metalnessMap].forEach(function(t){ if(t) t.dispose(); });
+          stale.dispose();
+        }, 2000);
+      }
       var s = m._sources || {};
       function tex(img, srgb){
         if(!img) return null;

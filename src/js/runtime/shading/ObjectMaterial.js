@@ -2337,17 +2337,31 @@ ALand.runtime = ALand.runtime || {};
       var slots = this.materialSlots(scene), touched = 0;
       //One decode per file. A file used at two colour spaces (an albedo doubling as an ORM)
       //clones the first texture rather than decoding twice — clone() shares `image`.
+      //
+      //NO WORK WHEN NOTHING CHANGED. This runs on every slider tick in the Materials tab. It
+      //used to make a fresh clone (a new GPU upload, the old one never freed) and set
+      //needsUpdate on every texture each call — dragging metalness re-uploaded all of an
+      //asset's full-size maps many times a second (the 2026-11-29 crash hunt). The clone is
+      //now kept per source texture and colour space, and a texture is re-uploaded only when
+      //its colour space actually moves.
+      var clones = this._csClones || (this._csClones = new WeakMap());
       var byName = {}, byNameCS = {};
       function tex(name, srgb){
         if(name == null || !resolve) return null;
         var cs = srgb ? SRGB : LIN, ck = name + '|' + cs;
         if(byNameCS[ck]) return byNameCS[ck];
         var base = byName[name];
-        var t = base ? base.clone() : resolve(name);
-        if(!t) return null;
-        if(!base) byName[name] = t;
-        t.colorSpace = cs;
-        t.needsUpdate = true;
+        var t;
+        if(base){
+          var per = clones.get(base);
+          if(!per){ per = {}; clones.set(base, per); }
+          t = per[cs] || (per[cs] = base.clone());
+        } else {
+          t = resolve(name);
+          if(!t) return null;
+          byName[name] = t;
+        }
+        if(t.colorSpace !== cs){ t.colorSpace = cs; t.needsUpdate = true; }
         byNameCS[ck] = t;
         return t;
       }

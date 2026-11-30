@@ -104,8 +104,8 @@ ok(!threw, 'a node with no userData and a node with no material do not throw' +
            (threw ? ' (' + threw.message + ')' : ''));
 
 //--- 5 — the export path actually calls it, on all three exits -----------------------
-const body = src.slice(src.indexOf('function _sceneToGLB('),
-                       src.indexOf('function _sceneToGLB(') + 1800);
+const body = src.slice(src.indexOf('function _sceneToGLBRaw('),
+                       src.indexOf('function _sceneToGLBRaw(') + 1800);
 ok(/var restore = _stripPrivateUserData\(scene\)/.test(body),
    '_sceneToGLB strips before handing the scene to GLTFExporter');
 ok((body.match(/restore\(\)/g) || []).length >= 3,

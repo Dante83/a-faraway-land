@@ -70,11 +70,31 @@ function WorldStatus() {
   </>;
 }
 
+// GPU + RAM readout from editor/src/mem-watch.js. GPU = this page's own WebGL allocation
+// ledger (all contexts); VRAM/RAM = the OS (dev server). Amber/red as RAM runs out: the
+// editor's hard crashes were kernel OOM kills, so free RAM is the number that matters.
+function MemReadout({ s }) {
+  const { t } = useTranslation();
+  const sys = s.sys;
+  const gb = (m) => (m / 1024).toFixed(1);
+  const color = s.level >= 2 ? "#ff5a5a" : s.level === 1 ? "#ffb020" : undefined;
+  const tip = [
+    ...s.contexts.map(c => `${c.label}: ${c.totalMB} MB (${c.textures} tex, peak ${c.peakMB} MB)${c.lost ? " LOST" : ""}`),
+    sys && sys.browser ? `browser RSS ${gb(sys.browser.totalMB)} GB` : null,
+    "ALandMemWatch.report() in the console lists the biggest allocations",
+  ].filter(Boolean).join("\n");
+  return <div className="sb-item" title={tip} style={color ? { color } : undefined}>
+    {t("GPU")} <span className="v">{gb(s.gpuMB)}{sys && sys.vram ? ` · ${gb(sys.vram.usedMB)}/${gb(sys.vram.totalMB)}` : ""} GB</span>
+    {sys && sys.ramAvailMB != null && <>{" "}{t("RAM FREE")} <span className="v">{gb(sys.ramAvailMB)} GB</span></>}
+  </div>;
+}
+
 function StatusBar({ state, onOpenUndoLimit }) {
   const { t } = useTranslation();
   const [undoCount, setUndoCount] = useState(0);
   const [undoMax, setUndoMax] = useState(200);
   const [mem, setMem] = useState(null);
+  const [memw, setMemw] = useState(null);
 
   useEffect(() => {
     const tick = () => {
@@ -91,6 +111,7 @@ function StatusBar({ state, onOpenUndoLimit }) {
         const m = performance.memory;
         setMem({ used: m.usedJSHeapSize, total: m.jsHeapSizeLimit });
       }
+      if (window.ALandMemWatch) setMemw(window.ALandMemWatch.snapshot());
     };
     tick();
     const id = setInterval(tick, 500);
@@ -107,7 +128,8 @@ function StatusBar({ state, onOpenUndoLimit }) {
       <div className="sb-item">{t("MODE")} <span className="v">{t(MODES.find(m => m.id === state.mode)?.label ?? "")}</span></div>
       <div className="sb-item">{t("NAV")} <span className="v">{state.navMode.toUpperCase()}</span></div>
       <div className="grow" />
-      {HAS_MEM && mem && (
+      {memw && <MemReadout s={memw} />}
+      {HAS_MEM && mem && !memw && (
         <div className="sb-item">{t("MEM")} <span className="v">{(mem.used / 1e9).toFixed(1)} / {(mem.total / 1e9).toFixed(1)} GB</span></div>
       )}
       <div className="sb-item sb-btn" title={t("Change undo limit")} onClick={onOpenUndoLimit}

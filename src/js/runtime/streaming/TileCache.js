@@ -30,6 +30,19 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
 //halves (weights 0-3 / 4-7, ids 0-3 / 4-7) SHARE one multi-attachment target and evict
 //independently, so the release is reference counted by SplatGPU — disposing here on the
 //first eviction would blank three tiles that are still resident and still bound to patches.
+//Free a tile's own texture: dispose it (unless it is an attachment of the shared splat render
+//target, which only _releaseSplatRT may free, reference-counted) and close a decoded
+//ImageBitmap so its pixels go now rather than whenever the GC gets to it.
+function _disposeTileTexture(tile){
+  var tex = tile && tile.texture;
+  if(!tex) return;
+  var rt = tile._splatRT;
+  if(rt && rt.textures && rt.textures.indexOf(tex) >= 0) return;
+  if(tex.dispose) tex.dispose();
+  var img = tex.image;
+  if(img && typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap && img.close) img.close();
+}
+
 function _releaseSplatRT(tile){
   if(!tile || !tile._splatRT) return;
   var SG = ALand.runtime.layers && ALand.runtime.layers.SplatGPU;
@@ -155,7 +168,7 @@ ALand.runtime.streaming.TileCache.prototype.set = function(tileId, tile){
   //disposed anything.
   var prev = this.map.get(tileId);
   if(prev && prev.tile && prev.tile !== tile){
-    if(prev.tile.texture && prev.tile.texture.dispose) prev.tile.texture.dispose();
+    if(prev.tile.texture !== (tile && tile.texture)) _disposeTileTexture(prev.tile);
     _releaseSplatRT(prev.tile);
     this._releaseLayer(prev.tile);
   }
@@ -240,9 +253,7 @@ ALand.runtime.streaming.TileCache.prototype._evictOldest = function(){
   });
   if(oldestKey !== null){
     var entry = this.map.get(oldestKey);
-    if(entry.tile && entry.tile.texture && entry.tile.texture.dispose){
-      entry.tile.texture.dispose();
-    }
+    _disposeTileTexture(entry.tile);
     //GPU splat fold gives a tile a resident render target (SplatGPU); free its framebuffer
     //+ texture too, else painted tiles leak GPU memory as the working set scrolls.
     _releaseSplatRT(entry.tile);
@@ -260,9 +271,7 @@ ALand.runtime.streaming.TileCache.prototype._evictOldest = function(){
 ALand.runtime.streaming.TileCache.prototype.clear = function(){
   var self = this;
   this.map.forEach(function(entry){
-    if(entry.tile && entry.tile.texture && entry.tile.texture.dispose){
-      entry.tile.texture.dispose();
-    }
+    _disposeTileTexture(entry.tile);
     _releaseSplatRT(entry.tile);
     self._releaseLayer(entry.tile);
   });

@@ -42,7 +42,29 @@ ALand.runtime.ObjectPreview = function(){
   this._hookDrag = false;
   this._resizeObs = null;
 
+  var scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x2a2d33, 1.0));
+  var key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 3, 2); scene.add(key);
+  var rim = new THREE.DirectionalLight(0xaebfff, 0.7); rim.position.set(-3, 1, -2); scene.add(rim);
+  this.scene = scene;
+  this.camera = new THREE.PerspectiveCamera(38, 1, 0.01, 1e5);
+  this._container = null;
+  this._heldBytes = 0;       //≈ texture bytes uploaded into the current context (budget below)
+  this._dropTimer = null;
+  this._buildRenderer();
+};
+
+//How much texture this preview's OWN context may hold before it is rebuilt. Each asset you
+//browse is uploaded into this context at full size and three.js has no per-renderer release,
+//so without a cap the context grew to every asset ever previewed (2026-11-29 crash hunt).
+ALand.runtime.ObjectPreview.CONTEXT_BUDGET = 768 * 1048576;
+
+//(Re)create the renderer + its environment map. Called at construction and whenever the old
+//context was released (budget exceeded, or the preview sat unmounted for a while).
+ALand.runtime.ObjectPreview.prototype._buildRenderer = function(){
   var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  if (typeof window !== 'undefined' && window.ALandMemWatch) window.ALandMemWatch.label(renderer, 'object preview');
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setSize(this.size, this.size);
   renderer.setClearColor(0x000000, 0);
@@ -53,12 +75,8 @@ ALand.runtime.ObjectPreview = function(){
   renderer.domElement.style.cursor = 'grab';
   renderer.domElement.style.touchAction = 'none';
   this.renderer = renderer;
-
-  var scene = new THREE.Scene();
-  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-  scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x2a2d33, 1.0));
-  var key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 3, 2); scene.add(key);
-  var rim = new THREE.DirectionalLight(0xaebfff, 0.7); rim.position.set(-3, 1, -2); scene.add(rim);
+  this._heldBytes = 0;
+  this._drawn = new WeakSet();   //asset scenes already uploaded into THIS context
   try {
     var gc = document.createElement('canvas'); gc.width = 16; gc.height = 64;
     var gg = gc.getContext('2d'); var grd = gg.createLinearGradient(0, 0, 0, 64);
@@ -66,13 +84,27 @@ ALand.runtime.ObjectPreview = function(){
     gg.fillStyle = grd; gg.fillRect(0, 0, 16, 64);
     var eqt = new THREE.CanvasTexture(gc); eqt.mapping = THREE.EquirectangularReflectionMapping;
     var pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromEquirectangular(eqt).texture;
+    this.scene.environment = pmrem.fromEquirectangular(eqt).texture;   //a render target of THIS context
     eqt.dispose(); pmrem.dispose();
-  } catch(e){ /* lights still carry it */ }
-  this.scene = scene;
-  this.camera = new THREE.PerspectiveCamera(38, 1, 0.01, 1e5);
-
+  } catch(e){ this.scene.environment = null; /* lights still carry it */ }
   this._bindInput();
+};
+
+//Release the current context (frees every texture uploaded into it) and build a fresh one,
+//swapping the canvas in place if mounted. The borrowed scene is untouched.
+ALand.runtime.ObjectPreview.prototype._rebuildRenderer = function(){
+  var old = this.renderer, parent = old && old.domElement && old.domElement.parentNode;
+  var w = old ? old.domElement.width : 0, h = old ? old.domElement.height : 0;
+  if(this.scene.environment && this.scene.environment.dispose) this.scene.environment.dispose();
+  this.scene.environment = null;
+  if(old) ALand.runtime.releaseRenderer ? ALand.runtime.releaseRenderer(old) : old.dispose();
+  this._buildRenderer();
+  if(parent){
+    parent.appendChild(this.renderer.domElement);
+    var cw = parent.clientWidth, ch = parent.clientHeight;
+    if(cw > 0 && ch > 0) this.renderer.setSize(cw, ch, false); else if(w && h) this.renderer.setSize(w, h, false);
+  }
+  this._dirty = true;
 };
 
 ALand.runtime.ObjectPreview.prototype._bindInput = function(){
@@ -115,6 +147,9 @@ ALand.runtime.ObjectPreview.prototype._bindInput = function(){
 
 ALand.runtime.ObjectPreview.prototype.mount = function(container){
   if(!container) return;
+  clearTimeout(this._dropTimer); this._dropTimer = null;
+  if(this._released) { this._released = false; this._buildRenderer(); }
+  this._container = container;
   container.appendChild(this.renderer.domElement);
   //FOLLOW THE PANE'S SHAPE. The canvas used to be a fixed 300² stretched to 100% × 100%, which
   //was invisible while every pane hosting it was square — the Buoyancy tab's is wide, and a
@@ -143,6 +178,19 @@ ALand.runtime.ObjectPreview.prototype.unmount = function(){
   this._release();
   var el = this.renderer.domElement;
   if(el.parentNode) el.parentNode.removeChild(el);
+  this._container = null;
+  //Closed for a few seconds (not just a tab switch inside the dialog) → give back the whole
+  //context and every asset texture uploaded into it; mount() builds a fresh one.
+  var self = this;
+  clearTimeout(this._dropTimer);
+  this._dropTimer = setTimeout(function(){
+    self._dropTimer = null;
+    if(self._container || self._released) return;
+    if(self.scene.environment && self.scene.environment.dispose) self.scene.environment.dispose();
+    self.scene.environment = null;
+    if(ALand.runtime.releaseRenderer) ALand.runtime.releaseRenderer(self.renderer); else self.renderer.dispose();
+    self._released = true;
+  }, 4000);
 };
 
 //Hand the currently-borrowed scene back to its asset, undamaged.
@@ -163,6 +211,13 @@ ALand.runtime.ObjectPreview.prototype.setObject = function(asset){
   this._release();
   if(!asset || !asset.scene){ this._dirty = true; return; }
   this._borrowed = asset;
+  if(this._released){ this._released = false; this._buildRenderer(); }
+  if(!this._drawn.has(asset.scene)){
+    var bytes = ALand.runtime.sceneTextureBytes ? ALand.runtime.sceneTextureBytes(asset.scene) : 0;
+    if(this._heldBytes > 0 && this._heldBytes + bytes > ALand.runtime.ObjectPreview.CONTEXT_BUDGET) this._rebuildRenderer();
+    this._drawn.add(asset.scene);
+    this._heldBytes += bytes;
+  }
 
   var box = new THREE.Box3().setFromObject(asset.scene);
   var center = new THREE.Vector3(); box.getCenter(center);

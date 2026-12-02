@@ -141,7 +141,10 @@ window.ALandEditor = window.ALandEditor || {};
   window.ALandEditor.openProject = function(path){
     var next = sanitize(path);
     try { window.sessionStorage.setItem(AUTO_OPEN_KEY, next); } catch(e){}
-    window.location.href = window.location.pathname + '?project=' + encodeURIComponent(next);
+    //Diagnostic switches ride along (e.g. anim=off, ObjectInstancer): picking the world on the
+    //Start Page must not drop the one that keeps a stalling world openable.
+    var keep = (window.location.search.match(/[?&](anim=off)\b/) || [])[1];
+    window.location.href = window.location.pathname + '?project=' + encodeURIComponent(next) + (keep ? '&' + keep : '');
   };
 
   //True exactly once, on the load that an openProject() navigation caused. The Start

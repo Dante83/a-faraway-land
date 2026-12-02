@@ -103,12 +103,29 @@ window.ALandEditor = window.ALandEditor || {};
 
   //The asset id to place: the tool's picked asset, else the first in the library (so a click
   //always does something). Null only when nothing is imported.
+  //A picked SAVED LINKED OBJECT ('lset_…') is not an asset: only Single places it (see
+  //_activeLinkedSet), so every other caller (Scatter, Line, Path, ghosts) falls back to the
+  //first real asset rather than filing instances of an id nothing can draw.
   function _activeAssetId(){
     var tv = B.ui.toolValues || {};
-    if(tv.asset) return tv.asset;
+    if(tv.asset && !(B.linkedSets && B.linkedSets.isSetId(tv.asset))) return tv.asset;
     var first = B.objects.getAssets()[0];
     return first ? first.id : null;
   }
+  //The saved linked object Single will stamp, or null (an ordinary asset is picked).
+  function _activeLinkedSet(){
+    var tv = B.ui.toolValues || {};
+    if(B.ui.toolId !== 'place' || !B.linkedSets || !B.linkedSets.isSetId(tv.asset)) return null;
+    return B.linkedSets.getSet(tv.asset);
+  }
+  P._activeLinkedSet = _activeLinkedSet;
+  //Scale for a stamp: the tool's Scale (± Scale Var when jittered).
+  function _stampScale(tv, jitter){
+    if(jitter) return _sampleScale(tv);
+    var s = (typeof tv.objScale === 'number') ? tv.objScale / 100 : 1;
+    return s < 0.01 ? 0.01 : s;
+  }
+  P._stampScale = _stampScale;
   function _newInstance(assetId, x, z, scale, rotationY, alignNormal, tiltX, tiltZ){
     return {
       id: 'inst-' + (B._instSeq = (B._instSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
@@ -144,7 +161,15 @@ window.ALandEditor = window.ALandEditor || {};
   //Build one placement instance from a terrain hit + the Place tool's options (asset, scale,
   //scale var, tilt, align-to-normal). Files it through layer-bridge (B._placeObject).
   function _placeObjectAt(hit){
-    var tv = B.ui.toolValues || {}, assetId = _activeAssetId();
+    var tv = B.ui.toolValues || {};
+    //A saved linked object: stamp all its parts as ONE new linked object (one place op, one undo).
+    var lset = _activeLinkedSet();
+    if(lset){
+      var placed = B._placeLinkedSet ? B._placeLinkedSet(lset.id, hit.worldX, hit.worldZ, _placeYaw(tv, true), _stampScale(tv, true), _sampleTilt(tv)) : 0;
+      if(!placed) B.hint('That saved linked object has no parts left in the library.');
+      return;
+    }
+    var assetId = _activeAssetId();
     if(!assetId){ B.hint('Import an object first (Object Library).'); return; }
     var ti = _sampleTilt(tv);
     if(B._placeObject) B._placeObject(_newInstance(assetId, hit.worldX, hit.worldZ, _sampleScale(tv), _placeYaw(tv, true), tv.alignNorm === 'Normal', ti[0], ti[1]));
@@ -326,6 +351,16 @@ window.ALandEditor = window.ALandEditor || {};
         var aim = _aimFromDir(_terrainNormal(x, z));
         inst.rotationY = aim.rotationY; inst.aimPitch = aim.aimPitch;
       }
+      //Flicker: the dropdown speaks style LABELS (core/lights.FLICKER_STYLES[k].label).
+      if(inst.kind !== 'area' && tv.flicker && tv.flicker !== 'Off' && L){
+        var FS = L.FLICKER_STYLES, fk = null;
+        for(var sk in FS){ if(FS[sk].label === tv.flicker){ fk = sk; break; } }
+        if(fk) inst.flicker = {
+          style: fk,
+          amount: (typeof tv.flickerAmount === 'number') ? tv.flickerAmount / 100 : 1,
+          speed: (typeof tv.flickerSpeed === 'number') ? tv.flickerSpeed / 100 : 1
+        };
+      }
       inst.castShadow = tv.castShadow === 'On';
       inst.shadowPreset = ({ 'Low': 'low', 'Medium': 'med', 'High': 'high' })[tv.shadowQ] || 'med';
       inst.static = tv.staticLight !== 'Dynamic';
@@ -472,9 +507,8 @@ window.ALandEditor = window.ALandEditor || {};
     for(var g = 0; g < groups.length; g++){
       var insts = B.lightInstancesByIds ? B.lightInstancesByIds(groups[g].layerId, groups[g].ids) : [];
       for(var i = 0; i < insts.length; i++){
-        sx += insts[i].x; sz += insts[i].z;
-        sy += (insts[i].yMode === 'absolute') ? (insts[i].yAbs || 0)
-            : B.director.getHeightAt(insts[i].x, insts[i].z) + (insts[i].yOffset || 0);
+        var wp = B._lightWorldPos(insts[i]);   //attached lights pivot where they really are
+        sx += wp.x; sz += wp.z; sy += wp.y;
         n++;
       }
     }

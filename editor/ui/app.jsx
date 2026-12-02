@@ -377,6 +377,22 @@ function App() {
   const useObjectAsset = (id) => setState(s => ({
     ...s, toolValues: { ...s.toolValues, [s.tool]: { ...(s.toolValues[s.tool] || {}), asset: id } }
   }));
+  // A saved linked object from the Object Library: arm Objects ▸ Single with it (only Single
+  // stamps one; in another mode it's waiting there the next time you open Single).
+  // Picking a saved linked object in the Object Library takes you straight to Objects ▸ Single
+  // with it in the picker, like picking any object: the objects layer becomes active (mode
+  // follows the active layer's chunk) and the tool switches to Single.
+  const useLinkedSet = (id) => {
+    const B = window.ALandEditor;
+    if (activeChunkRef.current !== "objects" && B && B.targetObjectLayerId && B.layers && B.layers.select) {
+      const lid = B.targetObjectLayerId();
+      if (lid != null) B.layers.select(lid);
+    }
+    setState(s => ({
+      ...s, mode: "objects", tool: "place",
+      toolValues: { ...s.toolValues, place: { ...(s.toolValues.place || {}), asset: id } }
+    }));
+  };
   // Same idea for sounds: picking a clip in the Sound Library sets the active tool's clip.
   const useSoundClip = (id) => setState(s => ({
     ...s, toolValues: { ...s.toolValues, [s.tool]: { ...(s.toolValues[s.tool] || {}), clip: id } }
@@ -540,7 +556,7 @@ function App() {
       )}
 
       {modal === "import"    && <ImportModal    layerId={materialTarget} onPick={materialPick && materialPick.onPick} pickLabel={materialPick && materialPick.label} onClose={() => { setModal(null); setMaterialTarget(null); setMaterialPick(null); }} />}
-      {modal === "object"    && <AssetBrowseModal kind="object"    onClose={() => setModal(null)} onSelect={useObjectAsset} />}
+      {modal === "object"    && <AssetBrowseModal kind="object"    onClose={() => setModal(null)} onSelect={useObjectAsset} onPickLinkedSet={useLinkedSet} />}
       {modal === "sound"     && <AssetBrowseModal kind="sound"     onClose={() => setModal(null)} onSelect={useSoundClip} />}
       {modal === "cookie"    && <AssetBrowseModal kind="cookie"    onClose={() => setModal(null)} onSelect={useCookie} />}
       {modal === "ambience"  && <AmbienceLibraryModal layerId={ambienceTarget} onClose={() => { setModal(null); setAmbienceTarget(null); }} />}

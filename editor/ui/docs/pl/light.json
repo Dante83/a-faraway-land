@@ -32,7 +32,7 @@
     },
     {
       "t": "p",
-      "text": "Kliknij, aby postawić jedno albo drugie. Nowe światło unosi się 3 m nad ziemią. Kliknij postawiony znacznik, aby go zaznaczyć i przeciągnąć, i używaj narzędzi Przesuń, Obróć i Duplikuj jak przy każdym obiekcie. {{Link}}**Dołącz** przykleja światła do obiektu: zaznacz światło (lub kilka), potem kliknij obiekt, a światło pojedzie razem z nim jak latarnia na słupie."
+      "text": "Kliknij, aby postawić jedno albo drugie. Nowe światło unosi się 3 m nad ziemią. Kliknij postawiony znacznik, aby go zaznaczyć i przeciągnąć, i używaj narzędzi Przesuń, Obróć i Duplikuj jak przy każdym obiekcie. {{Link}}**Dołącz** przykleja światła do obiektu: zaznacz światło (lub kilka), potem kliknij obiekt, a światło pojedzie razem z nim jak latarnia na słupie. Zostaje tam, gdzie je postawiłeś, i podąża, gdy obiekt się przesuwa lub obraca. Panel Światła podaje nazwę obiektu, za którym podąża; **Odłącz od obiektu** je uwalnia. Przyłączone światło jest częścią swojego obiektu: kopiowanie, wklejanie, duplikowanie lub usuwanie obiektu zabiera ze sobą światło, a kopiowanie światła kopiuje razem z nim cały obiekt."
     },
     {
       "t": "h",

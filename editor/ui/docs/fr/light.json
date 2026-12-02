@@ -32,7 +32,7 @@
     },
     {
       "t": "p",
-      "text": "Cliquez pour placer l'un ou l'autre. Une nouvelle lumière flotte à 3 m au-dessus du sol. Cliquez sur un repère placé pour le sélectionner et le faire glisser, et utilisez les outils Déplacer, Pivoter et Dupliquer comme pour n'importe quel objet. {{Link}}**Attacher** colle des lumières à un objet : sélectionnez la ou les lumières, puis cliquez sur l'objet, et la lumière le suit comme une lanterne au bout d'un poteau."
+      "text": "Cliquez pour placer l'un ou l'autre. Une nouvelle lumière flotte à 3 m au-dessus du sol. Cliquez sur un repère placé pour le sélectionner et le faire glisser, et utilisez les outils Déplacer, Pivoter et Dupliquer comme pour n'importe quel objet. {{Link}}**Attacher** colle des lumières à un objet : sélectionnez la ou les lumières, puis cliquez sur l'objet, et la lumière le suit comme une lanterne au bout d'un poteau : elle reste là où vous l'avez mise et suit l'objet lorsqu'il se déplace ou tourne. Le panneau Lumière indique l'objet qu'elle suit ; **Détacher de l'objet** la libère. Une lumière attachée fait partie de son objet : copier, coller, dupliquer ou supprimer l'objet emporte la lumière avec lui, et copier la lumière copie tout l'objet avec elle."
     },
     {
       "t": "h",

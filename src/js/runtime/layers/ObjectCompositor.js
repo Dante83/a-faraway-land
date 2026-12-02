@@ -184,6 +184,19 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //(pivotX, pivotY, pivotZ), not just tilt it in place. Only ABSOLUTE objects have a world Y
       //(yAbs) to orbit; relative ones are ground-glued, so they only tilt (no position swing).
       var dtx = xp.dTiltX || 0, dtz = xp.dTiltZ || 0;
+      //RIGID tilt (a linked object, or a run): the whole selection rotates as ONE BODY about the
+      //3D pivot. Every part — ground-relative ones too — swings its full 3D offset, and its own
+      //orientation is composed with the turn (not just summed into tiltX/tiltZ, which would tip
+      //each part about its own centre and pull the object apart). `partY` = each part's world Y
+      //when the gesture began, recorded IN the op so the replay stays pure (the fold has no
+      //ground to ask). A part missing from it falls back to the per-part behaviour below.
+      if((dtx || dtz) && xp.rigid && xp.partY && xp.partY[inst.id] != null){
+        nu.tiltX = inst.tiltX || 0; nu.tiltZ = inst.tiltZ || 0;   //undo the plain sum above
+        var T = L.ObjectCompositor.mat3Mul(L.ObjectCompositor.mat3Rz(dtz), L.ObjectCompositor.mat3Rx(dtx));
+        L.ObjectCompositor.rigidRotate(nu, T, xp.partY[inst.id] + (xp.dy || 0),
+                                       { x: pvx, y: xp.pivotY || 0, z: pvz });
+        return nu;
+      }
       if((dtx || dtz) && inst.yMode === 'absolute'){
         var pvy = xp.pivotY || 0;
         var rx = nu.x - pvx, ry = (nu.yAbs || 0) - pvy, rz = nu.z - pvz;
@@ -208,6 +221,56 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         nu.points = np;
         nu.x = mpx / np.length; nu.z = mpz / np.length;
       }
+      return nu;
+    },
+
+    //--- rigid-body rotation of a part (linked objects, Line/Path stamps) --------------------
+    //Plain 3×3 row-major matrices, three.js's axis conventions, no THREE dependency (the fold
+    //runs in Node tests and workers too).
+    mat3Rx: function(a){ var c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, c, -s, 0, s, c]; },
+    mat3Ry: function(a){ var c = Math.cos(a), s = Math.sin(a); return [c, 0, s, 0, 1, 0, -s, 0, c]; },
+    mat3Rz: function(a){ var c = Math.cos(a), s = Math.sin(a); return [c, -s, 0, s, c, 0, 0, 0, 1]; },
+    mat3Mul: function(a, b){
+      var o = new Array(9);
+      for(var r = 0; r < 3; r++) for(var c = 0; c < 3; c++)
+        o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
+      return o;
+    },
+    mat3Vec: function(m, x, y, z){
+      return [m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z];
+    },
+    //An instance's orientation (yaw + tilt), exactly as ObjectInstancer composes it:
+    //object space Ry·Rx·Rz, world space Rx·Rz·Ry. (alignNormal is ground-dependent and not
+    //representable here; a rigidly turned part drops it — see rigidRotate.)
+    instanceMat3: function(inst){
+      var C = L.ObjectCompositor, Y = C.mat3Ry(inst.rotationY || 0);
+      var E = C.mat3Mul(C.mat3Rx(inst.tiltX || 0), C.mat3Rz(inst.tiltZ || 0));
+      return inst.tiltSpace === 'world' ? C.mat3Mul(E, Y) : C.mat3Mul(Y, E);
+    },
+    //The inverse of instanceMat3 for tiltSpace 'object': any rotation is Ry(y)·Rx(x)·Rz(z) — a
+    //Y-X-Z Euler set — so the result is EXACT (three.js Euler 'YXZ' decomposition).
+    yxzFromMat3: function(m){
+      var m13 = m[2], m21 = m[3], m22 = m[4], m23 = m[5], m31 = m[6], m11 = m[0], m33 = m[8];
+      var x = Math.asin(-Math.max(-1, Math.min(1, m23))), y, z;
+      if(Math.abs(m23) < 0.9999999){ y = Math.atan2(m13, m33); z = Math.atan2(m21, m22); }
+      else { y = Math.atan2(-m31, m11); z = 0; }
+      return { rotationY: y, tiltX: x, tiltZ: z };
+    },
+    //Turn ONE part of a rigid body by the world rotation T about `pivot` ({x,y,z} world).
+    //`worldY` = the part's world height now. Mutates `nu`: position swings (x, z, and the height
+    //change lands on yAbs or yOffset, whichever the part uses), orientation becomes T·own,
+    //written back as rotationY/tiltX/tiltZ in object space.
+    rigidRotate: function(nu, T, worldY, pivot){
+      var C = L.ObjectCompositor;
+      var v = C.mat3Vec(T, nu.x - pivot.x, worldY - pivot.y, nu.z - pivot.z);
+      var dy = (pivot.y + v[1]) - worldY;
+      nu.x = pivot.x + v[0]; nu.z = pivot.z + v[2];
+      if(nu.yMode === 'absolute') nu.yAbs = (nu.yAbs || 0) + dy;
+      else nu.yOffset = (nu.yOffset || 0) + dy;
+      var e = C.yxzFromMat3(C.mat3Mul(T, C.instanceMat3(nu)));
+      nu.rotationY = e.rotationY; nu.tiltX = e.tiltX; nu.tiltZ = e.tiltZ;
+      if(nu.tiltSpace === 'world') delete nu.tiltSpace;   //now expressed in object space
+      if(nu.alignNormal) nu.alignNormal = false;
       return nu;
     },
 

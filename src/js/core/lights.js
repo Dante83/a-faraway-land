@@ -36,11 +36,13 @@ ALand.core = ALand.core || {};
 
 ALand.core.lights = {
 
-  //Authoring presets: intensity in candela + colour temperature. Feeds the leftrail
-  //preset dropdown; picking one seeds the intensity/temperature tool fields.
+  //Authoring presets: intensity in candela + colour temperature (+ a flicker style for
+  //flames; absent = 'off'). Feeds the leftrail preset dropdown; picking one seeds the
+  //intensity/temperature/flicker tool fields.
   PRESETS: [
-    {id: 'candle',     label: 'Candle',      cd: 1,    K: 1850},
-    {id: 'torch',      label: 'Torch',       cd: 12,   K: 2100},
+    {id: 'candle',     label: 'Candle',      cd: 1,    K: 1850, flicker: 'candle'},
+    {id: 'torch',      label: 'Torch',       cd: 12,   K: 2100, flicker: 'torch'},
+    {id: 'campfire',   label: 'Campfire',    cd: 60,   K: 1900, flicker: 'campfire'},
     {id: 'bulb',       label: 'Bulb',        cd: 100,  K: 2700},
     {id: 'lantern',    label: 'Lantern',     cd: 250,  K: 3200},
     {id: 'streetlamp', label: 'Street lamp', cd: 800,  K: 4000},
@@ -54,6 +56,30 @@ ALand.core.lights = {
     low:  {mapSize: 512,  bias: -0.0005, normalBias: 0.05},
     med:  {mapSize: 1024, bias: -0.0003, normalBias: 0.03},
     high: {mapSize: 2048, bias: -0.0002, normalBias: 0.02}
+  },
+
+  //Flame flicker styles — a DIMMING model (see flickerAt). Frequencies follow the
+  //buoyant-flame puffing law f ≈ 1.5/√D Hz (D = fire base width, m): small flames pulse
+  //fast, big fires slow. Per style:
+  //  slow  — air-current drift: {hz, depth}
+  //  fast  — the flame's own puffing: {hz, depth}
+  //  dip   — sporadic gutters/gusts: one CHANCE per `every` seconds (prob p) of a dip
+  //          `depth` deep lasting `dur` s (fast attack, slower recovery)
+  //  coolK — kelvin the flame cools by at its deepest dim (colour follows brightness)
+  //Depths are starting points to tune by eye, not measurements. Nothing here exceeds
+  //~12 Hz: at 60 fps higher bands alias into a beat, and 8–15 Hz is where eyes are most
+  //flicker-sensitive, so the fast band stays shallow on small flames.
+  FLICKER_STYLES: {
+    candle:   {label: 'Candle',   slow: {hz: 0.5,  depth: 0.08}, fast: {hz: 10,  depth: 0.025},
+               dip: {every: 12, p: 0.6, depth: 0.40, dur: 0.6}, coolK: 120},
+    lantern:  {label: 'Lantern',  slow: {hz: 0.25, depth: 0.04}, fast: {hz: 6,   depth: 0.01},
+               dip: {every: 40, p: 0.4, depth: 0.15, dur: 0.8}, coolK: 60},
+    torch:    {label: 'Torch',    slow: {hz: 0.7,  depth: 0.10}, fast: {hz: 5.5, depth: 0.20},
+               dip: {every: 8,  p: 0.5, depth: 0.30, dur: 0.4}, coolK: 180},
+    campfire: {label: 'Campfire', slow: {hz: 0.35, depth: 0.15}, fast: {hz: 2.5, depth: 0.25},
+               dip: {every: 10, p: 0.5, depth: 0.40, dur: 1.2}, coolK: 200},
+    bonfire:  {label: 'Bonfire',  slow: {hz: 0.2,  depth: 0.15}, fast: {hz: 1.2, depth: 0.35},
+               dip: {every: 15, p: 0.5, depth: 0.35, dur: 2.0}, coolK: 200}
   },
 
   //Default runtime budget. Every change in the VISIBLE light count recompiles every
@@ -93,6 +119,13 @@ ALand.core.lights = {
     if(n.temperature === undefined) n.temperature = 5200;
     if(n.temperature != null){ n.temperature = Math.min(20000, Math.max(1000, +n.temperature || 5200)); }
     n.tint = (typeof n.tint === 'string' && n.tint) ? n.tint : '#ffffff';
+    //Flame flicker (live point/spot only; the bake uses the MEAN, which flickerAt pins to
+    //`intensity`). style 'off' | a FLICKER_STYLES key; amount scales every depth (1 =
+    //the style as tuned, 0..2); speed scales time (1 = as tuned, 0.25..4).
+    var fl = n.flicker = (n.flicker && typeof n.flicker === 'object') ? n.flicker : {};
+    fl.style = this.FLICKER_STYLES[fl.style] ? fl.style : 'off';
+    fl.amount = fl.amount == null ? 1 : Math.min(2, Math.max(0, +fl.amount || 0));
+    fl.speed = fl.speed == null ? 1 : Math.min(4, Math.max(0.25, +fl.speed || 1));
     //Metres; 0 = unbounded (THREE `distance` semantics).
     if(n.range == null) n.range = 40;
     n.range = Math.max(0, +n.range || 0);
@@ -132,8 +165,9 @@ ALand.core.lights = {
     //GI multiplier recorded for the bake (1 = physical energy conservation).
     if(n.bounce == null) n.bounce = 1;
     n.bounce = Math.max(0, +n.bounce || 0);
-    //attach: {layerId, instanceId} parents the light to a placed object instance
-    //(resolved at render/bake time through the objects fold). condition rides verbatim.
+    //attach: {layerId, instanceId, px, py, pz, prot, ly, y0} parents the light to a placed
+    //object instance (resolved at render/bake time through the objects fold — see
+    //resolveAttached). condition rides verbatim.
     if(n.attach === undefined) n.attach = null;
     if(n.lightKind === 'gi'){
       n.gi = n.gi || {};
@@ -204,8 +238,10 @@ ALand.core.lights = {
     return r === 'baked' || r === 'both';
   },
 
-  //Colour temperature → linear-ish RGB in [0,1] (Tanner-Helland fit, good 1000–20000K).
-  kelvinToRGB: function(k){
+  //Colour temperature → the Tanner-Helland fit, as the fit itself is defined: sRGB
+  //DISPLAY values in [0,1], brightest channel = 1 (good 1000–20000K). Display only —
+  //never hand this to a THREE light (see kelvinToRGB).
+  kelvinToSRGB: function(k){
     k = Math.min(20000, Math.max(1000, +k || 6500)) / 100;
     var r, g, b;
     if(k <= 66){ r = 255; }
@@ -218,13 +254,80 @@ ALand.core.lights = {
     return [_alLightsClamp01(r / 255), _alLightsClamp01(g / 255), _alLightsClamp01(b / 255)];
   },
 
-  //Resolved instance colour = temperature curve × tint (or plain tint when
-  //temperature is null). Returns [r,g,b] in [0,1].
+  //Colour temperature → LINEAR Rec.709 RGB normalised to LUMINANCE 1 (Y = 1). This is
+  //what makes `intensity` honest: THREE emits intensity × colour, so with Y = 1 a 100 cd
+  //light is 100 cd at 2000K just as at 6600K. Before this, colour was sRGB-encoded with
+  //max channel = 1, so a 2000K light emitted ~60% of its candela (and was desaturated
+  //because three read the sRGB numbers as linear). Channels may exceed 1 for warm
+  //temperatures (r ≈ 2.6 at 2000K) — fine for light colour and for the bake.
+  kelvinToRGB: function(k){
+    var c = this.kelvinToSRGB(k);
+    var r = _alLightsSrgbToLinear(c[0]), g = _alLightsSrgbToLinear(c[1]), b = _alLightsSrgbToLinear(c[2]);
+    var Y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return Y > 0 ? [r / Y, g / Y, b / Y] : [1, 1, 1];
+  },
+
+  //'#rrggbb' (sRGB, as every colour picker speaks) → LINEAR [r,g,b] in [0,1].
+  hexToLinearRGB: function(hex){
+    var c = _alLightsHexToRGB(hex);
+    return [_alLightsSrgbToLinear(c[0]), _alLightsSrgbToLinear(c[1]), _alLightsSrgbToLinear(c[2])];
+  },
+
+  //Resolved instance colour, LINEAR, for THREE lights and the bake = temperature curve
+  //(Y = 1) × tint. The tint is a GEL: a filter absorbs, so a coloured tint dims the light
+  //by its own luminance (white tint = no change). temperature null → the plain tint.
   resolveColor: function(inst){
-    var tint = _alLightsHexToRGB((inst && inst.tint) || '#ffffff');
+    var tint = this.hexToLinearRGB((inst && inst.tint) || '#ffffff');
     if(!inst || inst.temperature == null) return tint;
     var kt = this.kelvinToRGB(inst.temperature);
     return [kt[0] * tint[0], kt[1] * tint[1], kt[2] * tint[2]];
+  },
+
+  //Same hue as resolveColor, but max channel = 1 — for markers/swatches, which want the
+  //light's colour, not its HDR energy. Still LINEAR (THREE.Color(r,g,b) takes linear).
+  resolveDisplayColor: function(inst){
+    var c = this.resolveColor(inst), m = Math.max(c[0], c[1], c[2]);
+    return m > 0 ? [c[0] / m, c[1] / m, c[2] / m] : [0, 0, 0];
+  },
+
+  //--- flame flicker ---------------------------------------------------------------
+  //
+  //flickerAt(inst, tSec) → {gain, dK}: multiply the light's intensity by `gain` and
+  //shift its temperature by `dK` (≤ 0) at time tSec. Returns null when it doesn't flicker.
+  //
+  //It is DIMMING, not pulsing: each band is smooth noise n ∈ [0,1] that dims by
+  //depth·n², so the flame sits near full most of the time and dips now and then (plain
+  //symmetric noise reads as a throb, not a flame). Bands multiply. Then the whole thing is
+  //divided by its own long-run mean, so the AVERAGE output is exactly `intensity` — the
+  //number the author set and the number the bake used. Peaks therefore run slightly over.
+  //
+  //Pure and stateless: the same (id, t) gives the same value on every client and every
+  //frame, and lights are de-synced by hashing their id into a time offset + noise seed,
+  //so a row of torches never pulses in step.
+  flickerAt: function(inst, t){
+    var fl = inst && inst.flicker, S = fl && this.FLICKER_STYLES[fl.style];
+    if(!S || !(fl.amount > 0)) return null;
+    var seed = _alLightsHashStr(inst.id || '');
+    var raw = _alLightsFlickerRaw(S, fl.amount, seed, (+t || 0) * (fl.speed || 1));
+    var mean = this._flickerMean(fl.style, fl.amount);
+    var span = 1 - this._flickerFloor(S, fl.amount);   //deepest possible dim
+    return {gain: raw / mean, dK: span > 0 ? -S.coolK * Math.min(1, fl.amount) * (1 - raw) / span : 0};
+  },
+
+  //Long-run mean of the raw flicker for a style × amount, measured once (memoised) over
+  //an hour of fixed-seed samples. Speed doesn't change it (it only rescales time).
+  _flickerMeans: {},
+  _flickerMean: function(style, amount){
+    var key = style + '|' + amount.toFixed(3), m = this._flickerMeans[key];
+    if(m) return m;
+    var S = this.FLICKER_STYLES[style], sum = 0, N = 0;
+    for(var k = 0; k < 4; k++){                       //4 seeds × 900 s @ 20 Hz
+      for(var t = 0; t < 900; t += 0.05){ sum += _alLightsFlickerRaw(S, amount, 0x9e3779b9 * (k + 1), t); N++; }
+    }
+    return (this._flickerMeans[key] = Math.max(0.05, sum / N));
+  },
+  _flickerFloor: function(S, a){
+    return Math.max(0, 1 - a * S.slow.depth) * Math.max(0, 1 - a * S.fast.depth) * Math.max(0, 1 - a * S.dip.depth);
   },
 
   //Spot/area aim direction from the shared transform fields: rotationY is the yaw
@@ -236,6 +339,48 @@ ALand.core.lights = {
     var yaw = (inst && inst.rotationY) || 0, pitch = (inst && inst.aimPitch) || 0;
     var cp = Math.cos(pitch);
     return [Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp];
+  },
+
+  //--- attach: a light riding a placed object ----------------------------------------
+  //THE contract for where an attached light is. Every reader (LightInstancer, LightGizmos,
+  //the editor's bake gather and pick) goes through resolveAttached, so the marker you see,
+  //the light that shines and the light that bakes are one light.
+  //
+  //attach = {layerId, instanceId, px, py, pz, prot, ly, y0}: the PARENT's pose when the
+  //light was attached (px/py/pz world, prot = its rotationY), the light's height above the
+  //parent's anchor then (ly), and the light's own height field then (y0 — yOffset, or yAbs
+  //for an absolute light). The light keeps its own x/z/rotationY in that attach-time frame,
+  //so attaching never moves it, and the parent's motion since is applied on top: translate,
+  //turn about the parent's anchor (three.js yaw sense, the same as aimDir), lift. A vertical
+  //drag of the light (yOffset/yAbs changing) still lifts it, via the y0 difference.
+  //An attach without px (saved before 2026-11-30) keeps the old meaning: the light sits on
+  //the parent's anchor, lifted by its own yOffset.
+  _yField: function(inst){
+    return (inst && inst.yMode === 'absolute') ? (+inst.yAbs || 0) : (+inst.yOffset || 0);
+  },
+  //parent = {x, y, z, rotY} (world, live); lightY = the light's world Y right now.
+  attachRecord: function(layerId, instanceId, parent, inst, lightY){
+    return { layerId: layerId, instanceId: instanceId,
+             px: +parent.x || 0, py: +parent.y || 0, pz: +parent.z || 0, prot: +parent.rotY || 0,
+             ly: (+lightY || 0) - (+parent.y || 0), y0: this._yField(inst) };
+  },
+  //→ {x, y, z, dYaw} for an attached light given its parent's LIVE pose, or null when the
+  //light is not attached or the parent is gone (callers fall back to the light's own spot).
+  resolveAttached: function(inst, parent){
+    var a = inst && inst.attach;
+    if(!a || !parent) return null;
+    if(a.px == null){
+      return { x: parent.x, y: (parent.y || 0) + (+inst.yOffset || 0), z: parent.z, dYaw: 0 };
+    }
+    var lx = (+inst.x || 0) - a.px, lz = (+inst.z || 0) - a.pz;
+    var dYaw = (+parent.rotY || 0) - (a.prot || 0);
+    var c = Math.cos(dYaw), s = Math.sin(dYaw);
+    return {
+      x: parent.x + lx * c + lz * s,
+      z: parent.z - lx * s + lz * c,
+      y: (parent.y || 0) + (a.ly || 0) + (this._yField(inst) - (a.y0 || 0)),
+      dYaw: dYaw
+    };
   },
 
   //Orthonormal basis for a PANEL light (area / GI rect / GI disc): `fwd` is the
@@ -648,6 +793,8 @@ ALand.core.lights = {
 
 function _alLightsClamp01(v){ v = +v; if(!(v >= 0)) return 0; return v > 1 ? 1 : v; }
 
+function _alLightsSrgbToLinear(v){ return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+
 //'#rgb' or '#rrggbb' → [r,g,b] in [0,1]; anything unparsable → white.
 function _alLightsHexToRGB(hex){
   if(typeof hex !== 'string') return [1, 1, 1];
@@ -655,4 +802,47 @@ function _alLightsHexToRGB(hex){
   if(h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
   if(h.length !== 6 || /[^0-9a-fA-F]/.test(h)) return [1, 1, 1];
   return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
+}
+
+//--- flicker noise (deterministic, allocation-free) ---------------------------------
+function _alLightsHashStr(str){
+  var h = 2166136261;
+  for(var i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+//Integer lattice hash → [0,1).
+function _alLightsHash01(i, seed){
+  var h = Math.imul((i | 0) ^ seed, 0x27d4eb2d);
+  h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+//Smooth 1-D value noise in [0,1] (smoothstep between hashed lattice values).
+function _alLightsVNoise(x, seed){
+  var i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  var a = _alLightsHash01(i, seed), b = _alLightsHash01(i + 1, seed);
+  return a + (b - a) * u;
+}
+//Two octaves (detail at 2.1×, half weight) — a little ragged, still smooth.
+function _alLightsFbm(x, seed){
+  return (_alLightsVNoise(x, seed) * 2 + _alLightsVNoise(x * 2.1 + 17.3, seed ^ 0x5bd1e995)) / 3;
+}
+//Raw (un-normalised) flicker level in (0,1]: product of the three dimming bands.
+function _alLightsFlickerRaw(S, a, seed, t){
+  t += (seed % 100000) * 0.0137;                     //per-light phase offset
+  var n1 = _alLightsFbm(t * S.slow.hz, seed ^ 0x1111);
+  var n2 = _alLightsFbm(t * S.fast.hz, seed ^ 0x2222);
+  var g = Math.max(0, 1 - a * S.slow.depth * n1 * n1) * Math.max(0, 1 - a * S.fast.depth * n2 * n2);
+  //Sporadic dip: cell c of length `every` gets one with probability p, starting at a
+  //hashed offset; envelope = quick attack (first 20%), slow recovery.
+  var D = S.dip, c = Math.floor(t / D.every);
+  for(var k = c - 1; k <= c; k++){                   //a dip may spill over from the previous cell
+    if(_alLightsHash01(k, seed ^ 0x3333) >= D.p) continue;
+    var start = k * D.every + _alLightsHash01(k, seed ^ 0x4444) * D.every;
+    var u = (t - start) / D.dur;
+    if(u <= 0 || u >= 1) continue;
+    var env = u < 0.2 ? u / 0.2 : 0.5 + 0.5 * Math.cos(Math.PI * (u - 0.2) / 0.8);
+    var depth = D.depth * (0.5 + 0.5 * _alLightsHash01(k, seed ^ 0x5555));   //not every dip equal
+    g *= Math.max(0, 1 - a * depth * env);
+  }
+  return g;
 }

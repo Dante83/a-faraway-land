@@ -270,7 +270,7 @@ window.ALandEditor = window.ALandEditor || {};
     var prov = P.SEL[B.ui.mode];
     _selSyncPivot(prov);
     var pivot = (prov && prov.active()) ? prov.pivot() : null;
-    var live = !!(pivot && prov.tools[B.ui.toolId] && B.ui.toolId !== 'select' && B.ui.toolId !== 'marquee');
+    var live = !!(pivot && prov.tools[B.ui.toolId] && B.ui.toolId !== 'select' && B.ui.toolId !== 'marquee' && B.ui.toolId !== 'link');
     if(!live){ B._objGizmo.visible = false; _gzSetHover(null); return; }
     var show = _gzVisibleSet(prov), any = false, hs = B._objGizmo._handles, id;
     for(id in hs){
@@ -631,6 +631,11 @@ window.ALandEditor = window.ALandEditor || {};
   }
   //Route a rotation delta to the field this world uses for that axis: Y is always the yaw
   //(dAngle), X/Z are the provider's other two (an object's tilt, a light's pitch/roll).
+  //A linked object always scales as ONE body (positions spread about the pivot) — growing each
+  //part in place would pull it apart or push its parts into each other.
+  function _linkedSel(session){
+    return !!(session && session.prov && session.prov.kind === 'objects' && B._allLinked && B._allLinked(session.ids));
+  }
   function _gzApplyRot(p, session, axis, da){
     if(axis === 'y'){
       p.dAngle = da;
@@ -639,12 +644,19 @@ window.ALandEditor = window.ALandEditor || {};
       //a wall turns AS ONE RIGID LINE, each piece swinging round the hotspot and turning with it,
       //or the pieces would stay parallel and lose their end-to-end joints.
       if(session.ids.length > 1){
-        if(session.prov.kind === 'objects' && B._allRunPieces && B._allRunPieces(session.ids)) p.rigid = true;
+        if(session.prov.kind === 'objects' && B._rigidSelection && B._rigidSelection(session.ids)) p.rigid = true;
         else p.keepFacing = true;
       }
     } else {
       var rk = session.prov.rotKeys || { X: 'dTiltX', Z: 'dTiltZ' };
       p[rk[axis === 'x' ? 'X' : 'Z']] = da;
+      //A linked object (or a run) tilts as ONE BODY about the pivot: every part swings with it,
+      //ground-relative ones included. Their world heights are measured once per drag and ride
+      //in the op, so the fold can replay the turn without asking the ground.
+      if(session.ids.length > 1 && session.prov.kind === 'objects' && B._rigidSelection && B._rigidSelection(session.ids)){
+        if(!session._partY && B.objectWorldYs) session._partY = B.objectWorldYs(session.ids);
+        if(session._partY){ p.rigid = true; p.partY = session._partY; }
+      }
     }
   }
   //A zeroed payload for the current session (every consumer reads all the delta fields).
@@ -729,7 +741,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(dist < 1e-3) return;
       var pS = _gzPayload(session);
       pS.dScale = Math.max(0.05, Math.min(20, dist / session.startDist));
-      if((B.ui.toolValues || {}).scaleMode !== 'Group') pS.scaleInPlace = true;
+      if((B.ui.toolValues || {}).scaleMode !== 'Group' && !_linkedSel(session)) pS.scaleInPlace = true;
       session.payload = pS;
       session.note = pS.dScale.toFixed(2) + '×';
     }
@@ -780,7 +792,7 @@ window.ALandEditor = window.ALandEditor || {};
         //turn the first pixel of drag into a 10x scale.
         p.dScale = Math.max(0.05, Math.min(20, sdist / session.startDist));
         //In place (default) = each object scales about its own centre; Group spreads about pivot.
-        if(tv.scaleMode !== 'Group') p.scaleInPlace = true;
+        if(tv.scaleMode !== 'Group' && !_linkedSel(session)) p.scaleInPlace = true;
         session.note = p.dScale.toFixed(2) + '×';
       }
       session.payload = p;

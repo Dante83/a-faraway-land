@@ -394,6 +394,16 @@
         //releasing the texture fold, so masks are evaluated against the real surface.
         LBP._recomposeStaleBakeTiles();
         LBP._scheduleTextureRecompute();
+        //⚠ AND FOLD THE HEIGHT NOW, NOT AFTER THE MANIFESTS. The height fold reads only what is
+        //already in hand here (ops, grid assets, masks, tips). It used to wait for every object,
+        //sound, ambience, texture and cookie manifest — 110 s on sunken-shores (5 GB of objects)
+        //— and all that while the tiles showed their STREAM-IN composition, which is additive
+        //only: Replace layers, masks and fades do not exist in it. Measured there: 47.3 m where
+        //the saved terrain is 8.2 m, 18.6 where it is 26.3, with no progress overlay and the
+        //editor fully live. Roads solved, the route overlay drawn and lights seated in that
+        //window all stood on ground that then moved by tens of metres. done() below schedules
+        //again; by then the layer cache answers it.
+        LBP._scheduleRecompute();
         _bootStep('manifests', 'active');
         //Re-import any persisted object + sound + cookie assets (so placed instances/
         //emitters/spot projections resolve), then fold everything.

@@ -110,11 +110,23 @@ function near(a, b, tol, msg){ ok(Math.abs(a - b) <= tol, msg + ' (got ' + a + '
 
   const warm = LIGHTS.kelvinToRGB(2000);
   ok(warm[0] > warm[1] && warm[1] > warm[2], '2000K is red > green > blue (candle-warm)');
-  ok(warm[2] < 0.3, '2000K has little blue');
+  ok(warm[2] < 0.05 * warm[0], '2000K has little blue');
 
   const cool = LIGHTS.kelvinToRGB(10000);
   ok(cool[2] > cool[0], '10000K is blue-heavy');
-  eq(cool[2], 1, '10000K blue saturates at 1');
+  eq(LIGHTS.kelvinToSRGB(10000)[2], 1, '10000K display blue saturates at 1');
+
+  //Intensity is honest: the linear curve has luminance 1 at EVERY temperature, so
+  //candela means candela whether the light is a 1850K candle or a 10000K beam.
+  const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  for (const k of [1000, 1850, 2000, 2700, 4000, 6600, 10000, 20000])
+    near(lum(LIGHTS.kelvinToRGB(k)), 1, 1e-9, k + 'K has luminance 1');
+  //Linear, not sRGB: 2000K green is the DECODED 0.537 (≈0.25), scaled by 1/Y.
+  near(warm[1] / warm[0], 0.250, 0.01, '2000K green/red ratio is linear');
+  //Gel tint: linear decode, dims by its own luminance; display colour is max-1.
+  near(LIGHTS.resolveColor({ temperature: null, tint: '#808080' })[0], 0.2159, 1e-3, 'tint hex decoded sRGB → linear');
+  const disp = LIGHTS.resolveDisplayColor({ temperature: 2000, tint: '#ffffff' });
+  near(Math.max(disp[0], disp[1], disp[2]), 1, 1e-9, 'display colour peaks at 1');
 
   //Monotonic warm→cool: red falls, blue rises.
   const a = LIGHTS.kelvinToRGB(3000), b = LIGHTS.kelvinToRGB(7000);
@@ -311,6 +323,99 @@ function near(a, b, tol, msg){ ok(Math.abs(a - b) <= tol, msg + ' (got ' + a + '
   const spun = L.ObjectCompositor.applyXform(obj, { ids: ['o1'], dAngle: 0.5, pivotX: 0, pivotZ: 0 });
   ok(spun.aimPitch === undefined && spun.roll === undefined, 'objects gain no light fields from a plain rotate');
   near(spun.rotationY, 0.7, 1e-9, 'object yaw still turns with dAngle');
+}
+
+//--- flame flicker ----------------------------------------------------------------
+{
+  const L = LIGHTS;
+  eq(L.normalizeLight({}).flicker, { style: 'off', amount: 1, speed: 1 }, 'flicker defaults off');
+  eq(L.normalizeLight({ flicker: { style: 'nonsense', amount: 9, speed: 0 } }).flicker,
+     { style: 'off', amount: 2, speed: 1 }, 'flicker coerces style / clamps amount / falls back speed');
+  ok(L.flickerAt(L.normalizeLight({ id: 'a' }), 3) === null, 'off → null (no per-frame work)');
+  ok(L.flickerAt(L.normalizeLight({ id: 'a', flicker: { style: 'torch', amount: 0 } }), 3) === null, 'amount 0 → null');
+  eq(L.PRESETS.find((p) => p.id === 'candle').flicker, 'candle', 'Candle preset seeds candle flicker');
+
+  for (const style of Object.keys(L.FLICKER_STYLES)) {
+    const inst = L.normalizeLight({ id: 'light-7-' + style, flicker: { style } });
+    let sum = 0, n = 0, mn = 9, mx = 0, dkMin = 0, dkMax = -9, jump = 0, prev = null;
+    for (let t = 0; t < 900; t += 1 / 60) {
+      const f = L.flickerAt(inst, t);
+      sum += f.gain; n++; mn = Math.min(mn, f.gain); mx = Math.max(mx, f.gain);
+      dkMin = Math.min(dkMin, f.dK); dkMax = Math.max(dkMax, f.dK);
+      if (prev != null) jump = Math.max(jump, Math.abs(f.gain - prev)); prev = f.gain;
+    }
+    //The mean is what the bake used: a flickering light must average its set intensity.
+    near(sum / n, 1, 0.02, style + ': long-run mean gain ≈ 1');
+    ok(mn < 0.95 && mx < 1.3, style + ': a DIMMING flicker (dips, small overshoot) — min ' + mn.toFixed(2) + ' max ' + mx.toFixed(2));
+    ok(dkMax <= 0 && dkMin >= -L.FLICKER_STYLES[style].coolK - 1e-9, style + ': colour only cools, within coolK');
+    ok(jump < 0.15, style + ': smooth frame to frame at 60 fps (max step ' + jump.toFixed(3) + ')');
+  }
+
+  //Deterministic (every client agrees) and de-synced per light id.
+  const a = L.normalizeLight({ id: 'light-1-1', flicker: { style: 'torch' } });
+  const b = L.normalizeLight({ id: 'light-2-2', flicker: { style: 'torch' } });
+  eq(L.flickerAt(a, 12.34), L.flickerAt(a, 12.34), 'same id + time → same value');
+  let diff = 0;
+  for (let t = 0; t < 10; t += 0.1) diff += Math.abs(L.flickerAt(a, t).gain - L.flickerAt(b, t).gain);
+  ok(diff > 0.5, 'two torches do not flicker in step');
+
+  //Speed rescales time: speed 2 at t equals speed 1 at 2t.
+  const s1 = L.normalizeLight({ id: 'q', flicker: { style: 'candle', speed: 1 } });
+  const s2 = L.normalizeLight({ id: 'q', flicker: { style: 'candle', speed: 2 } });
+  near(L.flickerAt(s2, 5).gain, L.flickerAt(s1, 10).gain, 1e-12, 'speed scales time');
+}
+
+//--- attach: a light riding a placed object (resolveAttached / attachRecord) -----------
+{
+  const L = LIGHTS;
+  //A lantern 2 m east of a post at (10, 5, 20), 3 m up (light world Y 8). Attaching must not
+  //move it.
+  const post = { x: 10, y: 5, z: 20, rotY: 0 };
+  const lamp = L.normalizeLight({ id: 'lamp', x: 12, z: 20, yOffset: 1 });
+  lamp.attach = L.attachRecord('objs', 'post-1', post, lamp, 8);
+  let p = L.resolveAttached(lamp, post);
+  near(p.x, 12, 1e-9, 'attach: x unchanged at attach'); near(p.z, 20, 1e-9, 'attach: z unchanged');
+  near(p.y, 8, 1e-9, 'attach: y unchanged'); near(p.dYaw, 0, 1e-12, 'attach: no turn');
+
+  //Post moves (+5, +1, -3): the lantern translates with it.
+  p = L.resolveAttached(lamp, { x: 15, y: 6, z: 17, rotY: 0 });
+  near(p.x, 17, 1e-9, 'parent moved: x follows'); near(p.z, 17, 1e-9, 'parent moved: z follows');
+  near(p.y, 9, 1e-9, 'parent moved: y follows');
+
+  //Post turns 90°: the offset turns in three.js's yaw sense — the same sense aimDir uses, so a
+  //light aimed along its offset keeps aiming along it.
+  const q = Math.PI / 2;
+  p = L.resolveAttached(lamp, { x: 10, y: 5, z: 20, rotY: q });
+  const dir = L.aimDir({ rotationY: Math.PI / 2 });   //+X, the lamp's offset direction at attach
+  const turned = L.aimDir({ rotationY: Math.PI / 2 + q });
+  near(p.x - 10, 2 * turned[0], 1e-9, 'parent turned: offset x turns like aimDir');
+  near(p.z - 20, 2 * turned[2], 1e-9, 'parent turned: offset z turns like aimDir');
+  near(dir[0], 1, 1e-9, 'sanity: yaw 90° aims +X');
+  near(p.dYaw, q, 1e-12, 'parent turned: light yaw gains the turn');
+
+  //A vertical drag of the attached light (yOffset +0.5) still lifts it.
+  const lifted = Object.assign({}, lamp, { yOffset: 1.5 });
+  near(L.resolveAttached(lifted, post).y, 8.5, 1e-9, 'yOffset change lifts an attached light');
+
+  //Parent gone → null (callers fall back to the light's own spot); not attached → null.
+  eq(L.resolveAttached(lamp, null), null, 'missing parent → null');
+  eq(L.resolveAttached(L.normalizeLight({ id: 'free' }), post), null, 'unattached → null');
+
+  //Pre-2026-11-30 attach (no frame): sits on the parent's anchor + its own yOffset.
+  const old = L.normalizeLight({ id: 'old', x: 99, z: 99, yOffset: 2 });
+  old.attach = { layerId: 'objs', instanceId: 'post-1' };
+  p = L.resolveAttached(old, post);
+  eq([p.x, p.y, p.z], [10, 7, 20], 'legacy attach keeps its old meaning');
+
+  //Re-basing (the editor's transform path): a record re-attached at the parent's CURRENT pose
+  //from where the light resolves now must resolve to the same place.
+  const moved = { x: 3, y: 2, z: -4, rotY: 0.7 };
+  const at = L.resolveAttached(lamp, moved);
+  const rb = Object.assign({}, lamp, { x: at.x, z: at.z, rotationY: (lamp.rotationY || 0) + at.dYaw });
+  rb.attach = L.attachRecord('objs', 'post-1', moved, rb, at.y);
+  const back = L.resolveAttached(rb, moved);
+  near(back.x, at.x, 1e-9, 're-base: x'); near(back.y, at.y, 1e-9, 're-base: y'); near(back.z, at.z, 1e-9, 're-base: z');
+  near(back.dYaw, 0, 1e-12, 're-base: frame is the current pose');
 }
 
 console.log('\nlighting.test.js: ' + pass + ' passed, ' + fail + ' failed');

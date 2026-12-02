@@ -436,6 +436,13 @@ function ViewportToolStrip({ state, setState }) {
     if (B && B.setDisplayMasks) B.setDisplayMasks(on);
   };
 
+  const [lightMarker, setLightMarker] = useState(() => window.ALandEditor?.ui?.lightMarkerPx ?? 10);
+  const changeLightMarker = (r) => {
+    setLightMarker(r);
+    const B = window.ALandEditor;
+    if (B && B.setLightMarkerPx && +r > 0) B.setLightMarkerPx(+r);
+  };
+
   const viewLabel = t((VIEW_MODES.find(v => v.id === state.viewMode) || VIEW_MODES[3]).label);
   const snapLabel = (state.snapStep > 0) ? state.snapStep + "m" : t("Free");
   const camLabel = (state.camType === "ortho") ? t("Ortho") : t("Persp · {mm}mm", { mm: Math.round(state.focal) });
@@ -482,6 +489,15 @@ function ViewportToolStrip({ state, setState }) {
               <span className="ck">{displayMasks ? <I.Check /> : null}</span>
               <span className="l">{t("Display masks")}</span><span className="h">{t("Selected layer's mask")}</span>
             </div>
+            {/* Editor-only marker radius for lights, in screen pixels (same at any distance). */}
+            <div className="vt-sep" />
+            <label className="vt-field" title={t("Radius of the light markers on screen (pixels), the same near or far")}>
+              <span>{t("Light marker")}</span>
+              <input type="range" min="3" max="40" step="1" value={lightMarker}
+                     onChange={(e) => changeLightMarker(e.target.value)} />
+              <input type="number" min="3" max="40" step="1" value={lightMarker}
+                     onChange={(e) => changeLightMarker(e.target.value)} />
+            </label>
           </VPopover>
         )}
       </div>

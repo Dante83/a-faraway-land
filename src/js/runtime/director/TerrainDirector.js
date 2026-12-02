@@ -1029,6 +1029,8 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
               for(i = 0; i < meshes.length; i++) out.push(meshes[i]);
             }
           }
+          //Animated instances are drawn as their own skinned clones, not as level meshes.
+          if(inst.animCasters) inst.animCasters(out);
         }
         //THE INSTANCER IS NOT THE ONLY THING THAT PUTS GEOMETRY IN THE WORLD. Routes lay bent
         //kit pieces — a bridge deck, a railing, a fence run — and those were casting nothing.
@@ -1191,10 +1193,14 @@ ALand.runtime.director.TerrainDirector.prototype.invalidateTerrainShadows = func
 //THE CULLED SET CHANGED: the instancer re-binned for a camera move and some counts differ. Same
 //objects, so no caster rebuild — round-robin content staleness, see SunCSM.invalidateObjects.
 //Three's own shadow map is still flagged: it draws the same instanced meshes, whose counts moved.
-ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowObjects = function(){
+//`sunOnly`: the SUN's cascades only, leaving three's light shadow maps alone. For an animated
+//object's periodic refresh (ObjectInstancer _animTick, 12 Hz): every point light re-renders all
+//six faces of the WHOLE object scene when those maps are flagged, so one waving flag in a world
+//of 20 shadowed lanterns cost ~1400 scene draws a second and hung Firefox outright (2026-12-01).
+ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowObjects = function(sunOnly){
   if(this.sunCSM && this.sunCSM.invalidateObjects) this.sunCSM.invalidateObjects();
   else if(this.sunCSM) this.sunCSM.invalidateShadows();
-  this._lightShadowsDirty = true;
+  if(!sunOnly) this._lightShadowsDirty = true;
 };
 
 ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadows = function(){

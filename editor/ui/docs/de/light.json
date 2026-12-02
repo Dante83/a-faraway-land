@@ -32,7 +32,7 @@
     },
     {
       "t": "p",
-      "text": "Klicke, um eines von beiden zu platzieren. Ein neues Licht schwebt 3 m über dem Boden. Klicke auf eine platzierte Markierung, um sie auszuwählen und zu ziehen, und nutze die Werkzeuge Verschieben, Drehen und Duplizieren wie bei jedem anderen Objekt. {{Link}}**Anhängen** klebt Lichter an ein Objekt: Wähle das oder die Lichter aus, dann klicke das Objekt an, und das Licht fährt mit wie eine Laterne auf einem Pfosten."
+      "text": "Klicke, um eines von beiden zu platzieren. Ein neues Licht schwebt 3 m über dem Boden. Klicke auf eine platzierte Markierung, um sie auszuwählen und zu ziehen, und nutze die Werkzeuge Verschieben, Drehen und Duplizieren wie bei jedem anderen Objekt. {{Link}}**Anhängen** klebt Lichter an ein Objekt: Wähle das oder die Lichter aus, dann klicke das Objekt an, und das Licht fährt mit wie eine Laterne auf einem Pfosten: Es bleibt dort, wo du es hingesetzt hast, und folgt, wenn sich das Objekt bewegt oder dreht. Das Licht-Fenster nennt das Objekt, an dem es hängt; **Von Objekt lösen** macht es wieder frei. Ein angehängtes Licht ist Teil seines Objekts: Kopieren, Einfügen, Duplizieren oder Löschen des Objekts nimmt das Licht mit, und das Kopieren des Lichts kopiert das ganze Objekt mit."
     },
     {
       "t": "h",

@@ -92,13 +92,19 @@
     //⚠ A MESH MUST ALWAYS HAVE A NUMBER: ground0At is asked with NaN so an unwarmed tile is
     //visible rather than silently plausible, but a vertex cannot be NaN, so the last resort is
     //the old answer. The warm below re-runs this sync once the pristine tiles land.
+    var fallbacks = 0;
     ctx.groundAt = function(x, z){
       var h = B.ground0At ? B.ground0At(x, z, NaN) : NaN;
-      return h === h ? h : B.director.getHeightAt(x, z);
+      if(h === h) return h;
+      fallbacks++;
+      return B.director.getHeightAt(x, z);
     };
     //Where the roads meet, so the builder can cap the discs its ribbons were trimmed out of.
     ctx.junctions = B._routeJunctions ? B._routeJunctions() : null;
     RMB.sync(B.director, routes, ctx);
+    //What this draw stood on, for the settle watch below.
+    _routeMeshDrawn = { gen: B._ground0Gen ? B._ground0Gen() : 0, fallbacks: fallbacks,
+                        hkey: _heightKey(), any: routes.length > 0, t: Date.now() };
     _warmRouteMeshGround(routes, ctx.junctions);
     //And tell the navmesh what each road is made of, so a step on one plays the road's sound
     //rather than the paint under it (NavmeshRuntime.setRoadFooting — tags only; the editor's
@@ -155,12 +161,40 @@
   }
   B._scheduleRouteMeshes = _scheduleRouteMeshes;
 
+  //--- road settle watch (roads floating after a load) -----------------------------------
+  //Route meshes were redrawn on a route change, a fold, an asset load or a terrain EDIT — and
+  //on nothing else. But the ground they stand on changes on its own at load: the boot fold
+  //seeds the height journal seconds after the first draw (ground.js _syncJournal notices, and
+  //drops the composed lod-0 ground + every solve, but only when someone next SAMPLES it — and
+  //nobody did), and any vertex drawn on the getHeightAt fallback rode a coarse resident lod.
+  //So a road drawn early kept that surface — up in the air over a carve — however far you
+  //flew. Every half-second: sync the journal stamp, and redraw when the ground generation the
+  //meshes were drawn on is gone, or when they used the fallback and residency has moved since.
+  var _routeMeshDrawn = null;
+  function _heightKey(){
+    var d = B.director, hc = d && d.heightCache;
+    return hc ? (hc.version || 0) + ':' + (hc.contentVersion || 0) : '';
+  }
+  setInterval(function(){
+    var dw = _routeMeshDrawn;
+    if(!dw || !dw.any || _routeMeshPending || !B.director || !B.director._ready) return;
+    if(B._syncGround0Journal) B._syncGround0Journal();
+    var gen = B._ground0Gen ? B._ground0Gen() : 0;
+    //The fallback case is held to one redraw per 2 s: residency moves on nearly every frame
+    //while flying, and a road that keeps falling back (no pristine tile there) must not be
+    //rebuilt twice a second for it.
+    if(gen !== dw.gen || (dw.fallbacks > 0 && _heightKey() !== dw.hkey && Date.now() - dw.t > 2000)) _scheduleRouteMeshes();
+  }, 500);
+
   var _objPending = false;
   function _runObjectRecompute(){
     _objPending = false;
     if(!B.director || !B.director._ready) return;
     ALand.runtime.layers.ObjectCompositor.recompute(B.director, _buildObjectPlan(), _objectReplayCtx());
     _scheduleRouteMeshes();   //kit assets may have (re)loaded with the objects
+    //A light attached to an object rides it: moving/turning/deleting the object has to move
+    //the light (and its marker) too. Only when some light is actually attached.
+    if(_anyLightAttached()) _scheduleLightingRecompute();
     //Objects are line-of-sight blockers, so a live audition needs the new box list. Unlike
     //the probe field this costs no bake — move a wall, hear it move.
     if(B.audition && B.audition.active && B.audition._worldChanged) B.audition._worldChanged();
@@ -208,6 +242,7 @@
     LBP._flushObjectShaping();       //the previous action's mound, filed under the previous action
     var op = L.Operation({ layerId: layerId, kind: 'place', toolId: toolId || 'place', payload: { instances: instances } });
     B.layers.recordStroke(layerId, op);
+    B._lastObjectOp = op;   //its action names the undo group an attached light's copy joins
     L.ObjectCompositor.fold(B.layers._stack.find(layerId));   //refresh the cached instance list now
     if(B.layers._bump) B.layers._bump();                       //re-render the layers panel with the new count
     _scheduleObjectRecompute();
@@ -303,21 +338,71 @@
   }
   function _buildLightingPlan(){
     var stack = B.layers._stack, layers = stack.layers, plan = [];
+    //A light attached to an object is part of it: hiding the object's layer hides its lights too
+    //(viewport, gizmos, pick, bake and compile all read this plan).
+    var hiddenObj = {};
+    for(var h = 0; h < layers.length; h++){
+      var hl = layers[h];
+      if(hl.kind === 'objects' && (!hl.visible || !LBP._ancestorsVisible(stack, hl))) hiddenObj[hl.id] = 1;
+    }
     for(var i = 0; i < layers.length; i++){
       var l = layers[i];
       if(l.kind !== 'lighting' || !l.visible || !LBP._ancestorsVisible(stack, l)) continue;
-      plan.push({ layerId: l.id, instances: _foldLightingLayer(l) });
+      var insts = _foldLightingLayer(l);
+      var shown = insts.filter(function(li){ return !(li.attach && hiddenObj[li.attach.layerId]); });
+      plan.push({ layerId: l.id, instances: shown });
     }
     return plan;
   }
+  //Deleting an objects layer can't be undone, and would leave every light attached to its objects
+  //resolving to a parent that no longer exists (falling back to a stale spot). So before it goes,
+  //each such light is SET DOWN where it is right now: world position and facing, attach cleared.
+  if(B.layers) B.layers.onLayersRemoving = function(ids){
+    var stack = B.layers._stack, doomed = {}, any = false, i;
+    for(i = 0; i < ids.length; i++){ var dl = stack.find(ids[i]); if(dl && dl.kind === 'objects'){ doomed[dl.id] = 1; any = true; } }
+    if(!any) return;
+    var ls = stack.layers;
+    for(i = 0; i < ls.length; i++){
+      if(ls[i].kind !== 'lighting' || doomed[ls[i].id]) continue;
+      var hung = ALand.runtime.layers.ObjectCompositor.fold(ls[i]).filter(function(li){ return li.attach && doomed[li.attach.layerId]; });
+      if(!hung.length) continue;
+      B.patchLightInstances(ls[i].id, hung.map(function(li){ return li.id; }), function(c){
+        var p = _lightWorldPos(c);
+        c.x = p.x; c.z = p.z; c.rotationY = (c.rotationY || 0) + (p.dYaw || 0);
+        if(c.yMode === 'absolute') c.yAbs = p.y;
+        else c.yOffset = p.y - ((B.director && B.director.getHeightAt) ? B.director.getHeightAt(p.x, p.z) : 0);
+        c.attach = null;
+      });
+    }
+  };
   B._buildLightingPlan = _buildLightingPlan;
   function _lightGizmoOpts(){
-    return { selectedIds: (B.lightSelection && B.lightSelection.ids) ? B.lightSelection.ids : null };
+    return { selectedIds: (B.lightSelection && B.lightSelection.ids) ? B.lightSelection.ids : null,
+             markerPx: B.ui ? B.ui.lightMarkerPx : undefined,
+             resolveAttach: _resolveLightAttach };
   }
   B._lightGizmoOpts = _lightGizmoOpts;
-  //A light parented to a placed object rides at that instance's live world position
-  //(the same ground-drop math ObjectInstancer applies). Null when the parent is gone —
-  //the light falls back to its own stored transform.
+  //View ▸ Light marker: the editor marker's on-screen RADIUS IN PIXELS (constant at any
+  //distance). A viewer preference (localStorage, never project data); it only redraws the
+  //markers, never the lights. (The old metres key 'aland.view.lightMarkerSize' is ignored.)
+  var LIGHT_MARKER_KEY = 'aland.view.lightMarkerPx';
+  if(B.ui){
+    var _lms = NaN;
+    try { _lms = parseFloat(window.localStorage.getItem(LIGHT_MARKER_KEY)); } catch(e){}
+    B.ui.lightMarkerPx = (_lms > 0 && isFinite(_lms)) ? _lms : 10;
+  }
+  B.setLightMarkerPx = function(r){
+    r = +r;
+    if(!(r > 0 && isFinite(r))) return;
+    if(B.ui) B.ui.lightMarkerPx = r;
+    try { window.localStorage.setItem(LIGHT_MARKER_KEY, String(r)); } catch(e){}
+    var LG = ALand.runtime.LightGizmos, st = B.director && B.director._lightGizmos;
+    if(LG && st){ st.opts.markerPx = r; LG.redrop(B.director); }
+  };
+  //A light parented to a placed object rides that instance's LIVE pose — position (the same
+  //ground-drop math ObjectInstancer applies) and yaw; core/lights.resolveAttached turns it
+  //into the light's world position. Null when the parent is gone — the light falls back to
+  //its own stored transform.
   function _resolveLightAttach(layerId, instanceId){
     var layer = layerId != null ? B.layers._stack.find(layerId) : null;
     if(!layer) return null;
@@ -327,9 +412,55 @@
       var o = insts[i];
       var y = o.yMode === 'absolute' ? (o.yAbs || 0)
             : (B.director && B.director.getHeightAt ? B.director.getHeightAt(o.x, o.z) : 0) + (o.yOffset || 0);
-      return { x: o.x, y: y, z: o.z };
+      return { x: o.x, y: y, z: o.z, rotY: o.rotationY || 0, assetId: o.assetId };
     }
     return null;
+  }
+  B._resolveLightAttach = _resolveLightAttach;
+  B.resolveLightAttach = _resolveLightAttach;   //public name for the Light panel (UI boundary)
+  //The objects layer placements land on (public, for the UI: picking a saved linked object in the
+  //Object Library jumps to it).
+  B.targetObjectLayerId = function(){ return _targetObjectLayerId(); };
+  //Where a light record really is right now: riding its parent when attached, else its own
+  //spot. {x, y, z, dYaw}. The pick, marquee, bake and Attach all ask this one function.
+  function _lightWorldPos(inst){
+    var LT = ALand.core.lights;
+    if(inst.attach){
+      var p = LT.resolveAttached(inst, _resolveLightAttach(inst.attach.layerId, inst.attach.instanceId));
+      if(p) return p;
+    }
+    var y = inst.yMode === 'absolute' ? (inst.yAbs || 0)
+          : (B.director && B.director.getHeightAt ? B.director.getHeightAt(inst.x, inst.z) : 0) + (inst.yOffset || 0);
+    return { x: inst.x, y: y, z: inst.z, dYaw: 0 };
+  }
+  B._lightWorldPos = _lightWorldPos;
+  LBP._lightWorldPos = _lightWorldPos;
+  //RE-BASE an attached light onto its parent's CURRENT pose: a clone whose own x/z/rotationY
+  //are where it is right now and whose attach frame is the parent as it stands now — so it
+  //resolves to exactly the same place, but its own fields are WORLD coordinates again. Every
+  //transform of an attached light (drag, xform, duplicate) works on this, because a world-space
+  //delta or a world pivot applied to the attach-time frame lands wrong once the parent has
+  //moved or turned. Unattached lights (or a vanished parent) come back unchanged.
+  function _rebaseLight(inst){
+    if(!inst || !inst.attach) return inst;
+    var a = inst.attach, LT = ALand.core.lights;
+    var parent = _resolveLightAttach(a.layerId, a.instanceId);
+    var p = LT.resolveAttached(inst, parent);
+    if(!p) return inst;
+    var c = {}; for(var k in inst) if(inst.hasOwnProperty(k)) c[k] = inst[k];
+    c.x = p.x; c.z = p.z; c.rotationY = (inst.rotationY || 0) + (p.dYaw || 0);
+    c.attach = LT.attachRecord(a.layerId, a.instanceId, parent, c, p.y);
+    return c;
+  }
+  B._rebaseLight = _rebaseLight;
+  function _anyLightAttached(){
+    var ls = B.layers._stack.layers;
+    for(var i = 0; i < ls.length; i++){
+      if(ls[i].kind !== 'lighting') continue;
+      var list = (ls[i].lighting && ls[i].lighting.instances) || [];
+      for(var j = 0; j < list.length; j++) if(list[j] && list[j].attach) return true;
+    }
+    return false;
   }
   function _lightInstancerOpts(){
     return {

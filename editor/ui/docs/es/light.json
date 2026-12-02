@@ -32,7 +32,7 @@
     },
     {
       "t": "p",
-      "text": "Haz clic para colocar cualquiera de las dos. Una luz nueva flota a 3 m sobre el suelo. Haz clic en un marcador colocado para seleccionarlo y arrastrarlo, y usa las herramientas Mover, Rotar y Duplicar como con cualquier objeto. {{Link}}**Adjuntar** pega luces a un objeto: selecciona la(s) luz(ces) y luego haz clic en el objeto, y la luz lo acompaña como un farol en un poste."
+      "text": "Haz clic para colocar cualquiera de las dos. Una luz nueva flota a 3 m sobre el suelo. Haz clic en un marcador colocado para seleccionarlo y arrastrarlo, y usa las herramientas Mover, Rotar y Duplicar como con cualquier objeto. {{Link}}**Adjuntar** pega luces a un objeto: selecciona la(s) luz(ces) y luego haz clic en el objeto, y la luz lo acompaña como un farol en un poste: se queda donde la pusiste y sigue al objeto cuando este se mueve o gira. El panel de Luz indica a qué objeto acompaña; **Desadjuntar del objeto** la libera. Una luz adjuntada forma parte de su objeto: copiar, pegar, duplicar o eliminar el objeto lleva la luz consigo, y copiar la luz copia el objeto entero con ella."
     },
     {
       "t": "h",

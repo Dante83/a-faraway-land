@@ -24,6 +24,12 @@ echo
 echo "=== check-settle ==="
 node check-settle.js
 echo
+echo "=== check-junction-memory ==="
+node check-junction-memory.js
+echo
+echo "=== check-junction-recut ==="
+node check-junction-recut.js
+echo
 echo "=== check-ribbon-kit ==="
 node check-ribbon-kit.js
 echo

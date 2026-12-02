@@ -668,7 +668,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var bounce = L.bounce != null ? L.bounce : 1;
       var e;
       if(gi){
-        var g = L.gi || {}, ge = _hexRGB(g.emissive || '#ffffff'), gL = g.emissiveIntensity || 0;
+        var g = L.gi || {}, ge = ALand.core.lights.hexToLinearRGB(g.emissive || '#ffffff')   /*picker is sRGB; the bake is linear*/, gL = g.emissiveIntensity || 0;
         var gcol = [ge[0] * gL, ge[1] * gL, ge[2] * gL];       //nits, per channel
         if(g.shape === 'mesh'){
           //A tagged asset: EVERY placed instance of it is an emissive surface. v1 treats
@@ -762,13 +762,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(!(e.cull > 0)) e.cull = 0;
     if(e.cull > 4096) e.cull = 4096;
     return e;
-  }
-
-  function _hexRGB(hex){
-    var h = String(hex || '').replace('#', '');
-    if(h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
-    if(h.length !== 6 || /[^0-9a-fA-F]/.test(h)) return [1, 1, 1];
-    return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
   }
 
   //--- direct lighting -----------------------------------------------------------------

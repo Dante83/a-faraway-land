@@ -32,7 +32,7 @@
     },
     {
       "t": "p",
-      "text": "Clique para posicionar qualquer uma das duas. Uma luz nova flutua 3 m acima do chão. Clique em um marcador posicionado para selecioná-lo e arrastá-lo, e use as ferramentas Mover, Girar e Duplicar como com qualquer objeto. {{Link}}**Anexar** prende luzes a um objeto: selecione a(s) luz(es), depois clique no objeto, e a luz vai junto como uma lanterna em um poste."
+      "text": "Clique para colocar qualquer uma delas. Uma nova luz flutua 3 m acima do solo. Clique em um marcador colocado para selecioná-lo e arrastá-lo, e use as ferramentas Mover, Girar e Duplicar como em qualquer objeto. {{Link}}**Anexar** prende luzes a um objeto: selecione a(s) luz(es) e depois clique no objeto; a luz acompanha o objeto como uma lanterna em um poste. Ela fica onde você a colocou e segue o objeto quando ele se move ou gira. O painel de Luz mostra o nome do objeto que ela acompanha; **Desanexar do objeto** a solta. Uma luz anexada faz parte do seu objeto: copiar, colar, duplicar ou excluir o objeto leva a luz junto, e copiar a luz copia o objeto inteiro com ela."
     },
     {
       "t": "h",

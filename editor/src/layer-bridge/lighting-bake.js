@@ -64,10 +64,20 @@
       for(var i = 0; i < insts.length; i++){
         var inst = insts[i];
         var pos = null;
-        if(inst.attach) pos = LBP._resolveLightAttach(inst.attach.layerId, inst.attach.instanceId);
+        if(inst.attach) pos = ALand.core.lights.resolveAttached(inst, LBP._resolveLightAttach(inst.attach.layerId, inst.attach.instanceId));
         var rec = {};
         for(var k in inst) rec[k] = inst[k];
-        if(pos){ rec.x = pos.x; rec.z = pos.z; rec.y = pos.y + (inst.yOffset || 0); }
+        if(pos){
+          //Resolved for good: a build has no objects fold to ride, so the shipped record is a
+          //plain light at the spot (ground-relative, so the runtime's re-seat keeps it right),
+          //aimed as its parent turned it.
+          rec.x = pos.x; rec.z = pos.z; rec.y = pos.y;
+          rec.rotationY = (inst.rotationY || 0) + (pos.dYaw || 0);
+          if(rec.yMode !== 'absolute'){
+            rec.yOffset = pos.y - ((d && d.getHeightAt) ? d.getHeightAt(pos.x, pos.z) : 0);
+          } else rec.yAbs = pos.y;
+          rec.attach = null;
+        }
         else if(inst.yMode === 'absolute') rec.y = inst.yAbs || 0;
         else rec.y = ((d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) : 0) + (inst.yOffset || 0);
         out.push(rec);

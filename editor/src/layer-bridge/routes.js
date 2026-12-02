@@ -237,19 +237,62 @@
     }
     var prevA = B._routeAnchors || {};
     B._routeAnchors = anchors;
-    //Drop the solve of anything whose anchors moved.
+    //Drop the solve of anything whose anchors moved (any amount: a re-solve is cheap).
     for(var k in B._routeSolves){
       if(!B._routeSolves.hasOwnProperty(k) || !B._routeSolves[k]) continue;
-      if(JSON.stringify(prevA[k] || null) !== JSON.stringify(anchors[k] || null)){
-        B._routeSolves[k].stale = true;
-        //Its ROADBED just moved, so the terrain cut to the old one is now wrong. Remember it;
-        //_syncJunctionCarves re-files the carve. Without this, drawing a new road that meets
-        //an existing one silently leaves the existing road's excavation at its old depth —
-        //the new junction agrees on a height that only one of the two roads is dug to.
+      if(JSON.stringify(prevA[k] || null) !== JSON.stringify(anchors[k] || null)) B._routeSolves[k].stale = true;
+    }
+    //RE-CUTTING THE GROUND is not cheap, and it is not the same question. A road's roadbed moved
+    //because a junction anchor moved, so the terrain cut to the old one may be wrong: remember it
+    //and _syncJunctionCarves re-files the carve. Without this, drawing a new road that meets an
+    //existing one leaves the existing road's excavation at its old depth.
+    //
+    //⚠⚠ BUT ONLY FOR A MOVE A ROAD CHANGE CAUSED, AND ONLY PAST A CENTIMETRE (2026-12-01).
+    //This compared against the PREVIOUS publish, by exact JSON — and the first publish of a
+    //session compares against nothing, so it marked EVERY road with a junction dirty. Nothing
+    //drained that until the user's first road edit, which then re-cut every such road on the
+    //map to its current solve. On sunken-shores that was Dante editing route-1-740418 at
+    //(525, 668) and the route-7/8 loop 150 m away being re-cut UP TO 10.1 m above the ground
+    //(459 cells over 1 m; its previous carve was within ±0.85 m), routes 1-76139 / 3-257186 up
+    //to 3.7 m: paint-only roads whose grade-limited beds no longer matched ground sculpted since.
+    //"Whilst I'm away on some other part of the map, these other roads jump up to their blue
+    //line." And the exact compare re-dirtied routes 17/18 on every later edit, from bit-level
+    //wobble at their junction.
+    //So: `_cutTo` is the anchor set each road's ground is cut to. Outside a road change
+    //(load, the ground warming, a sculpt) a move is ABSORBED into it — the user did not ask for
+    //those roads to be re-dug, and a world's shape must not depend on what they edit next. Inside
+    //one (LBP._routeChange, held from the filed path op through the junction drain) a road whose
+    //anchors are more than ANCHOR_SETTLE_M from what it is cut to is dirty; a carve re-bases it.
+    var cutTo = B._routeCutTo || (B._routeCutTo = {});
+    var during = !!LBP._routeChange;
+    var ids = {};
+    for(k in anchors) if(anchors.hasOwnProperty(k)) ids[k] = 1;
+    for(k in cutTo) if(cutTo.hasOwnProperty(k)) ids[k] = 1;
+    for(k in ids){
+      if(!ids.hasOwnProperty(k)) continue;
+      if(!during){ cutTo[k] = anchors[k] || null; continue; }
+      if(_anchorsApart(cutTo[k] || null, anchors[k] || null) > ANCHOR_SETTLE_M){
         (B._anchorDirty || (B._anchorDirty = {}))[k] = true;
       }
     }
     return list;
+  };
+  //Largest height difference (m) between two anchor lists for one route; Infinity when they
+  //are not the same set (a junction appeared or went).
+  function _anchorsApart(a, b){
+    a = a || []; b = b || [];
+    if(a.length !== b.length) return Infinity;
+    var worst = 0;
+    for(var i = 0; i < a.length; i++){
+      var dy = Math.abs((b[i].y || 0) - (a[i].y || 0));
+      if(dy > worst) worst = dy;
+    }
+    return worst;
+  }
+  //A road's carve was just filed: its ground is now cut to the anchors it was solved with.
+  B._routeCutToNow = function(pathId){
+    var cutTo = B._routeCutTo || (B._routeCutTo = {});
+    cutTo[pathId] = (B._routeAnchors && B._routeAnchors[pathId]) || null;
   };
   //The junction height anchors a route must honour, in the shape PathSolve.solve takes.
   function _routeAnchorsFor(pathId){
@@ -343,6 +386,9 @@
           //_routeJunctionMask). The disc's own paint rides beside the ribbons in the fold.
           sampler: PS.ribbonSampler(solve, p.widthM, (p.blendM != null ? p.blendM : p.featherM)) };
     B._routeSolves[def.pathId] = e;
+    //Bumped per fresh solve: the route overlay (bridge/cursor.js) draws its line FROM the solve,
+    //so it must redraw when one is replaced, not only when the defs change.
+    B._routeSolveSeq = (B._routeSolveSeq || 0) + 1;
     //⚠ THE WARM LIVES HERE, NOT IN THE UI. A solve is what every gesture funnels through —
     //selecting a route, dragging a node, drawing through one, retargeting params — so warming
     //from here covers all of them without a single hook in the tool layer, and it happens on the
@@ -589,7 +635,7 @@
   function _syncJunctionCarves(group){
     var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
     var d = B.director, size = B.getWorldSize();
-    if(!PJ || !d || !size || !B._routeJunctions) return;
+    if(!PJ || !d || !size || !B._routeJunctions){ LBP._routeChange = false; return; }
 
     //Agree on the heights BEFORE cutting anything to them; the settle marks every route whose
     //bed moved, which is what the drain below re-carves.
@@ -600,6 +646,9 @@
     //route's own definition has not changed, only its solved height, and _refileRoute would
     //re-enter this function.
     var dirty = B._anchorDirty || null;
+    //The road change that brought us here is over once its neighbours are re-cut; anchor moves
+    //after this (the ground warming, a sculpt) are absorbed, not queued for the next edit.
+    LBP._routeChange = false;
     if(dirty){
       B._anchorDirty = null;
       var rdefs = B.allRouteDefsById();

@@ -55,10 +55,18 @@ window.ALandEditor = window.ALandEditor || {};
   //rather than burying you inside the mesh (where every raycast would miss).
   if(window.AFRAME && !AFRAME.components['aland-cam-clamp']){
     AFRAME.registerComponent('aland-cam-clamp', {
-      schema: { margin: {type: 'number', default: 8} },
+      //margin: the lowest the fly camera may sit over the ground, in metres. Was 8 m,
+      //which kept you too far off the ground to work on single objects.
+      //fullSpeedAt: height over the ground at and above which WASD / Q-E run at full
+      //speed. Below it they slow down in proportion (never below minSpeedFrac), so a
+      //camera 1 m off the grass doesn't shoot past the object it's working on.
+      schema: { margin:       {type: 'number', default: 1},
+                fullSpeedAt:  {type: 'number', default: 60},
+                minSpeedFrac: {type: 'number', default: 0.03} },
       tick: function(){
         var d = B.director;
         if(!d || !d.isReady || !d.isReady()) return;
+        this._scaleSpeed(d);
         //Orthographic axis views (top/front/side) place the camera deliberately — a
         //front/side view sits AT terrain height and a bottom view sits below it. Clamping
         //then would shove the camera up and the framed terrain right off screen ("the
@@ -68,6 +76,23 @@ window.ALandEditor = window.ALandEditor || {};
         var p = this.el.object3D.position;
         var floor = d.getHeightAt(p.x, p.z) + this.data.margin;
         if(p.y < floor) p.y = floor;
+      },
+      //Scale wasd-controls' acceleration and aland-fly-controls' speed by the
+      //camera's height over the ground. Writes the components' data directly (both
+      //read it every tick); the base values are taken once, from the markup.
+      _scaleSpeed: function(d){
+        var el = this.el, wasd = el.components['wasd-controls'], fly = el.components['aland-fly-controls'];
+        if(!this._base){
+          if(!wasd && !fly) return;
+          this._base = { acc: wasd ? wasd.data.acceleration : 0, fly: fly ? fly.data.speed : 0 };
+        }
+        var p = el.object3D.position;
+        var clear = p.y - d.getHeightAt(p.x, p.z);
+        var f = Math.max(this.data.minSpeedFrac, Math.min(1, clear / this.data.fullSpeedAt));
+        if(this._f != null && Math.abs(f - this._f) < 0.01) return;
+        this._f = f;
+        if(wasd) wasd.data.acceleration = this._base.acc * f;
+        if(fly)  fly.data.speed = this._base.fly * f;
       }
     });
   }
@@ -797,7 +822,7 @@ window.ALandEditor = window.ALandEditor || {};
         //still closer than the orbit camera ever gets to terrain, and buys ~60×.
         '<a-camera position="2048 480 2560" rotation="-44 0 0" camera="near: 0.3" ' +
           'wasd-controls="acceleration: 200" aland-fly-controls="speed: 120" ' +
-          'aland-cam-clamp="margin: 8" aland-projection aland-gizmo-scale></a-camera>' +
+          'aland-cam-clamp="margin: 1" aland-projection aland-gizmo-scale></a-camera>' +
       '</a-scene>');
     B._scene = stageEl.querySelector('a-scene');
     B._sunEl = B._scene.querySelector('#aland-sun');

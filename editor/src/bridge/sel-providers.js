@@ -60,7 +60,10 @@ window.ALandEditor = window.ALandEditor || {};
         //otherwise the pick succeeds and the selection quietly resolves to nothing.
         var home = B._objectLayerOf ? B._objectLayerOf(id) : null;
         if(home != null && home !== (B._targetObjectLayer ? B._targetObjectLayer() : home) && B.layers.select) B.layers.select(home);
-        var run = B._pathRunIds ? B._pathRunIds(id) : null; return { items: run || [id] }; },
+        //A part of a LINKED object selects the whole linked object.
+        var run = B._pathRunIds ? B._pathRunIds(id) : null;
+        var link = B._linkGroupIds ? B._linkGroupIds(id) : null;
+        return { items: run || link || [id] }; },
       marquee: function(desc){ return B._objectIdsInSelection(desc); },
       preview: function(session){ B.previewObjectTransform(session.ids, session.payload); P._updateObjSelOverlay(); },
       endPreview: function(){ if(B._endObjectTransformPreview) B._endObjectTransformPreview(); },
@@ -237,9 +240,48 @@ window.ALandEditor = window.ALandEditor || {};
     for(i = 0; i < pal.length; i++) total += (pal[i].weight || 0);
     if(total <= 0) e = pal[0];
     else { var r = rng() * total, acc = 0; for(i = 0; i < pal.length; i++){ acc += (pal[i].weight || 0); if(r <= acc){ e = pal[i]; break; } } if(!e) e = pal[pal.length - 1]; }
+    //A saved linked object (its parts copied into the snapshot): stamped whole. One rng draw,
+    //standing in for the member pick an asset entry makes, so the sequence shape matches.
+    if(e.set){ rng(); return (e.set.parts && e.set.parts.length) ? { set: e.set, scaleMin: e.scaleMin, scaleMax: e.scaleMax } : null; }
     var ids = (e.assetIds || (e.assetId ? [e.assetId] : [])).filter(function(id){ return B.objects.getAsset(id); });
     if(!ids.length) return null;
     return { assetId: ids[(rng() * ids.length) | 0], scaleMin: e.scaleMin, scaleMax: e.scaleMax };
+  }
+  //LIVE (drawing / preview) pick for Line/Path: like Scatter's, but a saved-linked-object entry
+  //resolves to its parts instead of being skipped.
+  function _liveLineEntry(fallback){
+    var pick = P._pickScatterEntry ? P._pickScatterEntry(true) : null;
+    if(pick && pick.setId){
+      var set = B.linkedSets && B.linkedSets.getSet(pick.setId);
+      return (set && set.parts && set.parts.length) ? { set: { id: set.id, parts: set.parts }, scaleMin: pick.scaleMin, scaleMax: pick.scaleMax } : null;
+    }
+    return P._resolveEntryAsset(pick) || (fallback ? { assetId: fallback } : null);
+  }
+  //Emit ONE placement along a run: a plain instance for an asset entry, or every part of a saved
+  //linked object stamped at (x, z) turned by `yaw`. In a saved run (o.prefix) a stamp's parts get
+  //stable ids `<prefix><seq>.<k>` and a linkId tied to the placement, so a re-bake reproduces
+  //them exactly; live drawing gets fresh ones. `ti` (Tilt jitter, or Ground: Follow's slope pitch)
+  //tips a linked object as ONE rigid body about its base — see B._stampParts.
+  function _emitRunPiece(out, entry, x, z, sc, yaw, ti, o, seq){
+    if(entry.set){
+      var parts = B._stampParts ? B._stampParts(entry.set.parts, x, z, yaw, sc, o.prefix ? {
+        idFor: function(k){ return o.prefix + seq + '.' + k; },
+        linkId: o.pathId + ':L' + seq, pathId: o.pathId } : null, ti) : [];
+      for(var k = 0; k < parts.length; k++) out.push(parts[k]);
+      return;
+    }
+    out.push(o.prefix
+      ? { id: o.prefix + seq, assetId: entry.assetId, x: x, z: z, scale: sc, rotationY: yaw, alignNormal: false, tiltX: ti[0], tiltZ: ti[1], pathId: o.pathId }
+      : P._newInstance(entry.assetId, x, z, sc, yaw, false, ti[0], ti[1]));
+  }
+  //End to end for a saved linked object: its footprint's longer side is the length, laid along
+  //the run like a wall piece's long side, and `off` recentres the stamp on its footprint (its
+  //saved centre is the mean of its parts, not the middle of its outline).
+  function _setWallFit(set, scale){
+    var f = B._partsFootprint ? B._partsFootprint(set.parts, scale) : { minX: -0.5, maxX: 0.5, minZ: -0.5, maxZ: 0.5 };
+    var lx = f.maxX - f.minX, lz = f.maxZ - f.minZ;
+    return { length: Math.max(lx, lz), turn: lx > lz ? -Math.PI / 2 : 0,
+             off: { x: (f.minX + f.maxX) / 2, z: (f.minZ + f.maxZ) / 2 } };
   }
   //rng versions of the scale/tilt jitter (deterministic re-bake). Mirror _scatterScale/_sampleTilt.
   function _entryScaleRng(entry, tv, rng){
@@ -296,9 +338,9 @@ window.ALandEditor = window.ALandEditor || {};
     if(sc < 0.01) sc = 0.01;
     var d = 0;
     while(d < total - 1e-3 && out.length < CAP){
-      var entry = snap ? _pickSnapshotEntry(snap, rng) : (P._resolveEntryAsset(P._pickScatterEntry()) || { assetId: o.fallback });
-      if(!entry || !entry.assetId) break;
-      var fit = _wallFit(entry.assetId, sc), len = Math.max(0.05, fit.length), p0 = at(d), d2;
+      var entry = snap ? _pickSnapshotEntry(snap, rng) : _liveLineEntry(o.fallback);
+      if(!entry || !(entry.assetId || entry.set)) break;
+      var fit = entry.set ? _setWallFit(entry.set, sc) : _wallFit(entry.assetId, sc), len = Math.max(0.05, fit.length), p0 = at(d), d2;
       if(Math.hypot(at(total).x - p0.x, at(total).z - p0.z) < len){
         //What is left is shorter than a piece: place it only if at least half fits.
         if(Math.hypot(at(total).x - p0.x, at(total).z - p0.z) < len * 0.5) break;
@@ -327,9 +369,12 @@ window.ALandEditor = window.ALandEditor || {};
           ti = [ti[0] - alpha * Math.cos(psi), ti[1] - alpha * Math.sin(psi)];
         }
       }
-      out.push(o.prefix
-        ? { id: o.prefix + (seq++), assetId: entry.assetId, x: cx, z: cz, scale: sc, rotationY: yaw, alignNormal: false, tiltX: ti[0], tiltZ: ti[1], pathId: o.pathId }
-        : P._newInstance(entry.assetId, cx, cz, sc, yaw, false, ti[0], ti[1]));
+      if(entry.set && fit.off){
+        //Put the footprint's middle (not the parts' mean) on the chord's midpoint.
+        var fc = Math.cos(yaw), fs = Math.sin(yaw);
+        cx -= fit.off.x * fc + fit.off.z * fs; cz -= -fit.off.x * fs + fit.off.z * fc;
+      }
+      _emitRunPiece(out, entry, cx, cz, sc, yaw, ti, o, seq++);
     }
     return out;
   }
@@ -377,16 +422,13 @@ window.ALandEditor = window.ALandEditor || {};
         if(mask){ var mw = mask(x, z); if(mw <= 0 || rng() >= mw){ t += step; continue; } }   //surface mask gate
         //Groups: a non-empty palette mixes species (group entries resolve to a random member per
         //instance); otherwise the single picked asset. Snapshot palette → deterministic.
-        entry = snap ? _pickSnapshotEntry(snap, rng) : (P._resolveEntryAsset(P._pickScatterEntry()) || { assetId: fallback });
-        if(!entry || !entry.assetId){ t += step; continue; }
+        entry = snap ? _pickSnapshotEntry(snap, rng) : _liveLineEntry(fallback);
+        if(!entry || !(entry.assetId || entry.set)){ t += step; continue; }
         var base = (alignPath ? pathYaw : 0) + rot0;
         var yaw = base + (rv > 0 ? (rng() * 2 - 1) * rv : 0);
         var ti = snap ? _tiltRng(tv, rng) : P._sampleTilt(tv);
         sc = snap ? _entryScaleRng(entry, tv, rng) : P._scatterScale(entry, tv);
-        var inst = prefix
-          ? { id: prefix + (seq++), assetId: entry.assetId, x: x, z: z, scale: sc, rotationY: yaw, alignNormal: false, tiltX: ti[0], tiltZ: ti[1], pathId: opts.pathId }
-          : P._newInstance(entry.assetId, x, z, sc, yaw, false, ti[0], ti[1]);
-        out.push(inst);
+        _emitRunPiece(out, entry, x, z, sc, yaw, ti, { prefix: prefix, pathId: opts.pathId }, seq++);
         t += step;
       }
       carry = t - segLen;                              //leftover distance into the next segment
@@ -424,6 +466,15 @@ window.ALandEditor = window.ALandEditor || {};
       else if(e.groupId && B.objectGroups){
         var g = B.objectGroups.getGroup(e.groupId), ids = (g && g.assetIds) ? g.assetIds.slice() : [];
         if(ids.length) out.push({ assetIds: ids, weight: w, scaleMin: e.scaleMin, scaleMax: e.scaleMax });
+      }
+      //A saved linked object: COPY its parts in, so this run re-bakes the same stamps even after
+      //the library entry is edited or deleted (stamps, not live references).
+      else if(e.setId && B.linkedSets){
+        var ls = B.linkedSets.getSet(e.setId);
+        if(ls && ls.parts && ls.parts.length){
+          out.push({ set: { id: ls.id, name: ls.name, parts: JSON.parse(JSON.stringify(ls.parts)) },
+                     weight: w, scaleMin: e.scaleMin, scaleMax: e.scaleMax });
+        }
       }
     }
     if(!out.length){ var aid = P._activeAssetId(); if(aid) out.push({ assetIds: [aid] }); }

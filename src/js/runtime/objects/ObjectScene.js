@@ -475,7 +475,10 @@ ALand.runtime = ALand.runtime || {};
             //plus the `.config` that decides up-axis, ground conform, wind, cutout and LOD. Carried
             //through the build verbatim so a placed object looks the same in a dist page as it did
             //in the editor.
-            var rec0 = {id: id, name: a.name || id, scene: gltf.scene, config: a.config || {}, size: a.size || null};
+            var rec0 = {id: id, name: a.name || id, scene: gltf.scene, config: a.config || {}, size: a.size || null,
+                        //Its animation clips: an instance whose record carries `anim` plays one
+                        //(ObjectInstancer "animated instances"). Only level 0 — the clone source.
+                        _clips: (gltf.animations && gltf.animations.length) ? gltf.animations : null};
             //Finish the model exactly as the editor does on load (PBR coercion, dead maps,
             //multi-material split, cutout). Skipping this is what turned unlit or texture-broken
             //assets solid black in a build while the editor showed them fine.

@@ -1057,7 +1057,7 @@ function CreditFields({ credit, onChange }) {
 // Collision rules (ObjectLibrary.collidesOf), as named on folders and in Configure.
 const COLLIDES_LABEL = { auto: tn("Auto"), solid: tn("Solid"), phantom: tn("Phantom") };
 
-function AssetBrowseModal({ kind, onClose, onSelect }) {
+function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
   const { t } = useTranslation();
   const cfg = ASSET_KINDS[kind] || ASSET_KINDS.object;
   const lib = cfg.lib();
@@ -1068,6 +1068,11 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   useEffect(() => { if (lib && lib.subscribe) return lib.subscribe(force); }, []);
   useEffect(() => { if (foldersApi && foldersApi.subscribe) return foldersApi.subscribe(force); }, []);
   useEffect(() => { if (groupsApi && groupsApi.subscribe) return groupsApi.subscribe(force); }, []);
+  // Saved linked objects (Objects ▸ Link ▸ Save to Library) — objects only. Stamps: picking one
+  // arms Single with it; deleting one never touches copies already placed.
+  const linkedApi = kind === "object" ? (window.ALandEditor && window.ALandEditor.linkedSets) : null;
+  useEffect(() => { if (linkedApi && linkedApi.subscribe) return linkedApi.subscribe(force); }, []);
+  const linkedSets = linkedApi ? linkedApi.getSets() : [];
   const assets = (lib && lib.getAssets) ? lib.getAssets() : [];
   const folders = (foldersApi && foldersApi.getFolders) ? foldersApi.getFolders() : [];
   const groups = (groupsApi && groupsApi.getGroups) ? groupsApi.getGroups() : [];
@@ -1497,6 +1502,27 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 <span className="count">{(g.assetIds || []).length}</span>
                 <button className="x" title={t("Delete group")} style={{ marginLeft: 2 }}
                         onClick={(e) => { e.stopPropagation(); deleteGroup(g); }}><I.Close /></button>
+              </div>
+            ))}
+          </>
+        )}
+        {linkedApi && linkedSets.length > 0 && (
+          <>
+            <div className="group">{t("Linked objects")}</div>
+            {linkedSets.map(s => (
+              <div key={s.id} className="nitem"
+                   onClick={() => { if (onPickLinkedSet) { onPickLinkedSet(s.id); onClose(); } }}
+                   onDoubleClick={(e) => { e.stopPropagation(); const n = window.prompt(t("Rename linked object:"), s.name); if (n && n.trim()) { linkedApi.rename(s.id, n.trim()); force(); } }}
+                   title={t("{name}: {count} parts, {lights} lights. Click to place it with Single; double-click to rename.",
+                            { name: s.name, count: (s.parts || []).length, lights: (s.lights || []).length })}>
+                <I.Link /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{s.name}</span>
+                <span className="count">{(s.parts || []).length}</span>
+                <button className="x" title={t("Delete this saved linked object")} style={{ marginLeft: 2 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!window.confirm(t("Delete the saved linked object \"{name}\"? Copies already placed stay as they are.", { name: s.name }))) return;
+                          linkedApi.remove(s.id); force();
+                        }}><I.Close /></button>
               </div>
             ))}
           </>
@@ -2686,6 +2712,26 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   <span>{t("Clips: {names} (play them in the preview).", { names: a.animations.map(c => c.name || t("clip")).join(", ") })}</span>}
               </div>
             )}
+
+            {/* What every placed copy plays unless its own Transform ▸ Animation says otherwise
+                (ObjectInstancer _animOf). Unset = the first clip: an animated asset was imported
+                to move. {clip: null} = they stand still (and draw on the fast instanced path). */}
+            {a.animations && a.animations.length > 0 && (() => {
+              const names = a.animations.map((c, i) => c.name || `clip ${i + 1}`);
+              const da = draftCfg.anim;
+              const val = da ? (da.clip || "") : names[0];
+              return (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11 }}>
+                  <span style={{ color: "var(--text-dim)" }}>{t("Plays in the world")}</span>
+                  <select value={val} className="dd" style={{ flex: 1 }}
+                          title={t("The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.")}
+                          onChange={(e) => setCfg("anim", { clip: e.target.value || null, speed: (da && da.speed) ?? 1, sync: !!(da && da.sync) })}>
+                    {names.map((n) => <option key={n} value={n}>{n}</option>)}
+                    <option value="">{t("None (stands still)")}</option>
+                  </select>
+                </div>
+              );
+            })()}
 
             {/* LOD table */}
             <div style={{ border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }}>

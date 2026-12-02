@@ -144,15 +144,34 @@ window.ALandEditor = window.ALandEditor || {};
       else pal.push({ groupId: groupId, weight: 1, scaleMin: 0.85, scaleMax: 1.15 });
       this._bump();
     },
-    //key matches an asset entry (assetId) OR a group entry (groupId).
+    //Add/remove a SAVED LINKED OBJECT entry ({setId,...}). Line and Path stamp it whole at each
+    //spot along the run (Scatter skips it). Its parts are copied into a run's palette snapshot
+    //when the run is drawn, so the run never depends on the library entry afterwards.
+    togglePaletteSet: function(id, setId){
+      var pal = this._palette(id); if(!pal || !setId) return;
+      var i = pal.findIndex(function(e){ return e.setId === setId; });
+      if(i >= 0) pal.splice(i, 1);
+      else pal.push({ setId: setId, weight: 1, scaleMin: 0.85, scaleMax: 1.15 });
+      this._bump();
+    },
+    //Drop a deleted saved linked object from every objects layer's palette.
+    prunePaletteSet: function(setId){
+      var changed = false;
+      this._stack.layers.forEach(function(l){
+        var pal = l && l.objects && l.objects.palette; if(!pal) return;
+        for(var i = pal.length - 1; i >= 0; i--) if(pal[i].setId === setId){ pal.splice(i, 1); changed = true; }
+      });
+      if(changed) this._bump();
+    },
+    //key matches an asset entry (assetId), a group entry (groupId) OR a saved linked object (setId).
     setPaletteWeight: function(id, key, w){
       var pal = this._palette(id); if(!pal) return;
-      var e = pal.find(function(x){ return x.assetId === key || x.groupId === key; });
+      var e = pal.find(function(x){ return x.assetId === key || x.groupId === key || x.setId === key; });
       if(e){ e.weight = Math.max(0, +w || 0); this._bump(); }
     },
     setPaletteScale: function(id, key, lo, hi){
       var pal = this._palette(id); if(!pal) return;
-      var e = pal.find(function(x){ return x.assetId === key || x.groupId === key; });
+      var e = pal.find(function(x){ return x.assetId === key || x.groupId === key || x.setId === key; });
       if(e){ if(lo != null) e.scaleMin = Math.max(0.01, +lo); if(hi != null) e.scaleMax = Math.max(e.scaleMin, +hi); this._bump(); }
     },
 
@@ -238,6 +257,18 @@ window.ALandEditor = window.ALandEditor || {};
       id = id || this._activeId;
       var layer = this._stack.find(id);
       if(!layer || layer.root) return;          //root chunk groups are undeletable
+      //Tell the bridge what is about to go (the layer and everything under it) while it can still
+      //be read: lights attached to objects on a doomed objects layer get set down in place.
+      if(this.onLayersRemoving){
+        var doomed = [id], all = this._stack.layers, grew = true;
+        while(grew){
+          grew = false;
+          for(var di = 0; di < all.length; di++){
+            if(all[di].parentId != null && doomed.indexOf(all[di].parentId) >= 0 && doomed.indexOf(all[di].id) < 0){ doomed.push(all[di].id); grew = true; }
+          }
+        }
+        try { this.onLayersRemoving(doomed); } catch(e){ console.warn('[layers] onLayersRemoving', e); }
+      }
       var removed = this._stack.remove(id);
       for(var i = 0; i < removed.length; i++) delete this._redo[removed[i]];
       if(removed.indexOf(this._activeId) >= 0){ var f = this._firstContent(); this._activeId = f ? f.id : null; }

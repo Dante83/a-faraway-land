@@ -56,10 +56,9 @@ const MODES = [
         { id: "scaleref", icon: "Ruler",    label: tn("Scale Marker") },
         { id: "erase",    icon: "Eraser",   label: tn("Erase") },
       ]},
-      // Link lives in Selection: with several objects (incl. lights/sounds) selected it bundles
-      // them into one compound object (SL-style linked mesh); with a single linked object
-      // selected the same button becomes Unlink and breaks it back into its base objects.
-      // No options — it's a trigger.
+      // Link lives in Selection: it picks like Pick, and its panel's Link button bundles the
+      // selected objects into one compound object (SL-style linked mesh, a shared linkId);
+      // Unlink breaks it back into its parts. Lights ride objects via Light ▸ Attach.
       { id: "xf", label: tn("Selection"), tools: [
         { id: "select",  icon: "Select",  label: tn("Pick Object") },
         { id: "marquee", icon: "Marquee", label: tn("Marquee") },
@@ -327,7 +326,7 @@ const TOOL_OPTS = {
   spawn:      { title: tn("Spawn"),         sub: "NAV·04", fields: ["mlabel"] },
 
   // ── Link (Objects → Selection) — compound objects, no options ─────────
-  link:       { title: tn("Link / Unlink"), sub: "SEL·06", fields: [], info: tn("With several objects selected (lights and sounds too), links them into one compound object. With one linked object selected, unlinks it.") },
+  link:       { title: tn("Link / Unlink"), sub: "SEL·06", fields: [], info: tn("Click objects to select them (Shift adds, Ctrl removes), then press Link: they become one object that moves, turns and scales together, and clicking any part selects all of it. Unlink breaks it apart again, leaving every part where it is. To hang a light on an object, use Light ▸ Attach to Object.") },
 
   // ── Attach (Light → Selection) — anchor lights to an object ───────────
   attach:     { title: tn("Attach to Object"), sub: "SEL·08", fields: [], info: tn("Select the light(s), then click an object: the light rides it, like a lantern on a post. Click empty ground to cancel. Detach from the Light inspector.") },
@@ -381,6 +380,7 @@ const TOOL_OPTS = {
   rtLight:   { title: tn("Real-time Light"), sub: "LGT·01",
                fields: ["lightType","lightPreset","intensityCd","temperature","tint","range",
                         "spotAngle","penumbra","cookie","areaShape","areaW","areaH",
+                        "flicker","flickerAmount","flickerSpeed",
                         "castShadow","shadowQ","staticLight","condition"],
                info: tn("Click to place. Click a marker to select and drag it; drag a spotlight's tip to aim it. Static lights also feed the light bake.") },
   giSource:  { title: tn("GI Source"),       sub: "LGT·02",
@@ -580,6 +580,20 @@ function matGrad(name) {
 // Real dropdown for the new chunks (biome, optical type, cross-section profile, deck,
 // parent, …). Click opens a VPopover (defined in viewport.jsx, which loads AFTER this script —
 // fine, it's only read at render time via the shared global scope) listing every option; click a row to select.
+// Flicker style id ⇄ dropdown label (core/lights.FLICKER_STYLES; "Off" = none).
+function flickerOptions() {
+  const S = (window.ALand && ALand.core.lights && ALand.core.lights.FLICKER_STYLES) || {};
+  return ["Off", ...Object.keys(S).map((k) => S[k].label)];
+}
+function flickerLabel(id) {
+  const S = (window.ALand && ALand.core.lights && ALand.core.lights.FLICKER_STYLES) || {};
+  return (id && S[id]) ? S[id].label : "Off";
+}
+function flickerId(label) {
+  const S = (window.ALand && ALand.core.lights && ALand.core.lights.FLICKER_STYLES) || {};
+  return Object.keys(S).find((k) => S[k].label === label) || "off";
+}
+
 function SelectOpts({ label, options, value, onChange }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -1048,7 +1062,7 @@ function AssetStrip({ assets, children, maxHeight = 240 }) {
 // Object asset picker — thumbnail grid of imported GLB/GLTF models + an Import button.
 // Reads the real ObjectLibrary via the bridge; selecting sets the tool's asset id.
 // (Placement/scatter rendering is a later pass — this is the browse + import surface.)
-function ObjectPicker({ v, set }) {
+function ObjectPicker({ v, set, toolId }) {
   const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -1088,6 +1102,7 @@ function ObjectPicker({ v, set }) {
           </div>
         )}
       </AssetStrip>
+      {toolId === "place" && <LinkedSetTiles B={B} activeId={activeId} set={set} tile={tile} />}
       <button type="button" className="btn sm" onClick={openBrowser}
               title={t("Open the object library to browse, import, configure and split objects")}
               style={{ marginTop: 8, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
@@ -1241,7 +1256,7 @@ function GroupThumb({ group, assets }) {
 // ASSET (click a thumbnail) or a GROUP (click a group tile; resolves to a random member per drawn
 // instance). Each member gets a weight slider. Empty palette → Scatter falls back to the single
 // picked asset. Groups are created in the Object Library (multi-select). Reads/writes layer store.
-function ScatterPalette() {
+function ScatterPalette({ toolId }) {
   const { t } = useTranslation();
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -1249,9 +1264,20 @@ function ScatterPalette() {
     const subs = [];
     if (B && B.objects && B.objects.subscribe) subs.push(B.objects.subscribe(force));
     if (B && B.objectGroups && B.objectGroups.subscribe) subs.push(B.objectGroups.subscribe(force));
+    if (B && B.linkedSets && B.linkedSets.subscribe) subs.push(B.linkedSets.subscribe(force));
     if (B && B.layers && B.layers.subscribe) subs.push(B.layers.subscribe(force));
     return () => subs.forEach((u) => u && u());
   }, []);
+  // Saved linked objects join the palette for Line/Path only (each spot stamps the whole thing);
+  // Scatter skips them, so it doesn't offer them.
+  const sets = (toolId === "line" || toolId === "path") && B && B.linkedSets ? B.linkedSets.getSets() : [];
+  const inPalSet = (sid) => palette.some((e) => e.setId === sid);
+  const toggleSet = (sid) => layer && B.layers.togglePaletteSet && B.layers.togglePaletteSet(layer.id, sid);
+  const setOf = (sid) => (B && B.linkedSets) ? B.linkedSets.getSet(sid) : null;
+  const setThumb = (s) => {
+    for (const p of (s && s.parts) || []) { const a = assets.find((x) => x.id === p.assetId); if (a && a.thumbnail) return a.thumbnail; }
+    return null;
+  };
   const assets = (B && B.objects && B.objects.getAssets) ? B.objects.getAssets() : [];
   const groups = (B && B.objectGroups && B.objectGroups.getGroups) ? B.objectGroups.getGroups() : [];
   const layer = (B && B.layers && B.layers.getActiveLayer) ? B.layers.getActiveLayer() : null;
@@ -1297,6 +1323,26 @@ function ScatterPalette() {
           </div>
         </>
       )}
+      {sets.length > 0 && (
+        <>
+          <div style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", margin: "2px 0 4px" }}>{t("Saved linked objects")}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginBottom: 8 }}>
+            {sets.map((s) => (
+              <div key={s.id} style={tile(inPalSet(s.id))} onClick={() => toggleSet(s.id)}
+                   title={inPalSet(s.id) ? t("{name} — in palette", { name: s.name }) : s.name}>
+                {setThumb(s)
+                  ? <img src={setThumb(s)} alt={s.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+                  : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)" }}><I.Link /></div>}
+                <div style={{ position: "absolute", top: 2, left: 3, fontSize: 9, color: "#fff", background: "rgba(0,0,0,.55)", borderRadius: 3, padding: "0 3px", display: "flex", alignItems: "center", gap: 2 }}>
+                  <I.Link />{(s.parts || []).length}
+                </div>
+                <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, fontSize: 9, padding: "1px 3px", background: "rgba(0,0,0,.55)", color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.name}</div>
+                {inPalSet(s.id) && badge}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       {assets.length > 0 && groups.length > 0 && (
         <div style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", margin: "2px 0 4px" }}>{t("Objects")}</div>
       )}
@@ -1317,17 +1363,21 @@ function ScatterPalette() {
       {palette.length > 0 && (
         <div className="asset-strip" style={{ marginTop: 8, maxHeight: 200 }}>
           {palette.map((e) => {
-            const key = e.assetId || e.groupId;
+            const key = e.assetId || e.groupId || e.setId;
             const g = e.groupId ? groupOf(e.groupId) : null;
+            const ls = e.setId ? setOf(e.setId) : null;
             return (
               <div key={key} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
                 <div style={{ width: 22, height: 22, borderRadius: 4, background: "#0e1014", overflow: "hidden", flex: "0 0 auto" }}>
-                  {e.groupId
+                  {e.setId
+                    ? (setThumb(ls) && <img src={setThumb(ls)} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />)
+                    : e.groupId
                     ? (g && <GroupThumb group={g} assets={assets} />)
                     : (thumbOf(e.assetId) && <img src={thumbOf(e.assetId)} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />)}
                 </div>
                 <span style={{ flex: 1, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {e.groupId ? (g ? `${g.name} ⚘` : t("(missing group)")) : nameOf(e.assetId)}
+                  {e.setId ? (ls ? `${ls.name} ⛓` : t("(missing linked object)"))
+                    : e.groupId ? (g ? `${g.name} ⚘` : t("(missing group)")) : nameOf(e.assetId)}
                 </span>
                 <Slider label="" value={Math.round((e.weight ?? 1) * 100)} min={0} max={300} unit="%" onChange={(x) => setW(key, x / 100)} />
               </div>
@@ -1706,8 +1756,8 @@ function ToolOptions({ toolId, state, setState }) {
       case "align":     return <Seg key={f} label="Align" options={["Aligned", "Each"]} value={v.align ?? "Aligned"} onChange={(x) => set("align", x)} />;
       case "radius":    return <Slider key={f} label="Radius"     value={v.radius    ?? 3}   min={1} max={16} onChange={(x) => set("radius", x)} unit="px" />;
       case "invert":    return <Seg key={f} label="Mode" options={["Mask", "Invert"]} value={v.invert ?? "Mask"} onChange={(x) => set("invert", x)} />;
-      case "asset":     return <ObjectPicker key={f} v={v} set={set} />;
-      case "palette":   return <ScatterPalette key={f} />;
+      case "asset":     return <ObjectPicker key={f} v={v} set={set} toolId={toolId} />;
+      case "palette":   return <ScatterPalette key={f} toolId={toolId} />;
       case "density":   return <Slider key={f} label="Density"    value={v.density   ?? 45}  onChange={(x) => set("density", x)} unit="%" />;
       // Scatter's own spacing override, in CENTIMETRES because the slider is integer-only and
       // grass wants sub-metre spacing. 0 = auto, i.e. derived from the asset footprint + Density.
@@ -1946,11 +1996,20 @@ function ToolOptions({ toolId, state, setState }) {
                            value={v.lightPreset ?? "Custom"}
                            onChange={(x) => { set("lightPreset", x);
                                               const p = presets.find((q) => q.label === x);
-                                              if (p) { set("intensityCd", p.cd); set("temperature", p.K); } }} />;
+                                              if (p) { set("intensityCd", p.cd); set("temperature", p.K);
+                                                       set("flicker", flickerLabel(p.flicker)); } }} />;
       }
       case "intensityCd": return <Slider key={f} label="Intensity" value={v.intensityCd ?? 100} min={0} max={5000}
                                          onChange={(x) => set("intensityCd", x)} unit={v.lightType === "Area" ? " nt" : " cd"} />;
-      case "temperature":return <Slider key={f} label="Temp" value={v.temperature ?? 5200} min={2000} max={10000} onChange={(x) => set("temperature", x)} unit=" K" />;
+      case "temperature":return <Slider key={f} label="Temp" value={v.temperature ?? 5200} min={1000} max={10000} onChange={(x) => set("temperature", x)} unit=" K" />;
+      // Flame flicker: dims around the set intensity (mean preserved, so the bake still matches).
+      // Point/Spot only — an area light's output is baked, so it has no live intensity to wobble.
+      case "flicker":   return v.lightType === "Area" ? null : <SelectOpts key={f} label="Flicker" options={flickerOptions()}
+                                         value={v.flicker ?? "Off"} onChange={(x) => set("flicker", x)} />;
+      case "flickerAmount": return (v.lightType === "Area" || (v.flicker ?? "Off") === "Off") ? null :
+        <Slider key={f} label="Flicker Amount" value={v.flickerAmount ?? 100} min={0} max={200} onChange={(x) => set("flickerAmount", x)} unit="%" />;
+      case "flickerSpeed": return (v.lightType === "Area" || (v.flicker ?? "Off") === "Off") ? null :
+        <Slider key={f} label="Flicker Speed" value={v.flickerSpeed ?? 100} min={25} max={400} onChange={(x) => set("flickerSpeed", x)} unit="%" />;
       case "tint":      return <ColorPicker key={f} label="Tint" value={v.tint ?? "#ffffff"} onChange={(x) => set("tint", x)} />;
       case "range":     return <Slider key={f} label="Range" value={v.range ?? 40} min={1} max={200} onChange={(x) => set("range", x)} unit="m" />;
       case "spotAngle": return v.lightType === "Spot" ? <Slider key={f} label="Cone Angle" value={v.spotAngle ?? 45} min={1} max={90} onChange={(x) => set("spotAngle", x)} unit="°" /> : null;
@@ -2026,15 +2085,24 @@ function TransformInspector({ tool }) {
   // Shortest-path delta (radians) from a current angle to a target, both in degrees — so
   // dragging a rotation slider past 360°/0° turns the short way instead of spinning backward.
   const degDelta = (target, cur) => { let d = deg(target - cur); if (d > 180) d -= 360; return d * Math.PI / 180; };
-  // A selection made only of Line/Path run pieces turns as one rigid line (see gizmo _gzApplyRot).
-  const runOnly = n > 1 && !!(B._allRunPieces && B._allRunPieces(ids));
+  // A selection made only of Line/Path run pieces or linked objects turns as one rigid body
+  // (see gizmo _gzApplyRot).
+  const runOnly = n > 1 && !!(B.rigidSelection ? B.rigidSelection(ids) : (B.allRunPieces && B.allRunPieces(ids)));
   const multi = n > 1 && !runOnly;
   const yMode = nAbs > 0 ? "Absolute" : "Relative";
   const tiltSpace = (insts[0] && insts[0].tiltSpace === "world") ? "World" : "Object";
 
   const pivY = (piv.y != null) ? piv.y : my;
-  const full = (patch) => Object.assign(
-    { ids: ids, dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: piv.x, pivotZ: piv.z, pivotY: pivY }, patch);
+  // A linked object (or run) TILTS as one body too: X/Z turn every part about the pivot, with each
+  // part's world height carried in the op (see ObjectCompositor.rigidRotate).
+  const full = (patch) => {
+    const p = Object.assign({ ids: ids, dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: piv.x, pivotZ: piv.z, pivotY: pivY }, patch);
+    if (runOnly && (p.dTiltX || p.dTiltZ) && B.objectWorldYs) {
+      p.rigid = true; p.partY = B.objectWorldYs(ids);
+      if (piv.y == null) { const ys = Object.values(p.partY); p.pivotY = ys.reduce((a, b) => a + b, 0) / (ys.length || 1); }
+    }
+    return p;
+  };
   const preview = (patch) => { if (B.previewObjectTransform) B.previewObjectTransform(ids, full(patch)); };
   const file = (patch) => { if (B.fileObjectTransform) B.fileObjectTransform(full(patch)); };
   // Sets the shared pivot CURSOR (Pivot → Cursor), so the hotspot survives the next commit.
@@ -2083,7 +2151,8 @@ function TransformInspector({ tool }) {
     </React.Fragment>
   );
   // In place (default) scales each object about its own centre; Group spreads about the pivot.
-  const scaleInPlace = !(B.ui && B.ui.toolValues && B.ui.toolValues.scaleMode === "Group");
+  // A linked object always scales as one body (see gizmo _linkedSel).
+  const scaleInPlace = !(B.ui && B.ui.toolValues && B.ui.toolValues.scaleMode === "Group") && !(B.allLinked && B.allLinked(ids));
   // Uniform scale, then the three per-axis STRETCH multipliers. They're deliberately separate
   // numbers rather than three absolute sizes: "Scale" is the one figure every other system
   // reads (acoustic boxes, nav boxes, the bake — see ObjectLibrary.scaleAxesOf), and Stretch is
@@ -2131,11 +2200,22 @@ function TransformInspector({ tool }) {
         <span>{t("Transform")}</span>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{t("{count} selected", { count: n })}</span>
       </div>
+      {tool === "link" && <LinkFields B={B} ids={ids} force={force} />}
       {body}
+      <AnimationFields B={B} ids={ids} insts={insts} force={force} />
+      {(() => { const ls = B.librarySaveState ? B.librarySaveState(ids) : null;
+                return ls ? <SaveLinkedSet B={B} ids={ids} kind={ls.kind} /> : null; })()}
+      {tool !== "link" && insts.some((it) => it.linkId != null && !it.pathId) && (
+        <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+                title={t("Break the linked object back into its separate objects. Each stays exactly where it is.")}
+                onClick={() => { if (B.unlinkObjects) B.unlinkObjects(ids); force(); }}>
+          {t("Unlink")}
+        </button>
+      )}
       {insts.some((it) => it.pathId) && (
         <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
                 title={t("Turn the pieces of a Line/Path run into ordinary objects you can select one at a time. They stay where they are; the run's path is dropped.")}
-                onClick={() => { if (B._detachRuns) B._detachRuns(ids); force(); }}>
+                onClick={() => { if (B.detachRuns) B.detachRuns(ids); force(); }}>
           {t("Detach from run")}
         </button>
       )}
@@ -2143,9 +2223,188 @@ function TransformInspector({ tool }) {
   );
 }
 
+// Animation clip for the selected objects — only when every selected object is the SAME asset
+// and that asset carries clips (a mixed selection has no shared list of names to offer).
+// "Default" follows the asset (Object Library ▸ Configure ▸ "Plays in the world", else its first
+// clip); None or a named clip overrides it for these objects. An animated object is drawn as its
+// own animated copy (ObjectInstancer "animated instances"); a still one goes back on the fast
+// instanced path. One undo step per change.
+function AnimationFields({ B, ids, insts, force }) {
+  const { t } = useTranslation();
+  const assetId = insts[0] && insts[0].assetId;
+  if (!assetId || !insts.every((it) => it.assetId === assetId)) return null;
+  const assets = (B.objects && B.objects.getAssets) ? B.objects.getAssets() : [];
+  const asset = assets.find((a) => a.id === assetId);
+  const clips = (asset && asset.animations) || [];
+  if (!clips.length) return null;
+  const names = clips.map((c, i) => c.name || `clip ${i + 1}`);
+  const dflt = assetDefaultAnim(asset);
+  const DEF = t("Default ({clip})", { clip: dflt && dflt.clip ? dflt.clip : t("None") });
+  const own = insts[0].anim || null;
+  const key = (it) => (it.anim ? (it.anim.clip || "\u0000none") : "\u0000default");
+  const same = insts.every((it) => key(it) === key(insts[0]));
+  const value = !same || !own ? DEF : (own.clip || "None");
+  const cur = own || dflt;                        // what plays now: its speed/start show below
+  const apply = (patch) => {
+    if (!B.setObjectsAnimation) return;
+    if (patch === null) B.setObjectsAnimation(ids, null);
+    else B.setObjectsAnimation(ids, Object.assign({ clip: names[0], speed: 1, sync: false }, cur || {}, patch));
+    force();
+  };
+  return (
+    <React.Fragment>
+      <div className="title" style={{ marginTop: 10 }}><span>{t("Animation")}</span></div>
+      <SelectOpts label="Clip" options={[DEF, "None", ...names]} value={value}
+                  onChange={(x) => apply(x === DEF ? null : x === "None" ? { clip: null } : { clip: x })} />
+      {cur && cur.clip && (
+        <React.Fragment>
+          <Slider label="Speed" value={Math.round(((cur.speed ?? 1)) * 100)} min={0} max={300} unit="%"
+                  onCommit={(x) => apply({ speed: x / 100 })} />
+          <Seg label="Start" options={["Staggered", "In step"]} value={cur.sync ? "In step" : "Staggered"}
+               onChange={(m) => apply({ sync: m === "In step" })} />
+        </React.Fragment>
+      )}
+    </React.Fragment>
+  );
+}
+
+// What an asset's placed copies play when they don't say otherwise (mirrors ObjectInstancer
+// _animOf): config.anim, else the first clip. {clip: null} = they stand still.
+function assetDefaultAnim(asset) {
+  if (!asset) return null;
+  const c = asset.config && asset.config.anim;
+  if (c) return c;
+  const a = asset.animations || [];
+  return a.length ? { clip: a[0].name || "clip 1", speed: 1, sync: false } : null;
+}
+
 // Objects-mode SELECTION/transform tools — the Transform inspector only belongs to these,
 // not the placement tools (Place/Scatter/Line/Path/Ruler/Erase).
-const OBJ_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1 };
+const OBJ_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1, link: 1 };
+
+// Objects ▸ Link: what the selection is (loose objects / linked objects / run pieces) and the
+// two actions. Link merges everything linkable into ONE linked object (two linked objects
+// selected → one); Unlink breaks every linked object in the selection back into its parts.
+function LinkFields({ B, ids, force }) {
+  const { t } = useTranslation();
+  const st = B.linkState ? B.linkState(ids) : null;
+  if (!st) return null;
+  const btn = { marginTop: 6, width: "100%", justifyContent: "center" };
+  return (
+    <div style={{ marginBottom: 6 }}>
+      <div style={{ fontSize: 11, color: "var(--text-dim)", display: "flex", alignItems: "center", gap: 6 }}>
+        <I.Link />
+        <span>{st.groups === 1 && !st.canLink ? t("One linked object ({count} parts)", { count: st.linkable })
+             : st.groups > 0 ? t("{count} objects, {groups} of them linked", { count: st.linkable, groups: st.groups })
+             : t("{count} separate objects", { count: st.linkable })}</span>
+      </div>
+      {st.runPieces > 0 && (
+        <div style={{ fontSize: 10, color: "#e8b04a", marginTop: 4 }}>
+          {t("Line/Path pieces can't be linked; Detach them from their run first.")}
+        </div>
+      )}
+      <button type="button" className="btn sm" style={btn} disabled={!st.canLink}
+              title={t("Bundle the selected objects into one. Clicking any part then selects the whole, and it moves, turns and scales as one.")}
+              onClick={() => { if (B.linkObjects) B.linkObjects(ids); force(); }}>
+        {t("Link")}
+      </button>
+      <button type="button" className="btn sm" style={btn} disabled={!st.canUnlink}
+              title={t("Break the linked object back into its separate objects. Each stays exactly where it is.")}
+              onClick={() => { if (B.unlinkObjects) B.unlinkObjects(ids); force(); }}>
+        {t("Unlink")}
+      </button>
+    </div>
+  );
+}
+
+// Save the selected linked object to the library as a reusable STAMP: it then shows under
+// "Saved linked objects" in Single's picker, and each placement is a new, independent linked
+// object (editing or deleting the saved one never changes what is already placed).
+// kind: "linked" = one linked object; "withLights" = one plain object with lights attached to it
+// (a lantern and its flame), which Link can't bundle on its own (Link needs two objects).
+function SaveLinkedSet({ B, ids, kind }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState("");
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => (B && B.linkedSets && B.linkedSets.subscribe) ? B.linkedSets.subscribe(force) : undefined, []);
+  // Link files the entry itself; this renames it, or refreshes it after parts were moved.
+  const entry = B.linkedSetFor ? B.linkedSetFor(ids) : null;
+  const save = () => {
+    if (!B.saveLinkedSet) return;
+    const first = kind === "withLights" && B.objectInstancesByIds ? (B.objectInstancesByIds(ids) || [])[0] : null;
+    const asset = first && B.objects && B.objects.getAsset ? B.objects.getAsset(first.assetId) : null;
+    const n = name.trim() || (entry ? ""
+      : asset ? t("{name} with light", { name: asset.name })
+      : t("Linked object {n}", { n: ((B.linkedSets && B.linkedSets.list.length) || 0) + 1 }));
+    if (B.saveLinkedSet(ids, n || null)) setName("");
+  };
+  return (
+    <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border)" }}>
+      <div style={{ display: "flex", gap: 6 }}>
+        <input type="text" value={name} placeholder={entry ? entry.name : t("Name")} onChange={(e) => setName(e.target.value)}
+               onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") save(); }}
+               style={{ flex: 1, minWidth: 0 }} />
+        <button type="button" className="btn sm" onClick={save}
+                title={entry
+                  ? t("Save this linked object's current parts and name over its library entry. Copies already placed stay as they are.")
+                  : kind === "withLights"
+                  ? t("Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.")
+                  : t("Save this linked object to the library. Place copies of it with Objects ▸ Single; each copy is its own linked object.")}>
+          {entry ? t("Update in Library") : t("Save to Library")}
+        </button>
+      </div>
+      {entry && <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 4 }}>{t("In the library as \"{name}\". Place copies with Single.", { name: entry.name })}</div>}
+    </div>
+  );
+}
+
+// Saved linked objects in Single's picker: a tile per entry (first part's thumbnail + a part
+// count), click to pick it, × to delete the saved entry (placed copies are never touched).
+function LinkedSetTiles({ B, activeId, set, tile }) {
+  const { t } = useTranslation();
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => (B && B.linkedSets && B.linkedSets.subscribe) ? B.linkedSets.subscribe(force) : undefined, []);
+  const sets = (B && B.linkedSets) ? B.linkedSets.getSets() : [];
+  if (!sets.length) return null;
+  const thumbOf = (s) => {
+    for (const p of s.parts || []) { const a = B.objects.getAsset(p.assetId); if (a && a.thumbnail) return a.thumbnail; }
+    return null;
+  };
+  const del = (e, s) => {
+    e.stopPropagation();
+    if (!window.confirm(t("Delete the saved linked object \"{name}\"? Copies already placed stay as they are.", { name: s.name }))) return;
+    if (activeId === s.id) set("asset", null);
+    B.linkedSets.remove(s.id);
+  };
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div className="lbl"><span>{t("Saved linked objects")}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{sets.length}</span></div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+        {sets.map((s) => {
+          const th = thumbOf(s);
+          return (
+            <div key={s.id} style={tile(s.id === activeId)} title={s.name} onClick={() => set("asset", s.id)}>
+              {th ? <img src={th} alt={s.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+                  : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)" }}><I.Link /></div>}
+              <div style={{ position: "absolute", top: 2, left: 3, fontSize: 9, color: "var(--text)", background: "rgba(0,0,0,.55)",
+                            borderRadius: 3, padding: "0 3px", display: "flex", alignItems: "center", gap: 2 }}
+                   title={t("{count} parts", { count: (s.parts || []).length })}>
+                <I.Link />{(s.parts || []).length}
+              </div>
+              <button type="button" onClick={(e) => del(e, s)} title={t("Delete this saved linked object")}
+                      style={{ position: "absolute", top: 1, right: 1, width: 16, height: 16, padding: 0, lineHeight: "14px",
+                               fontSize: 11, border: "none", borderRadius: 3, background: "rgba(0,0,0,.55)", color: "var(--text)", cursor: "pointer" }}>×</button>
+              <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "2px 4px", fontSize: 9,
+                            background: "rgba(0,0,0,.55)", color: "var(--text)", whiteSpace: "nowrap",
+                            overflow: "hidden", textOverflow: "ellipsis" }}>{s.name}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 // Sound-mode selection/transform tools (mirrors OBJ_XF_TOOLS; no Scale — see SND_SELECT_TOOLS
 // in the bridge). Gates the SoundInspector below.
@@ -2637,11 +2896,25 @@ function LightInspector({ tool }) {
     <React.Fragment>
       <Slider label="Intensity" value={Math.round(mcd)} min={0} max={5000} unit={nArea === n ? " nt" : " cd"}
               onCommit={(x) => patchAll((c) => { c.intensity = x; })} />
-      <Slider label="Temp" value={Math.round(mK)} min={2000} max={10000} unit=" K"
+      <Slider label="Temp" value={Math.round(mK)} min={1000} max={10000} unit=" K"
               onCommit={(x) => patchAll((c) => { c.temperature = x; })} />
       <ColorPicker label="Tint" value={first.tint || "#ffffff"} onChange={(x) => patchAll((c) => { c.tint = x; })} />
       <Slider label="Range" value={Math.round(mrange)} min={1} max={200} unit="m"
               onCommit={(x) => patchAll((c) => { c.range = x; })} />
+      {nArea === 0 && (
+        <React.Fragment>
+          <SelectOpts label="Flicker" options={flickerOptions()} value={flickerLabel(first.flicker && first.flicker.style)}
+                      onChange={(x) => patchAll((c) => { c.flicker = Object.assign({}, c.flicker, { style: flickerId(x) }); })} />
+          {first.flicker && first.flicker.style && first.flicker.style !== "off" && (
+            <React.Fragment>
+              <Slider label="Flicker Amount" value={Math.round(((first.flicker.amount ?? 1)) * 100)} min={0} max={200} unit="%"
+                      onCommit={(x) => patchAll((c) => { c.flicker = Object.assign({}, c.flicker, { amount: x / 100 }); })} />
+              <Slider label="Flicker Speed" value={Math.round(((first.flicker.speed ?? 1)) * 100)} min={25} max={400} unit="%"
+                      onCommit={(x) => patchAll((c) => { c.flicker = Object.assign({}, c.flicker, { speed: x / 100 }); })} />
+            </React.Fragment>
+          )}
+        </React.Fragment>
+      )}
       {allSpot && (
         <React.Fragment>
           <Slider label="Aim pitch" value={Math.round(mpitch)} min={-89} max={89} unit="°"
@@ -2724,7 +2997,21 @@ function LightInspector({ tool }) {
         </button>
       )}
       {/* Attach now lives in Selection ▸ Attach to Object. Detach stays here (it's the inverse,
-          and has no tool) — shown only when the selection is actually attached. */}
+          and has no tool) — shown only when the selection is actually attached, under a line
+          naming what it rides (or saying the object is gone, when the parent was deleted). */}
+      {attach && (() => {
+        const parent = B.resolveLightAttach ? B.resolveLightAttach(attach.layerId, attach.instanceId) : null;
+        const asset = (parent && parent.assetId && B.objects && B.objects.getAsset) ? B.objects.getAsset(parent.assetId) : null;
+        const name = (asset && asset.name) || (parent && parent.assetId) || "";
+        return (
+          <div style={{ marginTop: 6, fontSize: 11, display: "flex", alignItems: "center", gap: 6,
+                        color: parent ? "var(--text-dim)" : "#e8b04a" }}>
+            <I.Link />
+            <span>{parent ? t("Attached to {name}", { name: name || t("an object") })
+                          : t("Attached object is missing — the light stays at its own spot.")}</span>
+          </div>
+        );
+      })()}
       {attach && (
         <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
                 title={t("Detach — the light keeps its own position again")}

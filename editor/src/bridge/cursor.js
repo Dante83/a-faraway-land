@@ -534,6 +534,13 @@ window.ALandEditor = window.ALandEditor || {};
       for(var q = 0; q < xfp[k].length; q++) s += xfp[k][q].x.toFixed(1) + ',' + xfp[k][q].z.toFixed(1); } }
     s += ';sel:' + P._routeSelIds().join(',');
     s += ';nd:' + ((B.routeSelection && B.routeSelection.nodeIndex != null) ? B.routeSelection.nodeIndex : '');
+    //The line is drawn FROM each route's solve and the node handles from the ground, so a new
+    //solve or a ground change has to redraw it too. Keyed on the defs alone, a line drawn while
+    //the terrain was still folding (or on a solve that later re-solved) floated where that
+    //ground had been for the rest of the session — the "thin blue line" up in the air.
+    var hc = B.director && B.director.heightCache;
+    s += ';sv:' + (B._routeSolveSeq || 0) + ';g0:' + (B._ground0Gen ? B._ground0Gen() : 0) +
+         ';hc:' + (hc ? (hc.contentVersion || 0) : 0);
     return s;
   }
   function _updateRouteOverlay(){

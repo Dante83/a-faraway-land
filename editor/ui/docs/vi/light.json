@@ -32,7 +32,7 @@
     },
     {
       "t": "p",
-      "text": "Nhấp để đặt một trong hai loại. Đèn mới sẽ lơ lửng cách mặt đất 3 m. Nhấp vào điểm đánh dấu đã đặt để chọn và kéo nó, và dùng các công cụ Di chuyển, Xoay và Nhân đôi như với mọi đối tượng khác. {{Link}}**Gắn** dính đèn vào một đối tượng: chọn đèn, rồi nhấp vào đối tượng, và đèn sẽ đi theo nó như chiếc đèn lồng trên cột."
+      "text": "Nhấp để đặt một trong hai loại. Đèn mới sẽ lơ lửng cách mặt đất 3 m. Nhấp vào điểm đánh dấu đã đặt để chọn và kéo nó, và dùng các công cụ Di chuyển, Xoay và Nhân đôi như với mọi đối tượng khác. {{Link}}**Gắn** dính đèn vào một đối tượng: chọn đèn, rồi nhấp vào đối tượng, và đèn sẽ đi theo nó như chiếc đèn lồng trên cột: nó giữ nguyên vị trí bạn đặt và di chuyển theo khi đối tượng di chuyển hoặc xoay. Bảng Đèn ghi tên đối tượng mà đèn đang đi theo; **Tách khỏi đối tượng** sẽ giải phóng nó. Đèn đã gắn là một phần của đối tượng: sao chép, dán, nhân đôi hoặc xóa đối tượng sẽ mang theo đèn, và sao chép đèn sẽ sao chép cả đối tượng cùng với đèn đó."
     },
     {
       "t": "h",

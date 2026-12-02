@@ -79,6 +79,9 @@
     _ground0Gen++;
     _ground0 = {};
   };
+  //The generation, for a consumer that keeps something DRAWN from this ground (the route
+  //meshes) and must notice when it went stale without anyone asking it to redraw.
+  B._ground0Gen = function(){ return _ground0Gen; };
   //Pristine bytes are worth keeping (they never change, and re-fetching is a network round trip),
   //but not without a bound: a 4096 m world is 256 lod-0 tiles and 64 MB of Float32. Oldest first,
   //which for this access pattern is "the corridor you finished editing longest ago".

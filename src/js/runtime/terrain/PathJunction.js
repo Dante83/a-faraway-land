@@ -431,6 +431,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return (arm.halfW > 0 ? arm.halfW : 1) * (1 + k * k);
   }
 
+  //What an arm PROPOSES for the junction's height: its own roadbed before any junction bent it.
+  //
+  //⚠⚠ NOT `arm.y`, WHICH IS THE BED THE PREVIOUS ROUND'S ANCHOR ALREADY DRAGGED TO THE AGREED
+  //HEIGHT — so agreeing on the mean of those agrees with itself, for ever, whatever it was. That
+  //made a junction a memory: if its first agreement was taken on wrong ground it never let go.
+  //sunken-shores (2026-12-01): j657_509 held 15.92 m with every arm's own bed at 5.33-5.49 m on
+  //5.33 m of ground, and j534_253 held 8.72 m over 5.13 m — the first solve of a session lands in
+  //the boot window, when the tiles still show their stream-in composition (tens of metres off),
+  //and every later round re-agreed on the anchored beds. Route-8 was dragged up a 108% grade to a
+  //plug ten metres in the air, and each re-carve built the walls to it.
+  //Proposing from y0 makes the answer a function of the roads and the ground only: it is the
+  //same on every round (so it also settles in one), and a bad round is forgotten the moment the
+  //ground is right. Falls back to `y` for a shipped record whose packed solve has no y0.
+  function _proposalY(arm){
+    return (arm.y0 != null) ? arm.y0 : arm.y;
+  }
+
   //Steepest tilt a junction may take, as a fraction. A fit through arms that disagree wildly
   //(a lane arriving on an embankment beside a sunken trunk) would otherwise produce a plane
   //steeper than any road leaving it.
@@ -460,7 +477,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var reach = arm.trimM != null ? arm.trimM : 0;
       var at = Math.max(0, Math.min(rt.solve.length, arm.s + arm.sign * reach));
       var f = PS.frameAt(rt.solve, at);
-      pts.push({ x: f.x - cx, z: f.z - cz, y: f.y, w: _armWeight(arm),
+      //The road's OWN profile (y0), not the bed a previous round anchored — see _proposalY.
+      pts.push({ x: f.x - cx, z: f.z - cz, y: (f.y0 != null ? f.y0 : f.y), w: _armWeight(arm),
                  cap: (arm.maxGradePct != null ? arm.maxGradePct : 8) / 100 });
     }
     if(!pts.length) return { y: fallbackY, gx: 0, gz: 0 };
@@ -523,7 +541,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //is comparing when he says the plug stands above both roads.
     var yLo = Infinity, yHi = -Infinity;
     for(i = 0; i < arms.length; i++){
-      var ay = arms[i].y;
+      var ay = _proposalY(arms[i]);
       if(ay == null) continue;
       if(ay < yLo) yLo = ay;
       if(ay > yHi) yHi = ay;
@@ -994,7 +1012,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var wsum = 0, ysum = 0;
         for(i = 0; i < arms.length; i++){
           var w = _armWeight(arms[i]);
-          ysum += arms[i].y * w; wsum += w;
+          ysum += _proposalY(arms[i]) * w; wsum += w;
         }
         var yJ = wsum > 0 ? ysum / wsum : 0;
         var plane = _fitPlane(arms, byId, cl.x, cl.z, yJ);

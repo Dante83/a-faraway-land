@@ -9,9 +9,10 @@
 //  redrop(director)            re-seat heights after a terrain edit
 //  dispose(director)
 //opts (sticky): {
-//  resolveAttach(layerId, instanceId) → {x, y, z}|null  — world position of the
+//  resolveAttach(layerId, instanceId) → {x, y, z, rotY}|null — LIVE pose of the
 //      placed object instance a light is parented to (layer-bridge resolves it
-//      through the objects fold; the light rides at that position + its yOffset),
+//      through the objects fold; core/lights.resolveAttached turns it into the
+//      light's world position + yaw),
 //  resolveCookie(cookieId) → THREE.Texture|null          — spot cookie lookup,
 //  getCamera() → {x, y, z}|null                          — for the light budget,
 //  caps: {maxPoint, maxSpot, maxShadows}                 — default lights.DEFAULT_CAPS
@@ -25,6 +26,10 @@
 //has moved >15 m. Physical units throughout: intensity IS candela (r155+ semantics,
 //decay locked to 2); area lights preview as an equivalent PointLight
 //(nitsToCdApprox) until the round-2 bake gives them a real path.
+//
+//Flame flicker (inst.flicker, core/lights.flickerAt) runs from a rAF loop that exists
+//only while at least one live light flickers; it scales intensity/colour around the
+//authored base values, whose long-run mean it preserves.
 //
 //`condition` is recorded but NOT evaluated here (the editor has no time-of-day/
 //weather state — same status as sound emitter conditions).
@@ -78,17 +83,26 @@ ALand.runtime = ALand.runtime || {};
 
   function _groundY(director, x, z){ return director.getHeightAt ? director.getHeightAt(x, z) : 0; }
 
-  //World position for a light: its own transform, or its attach parent's + lift.
+  //World position for a light: its own transform, or riding its attach parent
+  //(core/lights.resolveAttached — the same answer LightGizmos and the bake use).
   function _worldPos(director, st, e){
     var inst = e.inst;
     if(inst.attach && st.opts.resolveAttach){
-      var p = st.opts.resolveAttach(inst.attach.layerId, inst.attach.instanceId);
-      if(p) return { x: p.x, y: (p.y || 0) + (inst.yOffset || 0), z: p.z };
+      var p = _L().resolveAttached(inst, st.opts.resolveAttach(inst.attach.layerId, inst.attach.instanceId));
+      if(p) return p;
       //Parent gone (deleted/undone): fall through to the light's own transform so
       //it never vanishes silently — the gizmo still shows where it is.
     }
     var y = inst.yMode === 'absolute' ? (inst.yAbs || 0) : _groundY(director, inst.x, inst.z) + (inst.yOffset || 0);
-    return { x: inst.x, y: y, z: inst.z };
+    return { x: inst.x, y: y, z: inst.z, dYaw: 0 };
+  }
+  //The record to AIM from: an attached light turns with its parent, so its yaw gains the
+  //parent's turn since attach. A clone only when it actually differs.
+  function _aimInst(inst, pos){
+    if(!pos || !pos.dYaw) return inst;
+    var c = {}; for(var k in inst) if(inst.hasOwnProperty(k)) c[k] = inst[k];
+    c.rotationY = (inst.rotationY || 0) + pos.dYaw;
+    return c;
   }
 
   //Point a panel light so its emitting face matches the authored aim. lights.panelQuat is
@@ -128,6 +142,10 @@ ALand.runtime = ALand.runtime || {};
     lt.position.set(pos.x, pos.y, pos.z);
     var c = L.resolveColor(inst);
     lt.color.setRGB(c[0], c[1], c[2]);
+    //Flame flicker rides on top of these base values (see _flickerFrame). The record is
+    //kept so the frame loop reads the CURRENT authoring state, not a stale copy.
+    rec.inst = inst;
+    rec.flickers = !!(inst.flicker && inst.flicker.style !== 'off' && inst.flicker.amount > 0);
     if(isRect){
       //Physical units line up exactly: RectAreaLight.intensity IS nits (cd/m², r155+),
       //which is what the area light authors. Size is the panel itself.
@@ -137,7 +155,7 @@ ALand.runtime = ALand.runtime || {};
       lt.intensity = inst.intensity;
       lt.width = Math.max(0.01, inst.area.width);
       lt.height = Math.max(0.01, inst.area.height);
-      _orientPanel(lt, inst);
+      _orientPanel(lt, _aimInst(inst, pos));
     } else if(inst.kind === 'area'){
       //Fallback stand-in: π·nits·area lumens spread isotropically.
       lt.distance = inst.range;
@@ -146,10 +164,11 @@ ALand.runtime = ALand.runtime || {};
       lt.distance = inst.range;
       lt.intensity = inst.intensity;
     }
+    rec.baseIntensity = lt.intensity;
     if(isSpot){
       lt.angle = inst.spot.angleDeg * Math.PI / 360;
       lt.penumbra = inst.spot.penumbra;
-      var dir = L.aimDir(inst);
+      var dir = L.aimDir(_aimInst(inst, pos));
       lt.target.position.set(pos.x + dir[0] * 10, pos.y + dir[1] * 10, pos.z + dir[2] * 10);
       lt.target.updateMatrixWorld();
       var cookie = (inst.spot.cookieId && st.opts.resolveCookie) ? st.opts.resolveCookie(inst.spot.cookieId) : null;
@@ -222,7 +241,36 @@ ALand.runtime = ALand.runtime || {};
     if(changed) _shadowsStale(director);
   }
 
+  //--- keeping lights on the ground as it sharpens ---------------------------------
+  //Same trap ObjectInstancer documents (_sweepRedrop): a ground-relative light is placed
+  //against whatever height tile is RESIDENT when it syncs — at load that is a coarse lod
+  //whose texels are tens of metres across — and nothing re-seated it until a terrain EDIT.
+  //So lights hung in the air after a load and stayed there however far you walked. The
+  //key changes whenever getHeightAt could answer differently (residency, or a resident
+  //tile rewritten in place); on a change each light is re-resolved and, if any moved by
+  //more than 5 cm, the whole set re-seats (redrop is a handful of position writes).
+  function _groundKey(director){
+    var hc = director && director.heightCache;
+    if(!hc) return 'none';
+    return (director._ready ? 'r' : 'x') + ':' + (hc.version || 0) + ':' + (hc.contentVersion || 0);
+  }
+  function _groundTick(director, st){
+    var key = _groundKey(director);
+    if(key === st._groundKey) return;
+    st._groundKey = key;
+    for(var i = 0; i < st.flat.length; i++){
+      var e = st.flat[i], rec = st.byId[e.inst.id];
+      if(!rec || !rec.pos) continue;
+      var p = _worldPos(director, st, e);
+      if(Math.abs(p.y - rec.pos.y) > 0.05 || Math.abs(p.x - rec.pos.x) > 0.05 || Math.abs(p.z - rec.pos.z) > 0.05){
+        R.LightInstancer.redrop(director);
+        return;
+      }
+    }
+  }
+
   function _budgetTick(director, st){
+    _groundTick(director, st);
     var getCam = st.opts.getCamera;
     var cam = getCam ? getCam() : null;
     if(!cam) return;
@@ -253,11 +301,55 @@ ALand.runtime = ALand.runtime || {};
       _applyLight(director, st, e);
     }
     for(var id in st.byId){ if(!live[id]) _disposeRec(st, id); }
+    _flickerLoop(st);
     var getCam = st.opts.getCamera;
     _applyBudget(director, st, getCam ? getCam() : st._lastCam);
     //A sync placed, moved or removed lights — always a reason to redraw the map, whether or not
     //_applyBudget happened to change anyone's visibility.
     _shadowsStale(director);
+  }
+
+  //--- flame flicker ---------------------------------------------------------------
+  //One rAF loop per director, alive only while some light flickers. Each frame it scales
+  //the base intensity by core/lights.flickerAt's gain (mean 1, so the bake's number stays
+  //right) and cools the colour by its dK. Intensity/colour changes never recompile a
+  //shader and don't touch the shadow map, so this is a handful of multiplies per light.
+  //Hidden (budgeted-out) lights are skipped.
+  var _now = (typeof performance !== 'undefined' && performance.now)
+    ? function(){ return performance.now(); } : function(){ return Date.now(); };
+  var _raf = (typeof requestAnimationFrame !== 'undefined') ? requestAnimationFrame : null;
+  var _caf = (typeof cancelAnimationFrame !== 'undefined') ? cancelAnimationFrame : null;
+
+  function _flickerFrame(st){
+    var L = _L(), t = _now() / 1000;
+    for(var id in st.byId){
+      var rec = st.byId[id];
+      if(!rec.flickers || !rec.light.visible) continue;
+      var f = L.flickerAt(rec.inst, t);
+      if(!f) continue;
+      rec.light.intensity = rec.baseIntensity * f.gain;
+      if(rec.inst.temperature != null && f.dK){
+        var kt = L.kelvinToRGB(rec.inst.temperature + f.dK), tn = L.hexToLinearRGB(rec.inst.tint);
+        rec.light.color.setRGB(kt[0] * tn[0], kt[1] * tn[1], kt[2] * tn[2]);
+      }
+    }
+  }
+
+  function _flickerLoop(st){
+    var any = false;
+    for(var id in st.byId){ if(st.byId[id].flickers){ any = true; break; } }
+    if(!any || !_raf){
+      if(st._flickerRaf && _caf) _caf(st._flickerRaf);
+      st._flickerRaf = 0;
+      return;
+    }
+    if(st._flickerRaf) return;   //already running
+    var step = function(){
+      if(!st._flickerRaf) return;
+      _flickerFrame(st);
+      st._flickerRaf = _raf(step);
+    };
+    st._flickerRaf = _raf(step);
   }
 
   R.LightInstancer = {
@@ -283,8 +375,9 @@ ALand.runtime = ALand.runtime || {};
         var pos = _worldPos(director, st, e);
         rec.light.position.set(pos.x, pos.y, pos.z);
         rec.pos = pos;
+        if(rec.isRect) _orientPanel(rec.light, _aimInst(e.inst, pos));
         if(rec.light.target){
-          var dir = _L().aimDir(e.inst);
+          var dir = _L().aimDir(_aimInst(e.inst, pos));
           rec.light.target.position.set(pos.x + dir[0] * 10, pos.y + dir[1] * 10, pos.z + dir[2] * 10);
           rec.light.target.updateMatrixWorld();
         }
@@ -295,6 +388,8 @@ ALand.runtime = ALand.runtime || {};
       var st = director && director._lightInstancer;
       if(!st) return;
       if(st._timer) clearInterval(st._timer);
+      if(st._flickerRaf && _caf) _caf(st._flickerRaf);
+      st._flickerRaf = 0;
       for(var id in st.byId) _disposeRec(st, id);
       if(director.parentObject3D) director.parentObject3D.remove(st.group);
       director._lightInstancer = null;

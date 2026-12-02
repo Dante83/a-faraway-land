@@ -512,6 +512,55 @@ window.ALandEditor = window.ALandEditor || {};
     }
   };
 
+  //SAVED LINKED OBJECTS — a linked object (Objects ▸ Link) saved to the library so it can be
+  //placed again, here or after a reload. A STAMP, not a live reference: placing one files fresh
+  //ordinary instances under a new linkId, and editing or deleting the saved entry never touches
+  //what was already placed. Persisted in objects.json beside groups and kits.
+  //list = [{ id:'lset_N', name, parts:[{assetId, dx, dz, dyAbs?, …the instance's own fields}] }]
+  //Each part's dx/dz is its offset from the linked object's centre (world axes at save time,
+  //so yaw 0 = as it was saved); an Absolute-Y part keeps its height over the ground at the
+  //centre (dyAbs) rather than a frozen world Y. See layer-bridge/objects.js _saveLinkedSet.
+  B.linkedSets = {
+    list: [],
+    _seq: 1,
+    _subs: [],
+    _emit: function(){ this._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} }); },
+    subscribe: function(fn){ this._subs.push(fn); var self = this; return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); }; },
+    isSetId: function(id){ return typeof id === 'string' && id.indexOf('lset_') === 0; },
+    getSets: function(){ return this.list.slice(); },
+    getSet:  function(id){ return this.list.find(function(x){ return x.id === id; }) || null; },
+    //An entry may also carry `lights`: [{part, dx, dz, h, light}] — lights that were attached to
+    //its parts (layer-bridge _saveLinkedSet); placing it with Single hangs copies on the new parts.
+    //`srcLinkId`: the placed linked object it was made from (Link saves it here automatically),
+    //so saving that same linked object again updates this entry instead of adding another.
+    add: function(name, parts, srcLinkId){
+      var id = 'lset_' + (this._seq++);
+      var e = { id: id, name: name || ('Linked object ' + (this._seq - 1)), parts: parts || [] };
+      if(srcLinkId != null) e.srcLinkId = srcLinkId;
+      this.list.push(e);
+      this._emit();
+      return id;
+    },
+    update: function(id, parts, name){
+      var s = this.getSet(id); if(!s) return null;
+      s.parts = parts || []; if(name) s.name = name;
+      this._emit();
+      return id;
+    },
+    forLink: function(linkId){
+      if(linkId == null) return null;
+      return this.list.find(function(x){ return x.srcLinkId === linkId; }) || null;
+    },
+    rename: function(id, name){ var s = this.getSet(id); if(s && name){ s.name = name; this._emit(); } },
+    //Placed copies (and Line/Path runs, which carry their own copy of the parts) are untouched;
+    //only palettes that offer it for NEW runs lose the entry.
+    remove: function(id){
+      this.list = this.list.filter(function(x){ return x.id !== id; });
+      if(B.layers && B.layers.prunePaletteSet) B.layers.prunePaletteSet(id);
+      this._emit();
+    }
+  };
+
   //PATH KITS — the Paths chunk's mesh sets. A kit differs from an object group in KIND, not
   //just shape: its pieces CHAIN — they lay end-to-end along a route's arc length (repeat
   //pieces tile the run; optional start/end pieces cap it), authored with their length along

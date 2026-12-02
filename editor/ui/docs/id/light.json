@@ -32,7 +32,7 @@
     },
     {
       "t": "p",
-      "text": "Klik untuk menempatkan salah satunya. Cahaya baru melayang 3 m di atas tanah. Klik penanda yang sudah ditempatkan untuk memilihnya dan menyeretnya, dan gunakan alat Pindahkan, Putar, dan Duplikat seperti objek lainnya. {{Link}}**Lampirkan** menempelkan cahaya ke sebuah objek: pilih cahaya, lalu klik objeknya, dan cahaya itu ikut bergerak seperti lentera di atas tiang."
+      "text": "Klik untuk menempatkan salah satunya. Cahaya baru melayang 3 m di atas tanah. Klik penanda yang sudah ditempatkan untuk memilihnya dan menyeretnya, dan gunakan alat Pindahkan, Putar, dan Duplikat seperti objek lainnya. {{Link}}**Lampirkan** menempelkan cahaya ke sebuah objek: pilih cahaya, lalu klik objeknya, dan cahaya itu ikut bergerak seperti lentera di atas tiang: cahaya tetap di tempat kamu meletakkannya dan mengikuti saat objek bergerak atau berputar. Panel Cahaya menyebutkan objek yang diikutinya; **Lepaskan dari objek** membebaskannya. Objek yang terlampir menjadi bagian dari objeknya: menyalin, menempel, menduplikasi, atau menghapus objek akan ikut membawa cahaya, dan menyalin cahaya akan menyalin seluruh objek bersamanya."
     },
     {
       "t": "h",

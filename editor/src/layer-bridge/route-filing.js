@@ -52,6 +52,9 @@
   B._placeRoute = function(def, toolId){
     var layerId = LBP._targetPathsLayerId();
     if(layerId == null || !def || !def.pathId) return null;
+    //A ROAD CHANGE starts here and ends at _syncJunctionCarves' drain: junction anchors that
+    //move inside it dirty their roads for re-cutting; outside it they don't (routes.js _cutTo).
+    LBP._routeChange = true;
     var op = L.Operation({ layerId: layerId, kind: 'path', toolId: toolId || 'road', payload: def });
     B.layers.recordStroke(layerId, op);
     ALand.runtime.layers.ObjectCompositor.fold(B.layers._stack.find(layerId));
@@ -194,12 +197,16 @@
     var layerId = LBP._targetPathsLayerId();
     var defs = B.routeDefs(), def = defs[pathId];
     if(layerId == null || !def) return false;
+    LBP._routeChange = true;   //the roads it met may need re-cutting (routes.js _cutTo)
     var op = L.Operation({ layerId: layerId, kind: 'path', toolId: 'route-delete',
                            payload: { pathId: pathId, removed: true } });
     B.layers.recordStroke(layerId, op);
     ALand.runtime.layers.ObjectCompositor.fold(B.layers._stack.find(layerId));
     LBP._commitRouteCarve({ pathId: pathId, params: def.params }, null, op.action);
     delete B._routeSolves[pathId];
+    //The roads it met lose an arm: their junctions re-agree (or go) and those roads re-cut, in
+    //this undo group — not on whatever road the user edits next.
+    LBP._syncJunctionCarves(op.action);
     _afterRouteChange();
     return true;
   };
@@ -526,14 +533,20 @@
     if(layerId == null || !dabs || !dabs.length) return 0;
     var layer = B.layers._stack.find(layerId);
     var removed = _objectIdsInRegion(layer, dabs, radius, shape);
+    //A linked object is ONE object: brushing any part of it erases all of it (as a pick or a
+    //marquee takes all of it), and the lights attached to it go too, in the same undo step.
+    if(removed.length && B._expandLinks) removed = B._expandLinks(removed);
     if(!removed.length){
       //Nothing hit — drop any live preview hide so the view is authoritative again.
       if(B.director && B.director._objectInstancer) B.director._objectInstancer.setHiddenIds(null);
       return 0;
     }
     _flushObjectShaping();       //the previous action's mound, filed under the previous action
+    var hungE = B._lightsAttachedTo ? B._lightsAttachedTo(removed, layerId) : [];
     var op = L.Operation({ layerId: layerId, kind: 'erase', toolId: 'erase', payload: { removedIds: removed } });
     B.layers.recordStroke(layerId, op);
+    B._lastObjectOp = op;
+    if(hungE.length && B._deleteLightGroups) B._deleteLightGroups(hungE, op.action);
     L.ObjectCompositor.fold(layer);
     if(B.layers._bump) B.layers._bump();
     LBP._scheduleObjectRecompute();
@@ -545,13 +558,20 @@
   //Delete a known set of instance ids (the Delete/Backspace key on the Objects selection).
   //Same 'erase' op as the brush eraser, so undo/redo/save/reload come for free via the op log.
   //Returns the count removed.
-  B._deleteObjectsByIds = function(ids){
-    var layerId = LBP._targetObjectLayerId();
+  //`onLayerId` (optional): delete from that objects layer instead of the target one (a Cut made
+  //in Light mode takes an attached light's parent from whatever layer it lives on).
+  B._deleteObjectsByIds = function(ids, onLayerId){
+    var layerId = onLayerId != null ? onLayerId : LBP._targetObjectLayerId();
     if(layerId == null || !ids || !ids.length) return 0;
     var layer = B.layers._stack.find(layerId);
     _flushObjectShaping();       //the previous action's mound, filed under the previous action
+    //Lights ATTACHED to these objects are part of them (a lantern on a post): they go too, in
+    //the same undo group, so one Ctrl+Z brings the post back with its lantern on it.
+    var hung = B._lightsAttachedTo ? B._lightsAttachedTo(ids, layerId) : [];
     var op = L.Operation({ layerId: layerId, kind: 'erase', toolId: 'delete', payload: { removedIds: ids.slice() } });
     B.layers.recordStroke(layerId, op);
+    B._lastObjectOp = op;
+    if(hung.length && B._deleteLightGroups) B._deleteLightGroups(hung, op.action);
     L.ObjectCompositor.fold(layer);
     if(B.layers._bump) B.layers._bump();
     LBP._scheduleObjectRecompute();

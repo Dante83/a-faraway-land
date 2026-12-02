@@ -349,7 +349,7 @@ window.ALandEditor = window.ALandEditor || {};
         a._persistPending = true;
         (function(asset, name){
           chain = chain.then(function(){
-            return _sceneToGLB(asset.scene).then(function(buf){
+            return _sceneToGLB(asset.scene, asset._clips).then(function(buf){
               if(!buf){ exportFailed.push(asset.name || asset.id); _unclaim(asset); return; }
               return postBlob(OBJECTS_DIR + '/' + name, new Blob([buf]))
                 .then(function(){ asset._persisted = true; asset._persistPending = false; });
@@ -459,6 +459,8 @@ window.ALandEditor = window.ALandEditor || {};
     //against the same reloaded assets).
     var groups = (B.objectGroups && B.objectGroups.getGroups) ? B.objectGroups.getGroups() : [];
     var kits = (B.pathKits && B.pathKits.getKits) ? B.pathKits.getKits() : [];
+    //Saved linked objects (stamps: parts by assetId + offsets — see B.linkedSets).
+    var linkedSets = (B.linkedSets && B.linkedSets.getSets) ? B.linkedSets.getSets() : [];
     //FOLDERS too. Each asset's `folder` id was already being written, but the folder LIST was
     //not — so a reopened project had every foldered asset pointing at a folder that no longer
     //existed, and they all read as unfiled.
@@ -471,7 +473,7 @@ window.ALandEditor = window.ALandEditor || {};
             'exported to GLB and will be MISSING when you reopen: ' + exportFailed.join(', '));
         }
       })
-      .then(function(){ return postTile(OBJECTS_MANIFEST, jsonToBase64({ version: '1', assets: manifest, groups: groups, folders: folders, pathKits: kits })); })
+      .then(function(){ return postTile(OBJECTS_MANIFEST, jsonToBase64({ version: '1', assets: manifest, groups: groups, folders: folders, pathKits: kits, linkedSets: linkedSets })); })
       .then(function(){ return manifest.length; });
   };
 
@@ -561,6 +563,18 @@ window.ALandEditor = window.ALandEditor || {};
           var kx = 0; B.pathKits.list.forEach(function(k){ var m = /(\d+)$/.exec(k.id || ''); if(m) kx = Math.max(kx, +m[1]); });
           B.pathKits._seq = kx + 1;
           B.pathKits._emit();
+        }
+        //Restore saved linked objects (part assetIds resolve against the assets reloaded below).
+        if(doc.linkedSets && B.linkedSets){
+          B.linkedSets.list = doc.linkedSets.map(function(s){
+            var e = { id: s.id, name: s.name, parts: (s.parts || []).map(function(p){ return Object.assign({}, p); }),
+                      lights: (s.lights || []).map(function(l){ return JSON.parse(JSON.stringify(l)); }) };
+            if(s.srcLinkId != null) e.srcLinkId = s.srcLinkId;
+            return e;
+          });
+          var lx = 0; B.linkedSets.list.forEach(function(s){ var m = /(\d+)$/.exec(s.id || ''); if(m) lx = Math.max(lx, +m[1]); });
+          B.linkedSets._seq = lx + 1;
+          B.linkedSets._emit();
         }
         if(!doc.assets || !doc.assets.length) return 0;
         var existing = {}; lib.getAssets().forEach(function(a){ existing[a.id] = 1; });
@@ -799,16 +813,18 @@ window.ALandEditor = window.ALandEditor || {};
   //(editor/src/texture-budget.js); every re-export swaps the full-size originals back in for
   //the duration of the export (ALand.runtime.withFullTextures). If an original cannot be
   //decoded the export fails rather than writing a preview-sized map as the real one.
-  function _sceneToGLB(scene){
+  //`clips` (optional): the asset's AnimationClips. Without them an FBX import's animations were
+  //simply absent from the GLB it is persisted as, and gone on the next reopen.
+  function _sceneToGLB(scene, clips){
     var W = (typeof ALand !== 'undefined') && ALand.runtime && ALand.runtime.withFullTextures;
-    if(!W) return _sceneToGLBRaw(scene);
-    return W(scene, function(){ return _sceneToGLBRaw(scene); })['catch'](function(err){
+    if(!W) return _sceneToGLBRaw(scene, clips);
+    return W(scene, function(){ return _sceneToGLBRaw(scene, clips); })['catch'](function(err){
       console.warn('[a-faraway-land editor] GLB export refused: a full-size texture could not be restored', err);
       return null;
     });
   }
 
-  function _sceneToGLBRaw(scene){
+  function _sceneToGLBRaw(scene, clips){
     return new Promise(function(resolve){
       if(!scene || !window.THREE || !THREE.GLTFExporter){ resolve(null); return; }
       var restore = _stripPrivateUserData(scene);
@@ -827,7 +843,7 @@ window.ALandEditor = window.ALandEditor || {};
           restore();
           console.warn('[a-faraway-land editor] GLB export failed:', err);
           resolve(null);
-        }, { binary: true, onlyVisible: false });
+        }, { binary: true, onlyVisible: false, animations: (clips && clips.length) ? clips : [] });
       } catch(err){
         restore();
         console.warn('[a-faraway-land editor] GLB export threw:', err);

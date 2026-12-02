@@ -93,3 +93,14 @@ node check-physics-adapter.mjs
 echo
 echo "=== check-water-mask (needs three.js; cached) ==="
 node check-water-mask.mjs
+echo
+echo "=== check-anim-instances (needs three.js; cached) ==="
+node check-anim-instances.mjs
+
+echo
+echo "=== check-link ==="
+node check-link.js
+
+echo
+echo "=== check-link-lights ==="
+node check-link-lights.js

@@ -247,7 +247,8 @@
     for(var p = 0; p < plan.length; p++){
       var insts = plan[p].instances || [];
       for(var i = 0; i < insts.length; i++){
-        var dx = insts[i].x - wx, dz = insts[i].z - wz, d = dx * dx + dz * dz;
+        var wp = B._lightWorldPos(insts[i]);   //an attached light is where its parent carries it
+        var dx = wp.x - wx, dz = wp.z - wz, d = dx * dx + dz * dz;
         if(d < bestD){ bestD = d; best = { layerId: plan[p].layerId, id: insts[i].id, nodeIndex: null }; }
       }
     }
@@ -294,6 +295,40 @@
     return true;
   };
 
+  //File lights on a NAMED lighting layer (falls back to the target one), optionally as part of
+  //another layer's action (`group` = that op's action → one Ctrl+Z takes both). Used when lights
+  //travel with the objects they're attached to (paste, duplicate, a placed saved linked object).
+  B._placeLightsOn = function(layerId, instances, toolId, group){
+    var lay = layerId != null ? B.layers._stack.find(layerId) : null;
+    if(!lay || lay.kind !== 'lighting') layerId = _targetLightingLayerId();
+    if(layerId == null || !instances || !instances.length) return false;
+    var op = L.Operation({ layerId: layerId, kind: 'place', toolId: toolId || 'place', group: group != null ? group : null,
+                           payload: { instances: instances } });
+    B.layers.recordStroke(layerId, op);
+    LBP._foldLightingLayer(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    LBP._scheduleLightingRecompute();
+    if(B.onChange) B.onChange();
+    return layerId;
+  };
+  //Erase [{layerId, inst}] lights, grouped under `group` (see _placeLightsOn).
+  B._deleteLightGroups = function(pairs, group){
+    var by = {}, order = [];
+    for(var i = 0; i < (pairs || []).length; i++){
+      var k = String(pairs[i].layerId);
+      if(!by[k]){ by[k] = { layerId: pairs[i].layerId, ids: [] }; order.push(by[k]); }
+      by[k].ids.push(pairs[i].inst.id);
+    }
+    for(i = 0; i < order.length; i++){
+      var op = L.Operation({ layerId: order[i].layerId, kind: 'erase', toolId: 'delete', group: group != null ? group : null,
+                             payload: { removedIds: order[i].ids } });
+      B.layers.recordStroke(order[i].layerId, op);
+      LBP._foldLightingLayer(B.layers._stack.find(order[i].layerId));
+    }
+    if(order.length){ if(B.layers._bump) B.layers._bump(); LBP._scheduleLightingRecompute(); }
+    return order.length;
+  };
+
   B._deleteLightByIds = function(layerId, ids){
     if(layerId == null || !ids || !ids.length) return 0;
     var op = L.Operation({ layerId: layerId, kind: 'erase', toolId: 'delete', payload: { removedIds: ids.slice() } });
@@ -313,8 +348,20 @@
       byLayer[k].ids.push(items[i].id);
     }
     for(i = 0; i < order.length; i++){
+      //ATTACHED lights can't take a world-space xform op: their own x/z live in the frame of
+      //the parent as it stood at attach. They are re-based onto the parent's current pose
+      //(world coordinates again), transformed, and filed as a patch. The rest keep the xform op.
+      var src = B.lightInstancesByIds(order[i].layerId, order[i].ids), plain = [], att = [];
+      for(var j = 0; j < src.length; j++) (src[j].attach ? att : plain).push(src[j].id);
+      if(att.length){
+        B.patchLightInstances(order[i].layerId, att, function(c){
+          var r = L.ObjectCompositor.applyXform(B._rebaseLight(c), payload);
+          for(var kk in r) if(r.hasOwnProperty(kk)) c[kk] = r[kk];
+        });
+      }
+      if(!plain.length) continue;
       var pl = {}; for(var key in payload) if(payload.hasOwnProperty(key)) pl[key] = payload[key];
-      pl.ids = order[i].ids;
+      pl.ids = plain;
       B._fileLightTransform(order[i].layerId, pl);
     }
     return order.length;
@@ -344,7 +391,8 @@
       if(!src.length) continue;
       var clones = [];
       for(j = 0; j < src.length; j++){
-        var c = {}; for(k in src[j]) if(src[j].hasOwnProperty(k)) c[k] = src[j][k];
+        var sj = B._rebaseLight(src[j]);   //world coordinates, so the dx/dz offset lands true
+        var c = {}; for(k in sj) if(sj.hasOwnProperty(k)) c[k] = sj[k];
         c.id = 'light-' + (B._lightSeq = (B._lightSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0);
         c.x += (dx || 0); c.z += (dz || 0);
         clones.push(c); newItems.push({ layerId: layerId, id: c.id });
@@ -366,7 +414,8 @@
     for(var p = 0; p < plan.length; p++){
       var insts = plan[p].instances || [];
       for(var i = 0; i < insts.length; i++){
-        if(SM.weightAt(desc, insts[i].x, insts[i].z) > 0.001) out.push({ layerId: plan[p].layerId, id: insts[i].id });
+        var wp = B._lightWorldPos(insts[i]);
+        if(SM.weightAt(desc, wp.x, wp.z) > 0.001) out.push({ layerId: plan[p].layerId, id: insts[i].id });
       }
     }
     return out;
@@ -387,10 +436,11 @@
       var src = plan[p].instances, out = new Array(src.length);
       for(var j = 0; j < src.length; j++){
         if(!set[src[j].id]){ out[j] = src[j]; continue; }
+        var sj = B._rebaseLight(src[j]);   //attached → world frame (see fileLightTransformItems)
         if(patchOrXform.xform){
-          out[j] = L.ObjectCompositor.applyXform(src[j], patchOrXform.xform);
+          out[j] = L.ObjectCompositor.applyXform(sj, patchOrXform.xform);
         } else {
-          var c = {}; for(var kk in src[j]) if(src[j].hasOwnProperty(kk)) c[kk] = src[j][kk];
+          var c = {}; for(var kk in sj) if(sj.hasOwnProperty(kk)) c[kk] = sj[kk];
           patchOrXform.patch(c);
           out[j] = c;
         }

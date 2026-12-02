@@ -155,7 +155,8 @@ ALand.runtime.ObjectInstancer = function(director){
     if(asset.skinned && !cfg._warnedSkinned){
       cfg._warnedSkinned = true;
       console.warn('[a-land] ' + name + ' is a skinned mesh; placed instances draw at BIND POSE ' +
-        '(instanced meshes are not skinned). Export it posed if the bind pose is not what you want.');
+        '(instanced meshes are not skinned) unless they are given an Animation clip, which draws them ' +
+        'as their own animated copy. Export it posed if the bind pose is not what you want.');
     }
   }
 
@@ -170,6 +171,19 @@ ALand.runtime.ObjectInstancer = function(director){
   function _viewGeometry(src){
     var OL = ALand.runtime.ObjectLibrary;
     return (OL && OL.viewGeometry) ? OL.viewGeometry(src) : src;
+  }
+
+  //EVERY InstancedMesh this file builds goes through here. THREE overrides
+  //InstancedMesh.updateMorphTargets() as a NO-OP, so one built on a geometry with blend shapes
+  //(most rigged GLB characters) has no morphTargetInfluences — and WebGLMorphtargets.update
+  //reads `.length` off undefined on every draw: "l is undefined", thrown each frame, editor
+  //frozen (2026-12-01, placing an animated GLB). Run Mesh's own version on it: zero influences
+  //= the base shape, which is what an instanced copy draws anyway (bind pose, no mixer).
+  //morphTexture stays null, so three takes the plain-influences branch.
+  function _instancedMesh(geo, mat, cap){
+    var im = new THREE.InstancedMesh(geo, mat, cap);
+    if(im.morphTargetInfluences === undefined) THREE.Mesh.prototype.updateMorphTargets.call(im);
+    return im;
   }
 
   //Make a foliage material cast the shadow of its LEAVES rather than of its quads.
@@ -684,6 +698,7 @@ ALand.runtime.ObjectInstancer = function(director){
       lv.count = 0;
       lv.slotInst.length = 0;
     }
+    this._animSweep(entry, null);   //animated clones go with their asset's meshes
     entry.meshCap = 0;   //no buffers left to reuse
     //Deleting objects invalidates the sun cascades exactly as placing them does — otherwise
     //the shadow of a deleted tree stays on the ground until something else re-renders it.
@@ -787,7 +802,7 @@ ALand.runtime.ObjectInstancer = function(director){
       if(lv.attrW) p.geo.setAttribute('aAlandWater', lv.attrW);
       //Always the view geometry now — it is where the fade attribute lives, and it is a view
       //over the same buffers, so this is the same draw the plain geometry gave.
-      var im = new THREE.InstancedMesh(p.geo, p.material, cap);
+      var im = _instancedMesh(p.geo, p.material, cap);
       im.frustumCulled = false;
       //Placed objects are the shadow CASTERS for placed lights (terrain can't cast:
       //its heights are vertex-shader displacement the depth pass doesn't run).
@@ -1456,7 +1471,7 @@ ALand.runtime.ObjectInstancer = function(director){
   P._rebin = function(entry, camPos, covK){
     var levels = entry.levels, insts = entry.insts, L, lv;
     for(L = 0; L < levels.length; L++){ levels[L].count = 0; levels[L].slotInst.length = 0; }
-    if(!insts.length) { this._applyCounts(entry); return; }
+    if(!insts.length) { this._animSweep(entry, null); this._applyCounts(entry); return; }
     //BEFORE the refresh, so anything the sweep invalidates is re-dropped in this same pass rather
     //than a frame later — a re-drop that lags the bin puts the instance in the level its OLD height
     //chose.
@@ -1497,8 +1512,18 @@ ALand.runtime.ObjectInstancer = function(director){
     var cen = this._census ? (this._census[entry.assetId] = {hidden: 0, distance: 0, drawn: 0,
       noGround: 0, insts: insts.length, plane: [0, 0, 0, 0, 0, 0], pad: pad}) : null;
     if(cen) cen.filling = insts.length - Math.min(insts.length, entry._xfSrc.length);
+    //ANIMATED instances (inst.anim, or its asset's default, names a clip the asset has) take no instanced slot at all:
+    //they are drawn as their own skinned clone (see "animated instances" below). They still go
+    //through every gate here — hidden, ungrounded, culled — so they appear and vanish exactly
+    //when an instanced copy would. `animAlive` is every animated instance that still exists,
+    //drawn or not, so a culled one keeps its clone (and its place in the clip) for when it returns.
+    var hasClips = !!(entry.assetRef && entry.assetRef._clips);
+    var animAlive = hasClips ? {} : null, an;
+    if(entry._anim) for(var ak in entry._anim.byId) entry._anim.byId[ak].shown = false;
     for(var i = 0; i < ready; i++){
       var inst = insts[i];
+      an = hasClips ? _animClip(entry, inst) : null;
+      if(an) animAlive[inst.id] = 1;
       //A hidden instance (the live erase preview) simply takes no slot — cheaper than the old
       //zero-scale matrix, and it keeps the slot→instance map honest for picking.
       if(this._hidden && this._hidden[inst.id]) { if(cen) cen.hidden++; continue; }
@@ -1528,6 +1553,8 @@ ALand.runtime.ObjectInstancer = function(director){
         if(cen) _tallyReject(cen, planes, sph, i, pad, maxD2, camPos);
         continue;
       }
+
+      if(an){ this._animShow(entry, i, inst, an); if(cen) cen.drawn++; continue; }
 
       var lvl = 0, cov = 1e9, dist = 0;
       if(needDist){
@@ -1569,6 +1596,7 @@ ALand.runtime.ObjectInstancer = function(director){
         }
       }
     }
+    this._animSweep(entry, animAlive);
     this._applyCounts(entry);
     entry._binPos = camPos ? { x: camPos.x, y: camPos.y, z: camPos.z } : null;
     entry._binK = k;
@@ -1659,6 +1687,7 @@ ALand.runtime.ObjectInstancer = function(director){
   //maps went with it, because `count` is shared with the cascade pass. World quaternion, not local.
   P.tickLod = function(camPos, camera){
     this._drainWarm();
+    this._animTick();
     if(!camPos) return;
     //Buoyant objects first: the pose a-water solved last tick is written into the cache here, and
     //each moved entry has its bin throttle cleared so the loop below repacks it.
@@ -2146,7 +2175,7 @@ ALand.runtime.ObjectInstancer = function(director){
     st.meshes = [];
     for(var pi = 0; pi < entry.protos.length; pi++){
       var p = entry.protos[pi];
-      var im = new THREE.InstancedMesh(p.geometry, ghost, cap);
+      var im = _instancedMesh(p.geometry, ghost, cap);
       im.renderOrder = 995;
       im.frustumCulled = false;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -2259,6 +2288,9 @@ ALand.runtime.ObjectInstancer = function(director){
         }
       }
     }
+    //Animated instances are their own (skinned) meshes, not instanced slots.
+    var ah = this._animPick(raycaster);
+    if(ah && ah.distance < bestDist){ bestDist = ah.distance; best = ah.instance; }
     return best ? { instance: best, distance: bestDist } : null;
   };
 
@@ -2294,6 +2326,347 @@ ALand.runtime.ObjectInstancer = function(director){
   //So this arms a census, forces one bin at the CURRENT camera, and reports the census — plus
   //`rebins`, because an entry that has binned once since it was built is the signature of a gate
   //that never fires, and that is the fact that would have named the bug on day one.
+  //--- animated instances ----------------------------------------------------------------
+  //
+  //AN InstancedMesh CANNOT PLAY A CLIP. Every copy shares one skeleton-less draw, so a rigged
+  //model placed through the path above stands in its bind pose (see _warnDropped's note) and a
+  //node-animated one (a windmill's sails) never turns. An instance whose record says
+  //`anim: {clip, speed, sync}` therefore leaves the instanced path entirely and is drawn as its
+  //OWN clone of the asset's scene, with its own AnimationMixer.
+  //
+  //That costs a draw call per mesh per animated instance, so it is for the tens (windmills, flags,
+  //a few animals), not a forest — a crowd wants baked vertex-animation textures, a different
+  //feature. To keep the tens cheap:
+  //  · the bin above decides visibility exactly as for an instanced copy (hidden / ungrounded /
+  //    frustum / draw distance), and a clone that is not shown is not ticked;
+  //  · the transform is the instancer's own cached one (entry.xf), so ground drop, scale, tilt,
+  //    sink and buoyancy are the same answer the instanced copy would have had;
+  //  · geometry and materials are SHARED with the asset (a clone copies only nodes and the
+  //    skeleton), so adopted materials, wind, cutout and fog come along for free.
+  //GROUND CONFORM is baked, not shaded. The shader path reads per-INSTANCE attributes
+  //(USE_INSTANCING-guarded in ObjectMaterial, so the shared material is safe on a plain mesh and
+  //simply skips it). A clone instead gets its OWN position buffer with the bend written in on the
+  //CPU — see _animConform — measured on the clip's FIRST FRAME, so the skeleton animates from a
+  //base that is already welded to the slope. Being geometry, every pass (lit, sun caster, light
+  //depth, clay) sees the same bend, which is the rule the shader version exists to keep.
+  //What a clone still does NOT get: the distance-fade dither (a per-instance attribute too), so it
+  //pops at the draw distance instead of dissolving.
+  //
+  //SHADOWS. Each clone mesh is handed to the sun as a caster (animCasters, read by
+  //TerrainDirector's casterProvider; TerrainSunCSM's caster shader already skins — Liam). A
+  //cascade only re-renders when told to, so while any clone is visibly playing the tick asks for
+  //an object refresh at ANIM_SHADOW_HZ rather than every frame.
+  var ANIM_SHADOW_HZ = 12;
+  var ANIM_MAX_DT = 0.1;    //a background tab must not fast-forward every clip by minutes
+
+  function _hashId(str){
+    var h = 2166136261;
+    for(var i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0) / 4294967296;
+  }
+
+  //The animation an instance plays: its own `anim` when it has one (`{clip: null}` = this one
+  //stands still), else its ASSET's default (config.anim, set in Configure), else — an asset that
+  //carries clips and was never told otherwise — its FIRST clip. An animated asset is imported to
+  //move (a flag, a windmill); making each placed copy opt in left them all frozen. Asset
+  //`config.anim = {clip: null}` turns the default off.
+  //`?anim=off` on the page URL draws every object still (instanced): a way back into a world
+  //whose animated objects are suspected of stalling the GPU, without editing the project.
+  var _ANIM_OFF = (function(){
+    try { return /[?&]anim=off\b/.test(window.location.search); } catch(e){ return false; }
+  })();
+  function _animOf(entry, inst){
+    if(_ANIM_OFF) return null;
+    if(inst.anim) return inst.anim;
+    var cfg = entry.assetRef && entry.assetRef.config, d = cfg && cfg.anim;
+    if(d) return d;
+    var clips = entry.assetRef && entry.assetRef._clips;
+    return (clips && clips.length) ? { clip: clips[0].name, speed: 1, sync: false } : null;
+  }
+
+  //The clip an instance plays, or null (none, or a name this asset does not have — a re-import
+  //that renamed its clips falls back to drawing instanced, never to drawing nothing).
+  function _animClip(entry, inst){
+    var a = _animOf(entry, inst);
+    if(!a || !a.clip) return null;
+    var clips = entry.assetRef._clips;
+    for(var i = 0; i < clips.length; i++) if(clips[i].name === a.clip) return clips[i];
+    return null;
+  }
+
+  //SkeletonUtils.clone, transcribed (three's examples aren't in the A-Frame build): Object3D.clone
+  //copies the hierarchy but leaves every SkinnedMesh bound to the SOURCE's bones, so all clones
+  //would dance one skeleton. Walk source and clone in parallel and rebind each skeleton to the
+  //clone's own bones.
+  function _parallel(a, b, cb){
+    cb(a, b);
+    for(var i = 0; i < a.children.length && i < b.children.length; i++) _parallel(a.children[i], b.children[i], cb);
+  }
+  function _cloneRig(source){
+    var clone = source.clone();
+    var toSrc = new Map(), toClone = new Map();
+    _parallel(source, clone, function(s, c){ toSrc.set(c, s); toClone.set(s, c); });
+    clone.traverse(function(node){
+      if(!node.isSkinnedMesh) return;
+      var src = toSrc.get(node);
+      if(!src || !src.skeleton) return;
+      var sk = src.skeleton.clone();
+      sk.bones = src.skeleton.bones.map(function(b){ return toClone.get(b) || b; });
+      node.bind(sk, src.bindMatrix);
+    });
+    return clone;
+  }
+
+  P._animState = function(entry){
+    return entry._anim || (entry._anim = { byId: {} });
+  };
+
+  //Build (or re-aim) one instance's clone and place it at the cached transform.
+  P._animShow = function(entry, i, inst, clip){
+    var st = this._animState(entry), rec = st.byId[inst.id];
+    var asset = entry.assetRef;
+    if(!rec){
+      var src = asset.scene;
+      var rig = _cloneRig(src);
+      //The water-mask node is part of the model but never drawn (same rule as _protosOf).
+      if(entry._maskNode){ var mk = rig.getObjectByName(entry._maskNode); if(mk) mk.visible = false; }
+      var root = new THREE.Group();
+      root.name = 'aland-anim:' + inst.id;
+      root.matrixAutoUpdate = false;
+      root.add(rig);
+      var meshes = [], OM = ALand.runtime.ObjectMaterial, ext = this.director && this.director.materialExtensions;
+      var h = entry.spanY * (entry._maxScale || 1);
+      rig.traverse(function(o){
+        if(!o.isMesh) return;
+        //Skinned bounds are bind-pose bounds; the bin has already culled by the instance sphere.
+        o.frustumCulled = false;
+        o.castShadow = true; o.receiveShadow = true;
+        o.userData._alandCasterHeight = h;
+        if(OM && o.material) OM.adopt(o.material, ext);   //idempotent; normally already adopted
+        meshes.push(o);
+      });
+      root.userData._alandAnimInst = inst.id;
+      this.group.add(root);
+      rec = st.byId[inst.id] = { root: root, rig: rig, meshes: meshes, mixer: new THREE.AnimationMixer(rig),
+                                 action: null, clip: null, inst: inst, shown: false };
+      //A new mesh joined the world: the sun's caster LIST is stale, not just its maps.
+      if(this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
+    }
+    rec.inst = inst;
+    var a = _animOf(entry, inst) || {}, speed = (a.speed != null) ? +a.speed : 1;
+    if(rec.clip !== clip){
+      if(rec.action) rec.action.stop();
+      rec.action = rec.mixer.clipAction(clip);
+      rec.action.reset();
+      rec.action.play();
+      //Staggered by default: a field of windmills turning in lock-step reads as a machine.
+      //`sync: true` starts every copy at 0 instead (a row of marching soldiers).
+      if(!a.sync && clip.duration > 0) rec.action.time = _hashId(inst.id) * clip.duration;
+      rec.clip = clip;
+      rec.mixer.update(0);
+    }
+    rec.action.timeScale = isFinite(speed) ? speed : 1;
+    //World transform = the instance's cached matrix × the up-axis correction (protos carry the
+    //same product; their own node matrices live inside the clone).
+    rec.root.matrix.fromArray(entry.xf, i * 16).multiply(entry._cMat);
+    rec.root.matrixWorldNeedsUpdate = true;
+    this._animConform(entry, i, rec);
+    if(!rec.root.visible) this._animVisChanged = true;
+    rec.root.visible = true;
+    rec.shown = true;
+  };
+
+  //After a bin: hide the clones it did not draw, dispose the ones whose instance is gone (or no
+  //longer animated). `alive` null = dispose everything (the entry is being torn down).
+  P._animSweep = function(entry, alive){
+    var st = entry._anim;
+    if(!st) return;
+    var gone = false;
+    for(var id in st.byId){
+      var rec = st.byId[id];
+      if(!alive || !alive[id]){
+        if(rec.root.parent) rec.root.parent.remove(rec.root);
+        rec.mixer.stopAllAction();
+        rec.mixer.uncacheRoot(rec.rig);
+        rec.rig.traverse(function(o){ if(o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); });
+        _animUnbend(rec);
+        delete st.byId[id];
+        gone = true;
+        continue;
+      }
+      if(!rec.shown && rec.root.visible){ rec.root.visible = false; this._animVisChanged = true; }
+    }
+    if(gone && this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
+  };
+
+  //Per frame: advance the visible clones; keep their shadows moving at ANIM_SHADOW_HZ.
+  P._animTick = function(){
+    var t = _now(), dt = this._animT ? Math.min(ANIM_MAX_DT, (t - this._animT) / 1000) : 0;
+    this._animT = t;
+    var playing = false;
+    for(var aid in this._byAsset){
+      var st = this._byAsset[aid]._anim;
+      if(!st) continue;
+      for(var id in st.byId){
+        var rec = st.byId[id];
+        if(!rec.root.visible) continue;
+        if(dt > 0) rec.mixer.update(dt);
+        if(rec.action && rec.action.timeScale !== 0) playing = true;
+      }
+    }
+    var d = this.director;
+    if(!d) return;
+    if(this._animVisChanged){
+      this._animVisChanged = false;
+      if(d.invalidateSunShadowObjects) d.invalidateSunShadowObjects();
+    } else if(playing && (!this._animShadowT || t - this._animShadowT >= 1000 / ANIM_SHADOW_HZ)){
+      this._animShadowT = t;
+      //Sun cascades only: lamps' shadow maps (point lights = six faces of the whole object scene
+      //each) must not re-render at 12 Hz for a waving flag — see invalidateSunShadowObjects.
+      //They still catch the clone appearing/vanishing (_animVisChanged above).
+      if(d.invalidateSunShadowObjects) d.invalidateSunShadowObjects(true);
+    }
+  };
+
+  //--- conform, baked into a clone's rest geometry -------------------------------------
+  //
+  //THE CPU TWIN OF ObjectMaterial's CONFORM_FN — keep the two in step (tests/test-objects/common.js
+  //holds a third copy that pins the shader's behaviour). `q` is the instance's 8-float conform
+  //cache (entry.cq: four corner heights, then on/spanM/blendM/baseOffsetM); (ox, oy, oz) is the
+  //instance origin, all in the instancer group's space.
+  function _conformDY(q, o, vx, vy, vz, ox, oy, oz){
+    if(q[o + 4] < 0.5) return 0;
+    var e = Math.max(q[o + 6], 1e-4);
+    var a = (vy - (oy + q[o + 7])) / e;
+    a = a < 0 ? 0 : (a > 1 ? 1 : a);
+    var blend = 1 - a * a * (3 - 2 * a);
+    if(blend <= 0) return 0;
+    var tx = (vx - ox) / q[o + 5] + 0.5, tz = (vz - oz) / q[o + 5] + 0.5;
+    tx = tx < 0 ? 0 : (tx > 1 ? 1 : tx); tz = tz < 0 ? 0 : (tz > 1 ? 1 : tz);
+    var h0 = q[o] + (q[o + 1] - q[o]) * tx, h1 = q[o + 2] + (q[o + 3] - q[o + 2]) * tx;
+    return (h0 + (h1 - h0) * tz) * blend;
+  }
+
+  //Put a clone's meshes back on the asset's shared geometry and free what was ours.
+  function _animUnbend(rec){
+    if(!rec.bent) return;
+    for(var k = 0; k < rec.meshes.length; k++){
+      var m = rec.meshes[k], src = rec.bent.src[k];
+      if(src && m.geometry === rec.bent.geo[k]){
+        //Only the position attribute is ours; every other attribute is the asset's, so this frees
+        //exactly one buffer (three re-creates any shared one it dropped on the next draw).
+        m.geometry.dispose();
+        m.geometry = src;
+      }
+    }
+    rec.bent = null;
+  }
+
+  //A geometry that shares every attribute with `src` except a private copy of `position`.
+  function _ownPositions(src){
+    var g = new THREE.BufferGeometry();
+    if(src.index) g.setIndex(src.index);
+    for(var name in src.attributes) if(name !== 'position') g.setAttribute(name, src.attributes[name]);
+    g.morphAttributes = src.morphAttributes;
+    g.morphTargetsRelative = src.morphTargetsRelative;
+    for(var gi = 0; gi < src.groups.length; gi++) g.addGroup(src.groups[gi].start, src.groups[gi].count, src.groups[gi].materialIndex);
+    var sp = src.attributes.position, n = sp.count, arr = new Float32Array(n * 3);
+    for(var i = 0; i < n; i++){ arr[i * 3] = sp.getX(i); arr[i * 3 + 1] = sp.getY(i); arr[i * 3 + 2] = sp.getZ(i); }
+    g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    if(src.boundingBox) g.boundingBox = src.boundingBox.clone();
+    if(src.boundingSphere) g.boundingSphere = src.boundingSphere.clone();
+    g.userData = src.userData;
+    return g;
+  }
+
+  //Scratch, built on first use: module scope would make every file that loads the instancer
+  //against a partial THREE (the Node harnesses' stubs) need a Matrix3 it never uses.
+  var _cv, _cd, _cInv, _cM, _cN;
+
+  //Bend this clone's rest pose onto the ground, measured at the clip's FIRST FRAME. Re-run only
+  //when the instance's transform or conform quad actually changed (a camera re-bin calls
+  //_animShow every time; the signature makes that free).
+  P._animConform = function(entry, i, rec){
+    var q = entry.cq, o = i * 8, xf = entry.xf, x0 = i * 16;
+    if(!entry.conform.on || !q || q[o + 4] < 0.5){ _animUnbend(rec); rec.confSig = null; return; }
+    var sig = rec.clip ? rec.clip.uuid : '';
+    for(var k = 0; k < 8; k++) sig += ',' + q[o + k];
+    sig += '|' + xf[x0 + 12] + ',' + xf[x0 + 13] + ',' + xf[x0 + 14] + ',' + xf[x0] + ',' + xf[x0 + 5] + ',' + xf[x0 + 2];
+    if(rec.confSig === sig) return;
+    rec.confSig = sig;
+    if(!_cN){ _cv = new THREE.Vector3(); _cd = new THREE.Vector3(); _cInv = new THREE.Matrix4();
+              _cM = new THREE.Matrix4(); _cN = new THREE.Matrix3(); }
+
+    if(!rec.bent){
+      rec.bent = { src: [], geo: [] };
+      for(k = 0; k < rec.meshes.length; k++){
+        var mk = rec.meshes[k];
+        rec.bent.src[k] = mk.geometry;
+        mk.geometry = rec.bent.geo[k] = _ownPositions(mk.geometry);
+      }
+    }
+    //Pose the clone at frame 0, measure, then put the clip back where it was.
+    var keep = rec.action ? rec.action.time : 0;
+    if(rec.action){ rec.action.time = 0; rec.mixer.update(0); }
+    rec.root.updateMatrixWorld(true);
+    //Measure in the INSTANCER GROUP's space — the space entry.xf and the conform quad live in.
+    _cInv.copy(this.group.matrixWorld).invert();
+    var ox = xf[x0 + 12], oy = xf[x0 + 13], oz = xf[x0 + 14];
+    for(k = 0; k < rec.meshes.length; k++){
+      var m = rec.meshes[k], src = rec.bent.src[k], own = rec.bent.geo[k];
+      var sp = src.attributes.position, dp = own.attributes.position, arr = dp.array;
+      _cM.multiplyMatrices(_cInv, m.matrixWorld);
+      //World up → this mesh's own (bind) space: the bend is a world-vertical metre count.
+      _cN.setFromMatrix4(_cM.clone().invert());
+      //getVertexPosition reads the SHARED geometry's rest data, so measure through the source.
+      m.geometry = src;
+      for(var v = 0; v < sp.count; v++){
+        if(m.getVertexPosition) m.getVertexPosition(v, _cv); else _cv.fromBufferAttribute(sp, v);
+        _cv.applyMatrix4(_cM);
+        var dy = _conformDY(q, o, _cv.x, _cv.y, _cv.z, ox, oy, oz);
+        if(dy !== 0){ _cd.set(0, dy, 0).applyMatrix3(_cN); }
+        else _cd.set(0, 0, 0);
+        arr[v * 3]     = sp.getX(v) + _cd.x;
+        arr[v * 3 + 1] = sp.getY(v) + _cd.y;
+        arr[v * 3 + 2] = sp.getZ(v) + _cd.z;
+      }
+      m.geometry = own;   //back onto the bent copy (the loop borrowed the source to measure)
+      dp.needsUpdate = true;
+    }
+    if(rec.action){ rec.action.time = keep; rec.mixer.update(0); }
+    if(this.director && this.director.invalidateSunShadowObjects) this.director.invalidateSunShadowObjects();
+  };
+
+  //Every mesh of every animated clone — sun shadow casters (TerrainDirector.casterProvider).
+  P.animCasters = function(out){
+    out = out || [];
+    for(var aid in this._byAsset){
+      var st = this._byAsset[aid]._anim;
+      if(!st) continue;
+      for(var id in st.byId){ var m = st.byId[id].meshes; for(var k = 0; k < m.length; k++) out.push(m[k]); }
+    }
+    return out;
+  };
+
+  P._animPick = function(raycaster){
+    var roots = [], recs = [];
+    for(var aid in this._byAsset){
+      var st = this._byAsset[aid]._anim;
+      if(!st) continue;
+      for(var id in st.byId){ var r = st.byId[id]; if(r.root.visible){ roots.push(r.root); recs.push(r); } }
+    }
+    if(!roots.length) return null;
+    var hits = raycaster.intersectObjects(roots, true);
+    for(var i = 0; i < hits.length; i++){
+      for(var o = hits[i].object; o; o = o.parent){
+        if(o.userData && o.userData._alandAnimInst){
+          for(var k = 0; k < recs.length; k++) if(recs[k].root === o) return { instance: recs[k].inst, distance: hits[i].distance };
+        }
+      }
+    }
+    return null;
+  };
+
   ALand.debug = ALand.debug || {};
 
   //The director every one of these reports wants, found the way a user in a console would: off the

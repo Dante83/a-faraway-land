@@ -1050,6 +1050,8 @@
     var op = L.Operation({ layerId: layerId, kind: 'bake', toolId: 'route', group: (group != null ? group : null),
                            params: def.params || {}, payload: payload });
     B.layers.appendLayerOp(layerId, op);
+    //Its ground is now cut to the junction heights it was solved with (routes.js _cutTo).
+    if(B._routeCutToNow) B._routeCutToNow(def.pathId);
     if(solveEntry && solveEntry.solve){
       _dirtyOverlappingRoutes(def.pathId, solveEntry.solve);
       //Provisional if any sample fell through to the finest-RESIDENT read: that is a road cut

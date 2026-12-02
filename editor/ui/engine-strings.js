@@ -13,6 +13,9 @@ export const ENGINE_STRINGS = [
   // bridge/placement.js, bridge/pointer.js — B.hint(), the pill that follows a tool
   tn("Import an object first (Object Library)."), tn("Import a sound clip first (Sound Library)."),
   tn("Select a bed layer first."), tn("Nothing to fill there. Try a looser Tolerance."),
+  tn("That saved linked object has no parts left in the library."),
+  tn("Attached: the light now rides that object. Detach from the Light panel."),
+  tn("Pick a light first, then click the object to attach it to."),
 
   // audition.js describeBeds() — why a painted bed is silent
   tn("no playlist assigned"), tn("stream has no URL"), tn("playlist is empty"),
@@ -21,6 +24,7 @@ export const ENGINE_STRINGS = [
 
   // core/lights.js PRESETS
   tn("Candle"), tn("Torch"), tn("Bulb"), tn("Lantern"), tn("Street lamp"), tn("Floodlight"), tn("Moonbeam"),
+  tn("Campfire"), tn("Bonfire"), // light preset / flicker style labels (core/lights.js)
 
   // nav-debug.js — body presets and the capsule's movement state
   tn("Reference (75 kg · 1.75 m)"), tn("Kid (32 kg · 1.30 m)"), tn("Big man (136 kg · 1.90 m)"),

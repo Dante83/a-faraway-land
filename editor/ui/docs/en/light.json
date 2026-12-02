@@ -32,7 +32,7 @@
     },
     {
       "t": "p",
-      "text": "Click to place either one. A new light floats 3 m above the ground. Click a placed marker to select it and drag it, and use the Move, Rotate and Duplicate tools like any object. {{Link}}**Attach** glues lights to an object: select the light(s), then click the object, and the light rides along like a lantern on a post."
+      "text": "Click to place either one. A new light floats 3 m above the ground. Click a placed marker to select it and drag it, and use the Move, Rotate and Duplicate tools like any object. {{Link}}**Attach** glues lights to an object: select the light(s), then click the object, and the light rides along like a lantern on a post: it stays where you put it and follows when the object moves or turns. The Light panel names the object it rides; **Detach from object** frees it. An attached light is part of its object: copying, pasting, duplicating or deleting the object takes the light along, and copying the light copies the whole object with it."
     },
     {
       "t": "h",

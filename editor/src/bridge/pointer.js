@@ -485,6 +485,9 @@ window.ALandEditor = window.ALandEditor || {};
       var it = pick.items[0];
       var inst = B.lightInstancesByIds ? B.lightInstancesByIds(it.layerId, [it.id])[0] : null;
       if(!inst) return;
+      //An attached light drags in WORLD coordinates: re-based onto its parent's current pose
+      //(same place, own fields world again) — see B._rebaseLight.
+      if(inst.attach && B._rebaseLight) inst = B._rebaseLight(inst);
       var mode = (pick.handle === 'aim') ? 'aim' : 'move';
       var ly = (inst.yMode === 'absolute') ? (inst.yAbs || 0)
              : B.director.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0);
@@ -519,6 +522,9 @@ window.ALandEditor = window.ALandEditor || {};
     //Apply the in-flight light drag to a clone of the ORIGINAL instance (deltas measure from
     //the grab point — the preview can't accumulate). Aim drags rewrite yaw/pitch instead.
     function _applyLightDrag(c, s){
+      //A re-based (attached) original carries world x/z/yaw and a fresh attach frame: take
+      //them all, or the patch would mix the stored frame with world deltas.
+      if(s.orig.attach){ c.x = s.orig.x; c.z = s.orig.z; c.rotationY = s.orig.rotationY; c.attach = s.orig.attach; }
       if(s.mode === 'aim'){
         c.rotationY = s.rotationY;
         c.aimPitch = s.aimPitch;
@@ -670,22 +676,44 @@ window.ALandEditor = window.ALandEditor || {};
       //Workflow — pick the light (a click with no object under it selects it), then click its
       //host object to attach. Clicking empty ground clears. Detach lives in the Light inspector.
       if(prov.kind === 'lighting' && (B._lightAttachArmed || B.ui.toolId === 'attach')){
-        var att = (hit && B._objectItemAt) ? B._objectItemAt(hit.worldX, hit.worldZ, 4) : null;
-        if(P._lightItems().length && att && B.patchLightInstances){
-          B._lightAttachArmed = false;
-          var lgroups = P._lightItemsByLayer(P._lightItems());
-          for(var lg = 0; lg < lgroups.length; lg++){
-            (function(a){ B.patchLightInstances(lgroups[lg].layerId, lgroups[lg].ids,
-              function(c){ c.attach = { layerId: a.layerId, instanceId: a.id }; }); })(att);
-          }
+        //A click ON a light marker always (re)picks the light — otherwise a light standing
+        //next to its host could never be selected, the click would attach it instead.
+        //Marker ray ONLY: prov.pick's ground fallback (nearest light within 2.5 m) would steal
+        //a click on an object standing next to the light.
+        var LGz = ALand.runtime.LightGizmos;
+        var lpk = (LGz && LGz.pick) ? LGz.pick(B.director, P._objRay(n)) : null;
+        if(lpk && !lpk.handle){
+          prov.setSel([{ layerId: lpk.layerId, id: lpk.lightId }], null);
           if(B.onChange) B.onChange();
           return;
         }
-        //No object to attach to yet: treat the click as a light pick so the user can grab the
-        //light first, then click its host object. Empty click (no light, no object) clears.
-        var lpk = prov.pick(n, hit);
-        if(lpk) prov.setSel(lpk.items, null);
-        else if(!att) prov.clear();
+        //The object actually under the cursor (mesh ray, terrain-occlusion checked; nearest
+        //origin within 5 m as the fallback) — not merely the nearest origin, which missed any
+        //click on a big object's body.
+        var oid = P._pickObjectId ? P._pickObjectId(n, hit) : null;
+        var olayer = (oid != null && B._objectLayerOf) ? B._objectLayerOf(oid) : null;
+        var parent = (olayer != null && B._resolveLightAttach) ? B._resolveLightAttach(olayer, oid) : null;
+        if(P._lightItems().length && parent && B.patchLightInstances){
+          B._lightAttachArmed = false;
+          var LT = ALand.core.lights;
+          var lgroups = P._lightItemsByLayer(P._lightItems());
+          for(var lg = 0; lg < lgroups.length; lg++){
+            B.patchLightInstances(lgroups[lg].layerId, lgroups[lg].ids, function(c){
+              //Where the light IS right now (riding its old parent, if any) — attaching
+              //records the offset from the new parent, so the light does not jump.
+              var cur = B._lightWorldPos(c);
+              if(c.attach){
+                c.x = cur.x; c.z = cur.z; c.rotationY = (c.rotationY || 0) + (cur.dYaw || 0);
+              }
+              c.attach = LT.attachRecord(olayer, oid, parent, c, cur.y);
+            });
+          }
+          B.hint('Attached: the light now rides that object. Detach from the Light panel.');
+          if(B.onChange) B.onChange();
+          return;
+        }
+        if(!P._lightItems().length) B.hint('Pick a light first, then click the object to attach it to.');
+        else if(!parent) prov.clear();
         if(B.onChange) B.onChange();
         return;
       }
@@ -699,7 +727,9 @@ window.ALandEditor = window.ALandEditor || {};
       var forceOp = e.shiftKey ? 'add' : (e.ctrlKey ? 'sub' : null);
       var combine = P._objCombineOp(forceOp);   //modifier wins, else the Mode button
       var tool = B.ui.toolId;
-      if(tool === 'select'){
+      //Objects ▸ Link picks like Pick (Shift adds, Ctrl removes); the Link / Unlink button in
+      //its panel does the deed.
+      if(tool === 'select' || tool === 'link'){
         var picked = prov.pick(n, hit);
         //Sound keeps its direct-manipulation grab: an unmodified click on a marker selects it
         //AND starts a drag-move (incl. single line-node grabs). Modifier clicks only combine.
@@ -962,7 +992,9 @@ window.ALandEditor = window.ALandEditor || {};
     //per-frame cam-clamp never has to hard-snap it back (which reads as a bounce).
     function _clampAbove(){
       var o = B.cameraEl.object3D;
-      var fl = B.director ? B.director.getHeightAt(o.position.x, o.position.z) + 12 : 12;
+      var cc = B.cameraEl.components['aland-cam-clamp'];
+      var m = cc ? cc.data.margin : 1;
+      var fl = B.director ? B.director.getHeightAt(o.position.x, o.position.z) + m : m;
       if(o.position.y < fl) o.position.y = fl;
     }
     //Pan along the plane orthogonal to the view axis (camera right/up).
@@ -1000,9 +1032,12 @@ window.ALandEditor = window.ALandEditor || {};
       if((e.button === 1 || e.button === 2) && B.cameraEl){
         e.preventDefault();
         look = { x: e.clientX, y: e.clientY };
-        //Scale pan/dolly by altitude so the motion feels the same up close and high up.
+        //Scale pan/dolly by height OVER THE GROUND (not world Y) so the motion feels the
+        //same up close and high up — 2 m over a 300 m hilltop must move like 2 m.
         var cc = canvas();
-        var alt = Math.max(10, B.cameraEl.object3D.position.y);
+        var cp = B.cameraEl.object3D.position;
+        var gy = B.director && B.director.isReady && B.director.isReady() ? B.director.getHeightAt(cp.x, cp.z) : 0;
+        var alt = Math.max(1, cp.y - gy);
         look.panScale = alt * 0.0016; look.dollyScale = alt * 0.0025;
         try{ cc && cc.setPointerCapture(e.pointerId); }catch(_){}
         return;

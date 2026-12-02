@@ -185,7 +185,7 @@ window.ALandEditor = window.ALandEditor || {};
   //MOVABLE amber pivot to choose what rotation/scale orbits. move/rotate/scale still drag on
   //the ground (reusing the pixel affine maths); the gizmo adds only the two handles a ground
   //drag can't express. Every transform files a non-destructive 'xform' op (B.fileObjectTransform).
-  var OBJ_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1, duplicate: 1 }; P.OBJ_SELECT_TOOLS = OBJ_SELECT_TOOLS;
+  var OBJ_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1, duplicate: 1, link: 1 }; P.OBJ_SELECT_TOOLS = OBJ_SELECT_TOOLS;
   function _isObjSelectTool(){ return B.ui.mode === 'objects' && !!OBJ_SELECT_TOOLS[B.ui.toolId]; }
 
   // { ids:[...], pivot:{x,z} } or null — editor-session state (not saved to layers.json).
@@ -282,6 +282,39 @@ window.ALandEditor = window.ALandEditor || {};
              region: { minX: da.originX, minZ: da.originZ,
                        maxX: da.originX + da.spanX, maxZ: da.originZ + da.spanZ } };
   }
+  //Light-mode clipboard: every selected ATTACHED light brings its parent's whole linked object and
+  //every light on it; free lights ride along as `freeLights`. Same 'objects' clip shape as an
+  //Objects-mode copy, so the one paste path serves both modes.
+  function _lightClip(items){
+    var LC = ALand.runtime.layers.ObjectCompositor, parents = {}, objLayerId = null, free = [], i, j;
+    for(i = 0; i < items.length; i++){
+      var li = B.lightInstancesByIds(items[i].layerId, [items[i].id])[0];
+      if(!li) continue;
+      var a = li.attach, play = a && a.layerId != null ? B.layers._stack.find(a.layerId) : null;
+      var alive = false;
+      if(play){
+        var pin = LC.fold(play);
+        for(j = 0; j < pin.length; j++) if(pin[j].id === a.instanceId){ alive = true; break; }
+      }
+      if(alive && (objLayerId == null || objLayerId === a.layerId)){ objLayerId = a.layerId; parents[a.instanceId] = 1; }
+      else free.push({ layerId: items[i].layerId, inst: li });
+    }
+    var insts = [];
+    if(objLayerId != null){
+      //Grow to whole linked objects on that layer.
+      var all = LC.fold(B.layers._stack.find(objLayerId)), keys = {};
+      for(j = 0; j < all.length; j++) if(parents[all[j].id] && all[j].linkId != null) keys[all[j].linkId] = 1;
+      for(j = 0; j < all.length; j++) if(parents[all[j].id] || (all[j].linkId != null && keys[all[j].linkId])) insts.push(all[j]);
+    }
+    if(!insts.length && !free.length) return null;
+    var cx = 0, cz = 0, n = 0;
+    (insts.length ? insts : free.map(function(f){ return f.inst; })).forEach(function(it){ cx += it.x; cz += it.z; n++; });
+    var copies = insts.map(function(it){ var c = _cloneInst(it); return c; });
+    var ids = insts.map(function(it){ return it.id; });
+    return { kind: 'objects', cx: cx / n, cz: cz / n, instances: copies, paths: {}, fromLights: true, objLayerId: objLayerId,
+             lights: (ids.length && B._snapshotAttachedLights) ? B._snapshotAttachedLights(ids, objLayerId) : [],
+             freeLights: free };
+  }
   function _cloneSelection(sel){ return sel ? JSON.parse(JSON.stringify(sel)) : null; }
   function _cloneInst(src){ var c = {}; for(var k in src) if(src.hasOwnProperty(k)) c[k] = src[k]; delete c.pathId; return c; }
 
@@ -311,7 +344,17 @@ window.ALandEditor = window.ALandEditor || {};
         if(insts[i].pathId && runDefs[insts[i].pathId]) cp.pathId = insts[i].pathId;
         copies.push(cp);
       }
-      B._clipboard = { kind: 'objects', cx: cx, cz: cz, instances: copies, paths: runDefs };
+      //Lights attached to the copied objects are part of them (see layer-bridge _lightsAttachedTo).
+      var hung = B._snapshotAttachedLights ? B._snapshotAttachedLights(B.objSelection.ids) : [];
+      B._clipboard = { kind: 'objects', cx: cx, cz: cz, instances: copies, paths: runDefs, lights: hung };
+      return true;
+    }
+    //Lights. An ATTACHED light is part of its object, so copying it copies the whole object (its
+    //linked parts and every light hung on them); a free light copies on its own.
+    if(B.ui.mode === 'lighting' && P._lightItems && P._lightItems().length){
+      var lclip = _lightClip(P._lightItems());
+      if(!lclip) return false;
+      B._clipboard = lclip;
       return true;
     }
     //Pixels (geom = height, paint = coverage).
@@ -346,6 +389,18 @@ window.ALandEditor = window.ALandEditor || {};
   B.cutSelection = function(){
     if(!B.copySelection()) return false;   //blocked → copy refuses, so cut does too
     var clip = B._clipboard;
+    if(clip.kind === 'objects' && clip.fromLights){
+      //Light-mode cut: the parent objects go (their attached lights go with them, grouped), and
+      //any free lights that were copied too.
+      if(clip.objLayerId != null && clip.instances.length && B._deleteObjectsByIds){
+        B._deleteObjectsByIds(clip.instances.map(function(i){ return i.id; }), clip.objLayerId);
+      }
+      if(clip.freeLights && clip.freeLights.length && B._deleteLightGroups){
+        B._deleteLightGroups(clip.freeLights.map(function(f){ return { layerId: f.layerId, inst: f.inst }; }), null);
+      }
+      if(B._clearLightSelection) B._clearLightSelection();
+      return true;
+    }
     if(clip.kind === 'objects'){
       if(B._deleteObjectsByIds && B.objSelection) B._deleteObjectsByIds(B.objSelection.ids);
       if(B._clearObjSelection) B._clearObjSelection();
@@ -387,10 +442,30 @@ window.ALandEditor = window.ALandEditor || {};
     var clip = B._clipboard; if(!clip) return false;
     if((tx == null || tz == null) && B._hoverWorld){ tx = B._hoverWorld.x; tz = B._hoverWorld.z; }
     if(clip.kind === 'objects'){
-      if(B.ui.mode !== 'objects') return false;
+      if(B.ui.mode !== 'objects' && B.ui.mode !== 'lighting') return false;
       var dx = (tx == null) ? 4 : (tx - clip.cx), dz = (tz == null) ? 4 : (tz - clip.cz);
-      var newIds = B._placeCopies ? B._placeCopies(clip.instances, clip.paths, dx, dz, 'paste') : [];
-      if(B._setObjSelection) B._setObjSelection(newIds, null);
+      var newIds = (clip.instances.length && B._placeCopies) ? B._placeCopies(clip.instances, clip.paths, dx, dz, 'paste') : [];
+      var group = (newIds.length && B._lastObjectOp) ? B._lastObjectOp.action : null;
+      //Attached lights re-hang on the pasted copies, in the same undo step.
+      var newLights = (clip.lights && clip.lights.length && B._cloneAttachedLights)
+        ? B._cloneAttachedLights(clip.lights, B._lastCopyMap || {}, dx, dz, B._targetObjectLayer ? B._targetObjectLayer() : null, group) : [];
+      //Free lights copied from Light mode land at the same offset.
+      if(clip.freeLights && clip.freeLights.length && B._placeLightsOn){
+        var byL = {};
+        clip.freeLights.forEach(function(f){
+          var c = {}; for(var k in f.inst) if(f.inst.hasOwnProperty(k)) c[k] = f.inst[k];
+          c.id = 'light-' + (B._lightSeq = (B._lightSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0);
+          c.x += dx; c.z += dz; c.attach = null;
+          (byL[f.layerId] = byL[f.layerId] || []).push(c);
+        });
+        for(var lk in byL){
+          var lid = B._placeLightsOn(lk, byL[lk], 'paste', group);
+          if(lid != null) byL[lk].forEach(function(c){ newLights.push({ layerId: lid, id: c.id }); });
+        }
+      }
+      if(B.ui.mode === 'objects'){ if(B._setObjSelection) B._setObjSelection(newIds, null); }
+      else if(P._setLightSelection && newLights.length) P._setLightSelection(newLights, null);
+      if(B.onChange) B.onChange();
       return true;
     }
     //Pixels: only paste into the matching mode (height→geom, coverage→paint).
@@ -430,7 +505,7 @@ window.ALandEditor = window.ALandEditor || {};
   };
   B._canPaste = function(){
     var c = B._clipboard; if(!c) return false;
-    if(c.kind === 'objects') return B.ui.mode === 'objects';
+    if(c.kind === 'objects') return B.ui.mode === 'objects' || B.ui.mode === 'lighting';
     return c.field === 'coverage' ? B.ui.mode === 'paint' : B.ui.mode === 'geom';
   };
 

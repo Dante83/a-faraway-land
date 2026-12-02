@@ -32,7 +32,7 @@
     },
     {
       "t": "p",
-      "text": "Clicca per piazzarne una delle due. Una nuova luce fluttua a 3 m dal suolo. Clicca un segnaposto piazzato per selezionarlo e trascinarlo, e usa gli strumenti Sposta, Ruota e Duplica come per qualsiasi oggetto. {{Link}}**Collega** fissa le luci a un oggetto: seleziona la/e luce/i, poi clicca l’oggetto, e la luce lo segue come una lanterna su un palo."
+      "text": "Clicca per piazzarne una delle due. Una nuova luce fluttua a 3 m dal suolo. Clicca un segnaposto piazzato per selezionarlo e trascinarlo, e usa gli strumenti Sposta, Ruota e Duplica come per qualsiasi oggetto. {{Link}}**Collega** fissa le luci a un oggetto: seleziona la/e luce/i, poi clicca l'oggetto, e la luce resta dove l'hai messa e segue l'oggetto quando si sposta o ruota, come una lanterna su un palo. Il pannello Luce indica l'oggetto a cui è collegata; **Stacca dall'oggetto** la libera. Una luce collegata fa parte del suo oggetto: copiare, incollare, duplicare o eliminare l'oggetto porta con sé la luce, e copiare la luce copia con essa l'intero oggetto."
     },
     {
       "t": "h",

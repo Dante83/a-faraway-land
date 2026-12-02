@@ -94,8 +94,11 @@ window.ALandEditor = window.ALandEditor || {};
   }
   //Weighted pick from the active layer palette, else the single active asset. Returns an entry
   //{assetId, scaleMin?, scaleMax?} or null.
-  function _pickScatterEntry(){
+  //`allowSets`: only Line/Path stamp saved linked objects ({setId}); Scatter's packing reasons
+  //about one footprint per instance, so for it those entries are simply not in the palette.
+  function _pickScatterEntry(allowSets){
     var pal = B._activeObjectPalette ? B._activeObjectPalette() : [];
+    if(!allowSets && pal) pal = pal.filter(function(e){ return !e.setId; });
     if(pal && pal.length){
       var total = 0, i; for(i = 0; i < pal.length; i++) total += (pal[i].weight || 0);
       if(total <= 0) return pal[0];
@@ -244,9 +247,26 @@ window.ALandEditor = window.ALandEditor || {};
   function _objectHoverGhost(hit){
     //Line/Path are palette-driven (no asset picker) — ghost the first palette member so the
     //preview matches what drops; Place uses its own picked asset. Empty palette → fall back.
+    var tv0 = B.ui.toolValues || {};
+    var lset = P._activeLinkedSet && P._activeLinkedSet();
+    if(lset && B._stampLinkedSet){
+      //A saved linked object ghosts as ALL its parts, at the base Rotation and Scale.
+      var ghost = B._stampLinkedSet(lset.id, hit.worldX, hit.worldZ, P._placeYaw(tv0, false), P._stampScale(tv0, false));
+      if(ghost.length && B._previewObjects) B._previewObjects(ghost);
+      else if(B._clearObjectPreview) B._clearObjectPreview();
+      return;
+    }
     var assetId = P._activeAssetId();
     if(B.ui.toolId === 'line' || B.ui.toolId === 'path'){
       var pal = B._activeObjectPalette ? B._activeObjectPalette() : [];
+      if(pal && pal.length && pal[0].setId && B.linkedSets && B._stampParts){
+        //A saved linked object first in the palette ghosts whole, as one piece of the run.
+        var ls = B.linkedSets.getSet(pal[0].setId);
+        var sg = ls ? B._stampParts(ls.parts, hit.worldX, hit.worldZ, P._placeYaw(tv0, false), P._stampScale(tv0, false), null) : [];
+        if(sg.length && B._previewObjects) B._previewObjects(sg);
+        else if(B._clearObjectPreview) B._clearObjectPreview();
+        return;
+      }
       if(pal && pal.length) assetId = pal[0].assetId;
     }
     if(!assetId){ if(B._clearObjectPreview) B._clearObjectPreview(); return; }

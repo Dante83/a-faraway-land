@@ -101,6 +101,9 @@
     //leaf-shaped one; the constructor (thumbnails, import) never runs in a build. Shipping
     //the file rather than copying two functions keeps ONE definition of what foliage is, so
     //the live shadow can never disagree with what the light bake traced.
+    //meshopt-decoder defines the global MeshoptDecoder that ALand.runtime.gltfLoader (in
+    //ObjectLibrary) hands every GLTFLoader: without it an EXT_meshopt_compression GLB fails to load.
+    'vendor/meshopt-decoder.js',
     'runtime/objects/ObjectLibrary.js', 'runtime/objects/ObjectInstancer.js',
     'runtime/objects/ObjectColliders.js', 'runtime/objects/ObjectPhysics.js',
     //Buoyant objects ride a-water's sea. The instancer builds ObjectFloat lazily on its first

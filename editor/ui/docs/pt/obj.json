@@ -48,7 +48,7 @@
       ["**É flutuante**", "Adiciona a aba **Flutuabilidade**, com um colisor de caixa, predefinições de densidade, uma **Máscara de água** que mantém o mar fora de um casco (veja Flutuabilidade) e uma prévia de vento. Um objeto flutuante boia no mar do a-water. O editor não tem mar, então ele só flutua num mundo compilado."]
     ] },
     {"t": "h", "text": "Dividindo um objeto"},
-    {"t": "p", "text": "Alguns modelos chegam como um bloco grande: uma vila inteira num único arquivo. **Dividir em ativos separados** separa um modelo em muitos. Escolha **Objetos separados (por proximidade)**, **Por nó** ou **Grade espacial** e pressione **Dividir**. Fica desativado para modelos com esqueleto, porque dividir quebraria o esqueleto. É também o oposto de anexar LODs, que adicionam níveis de detalhe a um único objeto."},
+    {"t": "p", "text": "Alguns modelos chegam como um bloco grande: uma vila inteira num único arquivo. **Dividir em ativos separados** separa um modelo em muitos. Escolha **Objetos separados (por proximidade)**, **Por nó** ou **Grade espacial** e pressione **Dividir**. Fica desativado para modelos com esqueleto, porque dividir quebraria o esqueleto. Também fica desativado para modelos com texturas **KTX2**, porque as partes divididas não puderam ser salvas: divida-as no Blender (ou outra ferramenta 3D) antes de comprimir e importe as peças. É também o oposto de anexar LODs, que adicionam níveis de detalhe a um único objeto."},
     {"t": "banter", "text": "Um modelo é uma promessa. A biblioteca é onde você descobre se ele a cumpriu."}
   ]
 }

@@ -1958,5 +1958,6 @@
   "Plays in the world": "Diputar di dunia",
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "Simpan objek ini dan lampu yang terpasang padanya ke pustaka. Tempatkan salinan dengan Objek ▸ Tunggal; setiap salinan membawa lampunya sendiri.",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "Klip yang diputar oleh setiap salinan yang ditempatkan. Pilih satu salinan dan gunakan Transform ▸ Animasi untuk mengubah hanya salinan itu.",
-  "{name} with light": "{name} dengan lampu"
+  "{name} with light": "{name} dengan lampu",
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "Aset ini menggunakan tekstur KTX2 — bagian hasil pemisahan tidak dapat disimpan, jadi fitur ini dinonaktifkan. Pisahkan di Blender (atau alat 3D lain) sebelum dikompresi, lalu impor bagian-bagiannya."
 }

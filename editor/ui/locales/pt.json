@@ -1958,5 +1958,6 @@
   "Plays in the world": "Reproduz no mundo",
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "Salve este objeto e as luzes anexadas a ele na biblioteca. Posicione cópias com Objetos ▸ Único; cada cópia traz suas próprias luzes.",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "O clipe que toda cópia posicionada reproduz. Escolha uma cópia e use Transformar ▸ Animação para mudar apenas essa.",
-  "{name} with light": "{name} com luz"
+  "{name} with light": "{name} com luz",
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "Este ativo usa texturas KTX2 — as partes divididas não puderam ser salvas, então a opção está desativada. Divida-o no Blender (ou outra ferramenta 3D) antes de comprimir e importe as peças."
 }

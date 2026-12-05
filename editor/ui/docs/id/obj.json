@@ -48,7 +48,7 @@
       ["**Memiliki daya apung**", "Menambahkan tab **Daya apung**, dengan kotak tabrakan, preset kepadatan, **Masker air** yang menjaga laut tetap di luar lambung (lihat Daya apung), dan pratinjau angin. Objek berdaya apung mengapung di laut a-water. Editor tidak punya laut, jadi objek itu hanya akan mengapung di dunia yang sudah dibangun."]
     ] },
     {"t": "h", "text": "Memisahkan objek"},
-    {"t": "p", "text": "Beberapa model datang sebagai satu gumpalan besar: seluruh desa dalam satu berkas. **Pisahkan menjadi aset terpisah** memecah satu model menjadi banyak. Pilih **Pisahkan objek (menurut kedekatan)**, **Menurut node**, atau **Kisi spasial**, lalu tekan **Pisahkan**. Fitur ini dinonaktifkan untuk model yang bertulang karena pemisahan akan merusak kerangkanya. Ini juga kebalikan dari melampirkan LOD, yang menambah tingkat detail pada satu objek."},
+    {"t": "p", "text": "Beberapa model datang sebagai satu gumpalan besar: seluruh desa dalam satu berkas. **Pisahkan menjadi aset terpisah** memecah satu model menjadi banyak. Pilih **Pisahkan objek (menurut kedekatan)**, **Menurut node**, atau **Kisi spasial**, lalu tekan **Pisahkan**. Fitur ini dinonaktifkan untuk model yang bertulang karena pemisahan akan merusak kerangkanya. Ini juga dinonaktifkan untuk model dengan tekstur **KTX2**, karena bagian hasil pemisahan tidak dapat disimpan: pisahkan bagian tersebut di Blender (atau alat 3D lain) sebelum dikompresi, lalu impor bagiannya. Ini juga kebalikan dari melampirkan LOD, yang menambah tingkat detail pada satu objek."},
     {"t": "banter", "text": "Sebuah model adalah janji. Pustaka adalah tempat Anda mengetahui apakah janji itu ditepati."}
   ]
 }

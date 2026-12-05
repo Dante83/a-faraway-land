@@ -321,6 +321,7 @@
     //not present as "a project with default settings" — that would silently discard the
     //real ones on the next save.
     _bootStep('manifest', 'active');
+    var _layersDoc = null;   //layers.json, read ahead of the grid assets (see below)
     var manifestReady = B.loadManifest ? B.loadManifest(d.mapJson) : Promise.resolve(null);
     //Keep the coarse height pyramid resident for good (TerrainDirector.pinCoarseHeight) —
     //after the manifest, so the tiles are fetched from the pristine source when there is one.
@@ -344,11 +345,26 @@
         console.error('[a-faraway-land editor] could not re-source height tiles from tiles/height-src ' +
                       '— edited regions may render at double height until reload:', err);
       })
+      //Read layers.json FIRST (parse only — it is loaded into the store below, after the
+      //grids/masks/tips it replays against): the grid loader uses it to leave old undo-only
+      //grids on disk (save.js, lazy grid loading). A failure is held and re-thrown at the
+      //load step, so it is reported exactly where it always was.
+      .then(function(){
+        _bootStep('grid', 'active');
+        return fetch(B.projectUrl('layers.json')).then(function(r){
+          //404 means this project has never been saved — a normal, silent case. Any other
+          //failure is real, and used to be swallowed into the same branch: a broken mount
+          //or a 500 presented as an EMPTY PROJECT, which is the worst possible way to
+          //report it (you'd repaint the world and save over the layers you still had).
+          if(r.status === 404) return null;
+          if(!r.ok) throw new Error('HTTP ' + r.status + ' reading layers.json');
+          return r.json();
+        }).then(function(doc){ _layersDoc = { doc: doc }; }, function(err){ _layersDoc = { err: err }; });
+      })
       //Grid assets NEXT: bake/transform ops resolve their frozen delta grids by id at
       //replay time, so the bytes must be in B._bakeAssets before layers.load replays.
       .then(function(){
-        _bootStep('grid', 'active');
-        return B.loadGridAssets ? B.loadGridAssets() : Promise.resolve(0);
+        return B.loadGridAssets ? B.loadGridAssets(_layersDoc && _layersDoc.doc) : Promise.resolve(0);
       })
       //Saved masks right after their grid assets and before the stack: a layer's maskRef
       //must resolve on the very first fold.
@@ -363,16 +379,9 @@
         //coarse ones are already parents in the morph chain.
         LBP._recomposeStaleBakeTiles();
         _bootStep('layers', 'active');
-        return fetch(B.projectUrl('layers.json'));
-      })
-      .then(function(r){
-        //404 means this project has never been saved — a normal, silent case. Any other
-        //failure is real, and used to be swallowed into the same branch: a broken mount
-        //or a 500 presented as an EMPTY PROJECT, which is the worst possible way to
-        //report it (you'd repaint the world and save over the layers you still had).
-        if(r.status === 404) return null;
-        if(!r.ok) throw new Error('HTTP ' + r.status + ' reading layers.json');
-        return r.json();
+        var held = _layersDoc || { doc: null }; _layersDoc = null;
+        if(held.err) throw held.err;
+        return held.doc;
       })
       .then(function(doc){
         if(doc) B.layers.load(doc);
@@ -410,7 +419,7 @@
         var done = function(){
           _bootStep('manifests', 'done');
           _bootStep('recompute', 'active');
-          LBP._scheduleRecompute(); LBP._scheduleTextureRecompute(); LBP._scheduleObjectRecompute(); LBP._scheduleSoundRecompute(); LBP._scheduleLightingRecompute();
+          LBP._scheduleRecompute(); LBP._scheduleTextureRecompute(); LBP._scheduleObjectRecompute(); LBP._scheduleSoundRecompute(); LBP._scheduleLightingRecompute(); LBP._scheduleRouteMeshes();
           //The fold itself runs debounced/off-thread (B.foldJob) — poll its flag the
           //same way FoldProgressOverlay does rather than guess a fixed delay.
           var waited = 0;

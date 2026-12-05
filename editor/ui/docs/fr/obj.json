@@ -48,7 +48,7 @@
       ["**Est flottant**", "Ajoute l'onglet **Flottabilité**, avec un collider boîte, des préréglages de densité, un **Masque d'eau** qui garde la mer hors d'une coque (voir Flottabilité) et un aperçu du vent. Un objet flottant repose sur la mer de a-water. L'éditeur n'a pas de mer, donc il ne flottera que dans un monde compilé."]
     ] },
     {"t": "h", "text": "Scinder un objet"},
-    {"t": "p", "text": "Certains modèles arrivent en un seul gros bloc : tout un village dans un seul fichier. **Scinder en ressources distinctes** découpe un modèle en plusieurs. Choisissez **Objets séparés (par proximité)**, **Par nœud** ou **Grille spatiale**, puis appuyez sur **Scinder**. C'est désactivé pour les modèles articulés, car le découpage casserait le squelette. C'est aussi l'inverse de l'attachement de LOD, qui ajoute des niveaux de détail à un seul objet."},
+    {"t": "p", "text": "Certains modèles arrivent en un seul gros bloc : tout un village dans un seul fichier. **Scinder en ressources distinctes** découpe un modèle en plusieurs. Choisissez **Objets séparés (par proximité)**, **Par nœud** ou **Grille spatiale**, puis appuyez sur **Scinder**. C'est désactivé pour les modèles articulés, car le découpage casserait le squelette. C'est aussi désactivé pour les modèles avec textures **KTX2**, car les parties découpées ne pourraient pas être enregistrées : découpez-les dans Blender (ou un autre outil 3D) avant de les compresser, puis importez les morceaux. C'est aussi l'inverse de l'attachement de LOD, qui ajoute des niveaux de détail à un seul objet."},
     {"t": "banter", "text": "Un modèle est une promesse. La bibliothèque sert à savoir si elle a été tenue."}
   ]
 }

@@ -428,6 +428,57 @@ function editorApiPlugin() {
         }
       });
 
+      //Delete a project's grid-asset files (assets/<id>.bin) that save no longer references.
+      //save.js calls this right AFTER writing assets.json, with `keep` = the files that manifest
+      //lists. Deliberately narrow and conservative:
+      //  · only a directory named `assets` with an assets.json beside it (a project's grid store);
+      //  · only names shaped like a grid id (<prefix>-<n>-<n>.bin), never anything else in there;
+      //  · and any id that appears in a layers*.json* file (e.g. a hand-made backup of the stack)
+      //    or masks.json in the project folder is KEPT, so restoring such a backup still works.
+      server.middlewares.use('/editor-api/prune-grid-assets', async (req, res, next) => {
+        if (req.method !== 'POST') return next();
+        try {
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          const w = await resolveWrite(body.root, body.path);
+          if (!w.target) { res.statusCode = w.status; res.end(w.error); return; }
+          const dir = w.target, proj = path.dirname(dir);
+          let hasManifest = false;
+          try { await fs.access(path.join(proj, 'assets.json')); hasManifest = true; } catch (e) {}
+          if (path.basename(dir) !== 'assets' || !hasManifest || !Array.isArray(body.keep)) {
+            res.statusCode = 403; res.end('not a project grid-asset folder'); return;
+          }
+          const GRID = /^[a-z]+-\d+-\d+\.bin$/;
+          const keep = new Set(body.keep.map(String));
+          //Ids named by any stack backup / the mask library beside the project.
+          let siblings = [];
+          try { siblings = await fs.readdir(proj); } catch (e) {}
+          for (const n of siblings) {
+            if (!(n.startsWith('layers') && n.includes('.json')) && n !== 'masks.json') continue;
+            let text = '';
+            try { text = await fs.readFile(path.join(proj, n), 'utf8'); } catch (e) { continue; }
+            const ids = text.match(/[a-z]+-\d+-\d+/g) || [];
+            for (const id of ids) keep.add(id + '.bin');
+          }
+          let names = [];
+          try { names = await fs.readdir(dir); } catch (e) { names = []; }
+          const removed = [];
+          let bytes = 0;
+          for (const n of names) {
+            if (!GRID.test(n) || keep.has(n)) continue;
+            const f = path.join(dir, n);
+            try { bytes += (await fs.stat(f)).size; await fs.rm(f, {force: true}); removed.push(n); } catch (e) {}
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ok: true, removed, bytes}));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(String(err && err.message || err));
+        }
+      });
+
       //Serve the projects root read-only at /projects/*.
       //
       //This mount is what makes projects-outside-the-repo possible at all. Tiles,

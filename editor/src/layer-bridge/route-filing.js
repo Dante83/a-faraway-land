@@ -225,7 +225,10 @@
 
   //Re-sync placed instances (e.g. after an asset's import scale changed in the inspector) so the
   //new base scale takes effect immediately. Cheap — modest instance counts.
-  B._refreshObjects = function(){ LBP._scheduleObjectRecompute(); _scheduleObjectShaping(null); };
+  B._refreshObjects = function(){
+    if(B._routeMeshesOwed) B._routeMeshesOwed();   //a kit piece's config/material may have changed
+    LBP._scheduleObjectRecompute(); _scheduleObjectShaping(null);
+  };
 
   //--- object ground shaping ------------------------------------------------------------
   //Objects that declare a `shape` (a tree's root mound, a house's levelled pad) disturb the
@@ -252,20 +255,50 @@
     return l.id;
   }
 
-  //The newest shaping grid for an objects layer (the one the fold currently applies), or null.
-  function _objectShapeAsset(shapeLayerId){
+  //The newest shaping op's payload for an objects layer (the one the fold currently applies), or
+  //null. Undo pops ops off the log, so this always describes the ground as it stands.
+  function _objectShapePayload(shapeLayerId){
     var ls = B.layers._stack.layers;
     for(var i = 0; i < ls.length; i++){
       var l = ls[i];
       if(l.kind !== 'terrain' || l.name !== OBJECT_SHAPE_LAYER || !l.opLog) continue;
       for(var j = l.opLog.ops.length - 1; j >= 0; j--){
         var op = l.opLog.ops[j], p = op && op.payload;
-        if(op && op.kind === 'bake' && p && p.shapeLayerId === shapeLayerId){
-          return (p.bakeId && B._bakeAssets) ? B._bakeAssets[p.bakeId] : null;
-        }
+        if(op && op.kind === 'bake' && p && p.shapeLayerId === shapeLayerId) return p;
       }
     }
     return null;
+  }
+  //The newest shaping grid for an objects layer, or null.
+  function _objectShapeAsset(shapeLayerId){
+    var p = _objectShapePayload(shapeLayerId);
+    return (p && p.bakeId && B._bakeAssets) ? B._bakeAssets[p.bakeId] : null;
+  }
+  //Everything a layer's shaping grid is rasterized FROM, as one string. Filed on the bake op
+  //(payload.sig) so the next edit can tell whether it changed anything the ground cares about.
+  //
+  //WHY: every move/rotate/scale/place/erase on an objects layer used to re-rasterize the WHOLE
+  //layer's shaping grid and file a new bake — even when the thing edited shapes nothing (a lamp
+  //next to a house with a pad). That bake re-folds the terrain over the bbox of every shaped
+  //object on the layer, force-re-drops every object, sound and light, re-folds height-masked
+  //textures and throws every route solve away: seconds of work for an edit that changed no
+  //ground. Rotation never changes a shape item either (reach is a radius), so turning even a
+  //house is now free.
+  function _objectShapeSig(items){
+    var parts = new Array(items.length);
+    for(var i = 0; i < items.length; i++){
+      var it = items[i];
+      parts[i] = it.kind + ':' + it.x.toFixed(3) + ',' + it.z.toFixed(3) + ',' + (+it.radiusM).toFixed(3) + ',' +
+                 (+it.heightM).toFixed(3) + ',' + (+it.innerM).toFixed(3);
+    }
+    return parts.join(';');
+  }
+  //True when the grid currently folded for this layer was rasterized from exactly these items.
+  function _objectShapeUnchanged(objectsLayerId, items){
+    var p = _objectShapePayload(objectsLayerId);
+    if(!p) return !items.length;                 //nothing filed and nothing to file
+    if(p.sig == null) return false;               //filed before signatures existed: re-file once
+    return p.sig === _objectShapeSig(items);
   }
 
   //The ground WITHOUT this layer's own shaping — the anti-creep sampler. Rasterizing against the
@@ -339,7 +372,9 @@
   //Rasterize + file one objects layer's shaping. `group` ties it to the placement op so a single
   //undo reverts object and ground together. A layer with nothing left to shape files a null-bake
   //supersede — the previous grid stops folding, and the ground comes back.
-  function _commitObjectShaping(objectsLayerId, group){
+  //`force` re-files even when the items are unchanged: the provisional-grid refile (same items,
+  //better ground) and an asset config change (the caller can't vouch for what moved).
+  function _commitObjectShaping(objectsLayerId, group, force){
     var OS = ALand.runtime.terrain && ALand.runtime.terrain.ObjectShaping;
     var d = B.director;
     var size = B.getWorldSize();
@@ -349,9 +384,10 @@
     var items = _objectShapeItems(layer);
     var had = !!_objectShapeAsset(objectsLayerId);
     if(!items.length && !had) return;          //nothing to shape and nothing to undo — no op
+    if(!force && _objectShapeUnchanged(objectsLayerId, items)) return;   //edit touched no shaped ground
 
     var layerId = _ensureObjectShapeLayer();
-    var payload = { shapeLayerId: objectsLayerId, bakeId: null };
+    var payload = { shapeLayerId: objectsLayerId, bakeId: null, sig: _objectShapeSig(items) };
     var st = B._ground0Stats, fell0 = st.fallback, nan0 = st.nan;
     if(items.length){
       var grid = OS.rasterize(items, {
@@ -403,7 +439,7 @@
     _shapeWarming[objectsLayerId] = true;
     B.ensureGround0Along(xs, zs, reach).then(function(n){
       delete _shapeWarming[objectsLayerId];
-      if(refile && n) _commitObjectShaping(objectsLayerId, group);
+      if(refile && n) _commitObjectShaping(objectsLayerId, group, true);
     }, function(){ delete _shapeWarming[objectsLayerId]; });
   }
 
@@ -419,18 +455,19 @@
   //`_flushObjectShaping()` BEFORE it mutates the layer. Flushed AFTER the mutation instead, the
   //pending grid would rasterize the NEW instance list while still carrying the OLD action's
   //group — and undoing that older action would take the newer object's mound away with it.
+  //_shapePending[id] = 1 (re-file only if the shape items changed) or 2 (force a re-file).
   var _shapeTimer = null, _shapePending = {}, _shapeGroup = null;
   function _flushObjectShaping(){
     if(_shapeTimer){ clearTimeout(_shapeTimer); _shapeTimer = null; }
     var pending = _shapePending, g = _shapeGroup, id;
     _shapePending = {}; _shapeGroup = null;
-    for(id in pending){ if(pending.hasOwnProperty(id)) _commitObjectShaping(id, g); }
+    for(id in pending){ if(pending.hasOwnProperty(id)) _commitObjectShaping(id, g, pending[id] === 2); }
   }
   function _scheduleObjectShaping(objectsLayerId, group){
-    if(objectsLayerId) _shapePending[objectsLayerId] = 1;
+    if(objectsLayerId){ if(!_shapePending[objectsLayerId]) _shapePending[objectsLayerId] = 1; }
     else {   //null = "whatever is out there" (an asset's shape config changed under us)
       var ls = B.layers._stack.layers;
-      for(var i = 0; i < ls.length; i++) if(ls[i].kind === 'objects') _shapePending[ls[i].id] = 1;
+      for(var i = 0; i < ls.length; i++) if(ls[i].kind === 'objects') _shapePending[ls[i].id] = 2;
     }
     if(group != null) _shapeGroup = group;
     if(_shapeTimer) clearTimeout(_shapeTimer);
@@ -441,7 +478,11 @@
     for(var pid in _shapePending){
       if(!_shapePending.hasOwnProperty(pid)) continue;
       var pl = B.layers._stack.find(pid);
-      if(pl) _warmObjectShapeGround(pid, _objectShapeItems(pl), null, false);
+      if(!pl) continue;
+      var its = _objectShapeItems(pl);
+      //No warm for an edit that will file nothing (see _objectShapeSig).
+      if(_shapePending[pid] !== 2 && _objectShapeUnchanged(pid, its)) continue;
+      _warmObjectShapeGround(pid, its, null, false);
     }
     _shapeTimer = setTimeout(_flushObjectShaping, 250);
   }
@@ -624,10 +665,21 @@
       //sig check keeps this from thrashing.
       if(B._invalidateRouteSolves) B._invalidateRouteSolves();
     }
-    else { LBP._scheduleRecompute(); LBP._scheduleTextureRecompute(); LBP._scheduleObjectRecompute(); LBP._scheduleSoundRecompute(); LBP._scheduleLightingRecompute(); }
+    //Route meshes are asked for EXPLICITLY: they used to ride every object recompute, which no
+    //longer rebuilds them unless an asset loaded (instances.js _assetReadyKey) — and a paths
+    //layer's undo/visibility/delete lands here.
+    else { LBP._scheduleRecompute(); LBP._scheduleTextureRecompute(); LBP._scheduleObjectRecompute(); LBP._scheduleSoundRecompute(); LBP._scheduleLightingRecompute(); LBP._scheduleRouteMeshes(); }
   }
-  B.layers.onRecompose = function(layer, op){ _recomputeFor(layer || null, op || null); };
-  B.layers.onDeleteOp  = function(){ LBP._scheduleRecompute(); LBP._scheduleTextureRecompute(); LBP._scheduleObjectRecompute(); LBP._scheduleSoundRecompute(); LBP._scheduleLightingRecompute(); };
+  //Undo / redo / history delete can make an OLDER grid live (or one step from live). Old
+  //undo-only grids stay on disk until then (save.js lazy grid loading), so top the store up —
+  //coalesced, since one grouped undo recomposes several layers.
+  var _gridTopUp = false;
+  function _ensureLiveGridsSoon(){
+    if(_gridTopUp || !B.ensureLiveGrids) return; _gridTopUp = true;
+    setTimeout(function(){ _gridTopUp = false; B.ensureLiveGrids(); }, 0);
+  }
+  B.layers.onRecompose = function(layer, op){ _recomputeFor(layer || null, op || null); _ensureLiveGridsSoon(); };
+  B.layers.onDeleteOp  = function(){ LBP._scheduleRecompute(); LBP._scheduleTextureRecompute(); LBP._scheduleObjectRecompute(); LBP._scheduleSoundRecompute(); LBP._scheduleLightingRecompute(); LBP._scheduleRouteMeshes(); _ensureLiveGridsSoon(); };
 
   //File a selection TRANSFORM as one replayable Operation (height or coverage). The live
   //tiles were already deformed by the gizmo's preview (height) or will be folded on the

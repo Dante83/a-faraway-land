@@ -48,7 +48,7 @@
       ["**Jest wyporny**", "Dodaje zakładkę **Wyporność** z kolizatorem pudełkowym, gotowymi gęstościami, **maską wody**, która trzyma morze poza kadłubem (zob. Wyporność), oraz podglądem wiatru. Obiekt wyporny unosi się na morzu a-water. Edytor nie ma morza, więc unosi się tylko w zbudowanym świecie."]
     ] },
     {"t": "h", "text": "Dzielenie obiektu"},
-    {"t": "p", "text": "Niektóre modele przychodzą jako jedna wielka bryła: cała wioska w jednym pliku. **Podziel na osobne zasoby** rozcina jeden model na wiele. Wybierz **Osobne obiekty (wg bliskości)**, **Wg węzła** albo **Siatka przestrzenna**, a potem naciśnij **Podziel**. Jest wyłączone dla modeli z szkieletem, bo podział zepsułby szkielet. To też przeciwieństwo dołączania LOD-ów, które dodają poziomy szczegółu do jednego obiektu."},
+    {"t": "p", "text": "Niektóre modele przychodzą jako jedna wielka bryła: cała wioska w jednym pliku. **Podziel na osobne zasoby** rozcina jeden model na wiele. Wybierz **Osobne obiekty (wg bliskości)**, **Wg węzła** albo **Siatka przestrzenna**, a potem naciśnij **Podziel**. Jest wyłączone dla modeli z szkieletem, bo podział zepsułby szkielet. Jest też wyłączone dla modeli z teksturami **KTX2**, bo podzielonych części nie dałoby się zapisać: podziel je w Blenderze (lub innym narzędziu 3D) przed kompresją i zaimportuj fragmenty. To też przeciwieństwo dołączania LOD-ów, które dodają poziomy szczegółu do jednego obiektu."},
     {"t": "banter", "text": "Model to obietnica. Biblioteka to miejsce, w którym dowiadujesz się, czy jej dotrzymał."}
   ]
 }

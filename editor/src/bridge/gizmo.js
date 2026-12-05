@@ -26,6 +26,9 @@ window.ALandEditor = window.ALandEditor || {};
   P._objRay = _objRay;
   P._objVerticalAt = _objVerticalAt;
   P._selHasItems = _selHasItems;
+  P._selMinR = _selMinR;
+  P._gzScreenAngle = _gzScreenAngle;
+  P._gzEyeDir = _gzEyeDir;
   P._selPlaneAt = _selPlaneAt;
   P._selSyncPivot = _selSyncPivot;
   P._selXfCommit = _selXfCommit;
@@ -558,6 +561,24 @@ window.ALandEditor = window.ALandEditor || {};
   //Rotate/scale go unstable as the cursor approaches the pivot (atan2 spins; distance ratios
   //blow up). Below this radius we simply stop updating rather than emit a wild delta.
   var SEL_XF_MIN_R = 1.5; P.SEL_XF_MIN_R = SEL_XF_MIN_R;
+  //…but in metres it is a SCREEN-SIZE bug: the gizmo holds a constant apparent size, so leaning
+  //in shrinks the rotate ring in the world (≈0.13 × camera distance at the 14 mm lens). Under
+  //~6 m the WHOLE ring sat inside the 0.75 m arc dead zone, and under ~12 m the ground drag's
+  //1.5 m one swallowed most of the screen — the "zoomed in, it stops rotating and freezes".
+  //So the dead zone is a fraction of the ring's own world radius, capped at the old metres.
+  function _selMinR(){
+    var g = B._objGizmo, r = (g && g.scale) ? g.scale.x * GZ_LEN : 0;
+    return (r > 0) ? Math.min(SEL_XF_MIN_R, 0.2 * r) : SEL_XF_MIN_R;
+  }
+  //Angle of the pointer about a screen point (NDC, aspect-corrected), counter-clockwise. The
+  //fallback rotate measure when the rotation plane is seen nearly EDGE-ON: a ray/plane hit there
+  //runs off toward the horizon (or behind the camera, which returned null and froze the drag).
+  function _gzScreenAngle(n, o){
+    var cam = B.director && B.director.camera, asp = (cam && cam.aspect) || 1;
+    var dx = (n.x - o.x) * asp, dy = n.y - o.y;
+    if(dx * dx + dy * dy < 4e-4) return null;   //~1% of the half-height: the pivot's own dead zone
+    return Math.atan2(dy, dx);
+  }
 
   //Which rotation axis the Rotate tool drives. Y = yaw (the default, and the only one the
   //old tool had). Lights carry their aim in aimPitch/roll rather than an object's Euler
@@ -709,11 +730,18 @@ window.ALandEditor = window.ALandEditor || {};
       session.note = ax2.toUpperCase() + ': ' + Math.sqrt(pP.dx * pP.dx + pP.dy * pP.dy + pP.dz * pP.dz).toFixed(2) + ' m';
     }
     else if(session.kind === 'arcR'){
-      var rp = _gzRayPlane(n, session.plane); if(!rp) return;
-      //Same dead zone as the ground rotate: atan2 is meaningless at the centre, so a cursor
-      //that wanders over the pivot holds the last angle instead of spinning the selection.
-      if(rp.distanceTo(session.center) < SEL_XF_MIN_R * 0.5) return;
-      var daR = _gzSnapAngle(_gzAngleIn(rp, session.center, session.tangent, session.bitangent) - session.startAngle);
+      var rawR;
+      if(session.screen){
+        var sa = _gzScreenAngle(n, session.originNDC); if(sa == null) return;
+        rawR = session.screenSign * (sa - session.startAngle);
+      } else {
+        var rp = _gzRayPlane(n, session.plane); if(!rp) return;
+        //Same dead zone as the ground rotate: atan2 is meaningless at the centre, so a cursor
+        //that wanders over the pivot holds the last angle instead of spinning the selection.
+        if(rp.distanceTo(session.center) < _selMinR() * 0.5) return;
+        rawR = _gzAngleIn(rp, session.center, session.tangent, session.bitangent) - session.startAngle;
+      }
+      var daR = _gzSnapAngle(rawR);
       var pR = _gzPayload(session);
       _gzApplyRot(pR, session, session.axis, daR);
       session.payload = pR;
@@ -753,6 +781,15 @@ window.ALandEditor = window.ALandEditor || {};
       var ph = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
       if(ph){ session.pivot = { x: ph.worldX, z: ph.worldZ, y: B.director.getHeightAt(ph.worldX, ph.worldZ) }; B.setPivotCursor(ph.worldX, ph.worldZ); }
       return;   //moving the pivot doesn't transform instances → no preview
+    } else if(session.kind === 'rotate' && session.screen){
+      //Edge-on ground rotate (camera low and level): measured on screen, see _gzScreenAngle.
+      var gsa = n.inside ? _gzScreenAngle(n, session.originNDC) : null; if(gsa == null) return;
+      var tvS = B.ui.toolValues || {}, pG = _gzPayload(session);
+      var daG = _gzSnapAngle(session.screenSign * (gsa - session.startAngle));
+      var raxS = _rotAxisOf(tvS);
+      _gzApplyRot(pG, session, raxS.toLowerCase(), daG);
+      session.note = raxS + ': ' + (daG * 180 / Math.PI).toFixed(1) + '°';
+      session.payload = pG;
     } else {
       //Ground drag on the pivot plane (see _selPlaneAt) — NOT a terrain raycast.
       var hit = n.inside ? _selPlaneAt(n, session.pivot) : null; if(!hit) return;
@@ -775,7 +812,7 @@ window.ALandEditor = window.ALandEditor || {};
         //Dead zone: atan2 is meaningless at the pivot, so a cursor that wanders over the
         //hotspot used to make the selection spin. Hold the last angle instead.
         var rdx = hit.worldX - session.pivot.x, rdz = hit.worldZ - session.pivot.z;
-        if(Math.sqrt(rdx * rdx + rdz * rdz) < SEL_XF_MIN_R) return;
+        if(Math.sqrt(rdx * rdx + rdz * rdz) < _selMinR()) return;
         var da = _gzSnapAngle(Math.atan2(rdz, rdx) - session.startAng);
         //Axis: Y spins the yaw (the historical behaviour). X/Z drive whichever delta fields
         //this world uses for its other two axes — an object's Euler tilt, a light's aim pitch
@@ -787,7 +824,7 @@ window.ALandEditor = window.ALandEditor || {};
       else if(session.kind === 'scale'){
         var sdx = hit.worldX - session.pivot.x, sdz = hit.worldZ - session.pivot.z;
         var sdist = Math.sqrt(sdx * sdx + sdz * sdz);
-        if(sdist < SEL_XF_MIN_R * 0.25) return;   //no meaningful ratio this close in
+        if(sdist < _selMinR() * 0.25) return;   //no meaningful ratio this close in
         //startDist has a real floor (see selDown), so a click near the pivot can no longer
         //turn the first pixel of drag into a 10x scale.
         p.dScale = Math.max(0.05, Math.min(20, sdist / session.startDist));

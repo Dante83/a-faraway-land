@@ -1958,5 +1958,6 @@
   "Plays in the world": "เล่นในโลก",
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "บันทึกอ็อบเจกต์นี้และไฟที่แนบอยู่กับมันลงในคลัง วางสำเนาด้วย วัตถุ ▸ เดี่ยว; สำเนาแต่ละชิ้นจะมาพร้อมไฟของตัวเอง",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "คลิปที่สำเนาทุกชิ้นที่วางไว้เล่น เลือกสำเนาหนึ่งชิ้นแล้วใช้ แปลง ▸ แอนิเมชัน เพื่อเปลี่ยนเฉพาะชิ้นนั้น",
-  "{name} with light": "{name} พร้อมไฟ"
+  "{name} with light": "{name} พร้อมไฟ",
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "แอสเซตนี้ใช้เท็กซ์เจอร์ KTX2 — ไม่สามารถบันทึกชิ้นส่วนที่แยกได้ จึงปิดการใช้งานไว้ แยกแอสเซตใน Blender (หรือเครื่องมือ 3D อื่น) ก่อนบีบอัด แล้วนำเข้าชิ้นส่วนเหล่านั้น"
 }

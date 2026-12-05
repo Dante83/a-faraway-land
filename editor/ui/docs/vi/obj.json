@@ -48,7 +48,7 @@
       ["**Có lực nổi**", "Thêm tab **Lực nổi**, với một hộp va chạm, các mức mật độ có sẵn, một **Mặt nạ nước** giữ biển ra khỏi thân tàu (xem Lực nổi) và xem trước gió. Một đối tượng nổi sẽ nổi trên biển của a-water. Trình chỉnh sửa không có biển, nên nó chỉ nổi trong một thế giới đã được dựng."]
     ] },
     {"t": "h", "text": "Tách một đối tượng"},
-    {"t": "p", "text": "Một số mô hình đến dưới dạng một khối lớn: cả một ngôi làng trong một tệp. **Tách thành các tài nguyên riêng** cắt một mô hình thành nhiều phần. Chọn **Đối tượng riêng (theo độ gần)**, **Theo nút** hoặc **Lưới không gian**, rồi nhấn **Tách**. Tính năng này bị tắt với các mô hình có xương, vì việc tách sẽ làm hỏng bộ khung. Nó cũng ngược lại với việc gắn LOD, vốn thêm các mức chi tiết vào một đối tượng."},
+    {"t": "p", "text": "Một số mô hình đến dưới dạng một khối lớn: cả một ngôi làng trong một tệp. **Tách thành các tài nguyên riêng** cắt một mô hình thành nhiều phần. Chọn **Đối tượng riêng (theo độ gần)**, **Theo nút** hoặc **Lưới không gian**, rồi nhấn **Tách**. Tính năng này bị tắt với các mô hình có xương, vì việc tách sẽ làm hỏng bộ khung. Tính năng này cũng bị tắt với các mô hình có kết cấu **KTX2**, vì các phần đã tách không thể được lưu: hãy tách chúng trong Blender (hoặc công cụ 3D khác) trước khi nén, rồi nhập các phần đó. Nó cũng ngược lại với việc gắn LOD, vốn thêm các mức chi tiết vào một đối tượng."},
     {"t": "banter", "text": "Mô hình là một lời hứa. Thư viện là nơi bạn biết nó đã giữ lời hay chưa."}
   ]
 }

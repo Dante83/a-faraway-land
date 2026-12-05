@@ -1958,5 +1958,6 @@
   "Plays in the world": "ワールドで再生",
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "このオブジェクトと、それに付いたライトをライブラリに保存します。コピーを配置するには「オブジェクト ▸ 単体」を使います。各コピーは独自のライトを持ちます。",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "配置された各コピーが再生するクリップです。1つのコピーを選び、「変形 ▸ アニメーション」で、そのコピーだけを変更できます。",
-  "{name} with light": "{name}（ライト付き）"
+  "{name} with light": "{name}（ライト付き）",
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "このアセットはKTX2テクスチャを使用しています。分割したパーツを保存できなかったため無効になっています。圧縮する前にBlender（または他の3Dツール）で分割してから、パーツを読み込んでください。"
 }

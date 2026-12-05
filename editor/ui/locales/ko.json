@@ -1958,5 +1958,6 @@
   "Plays in the world": "월드에서 재생",
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "이 오브젝트와 여기에 연결된 조명을 라이브러리에 저장합니다. 사본은 오브젝트 ▸ 단일로 배치하세요. 각 사본은 자체 조명을 함께 가져갑니다.",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "배치된 모든 사본이 재생하는 클립입니다. 사본 하나를 선택한 뒤 변형 ▸ 애니메이션을 사용하면 그 사본만 바꿀 수 있습니다.",
-  "{name} with light": "{name} (조명 포함)"
+  "{name} with light": "{name} (조명 포함)",
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "이 에셋은 KTX2 텍스처를 사용해요. 분할된 부품을 저장할 수 없어서 비활성화되었어요. 압축하기 전에 Blender(또는 다른 3D 도구)에서 나눈 뒤 조각들을 가져오세요."
 }

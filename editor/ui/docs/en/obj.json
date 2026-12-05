@@ -48,7 +48,7 @@
       ["**Is buoyant**", "Adds the **Buoyancy** tab, with a box collider, density presets, a **Water mask** that keeps the sea out of a hull (see Buoyancy) and a wind preview. A buoyant object floats on a-water's sea. The editor has no sea, so it will only float in a built world."]
     ] },
     {"t": "h", "text": "Splitting an object"},
-    {"t": "p", "text": "Some models arrive as one big lump: an entire village in one file. **Split into separate assets** carves one model into many. Pick **Separate objects (by proximity)**, **By node**, or **Spatial grid**, then press **Split**. It is disabled for rigged models because splitting would break the skeleton. It is also the opposite of attaching LODs, which add detail levels to one object."},
+    {"t": "p", "text": "Some models arrive as one big lump: an entire village in one file. **Split into separate assets** carves one model into many. Pick **Separate objects (by proximity)**, **By node**, or **Spatial grid**, then press **Split**. It is disabled for rigged models because splitting would break the skeleton. It is also disabled for models with **KTX2** textures, because the split parts could not be saved: split those in Blender (or another 3D tool) before compressing, and import the pieces. It is also the opposite of attaching LODs, which add detail levels to one object."},
     {"t": "banter", "text": "A model is a promise. The library is where you find out whether it kept it."}
   ]
 }

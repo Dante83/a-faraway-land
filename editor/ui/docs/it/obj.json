@@ -48,7 +48,7 @@
       ["**È galleggiante**", "Aggiunge la scheda **Galleggiamento**, con un collider a scatola, preset di densità, una **Maschera d'acqua** che tiene il mare fuori dallo scafo (vedi Galleggiamento) e un'anteprima del vento. Un oggetto galleggiante galleggia sul mare di a-water. L'editor non ha mare, quindi galleggerà solo in un mondo compilato."]
     ] },
     {"t": "h", "text": "Dividere un oggetto"},
-    {"t": "p", "text": "Alcuni modelli arrivano come un unico blocco: un intero villaggio in un file. **Dividi in asset separati** lo scompone in tanti oggetti. Scegli **Oggetti separati (per vicinanza)**, **Per nodo** oppure **Griglia spaziale**, poi premi **Dividi**. È disattivato per i modelli con scheletro, perché dividerli romperebbe lo scheletro. È anche l'opposto di allegare LOD, che aggiunge livelli di dettaglio a un unico oggetto."},
+    {"t": "p", "text": "Alcuni modelli arrivano come un unico blocco: un intero villaggio in un file. **Dividi in asset separati** lo scompone in tanti oggetti. Scegli **Oggetti separati (per vicinanza)**, **Per nodo** oppure **Griglia spaziale**, poi premi **Dividi**. È disattivato per i modelli con scheletro, perché dividerli romperebbe lo scheletro. È disattivato anche per i modelli con texture **KTX2**, perché le parti divise non si possono salvare: dividile in Blender (o in un altro strumento 3D) prima di comprimere, e importa i pezzi. È anche l'opposto di allegare LOD, che aggiunge livelli di dettaglio a un unico oggetto."},
     {"t": "banter", "text": "Un modello è una promessa. La libreria è dove scopri se l'ha mantenuta."}
   ]
 }

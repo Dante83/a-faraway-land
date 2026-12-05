@@ -240,10 +240,15 @@ window.ALandEditor = window.ALandEditor || {};
   window.ALandEditor.saveGridAssets = function(){
     var B = window.ALandEditor;
     var store = B._bakeAssets || {};
+    var index = B._gridIndex || {};
     var refs = _referencedAssetIds(B), manifest = [], chain = Promise.resolve(), n = 0;
     for(var id in refs){
       if(!refs.hasOwnProperty(id)) continue;
       var a = store[id];
+      //⚠ LAZY GRIDS (see loadGridAssets): a superseded grid nobody has needed this session is
+      //on disk but NOT in memory. It is still referenced, so it MUST stay in the manifest —
+      //dropping it here would let the prune below delete the bytes an undo will ask for.
+      if((!a || !a.delta) && index[id]){ manifest.push(index[id]); continue; }
       if(!a || !a.delta) continue;   //unresolvable (e.g. pre-persistence project) → op stays a no-op
       manifest.push({ id: id, file: id + '.bin', w: a.w, h: a.h,
                       worldX: a.worldX, worldZ: a.worldZ,
@@ -259,37 +264,196 @@ window.ALandEditor = window.ALandEditor || {};
     }
     return chain
       .then(function(){ return postTile(ASSETS_MANIFEST, jsonToBase64({ version: '1', assets: manifest })); })
+      //Only AFTER the manifest is on disk: delete the .bin files nothing references any more.
+      //They used to stay for ever (sunken-shores: 54 files, 257 MB). The server also keeps any
+      //id named in a layers*.json backup or masks.json beside the project, so a hand-made
+      //backup of the stack can still be restored. Best-effort: a failed prune never fails a save.
+      .then(function(){ return _pruneGridFiles(manifest); })
       .then(function(){ return n; });
+  };
+  function _pruneGridFiles(manifest){
+    var keep = [];
+    for(var i = 0; i < manifest.length; i++) keep.push(manifest[i].file);
+    return fetch('/editor-api/prune-grid-assets', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ path: ASSETS_DIR, root: window.ALandEditor.projectWriteRoot, keep: keep })
+    }).then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(res){
+        if(res && res.removed && res.removed.length){
+          console.info('[a-faraway-land] save: removed ' + res.removed.length + ' unreferenced grid file(s), ' +
+                       (res.bytes / 1048576).toFixed(1) + ' MB');
+        }
+      })['catch'](function(err){ console.warn('[a-faraway-land] grid file cleanup skipped:', err); });
+  }
+
+  //--- lazy grid loading ------------------------------------------------------
+  //Route carves, object shaping and noise Flatten re-file a NEW grid on every change, and only
+  //the newest per key folds (L.effectiveOps). The older ones exist ONLY for undo — and every
+  //one of them used to be fetched and held in memory at boot (sunken-shores: 2,710 old shaping
+  //grids, 533 MB, for 4 live ones). Now boot fetches everything EXCEPT superseded grids more
+  //than one step back in their chain; ensureLiveGrids() tops the store up after any undo /
+  //redo / history delete, so the next step back is always already in memory.
+  //
+  //Grids are kept in B._gridIndex (manifest entries by id) whether loaded or not: save needs
+  //them to write a complete manifest.
+  function _supKey(op){
+    var p = op && op.payload;
+    if(!p) return null;
+    if(op.kind === 'bake' && p.routeId) return 'r:' + p.routeId;
+    if(op.kind === 'bake' && p.shapeLayerId) return 's:' + p.shapeLayerId;
+    if((op.kind === 'noise' || op.kind === 'bake') && p.noiseUid) return 'n:' + p.noiseUid;
+    return null;
+  }
+  //Ids safe to leave on disk: grids referenced ONLY by superseded ops at least TWO back in
+  //their chain. `logs` = arrays of ops (live logs or serialized ones); `redo` = arrays too.
+  //Everything else — live grids, the one-undo-back grid, redo stacks, masks, transforms,
+  //baked ops — is wanted, exactly as before.
+  function _deferrableGridIds(logs, redo){
+    var cand = {}, wanted = {}, i, j, k;
+    for(i = 0; i < logs.length; i++){
+      var ops = logs[i] || [], seen = {};
+      for(j = ops.length - 1; j >= 0; j--){
+        var op = ops[j], key = _supKey(op), ids = {};
+        _collectAssetIds([op], ids);
+        var deep = false;
+        if(key && !op.baked){ seen[key] = (seen[key] || 0) + 1; deep = seen[key] > 2; }
+        for(k in ids) if(ids.hasOwnProperty(k)){ if(deep) cand[k] = 1; else wanted[k] = 1; }
+      }
+    }
+    for(i = 0; i < redo.length; i++) _collectAssetIds(redo[i], wanted);
+    var out = {};
+    for(k in cand) if(cand.hasOwnProperty(k) && !wanted[k]) out[k] = 1;
+    return out;
+  }
+  function _fetchGrid(B, entry){
+    return fetch(ASSETS_DIR_URL + '/' + entry.file)
+      .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
+      .then(function(buf){
+        if(!buf) return false;
+        var a = { delta: new Float32Array(buf), w: entry.w, h: entry.h,
+                  worldX: entry.worldX, worldZ: entry.worldZ, _persisted: true };
+        if(entry.originX != null) a.originX = entry.originX;
+        if(entry.originZ != null) a.originZ = entry.originZ;
+        if(entry.spanX != null) a.spanX = entry.spanX;
+        if(entry.spanZ != null) a.spanZ = entry.spanZ;
+        B._bakeAssets[entry.id] = a;
+        return true;
+      })['catch'](function(){ return false; /* skip a bad asset */ });
+  }
+  //Fetch many with a small pool (they were strictly one-after-another), then retry whatever
+  //failed ONE AT A TIME — boot fetches race ~5 GB of model downloads, and a grid that silently
+  //fails to load is ground missing from the fold. Anything still missing is reported, because
+  //that used to be invisible. Resolves to the ids loaded.
+  function _fetchGrids(B, entries){
+    var next = 0, got = [], failed = [];
+    function worker(){
+      if(next >= entries.length) return Promise.resolve();
+      var e = entries[next++];
+      return _fetchGrid(B, e).then(function(ok){ (ok ? got : failed).push(ok ? e.id : e); return worker(); });
+    }
+    var pool = [];
+    for(var i = 0; i < Math.min(4, entries.length); i++) pool.push(worker());
+    return Promise.all(pool).then(function(){
+      var chain = Promise.resolve(), still = [];
+      failed.forEach(function(e){
+        chain = chain.then(function(){ return _fetchGrid(B, e); })
+                     .then(function(ok){ if(ok) got.push(e.id); else still.push(e.id); });
+      });
+      return chain.then(function(){
+        if(still.length) console.error('[a-faraway-land] ' + still.length + ' grid asset(s) could NOT be loaded — ' +
+          'the terrain is missing their edits: ' + still.slice(0, 8).join(', ') + (still.length > 8 ? ', …' : ''));
+        return got;
+      });
+    });
+  }
+
+  var _gridFlight = {};
+  //Top up the store from the LIVE stack: anything now wanted (an undo just made an older grid
+  //live, or one step from live) that is on disk but not in memory. A grid that turns out to be
+  //LIVE already got folded without it, and the compositor caches a layer by its op list alone —
+  //so that layer's cache is dropped and the terrain re-folded.
+  window.ALandEditor.ensureLiveGrids = function(){
+    var B = window.ALandEditor, index = B._gridIndex, stack = B.layers && B.layers._stack;
+    if(!index || !stack || !stack.layers) return Promise.resolve(0);
+    var logs = [], redo = [], i;
+    for(i = 0; i < stack.layers.length; i++) logs.push((stack.layers[i].opLog && stack.layers[i].opLog.ops) || []);
+    var rs = B.layers._redo || {};
+    for(var rid in rs) if(rs.hasOwnProperty(rid)) redo.push(rs[rid]);
+    var defer = _deferrableGridIds(logs, redo), refs = _referencedAssetIds(B), want = [];
+    for(var id in refs){
+      if(!refs.hasOwnProperty(id) || defer[id] || !index[id] || _gridFlight[id]) continue;
+      var a = B._bakeAssets[id];
+      if(a && a.delta) continue;
+      _gridFlight[id] = 1; want.push(index[id]);
+    }
+    if(!want.length) return Promise.resolve(0);
+    return _fetchGrids(B, want).then(function(got){
+      for(var w = 0; w < want.length; w++) delete _gridFlight[want[w].id];
+      if(!got.length) return 0;
+      var arrived = {}, L = ALand.runtime.layers, d = B.director, dirty = false;
+      for(w = 0; w < got.length; w++) arrived[got[w]] = 1;
+      for(i = 0; i < stack.layers.length; i++){
+        var l = stack.layers[i], eff = L.effectiveOps ? L.effectiveOps((l.opLog && l.opLog.ops) || []) : [];
+        var ids = {};
+        _collectAssetIds(eff, ids);
+        var hit = false;
+        for(var k in ids) if(ids.hasOwnProperty(k) && arrived[k]){ hit = true; break; }
+        if(!hit) continue;
+        if(d && d._layerCache) delete d._layerCache[l.id];
+        if(d && d._layerCkpt) delete d._layerCkpt[l.id];
+        dirty = true;
+      }
+      //⚠ The FOLD re-authors these layers — NOT LBP._recomposeStaleBakeTiles. That sweep is the
+      //boot-time additive stand-in (base + journal + Σ grids): it cannot model Replace blends,
+      //masks or opacity, and is only safe at boot because a full fold follows and overwrites
+      //every tile it owns. Run mid-session it rewrote EVERY resident tile additively and the
+      //next fold only repaired the tiles in its own footprint: whole tiles jutting tens of
+      //metres up, absolute-Y objects (the lanterns) "sunk" — measured by Dante, 2026-12-02.
+      if(dirty && B._afterDeltaCommit) B._afterDeltaCommit();
+      return got.length;
+    });
   };
 
   //Reload persisted grid assets into B._bakeAssets so op replay can resolve them.
   //Best-effort: missing manifest/file → those ops replay as no-ops (same as before
   //persistence existed). Returns Promise<count>.
-  window.ALandEditor.loadGridAssets = function(){
+  //`layersDoc` (optional): the parsed layers.json about to be loaded. With it, superseded grids
+  //more than one undo back are indexed but not fetched (see lazy grid loading above); without
+  //it everything loads, as it always did.
+  window.ALandEditor.loadGridAssets = function(layersDoc){
     var B = window.ALandEditor;
     B._bakeAssets = B._bakeAssets || {};
+    B._gridIndex = {};
     return loadManifestJson(ASSETS_MANIFEST_URL, 'assets.json')
       .then(function(doc){
         if(!doc || !doc.assets || !doc.assets.length) return 0;
-        var chain = Promise.resolve(), n = 0;
+        var defer = {};
+        //Lazy by default. `?grids=all` loads every grid, as before lazy loading — the escape hatch.
+        //(The first cut left tiles jutting and absolute-Y objects sunk: ensureLiveGrids ran the
+        //additive boot sweep mid-session. Fixed and confirmed in Dante's browser, 2026-12-02 —
+        //lanterns seated, edits + rapid Ctrl+Z + fly out/in all clean.)
+        var lazy = true;
+        try { lazy = !/[?&]grids=all\b/.test(window.location.search); } catch(e){}
+        if(layersDoc && layersDoc.layers && lazy){
+          var logs = [], redo = [];
+          for(var i = 0; i < layersDoc.layers.length; i++){
+            var ol = layersDoc.layers[i] && layersDoc.layers[i].opLog;
+            logs.push((ol && ol.ops) || (Array.isArray(ol) ? ol : []));
+          }
+          var rs = layersDoc.redo || {};
+          for(var rid in rs) if(rs.hasOwnProperty(rid) && Array.isArray(rs[rid])) redo.push(rs[rid]);
+          defer = _deferrableGridIds(logs, redo);
+        }
+        var want = [], skipped = 0;
         doc.assets.forEach(function(entry){
+          B._gridIndex[entry.id] = entry;
           if(B._bakeAssets[entry.id]) return;   //already in memory this session
-          chain = chain.then(function(){
-            return fetch(ASSETS_DIR_URL + '/' + entry.file)
-              .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
-              .then(function(buf){
-                if(!buf) return;
-                var a = { delta: new Float32Array(buf), w: entry.w, h: entry.h,
-                          worldX: entry.worldX, worldZ: entry.worldZ, _persisted: true };
-                if(entry.originX != null) a.originX = entry.originX;
-                if(entry.originZ != null) a.originZ = entry.originZ;
-                if(entry.spanX != null) a.spanX = entry.spanX;
-                if(entry.spanZ != null) a.spanZ = entry.spanZ;
-                B._bakeAssets[entry.id] = a; n++;
-              })['catch'](function(){ /* skip a bad asset */ });
-          });
+          if(defer[entry.id]){ skipped++; return; }
+          want.push(entry);
         });
-        return chain.then(function(){ return n; });
+        if(skipped) console.info('[a-faraway-land] grid assets: ' + want.length + ' loaded, ' + skipped +
+                                 ' older undo-only grids left on disk until an undo needs them');
+        return _fetchGrids(B, want).then(function(got){ return got.length; });
       })['catch'](function(){ return 0; });
   };
 
@@ -389,9 +553,13 @@ window.ALandEditor = window.ALandEditor || {};
         if(already) continue;
         (function(scene, entry, fileName, label){
           chain = chain.then(function(){
-            return _sceneToGLB(scene).then(function(buf){
-              if(!buf){ exportFailed.push(label); return; }
-              return postBlob(OBJECTS_DIR + '/' + fileName, new Blob([buf]))
+            //A KTX2 level (ObjectLibrary sets _alandSourceBytes for those) is written as the
+            //bytes it was imported from: GLTFExporter cannot read a compressed texture back.
+            var src = scene._alandSourceBytes;
+            var out = src ? Promise.resolve(src) : _sceneToGLB(scene).then(function(b){ return b && new Blob([b]); });
+            return out.then(function(blob){
+              if(!blob){ exportFailed.push(label); return; }
+              return postBlob(OBJECTS_DIR + '/' + fileName, blob)
                 .then(function(){ entry._persisted = true; });
             });
           });

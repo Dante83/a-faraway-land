@@ -1381,7 +1381,7 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
   });
 
   // Whether this asset actually has multiple separable parts (vs a single welded object).
-  const splittable = !!splitInfo && !(sel && sel.skinned) && splitInfo.meshes > 0 &&
+  const splittable = !!splitInfo && !(sel && sel.skinned) && !(sel && sel.compressedTextures) && splitInfo.meshes > 0 &&
     (splitInfo.connected.count > 1 || splitInfo.grid.cells > 1 || splitInfo.node.count > 1);
   // Split: estimated child count for the chosen mode (grid shows its rows×cols target).
   const splitCount = splitInfo
@@ -2772,6 +2772,10 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
                 <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>{t("Split into separate assets")}</div>
                 {a.skinned ? (
                   <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>{t("This asset is rigged/skinned — splitting would break its skeleton, so it's disabled.")}</div>
+                ) : a.compressedTextures ? (
+                  // KTX2: a split part has no file of its own and must be re-exported to save,
+                  // which can't be done with GPU-compressed textures (see ObjectLibrary.splitAsset).
+                  <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>{t("This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.")}</div>
                 ) : (splitInfo.meshes === 0) ? (
                   <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
                     {splitInfo.failed

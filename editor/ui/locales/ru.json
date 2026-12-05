@@ -1958,5 +1958,6 @@
   "Plays in the world": "Проигрывается в мире",
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "Сохранить этот объект и прикреплённые к нему источники света в библиотеку. Размещайте копии через Объекты ▸ Одиночный; каждая копия несёт свои источники света.",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "Клип, который воспроизводит каждая размещённая копия. Выберите одну копию и используйте Преобразование ▸ Анимация, чтобы изменить только её.",
-  "{name} with light": "{name} со светом"
+  "{name} with light": "{name} со светом",
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "Этот ассет использует текстуры KTX2 — части разделения не удалось сохранить, поэтому функция отключена. Разделите его в Blender (или другом 3D-инструменте) перед сжатием и импортируйте части."
 }

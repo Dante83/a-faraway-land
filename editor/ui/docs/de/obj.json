@@ -48,7 +48,7 @@
       ["**Ist schwimmfähig**", "Fügt den Tab **Auftrieb** hinzu, mit einem Box-Collider, Dichte-Voreinstellungen, einer **Wassermaske**, die das Meer aus einem Rumpf heraushält (siehe Auftrieb), und einer Windvorschau. Ein schwimmfähiges Objekt schwimmt auf dem Meer von a-water. Der Editor hat kein Meer, es schwimmt also nur in einer gebauten Welt."]
     ] },
     {"t": "h", "text": "Ein Objekt aufteilen"},
-    {"t": "p", "text": "Manche Modelle kommen als ein großer Klumpen an: ein ganzes Dorf in einer Datei. **In separate Assets teilen** zerlegt ein Modell in viele. Wähle **Getrennte Objekte (nach Nähe)**, **Nach Knoten** oder **Raster**, und drücke dann **Teilen**. Für Modelle mit Skelett ist es deaktiviert, weil das Teilen das Skelett zerstören würde. Es ist außerdem das Gegenteil davon, LODs anzuhängen, was einem Objekt zusätzliche Detailstufen gibt."},
+    {"t": "p", "text": "Manche Modelle kommen als ein großer Klumpen an: ein ganzes Dorf in einer Datei. **In separate Assets teilen** zerlegt ein Modell in viele. Wähle **Getrennte Objekte (nach Nähe)**, **Nach Knoten** oder **Raster**, und drücke dann **Teilen**. Für Modelle mit Skelett ist es deaktiviert, weil das Teilen das Skelett zerstören würde. Es ist außerdem für Modelle mit **KTX2**-Texturen deaktiviert, weil die geteilten Teile nicht gespeichert werden könnten: Teile diese in Blender (oder einem anderen 3D-Tool), bevor du komprimierst, und importiere die Teile. Es ist außerdem das Gegenteil davon, LODs anzuhängen, was einem Objekt zusätzliche Detailstufen gibt."},
     {"t": "banter", "text": "Ein Modell ist ein Versprechen. In der Bibliothek findest du heraus, ob es gehalten wurde."}
   ]
 }

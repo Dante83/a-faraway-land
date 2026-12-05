@@ -839,11 +839,22 @@ window.ALandEditor = window.ALandEditor || {};
                          local: P._gzMoveIsLocal() && !!P._gzFrameQuat(false), payload: null };
       } else if(handle && handle.kind === 'rotate'){
         var rdir = P._gzAxisDir(handle.axis, 'rotate'), rpl = P._gzPlaneThrough(rdir, pv3);
-        var rsp = P._gzRayPlane(n, rpl); if(!rsp) return;
         var rb = P._gzBasis(rdir);
+        var reDot = rdir.dot(P._gzEyeDir(pv3));
+        var rsp = P._gzRayPlane(n, rpl);
         objXfSession = { prov: prov, kind: 'arcR', ids: ids, pivot: pivot, axis: handle.axis,
-                         plane: rpl, center: pv3, tangent: rb[0], bitangent: rb[1],
-                         startAngle: P._gzAngleIn(rsp, pv3, rb[0], rb[1]), payload: null };
+                         plane: rpl, center: pv3, tangent: rb[0], bitangent: rb[1], payload: null };
+        //Ring seen nearly edge-on (or the ray misses its plane): measure the turn on SCREEN for the
+        //whole drag, so it can neither freeze nor jump mid-gesture. Plane angles are CCW seen from
+        //+axis, screen angles CCW seen from the eye — the sign is which side of the ring we're on.
+        var rso = (Math.abs(reDot) < 0.2 || !rsp) ? pv3.clone().project(B.director.camera) : null;
+        var rsa = rso ? P._gzScreenAngle(n, rso) : null;
+        if(rso && rsa != null){
+          objXfSession.screen = true; objXfSession.originNDC = { x: rso.x, y: rso.y };
+          objXfSession.screenSign = (reDot >= 0) ? 1 : -1; objXfSession.startAngle = rsa;
+        } else if(rsp){
+          objXfSession.startAngle = P._gzAngleIn(rsp, pv3, rb[0], rb[1]);
+        } else { objXfSession = null; return; }
       } else if(handle && handle.kind === 'scale' && handle.axis !== 'uniform'){
         var sdir = P._gzAxisDir(handle.axis, 'scale'), spl = P._gzAxisPlane(sdir, pv3);
         var ssp = P._gzRayPlane(n, spl); if(!ssp) return;
@@ -853,7 +864,7 @@ window.ALandEditor = window.ALandEditor || {};
         var sgn = (raw < 0) ? -1 : 1;
         objXfSession = { prov: prov, kind: 'axisS', ids: ids, pivot: pivot, axis: handle.axis,
                          axisDir: sdir, plane: spl, center: pv3,
-                         startProj: sgn * Math.max(Math.abs(raw), P.SEL_XF_MIN_R), payload: null };
+                         startProj: sgn * Math.max(Math.abs(raw), P._selMinR()), payload: null };
       } else if(handle && handle.kind === 'scale'){
         //Uniform scale is measured in SCREEN space (see _selXfMove) — project the gizmo origin
         //to NDC once and take radius ratios against it.
@@ -877,9 +888,22 @@ window.ALandEditor = window.ALandEditor || {};
           startAng: Math.atan2(adz, adx),
           //A real floor, not 0.5: grabbing near the pivot used to make the very first pixel of
           //a Scale drag a huge factor (dist/0.5), which is most of what "it zips around" was.
-          startDist: Math.max(P.SEL_XF_MIN_R, Math.sqrt(adx * adx + adz * adz)),
+          startDist: Math.max(P._selMinR(), Math.sqrt(adx * adx + adz * adz)),
           payload: null
         };
+        //Camera low and level over a ground ROTATE: the pivot plane is seen edge-on, so its hit
+        //runs to the horizon (or misses) and the turn froze. Measure on screen instead. The ground
+        //angle atan2(dz, dx) runs CLOCKWISE seen from above, hence the sign flip when the eye is up.
+        if(objXfSession.kind === 'rotate'){
+          var gEye = P._gzEyeDir(pv3);
+          if(Math.abs(gEye.y) < 0.2 || !P._selPlaneAt(n, pivot)){
+            var gso = pv3.clone().project(B.director.camera), gsa = P._gzScreenAngle(n, gso);
+            if(gsa != null){
+              objXfSession.screen = true; objXfSession.originNDC = { x: gso.x, y: gso.y };
+              objXfSession.screenSign = (gEye.y >= 0) ? -1 : 1; objXfSession.startAngle = gsa;
+            }
+          }
+        }
       }
       try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
     }

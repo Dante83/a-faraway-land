@@ -186,12 +186,36 @@
     if(gen !== dw.gen || (dw.fallbacks > 0 && _heightKey() !== dw.hkey && Date.now() - dw.t > 2000)) _scheduleRouteMeshes();
   }, 500);
 
+  //Which library assets are loaded, as one cheap key. Route kits resolve their pieces through
+  //the same library, so a route-mesh rebuild after an object recompute is only owed when this
+  //moved (an asset landed, was removed or re-imported).
+  function _assetReadyKey(){
+    var lib = B.objects && B.objects._lib;
+    var a = lib && lib.getAssets ? lib.getAssets() : null;
+    if(!a) return '';
+    var n = 0, h = 0;
+    for(var i = 0; i < a.length; i++){
+      if(!a[i] || !a[i].scene) continue;
+      n++;
+      var id = String(a[i].id);
+      for(var k = 0; k < id.length; k++) h = (Math.imul(h, 31) + id.charCodeAt(k)) | 0;
+    }
+    return a.length + ':' + n + ':' + h;
+  }
+  var _routeAssetKey = null;
+  //Asset config/material edits reach kit pieces too, without changing which assets are loaded.
+  B._routeMeshesOwed = function(){ _routeAssetKey = null; };
+
   var _objPending = false;
   function _runObjectRecompute(){
     _objPending = false;
     if(!B.director || !B.director._ready) return;
     ALand.runtime.layers.ObjectCompositor.recompute(B.director, _buildObjectPlan(), _objectReplayCtx());
-    _scheduleRouteMeshes();   //kit assets may have (re)loaded with the objects
+    //Kit assets may have (re)loaded with the objects — but a move/rotate/place of an ordinary
+    //object loads nothing, and rebuilding EVERY road's meshes, junction caps and footing tags
+    //on each one was a large slice of the commit lag on road-heavy worlds.
+    var ak = _assetReadyKey();
+    if(ak !== _routeAssetKey){ _routeAssetKey = ak; _scheduleRouteMeshes(); }
     //A light attached to an object rides it: moving/turning/deleting the object has to move
     //the light (and its marker) too. Only when some light is actually attached.
     if(_anyLightAttached()) _scheduleLightingRecompute();

@@ -992,6 +992,10 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
         //shade differently from level 0.
         ALand.runtime.ObjectLibrary.explodeMultiMaterial(sc);
         if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(sc);
+        //A KTX2 level cannot be re-exported (GLTFExporter has no way to read a compressed
+        //texture back), so save.js writes these original bytes instead — the same thing it does
+        //for every base GLB. A plain property, NOT userData: userData is serialized.
+        if(result.compressedTextures && fmt === 'glb') sc._alandSourceBytes = file;
         asset._lodScenes.push(sc);
         cfg.customLods.push({ name: file.name, source: 'custom', tris: _alCountTris(sc), screen: 0, file: null });
         added++;
@@ -1064,6 +1068,8 @@ ALand.runtime.ObjectLibrary.prototype.attachLodScene = function(id, index, buffe
     if(!result.scene){ if(cb) cb(false); return; }
     asset._lodScenes = asset._lodScenes || [];
     asset._lodScenes[index] = result.scene;
+    //See loadLodMesh: a KTX2 level is saved as its bytes, never re-exported.
+    if(result.compressedTextures && /\.glb$/i.test(fileName || '')) result.scene._alandSourceBytes = new Blob([buffer]);
     //Same rule as the base mesh: no array materials past this line. A level is re-exported to
     //its own GLB by save.js, so an un-exploded multi-material level would be dropped by the
     //exporter and come back as a hole at that LOD distance.
@@ -1264,6 +1270,66 @@ function _alConnectedGroups(items){
 //to instantiate its own THREE.GLTFLoader and sniff only ".glb"/".gltf". These helpers are
 //the one place that knows about every loader, so a future format is one branch, not four.
 
+//--- the one configured GLTFLoader ------------------------------------------------------------
+//EVERY glTF parse in the editor and the runtime goes through a loader from here, because a bare
+//`new THREE.GLTFLoader()` cannot read the two extensions gltf-transform packers (and Compile
+//Land's own KTX2 pass) write:
+//  · KHR_texture_basisu      → needs setKTX2Loader, else "setKTX2Loader must be called before
+//                              loading KTX2 textures" and the import is marked failed.
+//  · EXT_meshopt_compression → needs setMeshoptDecoder (vendor/meshopt-decoder.js), else
+//                              "setMeshoptDecoder must be called before loading compressed files".
+//
+//It lives HERE, not in ObjectScene, because this file is loaded by the editor AND shipped in every
+//build, while ObjectScene/MaterialKTX2 only exist in builds.
+//
+//ONE KTX2Loader for the page: it owns a transcoder worker pool, and three warns about several.
+//It needs a renderer (detectSupport picks BC7/ASTC/ETC2 for this GPU). A failed attempt is NOT
+//cached — the editor can parse a saved asset before <a-scene> has its renderer, and a cached
+//null would make every KTX2 asset fail for the rest of the session. The transcoder is found the
+//way MaterialKTX2 finds it (its TRANSCODER_DIR override / its own folder) or, when that file is
+//not loaded (the editor), relative to THIS script: /src/js/vendor/ or lib/vendor/.
+//
+//`opts.ktx2 === false` → a loader with no KTX2 (still meshopt): ObjectScene's -fallback.glb
+//retry, so a transcoder that failed once is not asked again.
+var _alScriptVendorDir = (function(){
+  try {
+    var s = typeof document !== 'undefined' && document.currentScript && document.currentScript.src;
+    if(s && /runtime\/objects\/ObjectLibrary\.js(\?.*)?$/.test(s)) return s.replace(/runtime\/objects\/ObjectLibrary\.js(\?.*)?$/, 'vendor/');
+  } catch(e){}
+  return null;
+})();
+var _alGltf = { ktx2: null, full: null, plain: null };
+function _alRendererFor(renderer){
+  if(renderer) return renderer;
+  var A = typeof AFRAME !== 'undefined' && AFRAME.scenes && AFRAME.scenes[0];
+  return (A && A.renderer) || null;
+}
+ALand.runtime.ktx2Loader = function(renderer){
+  if(_alGltf.ktx2) return _alGltf.ktx2;
+  var K = typeof THREE !== 'undefined' && THREE.KTX2Loader;
+  var MK = ALand.runtime.MaterialKTX2;
+  var dir = (MK && (MK.TRANSCODER_DIR || MK._vendorDir)) || _alScriptVendorDir;
+  var r = _alRendererFor(renderer);
+  if(!K || !dir || !r) return null;   //not yet — asked again next time
+  try { _alGltf.ktx2 = new K().setTranscoderPath(dir).detectSupport(r); }
+  catch(e){ console.warn('[a-land] KTX2Loader setup failed; KTX2 textures cannot load', e); _alGltf.ktx2 = null; }
+  return _alGltf.ktx2;
+};
+ALand.runtime.gltfLoader = function(renderer, opts){
+  var L = typeof THREE !== 'undefined' && THREE.GLTFLoader;
+  if(!L) return null;
+  var plain = opts && opts.ktx2 === false;
+  var slot = plain ? 'plain' : 'full';
+  var loader = _alGltf[slot] || (_alGltf[slot] = new L());
+  var M = typeof MeshoptDecoder !== 'undefined' ? MeshoptDecoder : null;
+  if(M && loader.setMeshoptDecoder && !loader.meshoptDecoder) loader.setMeshoptDecoder(M);
+  if(!plain && !loader.ktx2Loader && loader.setKTX2Loader){
+    var k = ALand.runtime.ktx2Loader(renderer);
+    if(k) loader.setKTX2Loader(k);
+  }
+  return loader;
+};
+
 //Lowercased file extension, or null. 'glb'/'gltf'/'fbx' are single-buffer formats parsed by
 //_alParseBuffer; 'obj' additionally needs its sibling .mtl + textures (see importFiles'
 //grouping pre-pass + _alParseObjWithMaterials) so it is NOT dispatched through here alone.
@@ -1319,7 +1385,8 @@ function _alParseBuffer(format, buffer, filename, onLoad, onError, imagesByName,
   if(format === 'glb' || format === 'gltf'){
     if(!window.THREE || !THREE.GLTFLoader){ onError(new Error('GLTFLoader unavailable')); return; }
     try {
-      new THREE.GLTFLoader().parse(buffer, '', function(gltf){
+      //The shared, configured loader (KTX2 + meshopt) — see ALand.runtime.gltfLoader.
+      ALand.runtime.gltfLoader().parse(buffer, '', function(gltf){
         var sc = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
         //glTF's `scene` is the DEFAULT scene and the others are alternatives, not more of the
         //same model — merging them would be wrong as often as it was right. Taking the default
@@ -1330,7 +1397,12 @@ function _alParseBuffer(format, buffer, filename, onLoad, onError, imagesByName,
             'default one is imported. Export the parts you want as one scene if something is missing.');
         }
         var fmt = (format === 'glb' ? 'GLB' : 'glTF') + ((gltf.asset && gltf.asset.version) ? ' ' + gltf.asset.version : '');
-        var done = function(){ onLoad({ scene: sc, animations: gltf.animations || [], format: fmt }); };
+        //KTX2 textures arrive as CompressedTextures, which GLTFExporter cannot write back out.
+        //Callers that would re-export this scene (attached LOD levels) keep the source bytes
+        //instead when this is set.
+        var used = (gltf.parser && gltf.parser.json && gltf.parser.json.extensionsUsed) || [];
+        var ktx2 = used.indexOf('KHR_texture_basisu') !== -1;
+        var done = function(){ onLoad({ scene: sc, animations: gltf.animations || [], format: fmt, compressedTextures: ktx2 }); };
         //EDITOR PREVIEW TEXTURES: shrink the maps before the scene is handed on, so the full-size
         //copy never reaches the GPU (see editor/src/texture-budget.js). Absent cap = as before.
         var cap = ALand.runtime.previewTextureCap();
@@ -1495,13 +1567,17 @@ function _alFinishImportedAsset(self, asset, result){
   var box = new THREE.Box3().setFromObject(asset.scene);
   var size = new THREE.Vector3(); box.getSize(size);
   asset.size = { x: size.x, y: size.y, z: size.z };
-  var tris = 0, verts = 0, mats = {}, bones = 0, skinned = false;
+  var tris = 0, verts = 0, mats = {}, bones = 0, skinned = false, compressed = false;
   asset.scene.traverse(function(o){
     if(o.isMesh && o.geometry){
       var g = o.geometry, pos = g.attributes && g.attributes.position;
       if(pos){ verts += pos.count; tris += g.index ? (g.index.count / 3) : (pos.count / 3); }
       var m = o.material;
-      if(m){ (Array.isArray(m) ? m : [m]).forEach(function(mm){ if(mm) mats[mm.uuid] = 1; }); }
+      if(m){ (Array.isArray(m) ? m : [m]).forEach(function(mm){
+        if(!mm) return;
+        mats[mm.uuid] = 1;
+        for(var k in mm){ var t = mm[k]; if(t && t.isCompressedTexture) compressed = true; }
+      }); }
     }
     if(o.isSkinnedMesh){
       skinned = true;
@@ -1511,6 +1587,11 @@ function _alFinishImportedAsset(self, asset, result){
   asset.tris = Math.round(tris); asset.verts = verts;
   asset.materials = Object.keys(mats).length;
   asset.skinned = skinned; asset.bones = bones;
+  //GPU-compressed textures (KTX2 / Basis). Such an asset cannot be SPLIT: a split child has no
+  //source file, so save.js re-exports it through GLTFExporter, which cannot read a compressed
+  //texture back — the child would be listed in objects.json with no file behind it and be gone
+  //on reopen. Split it in Blender (or before compressing) instead. See splitAsset.
+  asset.compressedTextures = compressed;
   asset._clips = (result.animations && result.animations.length) ? result.animations : null;
   asset.animations = (result.animations || []).map(function(c){
     return { name: c.name || 'clip', duration: c.duration || 0 };
@@ -1567,9 +1648,10 @@ function _alTexturesSettled(self, asset, report){
 ALand.runtime.ObjectLibrary.prototype.analyzeSplit = function(id){
   var asset = null;
   for(var i = 0; i < this.assets.length; i++){ if(this.assets[i].id === id){ asset = this.assets[i]; break; } }
-  var out = { meshes: 0, node: { count: 0 }, grid: { rows: 1, cols: 1, cells: 0 }, connected: { count: 0 }, suggested: 'grid', skinned: false, failed: false };
+  var out = { meshes: 0, node: { count: 0 }, grid: { rows: 1, cols: 1, cells: 0 }, connected: { count: 0 }, suggested: 'grid', skinned: false, compressedTextures: false, failed: false };
   if(!asset || !asset.scene){ out.failed = !!(asset && asset._failed); return out; }
   out.skinned = !!asset.skinned;
+  out.compressedTextures = !!asset.compressedTextures;
   var items = this._meshItems(asset);
   out.meshes = items.length;
   if(!items.length){ out.failed = !!asset._failed; return out; }
@@ -1604,6 +1686,8 @@ ALand.runtime.ObjectLibrary.prototype.splitAsset = function(id, spec){
   for(var i = 0; i < this.assets.length; i++){ if(this.assets[i].id === id){ asset = this.assets[i]; break; } }
   if(!asset || !asset.scene) return 0;
   if(asset.skinned){ console.warn('[a-land] ObjectLibrary: refusing to split a skinned/rigged asset (' + asset.name + ')'); return 0; }
+  //KTX2 textures: the children could never be saved (see _alFinishImportedAsset).
+  if(asset.compressedTextures){ console.warn('[a-land] ObjectLibrary: refusing to split an asset with KTX2 textures (' + asset.name + '); split it in Blender before compressing'); return 0; }
 
   var items = this._meshItems(asset);
   if(!items.length) return 0;

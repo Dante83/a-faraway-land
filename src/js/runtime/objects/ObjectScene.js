@@ -39,45 +39,29 @@ ALand.runtime = ALand.runtime || {};
     return (cut === -1 ? '' : base.slice(0, cut + 1)) + rel;
   }
 
-  //ONE loader for every asset. A fresh GLTFLoader per GLB throws away its parse caches and, more
-  //to the point, gives nowhere to hang a shared DRACO/KTX2 configuration if one is ever added.
-  var _loader = null, _plainLoader = null;
+  //ONE loader for every asset, KTX2 + meshopt configured: ALand.runtime.gltfLoader
+  //(ObjectLibrary.js), shared with the editor's import path so both read the same files. A fresh
+  //GLTFLoader per GLB would throw away its parse caches and could not read either extension.
+  //
+  //COMPRESSED OBJECT TEXTURES. Compile Land (editor/optimize-dist.mjs) re-encodes a GLB's opaque
+  //textures as Basis UASTC (KHR_texture_basisu) when the machine has a KTX2 encoder, and bakes a
+  //.ktx2 beside each opaque Materials-tab map; imported GLBs may arrive in KTX2 already. A-Frame's
+  //THREE carries the KTX2Loader, which transcodes them to BC7 / ASTC / ETC2 (whatever this GPU
+  //takes, RGBA8 if none) with the same transcoder the terrain uses (lib/vendor/, see MaterialKTX2).
+  //One KTX2Loader, shared: it owns a worker pool. Null (and every texture loads as it always has)
+  //when any piece is missing.
+  function _rendererOf(director){
+    return (director && director.sceneEl && director.sceneEl.renderer) || null;
+  }
   function _gltfLoader(director){
-    var L = (typeof THREE !== 'undefined') && THREE.GLTFLoader;
-    if(!L) return null;
-    if(!_loader){
-      _loader = new L();
-      var k = _ktx2Loader(director);
-      if(k && _loader.setKTX2Loader) _loader.setKTX2Loader(k);
-    }
-    return _loader;
+    return ALand.runtime.gltfLoader ? ALand.runtime.gltfLoader(_rendererOf(director)) : null;
   }
   //No KTX2: for the -fallback.glb retry, so a transcoder that failed once is not asked again.
   function _gltfLoaderPlain(){
-    var L = (typeof THREE !== 'undefined') && THREE.GLTFLoader;
-    if(!L) return null;
-    return _plainLoader || (_plainLoader = new L());
+    return ALand.runtime.gltfLoader ? ALand.runtime.gltfLoader(null, {ktx2: false}) : null;
   }
-
-  //COMPRESSED OBJECT TEXTURES. Compile Land (editor/optimize-dist.mjs) re-encodes a GLB's opaque
-  //textures as Basis UASTC (KHR_texture_basisu) when the machine has a KTX2 encoder, and bakes a
-  //.ktx2 beside each opaque Materials-tab map. A-Frame's THREE carries the KTX2Loader, which
-  //transcodes them to BC7 / ASTC / ETC2 (whatever this GPU takes, RGBA8 if none) with the same
-  //transcoder the terrain uses (lib/vendor/, see MaterialKTX2). One loader, shared: it owns a worker
-  //pool. Null (and every texture loads as it always has) when any piece is missing.
-  var _ktx2 = null, _ktx2Tried = false;
   function _ktx2Loader(director){
-    if(_ktx2Tried) return _ktx2;
-    _ktx2Tried = true;
-    try {
-      var K = typeof THREE !== 'undefined' && THREE.KTX2Loader;
-      var MK = ALand.runtime.MaterialKTX2;
-      var dir = MK && (MK.TRANSCODER_DIR || MK._vendorDir);
-      var r = (director && director.sceneEl && director.sceneEl.renderer) ||
-              (typeof AFRAME !== 'undefined' && AFRAME.scenes && AFRAME.scenes[0] && AFRAME.scenes[0].renderer) || null;
-      if(K && dir && r) _ktx2 = new K().setTranscoderPath(dir).detectSupport(r);
-    } catch(e){ _ktx2 = null; }
-    return _ktx2;
+    return ALand.runtime.ktx2Loader ? ALand.runtime.ktx2Loader(_rendererOf(director)) : null;
   }
 
   //`fallback` (optional): the same model with ordinary textures (<name>-fallback.glb), tried when
@@ -106,7 +90,8 @@ ALand.runtime = ALand.runtime || {};
     //A model with a fallback has KTX2 textures. Make sure the transcoder is actually here first:
     //GLTFLoader does NOT fail a model whose textures fail — it logs "Couldn't load texture" and
     //hands back the model with those maps missing, which would draw untextured objects.
-    var ready = (fallback && _ktx2 && _ktx2.init) ? _ktx2.init().then(function(){ return true; }, function(){ return false; })
+    var K2 = _ktx2Loader(director);
+    var ready = (fallback && K2 && K2.init) ? K2.init().then(function(){ return true; }, function(){ return false; })
                                                   : Promise.resolve(true);
     return ready.then(function(ok){
       if(!ok) return useFallback('the KTX2 transcoder could not be loaded');

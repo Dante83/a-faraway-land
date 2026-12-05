@@ -48,7 +48,7 @@
       ["**Es flotante**", "Añade la pestaña **Flotabilidad**, con una caja de colisión, preajustes de densidad, una **Máscara de agua** que mantiene el mar fuera de un casco (mira Flotabilidad) y una vista previa de viento. Un objeto flotante se mece sobre el mar de a-water. El editor no tiene mar, así que solo flotará en un mundo compilado."]
     ] },
     {"t": "h", "text": "Dividir un objeto"},
-    {"t": "p", "text": "Algunos modelos llegan como un bloque enorme: un pueblo entero en un solo archivo. **Dividir en recursos separados** trocea un modelo en muchos. Elige **Objetos separados (por proximidad)**, **Por nodo** o **Cuadrícula espacial**, y luego pulsa **Dividir**. Está desactivado para modelos con esqueleto, porque dividirlos rompería el esqueleto. Es también lo contrario de adjuntar LOD, que añade niveles de detalle a un solo objeto."},
+    {"t": "p", "text": "Algunos modelos llegan como un bloque enorme: un pueblo entero en un solo archivo. **Dividir en recursos separados** trocea un modelo en muchos. Elige **Objetos separados (por proximidad)**, **Por nodo** o **Cuadrícula espacial**, y luego pulsa **Dividir**. Está desactivado para modelos con esqueleto, porque dividirlos rompería el esqueleto. Está también desactivado para modelos con texturas **KTX2**, porque las partes divididas no se podrían guardar: divídelos en Blender (u otra herramienta 3D) antes de comprimir e importa las piezas. Es también lo contrario de adjuntar LOD, que añade niveles de detalle a un solo objeto."},
     {"t": "banter", "text": "Un modelo es una promesa. La biblioteca es donde descubres si la cumplió."}
   ]
 }

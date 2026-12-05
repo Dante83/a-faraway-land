@@ -1958,5 +1958,6 @@
   "Plays in the world": "Phát trong thế giới",
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "Lưu đối tượng này và đèn gắn kèm vào thư viện. Đặt bản sao bằng Đối tượng ▸ Đơn; mỗi bản sao mang theo đèn riêng.",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "Clip mà mọi bản sao đã đặt sẽ phát. Chọn một bản sao và dùng Biến đổi ▸ Hoạt ảnh để chỉ đổi bản sao đó.",
-  "{name} with light": "{name} có đèn"
+  "{name} with light": "{name} có đèn",
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "Tài nguyên này dùng kết cấu KTX2 — không thể lưu các phần đã tách nên tính năng này bị tắt. Hãy tách trong Blender (hoặc công cụ 3D khác) trước khi nén, rồi nhập các phần đó."
 }

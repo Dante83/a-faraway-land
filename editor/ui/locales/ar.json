@@ -1958,5 +1958,6 @@
   "Plays in the world": "يُشغَّل في العالم",
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "احفظ هذا الكائن والأضواء المرتبطة به في المكتبة. ضع النسخ عبر الكائنات ▸ فردي؛ تحمل كل نسخة أضواءها الخاصة.",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "المقطع الذي تشغّله كل نسخة موضوعة. اختر نسخة واحدة واستخدم تحويل ▸ الرسوم المتحركة لتغيير تلك النسخة فقط.",
-  "{name} with light": "{name} مع ضوء"
+  "{name} with light": "{name} مع ضوء",
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "يستخدم هذا الأصل ملمس KTX2 — تعذّر حفظ الأجزاء المقسّمة، لذا فهو معطّل. قسّمه في Blender (أو أداة ثلاثية الأبعاد أخرى) قبل الضغط، ثم استورد الأجزاء."
 }

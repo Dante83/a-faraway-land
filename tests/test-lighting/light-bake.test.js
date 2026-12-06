@@ -726,5 +726,94 @@ function terrainWorld(worldM, gridN, f){
   ok(same, 'the VPL bake is deterministic — two runs agree exactly');
 }
 
+//--- OBJECT SKY: every object's sky, from everything but itself (2026-12-06) ------------------
+//ONE rule, whatever the object is — tree, shrub, rock, house, bridge: its sky is occluded by the
+//terrain and by every OTHER object, never by its own box. (A first cut read a ground-level field
+//and special-cased foliage; David: "it should generalize".) Three samples up its centre column.
+{
+  const W = flatWorld(96);
+  const common = {lights: [], params: {probeSpacing: 48, probeSpacingY: 24, surfaceTexelM: 4,
+                                       surfaceRays: 16, bounces: 0, objectSkyRays: 64}};
+  const bake = (objs) => BAKE.run(Object.assign({}, W, common, {objects: objs}));
+  const sky = (res, k) => Array.from(res.objectSky.vis.slice(k * 3, k * 3 + 3));
+  const lone = bake([
+    {id: 'tree',  x: 20, z: 20, y: 0, sx: 7, sy: 12, sz: 7, occlusion: 'foliage'},
+    {id: 'house', x: 70, z: 20, y: 0, sx: 8, sy: 6,  sz: 8, occlusion: 'solid'},
+    {id: 'bush',  x: 45, z: 75, y: 0, sx: 2, sy: 1,  sz: 2, occlusion: 'none'}
+  ]);
+  const OS = lone.objectSky;
+  ok(OS && OS.vis.length === 9 && OS.heights.join() === BAKE.OBJ_SKY_HEIGHTS.join(), 'objectSky: three samples per object, at the exported heights');
+  ok(OS.ids.join() === 'tree,house,bush', 'ids ride through in input order (a none-occluder included)');
+  near(OS.bottom[0], 0, 1e-6, 'bottom = the box bottom'); near(OS.height[0], 12, 1e-6, 'height = the box height');
+  for(const [k, name] of [[0, 'a lone TREE'], [1, 'a lone HOUSE'], [2, "a lone 'none' bush"]]){
+    const v = sky(lone, k);
+    ok(Math.min(...v) > 0.97, name + ' sees open sky at every height — never darkened by itself (' + v.map(x => x.toFixed(2)) + ')');
+  }
+
+  //Under a big crown: the shrub is shaded by its NEIGHBOUR, as a bridge or a rock would be.
+  const under = bake([
+    {id: 'big',   x: 48, z: 48, y: 4, sx: 14, sy: 10, sz: 14, occlusion: 'foliage'},
+    {id: 'shrub', x: 48, z: 48, y: 0, sx: 2,  sy: 1.5, sz: 2,  occlusion: 'foliage'},
+    {id: 'rock',  x: 50, z: 46, y: 0, sx: 2,  sy: 1,  sz: 2,  occlusion: 'solid'}
+  ]);
+  const sh = sky(under, 1), rk = sky(under, 2), bg = sky(under, 0);
+  ok(sh[1] < 0.6, 'a shrub under a big crown is shaded by it (' + sh[1].toFixed(2) + ')');
+  ok(Math.abs(rk[1] - sh[1]) < 0.15, 'a ROCK in the same spot gets the same shade as the shrub — one model (' + rk[1].toFixed(2) + ' vs ' + sh[1].toFixed(2) + ')');
+  ok(bg[2] > 0.95, 'the big crown itself is not shaded by itself at its top (' + bg[2].toFixed(2) + ')');
+
+  //Leaves are not black: what a canopy intercepts comes partly back (foliageScatter). Solids do not.
+  const bakeS = (objs, sc) => BAKE.run(Object.assign({}, W, common, {objects: objs,
+    params: Object.assign({}, common.params, {foliageScatter: sc})}));
+  const crown = [{id: 'big', x: 48, z: 48, y: 4, sx: 14, sy: 10, sz: 14, occlusion: 'foliage'},
+                 {id: 'shrub', x: 48, z: 48, y: 0, sx: 2, sy: 1.5, sz: 2, occlusion: 'foliage'}];
+  const s0 = sky(bakeS(crown, 0), 1)[1], s4 = sky(bakeS(crown, 0.4), 1)[1];
+  ok(s4 > s0 + 0.1, 'a scattering canopy returns light to what is under it (' + s0.toFixed(2) + ' -> ' + s4.toFixed(2) + ')');
+  const wallS = [{id: 'wall', x: 40, z: 48, y: 0, sx: 2, sy: 30, sz: 40, occlusion: 'solid'},
+                 {id: 'rock', x: 43, z: 48, y: 0, sx: 2, sy: 1, sz: 2, occlusion: 'solid'}];
+  near(sky(bakeS(wallS, 0.4), 1)[1], sky(bakeS(wallS, 0), 1)[1], 1e-9, 'a SOLID neighbour scatters nothing back (the shader\'s multi-bounce covers it)');
+
+  //Beside a tall wall: low on the house sees less sky than high on it (the height samples matter).
+  const wall = bake([
+    {id: 'wall',  x: 40, z: 48, y: 0, sx: 2, sy: 30, sz: 40, occlusion: 'solid'},
+    {id: 'house', x: 45, z: 48, y: 0, sx: 4, sy: 8,  sz: 4,  occlusion: 'solid'}
+  ]);
+  const hv = sky(wall, 1);
+  ok(hv[0] < hv[2], 'beside a tall wall the bottom of the house sees less sky than its top (' + hv.map(x => x.toFixed(2)) + ')');
+  ok(hv[2] < 0.97, '...and even its top is partly walled in');
+
+  //'none' blocks nothing for anyone (it was dropped before; now it receives but still never occludes).
+  const grass = bake([
+    {id: 'g', x: 48, z: 48, y: 0, sx: 30, sy: 3, sz: 30, occlusion: 'none'},
+    {id: 'r', x: 48, z: 48, y: 0, sx: 1,  sy: 1, sz: 1,  occlusion: 'solid'}
+  ]);
+  ok(sky(grass, 1)[1] > 0.97, "an object inside a 'none' patch is not shaded by it");
+  ok(grass.surface.skyVis[surfAt(grass, 40, 40)] > 0.97, "...nor is the ground under it");
+}
+
+//--- SKY VOLUME: the same sky for things that move (a character) ---------------------------------
+{
+  const W = flatWorld(96);
+  const res = BAKE.run(Object.assign({}, W, {lights: [], objects: [
+      {id: 'grove', x: 24, z: 24, y: 4, sx: 16, sy: 8, sz: 16, occlusion: 'foliage'},
+      {id: 'deck',  x: 72, z: 72, y: 4, sx: 12, sy: 1, sz: 12, occlusion: 'solid'},
+      {id: 'slab',  x: 72, z: 24, y: 2, sx: 12, sy: 2, sz: 12, occlusion: 'solid'}],
+    params: {probeSpacing: 48, probeSpacingY: 24, surfaceTexelM: 8, surfaceRays: 8, bounces: 0, objectSkyRays: 8,
+             skyVolCellM: 4, skyVolHeights: [0.5, 1.5, 3, 6, 12, 24], skyVolRays: 64}}));
+  const SV = res.skyVolume;
+  ok(SV && SV.nx === 24 && SV.nz === 24 && SV.vis.length === 24 * 24 * 6, 'the sky volume is a 4 m grid x 6 layers');
+  const at = (x, z, layer) => SV.vis[(layer * SV.nz + Math.floor(z / 4)) * SV.nx + Math.floor(x / 4)];
+  ok(Math.min(...[0, 1, 2, 3, 4, 5].map(l => at(46, 46, l))) > 0.97, 'open ground: open sky at every height');
+  ok(at(24, 24, 1) < 0.8, 'at walking height under the grove: shaded (' + at(24, 24, 1).toFixed(2) + ')');
+  ok(at(24, 24, 5) > 0.95, 'at 24 m, over the crowns: open (' + at(24, 24, 5).toFixed(2) + ')');
+  ok(at(72, 72, 2) < 0.3, 'under a solid deck: dark (' + at(72, 72, 2).toFixed(2) + ')');
+  ok(at(72, 72, 3) > 0.95, 'standing on the deck: open sky (' + at(72, 72, 3).toFixed(2) + ')');
+  ok(at(72, 24, 2) > 0.95, 'a sample INSIDE a solid box escapes it — standing on a slab is not under it (' + at(72, 24, 2).toFixed(2) + ')');
+  const enc = BAKE.encodeSkyVolume(SV);
+  ok(enc && enc.bytes.length === 24 * 24 * 8 && enc.manifest.heights.length === 6, 'encodeSkyVolume: 6 visibility layers + ground hi/lo');
+  const per = 24 * 24, g = enc.manifest.groundRange, k = 5 * 24 + 7;
+  const gd = g[0] + (enc.bytes[per * 6 + k] * 256 + enc.bytes[per * 7 + k]) / 65535 * (g[1] - g[0]);
+  near(gd, SV.base[k], (g[1] - g[0]) / 65535 + 1e-6, 'the ground decodes from its two bytes');
+}
+
 console.log((fail ? '✗' : '✓') + ' LightBake: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

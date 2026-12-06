@@ -578,5 +578,49 @@ const wrote = {};
   assert(LIGHTS.bakedAway(area, false) === false, 'with no bake active, nothing is baked away');
 }
 
+//--- 11: the objects' own sky (lighting-objects.json, 2026-12-06) ------------------------------
+{
+  const save = fs.readFileSync(path.resolve(ROOT, 'editor/src/save.js'), 'utf8');
+  assert(save.includes("'lighting-objects.json'") && save.includes('objectSky: park.objectSkyManifest'),
+    'exportLightTiles writes lighting-objects.json and registers lighting.objectSky');
+  const comp = fs.readFileSync(path.resolve(ROOT, 'editor/src/compile.js'), 'utf8');
+  assert(comp.includes("'lighting-objects.json'"), 'Compile ships lighting-objects.json as a sidecar');
+  const lb = fs.readFileSync(path.resolve(ROOT, 'editor/src/layer-bridge/lighting-bake.js'), 'utf8');
+  assert(/id: inst\.id,\s*\n\s*x: inst\.x, z: inst\.z/.test(lb), 'the bake boxes carry the instance id');
+  const schema = fs.readFileSync(path.resolve(ROOT, 'src/js/core/schema.js'), 'utf8');
+  assert(schema.includes('lighting-objects.json') && schema.includes('never by itself'), 'schema documents objectSky');
+  //The shader's sample heights ARE the bake's.
+  const om = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/shading/ObjectMaterial.js'), 'utf8');
+  const H = ALand.runtime.terrain.LightBake.OBJ_SKY_HEIGHTS;
+  assert(om.includes('(t - ' + H[0] + ') / ' + +(H[1] - H[0]).toFixed(2)) && om.includes('(t - ' + H[1] + ') / ' + +(H[2] - H[1]).toFixed(2)),
+    'ObjectMaterial interpolates between the very heights LightBake samples (' + H + ')');
+  assert(/iblIrradiance \*= u_alandEnvScale \* alandSkyMultiBounce\(alandVd/.test(om) && /radiance \*= u_alandEnvScale \* alandVs/.test(om),
+    "objects' sky diffuse AND reflection are occluded (diffuse multi-bounce compensated, as the terrain does)");
+  assert(om.includes('0.5 + 0.5 * alandNw.y') && om.includes('smoothstep(-0.1, 0.2, alandRw.y)'),
+    'ONLY the sky half is occluded: the environment\'s ground half (the bounce) is left alone, for diffuse and reflection');
+  const skyvisSrc = om.slice(om.indexOf('var SKYVIS_GLSL'), om.indexOf("].join('\\n')", om.indexOf('var SKYVIS_GLSL')));
+  assert(skyvisSrc.length > 100 && !/foliage/i.test(skyvisSrc), 'no per-kind special case in the sky lookup');
+  const oi = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/objects/ObjectInstancer.js'), 'utf8');
+  assert(oi.includes('new Float32Array(n * 4), 4)') && oi.includes('_markRange(lv.attrF, 0, lv.count * 4)'), 'the fade attribute is 4 wide and uploaded as such');
+  //THE SKY VOLUME for moving receivers (an avatar): written, shipped, documented, read on the sunShadow path.
+  assert(save.includes("'lighting-sky.bin'") && save.includes('skyVolume: park.skyVolumeManifest'), 'exportLightTiles writes lighting-sky.bin and registers lighting.skyVolume');
+  assert(comp.includes("'lighting-sky.bin'"), 'Compile ships lighting-sky.bin');
+  assert(schema.includes('skyVolume:') && schema.includes('terrain-following'), 'schema documents skyVolume');
+  assert(om.includes("wantSun ? SUN_GLSL + '\\n' + SKYVOL_GLSL") && om.includes("alandSkyVolAt(' + wpos + ')"), 'the sunShadow (character) path reads the sky volume');
+  assert(om.includes("'-lrefl'") && om.includes('alandLocalReflection'), 'a material with its own local reflection opts its reflection out, in its own program');
+  assert(om.includes('t.unpackAlignment = 1'), 'the R8 volume uploads with unpackAlignment 1 (rows are not 4-byte aligned)');
+  assert((om.match(/#ifndef ALAND_SKY_MB/g) || []).length === 1, 'the multi-bounce function is defined once, behind a guard');
+
+  //The packing is exact in a float32 and the shader's decode inverts it for every byte triple.
+  let exact = true;
+  for(const [b, m, t] of [[0, 0, 0], [255, 255, 255], [17, 200, 3], [128, 0, 255], [1, 254, 99]]){
+    const p = Math.fround(1 + b * 65536 + m * 256 + t);
+    let q = Math.floor(p + 0.5) - 1;
+    const T = q % 256; q = Math.floor(q / 256); const M = q % 256, B = Math.floor(q / 256);
+    if(B !== b || M !== m || T !== t) exact = false;
+  }
+  assert(exact, 'three sample bytes survive the 24-bit float pack and the shader decode exactly');
+}
+
 console.log((fail ? '✗ ' : '✓ ') + 'check-export: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

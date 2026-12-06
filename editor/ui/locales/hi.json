@@ -1959,5 +1959,8 @@
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "इस ऑब्जेक्ट और इससे जुड़ी लाइटों को लाइब्रेरी में सहेजें। ऑब्जेक्ट ▸ एकल से प्रतियाँ रखें; हर प्रति अपनी लाइटें साथ लाती है।",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "वह क्लिप जो हर रखी गई प्रति चलाती है। एक प्रति चुनें और सिर्फ़ उसे बदलने के लिए रूपांतरण ▸ एनिमेशन इस्तेमाल करें।",
   "{name} with light": "{name} रोशनी के साथ",
-  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "इस एसेट में KTX2 टेक्सचर हैं — विभाजित हिस्से सहेजे नहीं जा सके, इसलिए यह बंद है। कंप्रेस करने से पहले इसे Blender (या किसी अन्य 3D टूल) में बाँटें, और टुकड़ों को इम्पोर्ट करें।"
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "इस एसेट में KTX2 टेक्सचर हैं — विभाजित हिस्से सहेजे नहीं जा सके, इसलिए यह बंद है। कंप्रेस करने से पहले इसे Blender (या किसी अन्य 3D टूल) में बाँटें, और टुकड़ों को इम्पोर्ट करें।",
+  "{count} texture could not be compressed and ships uncompressed, using about 4× the graphics memory (see dist.json).": "{count} टेक्सचर को कम्प्रेस नहीं किया जा सका और वह अनकम्प्रेस्ड भेजा गया, जिससे लगभग 4× ग्राफ़िक्स मेमोरी लगती है (dist.json देखें)।",
+  "{count} textures could not be compressed and ship uncompressed, using about 4× the graphics memory (see dist.json).": "{count} टेक्सचर को कम्प्रेस नहीं किया जा सका और वे अनकम्प्रेस्ड भेजे गए, जिससे लगभग 4× ग्राफ़िक्स मेमोरी लगती है (dist.json देखें)।",
+  "The terrain textures could not be compressed and ship as PNG (see dist.json).": "टेरेन के टेक्सचर को कम्प्रेस नहीं किया जा सका और वे PNG के रूप में भेजे गए (dist.json देखें)।"
 }

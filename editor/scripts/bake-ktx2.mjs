@@ -96,7 +96,9 @@ const kindOf = (cmd) => {
 //Which encoders are here, in the order they will be tried. [{kind, cmd, version}]
 export async function probe() {
   const forced = process.env.ALAND_KTX2_ENCODER;
-  const cands = forced ? [forced] : ['basisu', 'toktx', 'ktx'];
+  //`ktx create` before `toktx`: it is KTX-Software's maintained tool, and the only one of the two
+  //that can wrap mip filtering around the edge of a tiling texture (see commandLine).
+  const cands = forced ? [forced] : ['basisu', 'ktx', 'toktx'];
   const found = [];
   for (const cmd of cands) {
     const kind = kindOf(cmd);
@@ -206,10 +208,16 @@ export function commandLine(tool, map, inputs, out, o) {
   if (tool.kind === 'toktx') {
     const a = ['--t2'].concat(etc1s ? ['--encode', 'etc1s', '--qlevel', q, '--clevel', '2']
                                     : ['--encode', 'uastc', '--uastc_quality', String(level), '--zcmp', String(o.zstdLevel)],
-               ['--genmipmap', '--wmode', 'wrap', '--target_type', 'RGB', '--assign_oetf', s.srgb ? 'srgb' : 'linear']);
+               //NO `--wmode`: toktx 4.4.2 lists it in --help but its parser rejects it (prints usage,
+               //exit 1, with any value and any spelling). With it here, every bake on a machine with
+               //only toktx/ktx failed and the build silently shipped uncompressed PNG/WebP
+               //(perf-report-2026-12-05.md §1). Its mips clamp at the edge instead of wrapping.
+               ['--genmipmap', '--target_type', 'RGB', '--assign_oetf', s.srgb ? 'srgb' : 'linear']);
     if (!o.single) a.push('--layers', String(inputs.length));
     if (rdo) a.push('--uastc_rdo_l', String(o.rdoLambda));
-    if (s.normal && !etc1s) a.push('--normalize');
+    //No `--normalize` for normal maps: measured on check-runtime's normals (toktx and ktx 4.4.2
+  //alike) it cost 13 dB of PSNR (24.1 vs 37.4 dB) and a little angle (1.81 vs 1.76 deg), and
+  //the shaders renormalize after sampling anyway.
     a.push(out, ...inputs);
     return a;
   }
@@ -217,10 +225,14 @@ export function commandLine(tool, map, inputs, out, o) {
   const a = ['create', '--format', s.srgb ? 'R8G8B8_SRGB' : 'R8G8B8_UNORM'].concat(
              etc1s ? ['--encode', 'basis-lz', '--qlevel', q, '--clevel', '2']
                    : ['--encode', 'uastc', '--uastc-quality', String(level), '--zstd', String(o.zstdLevel)],
-             ['--generate-mipmap', '--mipmap-wrap', 'repeat', '--assign-tf', s.srgb ? 'srgb' : 'linear']);
+             //`wrap`, not `repeat`: ktx 4.4.2 accepts only wrap | reflect | clamp and fails the whole
+             //encode on anything else.
+             ['--generate-mipmap', '--mipmap-wrap', 'wrap', '--assign-tf', s.srgb ? 'srgb' : 'linear']);
   if (!o.single) a.push('--layers', String(inputs.length));
   if (rdo) a.push('--uastc-rdo', '--uastc-rdo-l', String(o.rdoLambda));
-  if (s.normal && !etc1s) a.push('--normalize');
+  //No `--normalize` for normal maps: measured on check-runtime's normals (toktx and ktx 4.4.2
+  //alike) it cost 13 dB of PSNR (24.1 vs 37.4 dB) and a little angle (1.81 vs 1.76 deg), and
+  //the shaders renormalize after sampling anyway.
   a.push(...inputs, out);
   return a;
 }

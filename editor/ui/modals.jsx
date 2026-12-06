@@ -3217,6 +3217,25 @@ function CompilePopover({ onClose }) {
                   </div>
                 ) : null;
               })()}
+              {/* Texture compression that FAILED (an encoder error, not "turned off" or "has alpha"):
+                  those textures ship uncompressed and take ~4× the graphics memory. This went
+                  unreported for a whole build once (perf-report-2026-12-05.md). */}
+              {done && (() => {
+                const st = (result.optimized && result.optimized.stats) || {};
+                const n = Object.values(st).reduce((a, o) => a + ((o && o.ktx2Failed) || 0), 0);
+                const why = (Object.values(st).find((o) => o && o.ktx2Error) || {}).ktx2Error;
+                const ma = result.materialArrays && result.materialArrays.status === "failed" ? result.materialArrays : null;
+                if (!n && !ma) return null;
+                return (
+                  <div className="row" style={{ marginTop: 6, color: "var(--warn, #f5a524)" }}>
+                    <span title={(ma && ma.reason) || why || ""}>
+                      {n > 0 && tp("{count} texture could not be compressed and ships uncompressed, using about 4× the graphics memory (see dist.json).", "{count} textures could not be compressed and ship uncompressed, using about 4× the graphics memory (see dist.json).", n)}
+                      {n > 0 && ma && " "}
+                      {ma && t("The terrain textures could not be compressed and ship as PNG (see dist.json).")}
+                    </span>
+                  </div>
+                );
+              })()}
               {done && Array.isArray(result.routesStale) && result.routesStale.length > 0 && (
                 // The roads ship from the current solve, the ground from the filed carves; when
                 // those disagree the build's roads sink and crumple while the editor (which

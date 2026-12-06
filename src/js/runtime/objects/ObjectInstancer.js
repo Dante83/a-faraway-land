@@ -1098,8 +1098,16 @@ ALand.runtime.ObjectInstancer = function(director){
 
   //A STREAMED entry's level choice: the level the thresholds ask for whether or not it is loaded
   //(no "hole ends the walk" — a level not downloaded yet is not a level the user left out), and
-  //then the nearest one that HAS meshes, coarser first: while the fine file is on its way, the
-  //coarse one stands in; a finer one that is still loaded (evicted coarse) is the next best.
+  //then the nearest one that HAS meshes, COARSER ONLY: while the fine file is on its way, the
+  //coarse one stands in. -1 means "nothing cheap enough is loaded yet": the instance is NOT
+  //drawn until its level arrives.
+  //
+  //NEVER A FINER STAND-IN. It used to fall back to a finer loaded level, which at load is LOD0:
+  //an asset starts at the level its NEAREST instance wants (ObjectScene.startLevel), so every far
+  //instance of it drew full detail until the streamer caught up. On sunken-shores that was 900
+  //Kapok trees at 21–66 k triangles each, 22.5 M triangles in the main pass and as many again in
+  //the sun cascades (perf-report-2026-12-05.md §2). An empty spot for a few seconds is cheaper
+  //than a slide-show for minutes.
   function _desiredLevel(levels, cov){
     var lvl = 0;
     for(var t = 1; t < levels.length; t++){ if(cov <= levels[t].screen) lvl = t; else break; }
@@ -1108,8 +1116,7 @@ ALand.runtime.ObjectInstancer = function(director){
   function _nearestDrawn(levels, want){
     if(levels[want] && levels[want].meshes.length) return want;
     for(var c = want + 1; c < levels.length; c++) if(levels[c].meshes.length) return c;
-    for(var f = want - 1; f >= 0; f--) if(levels[f].meshes.length) return f;
-    return want;
+    return -1;
   }
   //PREFETCH. Demand is measured as if the camera were nearer than it is — a level is asked for
   //once an instance is within its switch distance × PREFETCH_REACH, and always at least
@@ -1579,7 +1586,10 @@ ALand.runtime.ObjectInstancer = function(director){
         cov = _coverage(hgt[i], dist, k);
         lvl = entry._stream ? _nearestDrawn(levels, _desiredLevel(levels, cov)) : _pickLevel(levels, cov);
       }
-      if(!levels[lvl].meshes.length) lvl = entry._stream ? _nearestDrawn(levels, lvl) : 0;
+      if(lvl >= 0 && !levels[lvl].meshes.length) lvl = entry._stream ? _nearestDrawn(levels, lvl) : 0;
+      //A streamed instance whose level (or anything coarser) has not arrived yet: not drawn. Its
+      //demand was already recorded above, so the streamer is fetching it.
+      if(lvl < 0){ if(cen) cen.waiting = (cen.waiting || 0) + 1; continue; }
       lv = levels[lvl];
       //Counted once per INSTANCE, not per placement: a crossfading instance fills a slot in two
       //levels, and a census that said 12 000 drawn out of 10 000 placed would be reporting the
@@ -1629,7 +1639,12 @@ ALand.runtime.ObjectInstancer = function(director){
       _m.multiplyMatrices(_wx, lv.protos[pi].cl);
       lv.meshes[pi].setMatrixAt(slot, _m);
     }
-    if(lv.attrF) lv.attrF.array[slot] = cut;
+    if(lv.attrF){
+      var fa = lv.attrF.array, fo = slot * 4, sk = this._skyCache(entry), so3 = i * 3;
+      fa[fo] = cut;
+      if(sk){ fa[fo + 1] = sk[so3]; fa[fo + 2] = sk[so3 + 1]; fa[fo + 3] = sk[so3 + 2]; }
+      else { fa[fo + 1] = 0; fa[fo + 2] = 0; fa[fo + 3] = 0; }
+    }
     if(lv.attrW){
       var wq = entry.wq, wo = i * 4, ws = slot * 4;
       //Not known yet (water tiles still streaming, or the toggle was ticked after the transforms
@@ -1670,7 +1685,7 @@ ALand.runtime.ObjectInstancer = function(director){
         im.visible = lv.count > 0;
         if(lv.count) _markRange(im.instanceMatrix, 0, lv.count * 16);
       }
-      if(lv.attrF && lv.count) _markRange(lv.attrF, 0, lv.count);
+      if(lv.attrF && lv.count) _markRange(lv.attrF, 0, lv.count * 4);
       if(lv.attrW && lv.count) _markRange(lv.attrW, 0, lv.count * 4);
       if(lv.attrH && lv.count){
         _markRange(lv.attrH, 0, lv.count * 4);
@@ -1998,10 +2013,48 @@ ALand.runtime.ObjectInstancer = function(director){
     }
   };
 
+  //THE INSTANCE'S OWN SKY, per instance index, packed for the fade attribute's yzw: (1 + bottom·
+  //65536 + mid·256 + top) with each sample a byte (0 = no data), the box's bottom Y, its height.
+  //From the director's table (lighting-objects.json / a live bake: {byId: {id: [bottom, mid, top,
+  //bottomY, height]}}), keyed by instance id — so a re-bake, a new table or a grown instance list
+  //rebuilds it, and the bin only ever copies three floats. null when there is no table.
+  P._skyCache = function(entry){
+    var d = this.director, T = d && d._objectSkyTable;
+    if(!T || !T.byId) return null;
+    var insts = entry.insts, n = insts.length;
+    if(entry._sky && entry._skyGen === d._objectSkyGen && entry._skyN === n) return entry._sky;
+    var out = new Float32Array(n * 3), by = T.byId;
+    for(var i = 0; i < n; i++){
+      var r = insts[i] && by[insts[i].id];
+      if(!r) continue;                                  //0 = no data: the shader's fallback
+      var b = Math.round(Math.max(0, Math.min(1, r[0])) * 255);
+      var m = Math.round(Math.max(0, Math.min(1, r[1])) * 255);
+      var t = Math.round(Math.max(0, Math.min(1, r[2])) * 255);
+      out[i * 3] = 1 + b * 65536 + m * 256 + t;
+      out[i * 3 + 1] = +r[3] || 0;
+      out[i * 3 + 2] = +r[4] || 0;
+    }
+    entry._sky = out; entry._skyGen = d._objectSkyGen; entry._skyN = n;
+    return out;
+  };
+
+  //The director has a new object-sky table (or none): re-pack every entry on the next tick.
+  P.objectSkyChanged = function(){
+    for(var id in this._byAsset){
+      if(!this._byAsset.hasOwnProperty(id)) continue;
+      this._byAsset[id]._sky = null;
+      this._byAsset[id]._binPos = null;
+      this._byAsset[id]._binQ = null;
+    }
+  };
+
   P._ensureFadeAttr = function(lv, n){
     if(typeof THREE === 'undefined') { lv.attrF = null; return; }
     if(!lv.attrF || lv.attrF.count < n){
-      lv.attrF = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
+      //4 wide: x = the fade cut, yzw = the instance's OWN SKY (packed samples, bottom Y,
+      //height — see _skyCache and ObjectMaterial SKYVIS_GLSL). One attribute, not two: adopted
+      //programs already use 13–15 of the 16 vertex attributes WebGL guarantees.
+      lv.attrF = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
       lv.attrF.setUsage(THREE.DynamicDrawUsage);
     }
   };

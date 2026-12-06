@@ -86,12 +86,16 @@ ${SCRIPTS.map((s) => `<script src="/${s}"></script>`).join('\n')}`;
         { id: 'rock', url: 'objects/rock/lod0.glb', config: {} },
         { id: 'far', url: 'objects/far/lod0.glb', config: {} },
         { id: 'pine', url: 'objects/tree/lod0.glb', lods: [{ url: 'objects/tree/lod1.glb' }, { url: 'objects/tree/lod2.glb' }],
+          bounds: { minY: 0, spanXZ: 1, spanY: 2 }, config: { customLods: [{ screen: 30 }, { screen: 8 }] } },
+        //One instance at the camera's feet (so the asset STARTS at lod0) and one far away.
+        { id: 'grove', url: 'objects/tree/lod0.glb', lods: [{ url: 'objects/tree/lod1.glb' }, { url: 'objects/tree/lod2.glb' }], size: { x: 1, y: 2, z: 1 },
           bounds: { minY: 0, spanXZ: 1, spanY: 2 }, config: { customLods: [{ screen: 30 }, { screen: 8 }] } }
       ],
       layers: [{ id: 'L', instances: [
         { id: 't1', assetId: 'tree', x: 0, z: 0 }, { id: 't2', assetId: 'tree', x: 1.5, z: 0 },
         { id: 'r1', assetId: 'rock', x: 5, z: 5 },
-        { id: 'f1', assetId: 'far', x: 3000, z: 0 }, { id: 'p1', assetId: 'pine', x: 1000, z: 1000 } ] }]
+        { id: 'f1', assetId: 'far', x: 3000, z: 0 }, { id: 'p1', assetId: 'pine', x: 1000, z: 1000 },
+        { id: 'g1', assetId: 'grove', x: 0, z: 98 }, { id: 'g2', assetId: 'grove', x: 0, z: -100 } ] }]
     };
     camera.position.set(0, 1, 100); camera.lookAt(0, 1, 0); camera.updateMatrixWorld();
     const out = {};
@@ -109,7 +113,15 @@ ${SCRIPTS.map((s) => `<script src="/${s}"></script>`).join('\n')}`;
     };
     out.report = report;
     out.atLoad = { treeState: S.stream.tree.state.slice(), deferred: Object.keys(S.deferred), rockState: S.stream.rock.state.slice() };
+    //NEVER A FINER STAND-IN. The grove starts at lod0 (its near instance wants it). With the
+    //streamer held, the far instance has nothing coarse enough: it must not be drawn at lod0.
+    out.groveLoad = S.stream.grove.state.slice();
+    const keepInflight = OS.STREAM.inflight; OS.STREAM.inflight = 0;
+    camera.updateMatrixWorld(); inst.tickLod(camera.position.clone(), camera);
+    out.groveHeld = inst._byAsset.grove.levels.map((l) => l.count);
+    OS.STREAM.inflight = keepInflight;
     await settle(8);
+    out.groveLater = { counts: inst._byAsset.grove.levels.map((l) => l.count), state: S.stream.grove.state.slice() };
     out.far = { counts: levelCounts(), state: S.stream.tree.state.slice() };
     const entry0 = tree(), xf0 = entry0._xfSrc;
 
@@ -158,6 +170,9 @@ ${SCRIPTS.map((s) => `<script src="/${s}"></script>`).join('\n')}`;
   ok(r.atLoad.treeState.join() === 'idle,idle,loaded' && r.atLoad.rockState[0] === 'loaded',
      'load: the streamed model arrives coarse only (lod2); the plain one whole');
   ok(r.atLoad.deferred.sort().join() === 'far,pine' && r.report.deferred === 2, 'a model with nothing within reach of the camera is not downloaded at all');
+  ok(r.groveLoad.join() === 'loaded,idle,idle', 'an asset with an instance at the camera starts at lod0 (' + r.groveLoad + ')');
+  ok(r.groveHeld.join() === '1,0,0', 'its FAR instance is not drawn at lod0 while its own level is missing (' + r.groveHeld + ')');
+  ok(r.groveLater.counts.join() === '1,0,1' && r.groveLater.state[2] === 'loaded', '…and appears at lod2 once that arrives (' + r.groveLater.counts + ')');
   ok(r.far.counts.join() === '0,0,2', 'from 100 m both instances draw the coarse level (' + r.far.counts + ')');
   console.log('    at 40 m: counts ' + r.at40.counts + ', state ' + r.at40.state + ', want ' + r.at40.want.map((w) => w === null || w > 1e30 ? '∞' : Math.round(w)));
   ok(r.at40.counts[2] === 2 && r.at40.state[1] === 'loaded', 'at 40 m: still coarse on screen, and lod1 already fetched (prefetch)');

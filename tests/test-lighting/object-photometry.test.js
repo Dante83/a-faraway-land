@@ -226,10 +226,20 @@ function shader(){
   OM.applyPhotometry(s, {sunShadow: true, worldPos: 'vLiamWorldPos'});
   const f = s.fragmentShader;
   ok(/float alandHorizonSkyVis\(vec2 worldXZ\)/.test(f), 'the sky-visibility function is defined');
-  ok(/iblIrradiance \*= u_alandEnvScale \* alandHorizonSkyVis\(vLiamWorldPos\.xz\)/.test(f),
-     'indirect DIFFUSE is occluded');
-  ok(/radiance \*= u_alandEnvScale \* alandHorizonSkyVis\(vLiamWorldPos\.xz\)/.test(f),
-     'indirect SPECULAR is occluded');
+  //(2026-12-06) The sky a moving receiver sees comes from the SKY VOLUME (alandSkyVolAt: terrain,
+  //canopy and every object over it), falling back to the terrain skyline (alandHorizonSkyVis) with no
+  //volume; only the sky HALF is occluded (the environment's lower half is the ground's bounce).
+  ok(/float alandSkyVolAt\(vec3 wpos\)/.test(f) && /return alandHorizonSkyVis\(wpos\.xz\)/.test(f),
+     'the sky volume lookup is defined, with the terrain skyline as its fallback');
+  ok(/alandSkyV = alandSkyVolAt\(vLiamWorldPos\)/.test(f), "it is read at the CHARACTER's own world position");
+  ok(/iblIrradiance \*= u_alandEnvScale \* alandSkyMultiBounce\(alandVd, diffuseColor\.rgb\)/.test(f) &&
+     /alandVd = mix\(1\.0, alandSkyV, clamp\(0\.5 \+ 0\.5 \* alandNw\.y/.test(f),
+     'indirect DIFFUSE is occluded (sky half, multi-bounce compensated)');
+  ok(/radiance \*= u_alandEnvScale \* alandVs/.test(f) && /reflect\(normalize\(vLiamWorldPos - cameraPosition\), alandNw\)\.y/.test(f),
+     'indirect SPECULAR is occluded (where it mirrors the sky)');
+  const s2 = shader();
+  OM.applyPhotometry(s2, {sunShadow: true, worldPos: 'vLiamWorldPos', localReflection: true});
+  ok(/float alandVs = 1\.0;/.test(s2.fragmentShader), 'a material with its own LOCAL reflection keeps its reflection un-occluded');
 
   //It rides on the shadow option, because it reads the atlas that option binds. A
   //magnitude-only material must be untouched — it has no world position to sample at.

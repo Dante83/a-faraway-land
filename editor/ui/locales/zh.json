@@ -1959,5 +1959,8 @@
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "将此对象及其附带的灯光保存到库中。使用“对象 ▸ 单个”放置副本；每个副本都会带上自己的灯光。",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "每个已放置副本播放的动画片段。选择一个副本，然后使用“变换 ▸ 动画”仅更改该副本。",
   "{name} with light": "带灯光的{name}",
-  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "此资产使用 KTX2 纹理——拆分后的部分无法保存，因此已禁用。请先在 Blender（或其他 3D 工具）中拆分，再进行压缩并导入各部分。"
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "此资产使用 KTX2 纹理——拆分后的部分无法保存，因此已禁用。请先在 Blender（或其他 3D 工具）中拆分，再进行压缩并导入各部分。",
+  "{count} texture could not be compressed and ships uncompressed, using about 4× the graphics memory (see dist.json).": "有 {count} 个纹理无法压缩，将以未压缩形式发布，约占用 4× 的显存（详见 dist.json）。",
+  "{count} textures could not be compressed and ship uncompressed, using about 4× the graphics memory (see dist.json).": "有 {count} 个纹理无法压缩，将以未压缩形式发布，约占用 4× 的显存（详见 dist.json）。",
+  "The terrain textures could not be compressed and ship as PNG (see dist.json).": "地形纹理无法压缩，已以 PNG 格式发布（详见 dist.json）。"
 }

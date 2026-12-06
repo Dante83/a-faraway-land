@@ -57,6 +57,22 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //    tile = unlit. A light is in EXACTLY ONE world — see core/lights.bakeRole(), which is
   //    the ONE place that rule is decided (static point/spot are the deliberate 'both': live
   //    direct + baked bounce, disjoint halves, nothing counted twice).
+  //  objectSky: { file: 'lighting-objects.json', count, heights: [0.15, 0.5, 0.9], rays } | null
+  //    — every placed object's OWN sky (LightBake's object sky pass, 2026-12-06): how much of the
+  //    dome it sees at three heights up its box, occluded by the terrain and every OTHER object
+  //    (solids stop rays, foliage thins them) and never by itself — one rule for trees, shrubs,
+  //    rocks, houses and bridges alike. The file is {version, heights, rays, fields, byId: {<inst
+  //    id>: [skyBottom, skyMid, skyTop, bottomY, height]}}. Objects' sky light (diffuse and
+  //    reflection) is scaled by it (ObjectMaterial alandSkyVisAt); an instance missing from it, or
+  //    a bake without it, takes the terrain skyline alone.
+  //  skyVolume: { file: 'lighting-sky.bin', nx, nz, heights: [m above ground…], rays, extent: [x, z],
+  //               groundRange: [lo, hi], layout } | null
+  //    — the SAME sky as objectSky, for receivers that MOVE (an avatar, a character): sampled on a
+  //    terrain-following grid (columns at cell centres over `extent`, samples `heights` metres
+  //    above each column's ground). Bytes, layer-major (layer, z, x): heights.length visibility
+  //    layers, then the column ground as two layers (16 bits, hi then lo, over groundRange).
+  //    ObjectMaterial.setSkyVolume uploads it as one R8 array texture; ensurePhotometry's sunShadow
+  //    path reads it (alandSkyVolAt). Absent → those receivers take the terrain skyline.
   //  `wrote` is ONE index shared by both pyramids — LightTileExport.buildTile emits both
   //    payloads or neither, so a tile listed there has exactly two files. It is not an
   //    optimisation: a dist build is served from static hosting with no directory listing,

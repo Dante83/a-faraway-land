@@ -618,6 +618,53 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingBake = function(bake
     ALand.runtime.ObjectMaterial.setProbeVolume(bake || null);
     if(bake && bake.groundAlbedo) ALand.runtime.ObjectMaterial.setGroundAlbedo(bake.groundAlbedo);
   }
+  //Each placed object's OWN sky (LightBake objectSky), keyed by instance id — the same shape the
+  //disk path reads from lighting-objects.json, so the editor and a build agree.
+  var OS = bake && bake.objectSky, table = null;
+  if(OS && OS.ids && OS.vis){
+    table = {heights: OS.heights, byId: {}};
+    for(var k = 0; k < OS.ids.length; k++){
+      if(OS.ids[k] == null) continue;
+      table.byId[OS.ids[k]] = [OS.vis[k * 3], OS.vis[k * 3 + 1], OS.vis[k * 3 + 2], OS.bottom[k], OS.height[k]];
+    }
+  }
+  this._setObjectSky(table);
+  //...and the same sky for MOVING receivers (an avatar): the sky volume, encoded exactly as a build
+  //ships it (LightBake is always present where a live bake is).
+  var LB = ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
+  var enc = (bake && bake.skyVolume && LB && LB.encodeSkyVolume) ? LB.encodeSkyVolume(bake.skyVolume) : null;
+  this._setSkyVolume(enc ? enc.manifest : null, enc ? enc.bytes : null);
+};
+
+//THE SKY VOLUME (lighting-sky.bin / LightBake skyVolume): ObjectMaterial.setSkyVolume uploads it for
+//every sunShadow material (characters). Held raw so the bake-preview toggle can take it away and
+//give it back.
+ALand.runtime.director.TerrainDirector.prototype._setSkyVolume = function(manifest, bytes){
+  this._skyVolRaw = (manifest && bytes) ? {manifest: manifest, bytes: bytes} : null;
+  this._pushSkyVolume();
+};
+ALand.runtime.director.TerrainDirector.prototype._pushSkyVolume = function(){
+  var OM = ALand.runtime.ObjectMaterial, r = this._skyVolRaw;
+  if(!OM || !OM.setSkyVolume) return;
+  var live = this._lightingPreview !== false;
+  OM.setSkyVolume(live && r ? r.manifest : null, live && r ? r.bytes : null);
+};
+
+//THE OBJECTS' OWN SKY (lighting-objects.json / LightBake objectSky): {heights, byId: {id: [skyBottom,
+//skyMid, skyTop, bottomY, height]}}. Held here and read LAZILY by the instancer (_skyCache), which
+//packs it per instance into the fade attribute for ObjectMaterial's alandSkyVisAt — so it does not
+//matter whether the objects or the lighting arrive first. The bake-preview toggle switches it off
+//with the rest of the baked lighting.
+ALand.runtime.director.TerrainDirector.prototype._setObjectSky = function(table){
+  this._objectSkyRaw = (table && table.byId) ? table : null;
+  this._pushObjectSky();
+};
+ALand.runtime.director.TerrainDirector.prototype._pushObjectSky = function(){
+  var live = this._lightingPreview !== false;
+  this._objectSkyTable = live ? (this._objectSkyRaw || null) : null;
+  this._objectSkyGen = (this._objectSkyGen | 0) + 1;
+  var oi = this._objectInstancer;
+  if(oi && oi.objectSkyChanged) oi.objectSkyChanged();
 };
 
 //Upload an already-encoded surface pair. The one place the light textures are created, so
@@ -674,6 +721,24 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingFromDisk = function(
   //re-bakes while the fetch is still in flight would otherwise have their fresh result
   //clobbered seconds later by the stale one from disk. Both halves re-check on arrival.
   function superseded(){ return !!self._lightingBake; }
+
+  //The objects' own sky, beside the probes and just as independent of the terrain stitch.
+  if(cfg.objectSky && cfg.objectSky.file){
+    fetch(this._urlForFile(cfg.objectSky.file)).then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){
+        if(superseded() || !j || !j.byId) return;
+        self._setObjectSky({heights: j.heights || null, byId: j.byId});
+      })['catch'](function(){ /* absent → objects keep the terrain skyline */ });
+  }
+
+  //The sky volume (moving receivers), just as independent.
+  if(cfg.skyVolume && cfg.skyVolume.file){
+    fetch(this._urlForFile(cfg.skyVolume.file)).then(function(r){ return r.ok ? r.arrayBuffer() : null; })
+      .then(function(buf){
+        if(superseded() || !buf) return;
+        self._setSkyVolume(cfg.skyVolume, new Uint8Array(buf));
+      })['catch'](function(){ /* absent → characters keep the terrain skyline */ });
+  }
 
   var probeStep = reader.loadProbes().then(function(vol){
     if(superseded()) return false;
@@ -1298,6 +1363,8 @@ ALand.runtime.director.TerrainDirector.prototype._makeLightTexture = function(da
 ALand.runtime.director.TerrainDirector.prototype.setLightingBakePreview = function(on){
   this._lightingPreview = !!on;
   this._applyLightingUniformsAll();
+  this._pushObjectSky();
+  this._pushSkyVolume();
 };
 
 //--- the altitude term ------------------------------------------------------------------

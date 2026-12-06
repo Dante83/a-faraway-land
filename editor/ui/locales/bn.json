@@ -1959,5 +1959,8 @@
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "এই অবজেক্ট এবং এটির সাথে যুক্ত আলোগুলো লাইব্রেরিতে সংরক্ষণ করুন। অবজেক্ট ▸ একক দিয়ে কপি বসান; প্রতিটি কপি নিজস্ব আলো সঙ্গে আনে।",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "প্রতিটি বসানো কপি যে ক্লিপ চালায়। একটি কপি বেছে নিয়ে শুধু সেটি বদলাতে রূপান্তর ▸ অ্যানিমেশন ব্যবহার করুন।",
   "{name} with light": "{name} আলোসহ",
-  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "এই অ্যাসেটে KTX2 টেক্সচার আছে — ভাগ করা অংশগুলো সংরক্ষণ করা যায়নি, তাই এটি নিষ্ক্রিয়। সংকুচিত করার আগে Blender (বা অন্য কোনো 3D টুল) দিয়ে এটি ভাগ করুন, তারপর অংশগুলো আমদানি করুন।"
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "এই অ্যাসেটে KTX2 টেক্সচার আছে — ভাগ করা অংশগুলো সংরক্ষণ করা যায়নি, তাই এটি নিষ্ক্রিয়। সংকুচিত করার আগে Blender (বা অন্য কোনো 3D টুল) দিয়ে এটি ভাগ করুন, তারপর অংশগুলো আমদানি করুন।",
+  "{count} texture could not be compressed and ships uncompressed, using about 4× the graphics memory (see dist.json).": "{count}টি টেক্সচার সংকোচন করা যায়নি, তাই অসংকুচিত অবস্থায় প্রকাশ করা হয়েছে, যা প্রায় 4× গ্রাফিক্স মেমরি ব্যবহার করে (dist.json দেখুন)।",
+  "{count} textures could not be compressed and ship uncompressed, using about 4× the graphics memory (see dist.json).": "{count}টি টেক্সচার সংকোচন করা যায়নি, তাই অসংকুচিত অবস্থায় প্রকাশ করা হয়েছে, যা প্রায় 4× গ্রাফিক্স মেমরি ব্যবহার করে (dist.json দেখুন)।",
+  "The terrain textures could not be compressed and ship as PNG (see dist.json).": "ভূখণ্ডের টেক্সচারগুলো সংকোচন করা যায়নি, তাই PNG হিসেবে প্রকাশ করা হয়েছে (dist.json দেখুন)।"
 }

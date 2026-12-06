@@ -168,6 +168,17 @@ ALand.runtime = ALand.runtime || {};
     u_alandGndAlbedo: {value: _v3()},
     u_alandGndOn:     {value: 0},
 
+    //THE SKY VOLUME (setSkyVolume, LightBake's sky volume): the sky a MOVING receiver sees, on a
+    //terrain-following grid. One R8 array texture: heights.length visibility layers, then the
+    //column ground as hi/lo layers. Frame = (originX, originZ, 1/extentX, 1/extentZ); ground =
+    //(lo, span); H = the sample heights above ground (up to 6); N = how many there are.
+    u_alandSkyVol:       {value: null},
+    u_alandSkyVolOn:     {value: 0},
+    u_alandSkyVolFrame:  {value: _v4(0, 0, 1, 1)},
+    u_alandSkyVolGround: {value: _v2(0, 1)},
+    u_alandSkyVolH:      {value: [0.5, 1.5, 3, 6, 12, 24]},
+    u_alandSkyVolN:      {value: 6},
+
     //WET FOOTPRINTS ON OBJECTS: ImpressionField's windows (the same textures the terrain
     //reads), whose A channel holds the water a wet sole left on a placed object or a deck
     //(a rock's shoulder, a bridge's planks). Handed over by the director while a field lives
@@ -230,6 +241,7 @@ ALand.runtime = ALand.runtime || {};
   //looked exactly like the by-reference bus having been broken. A diagnostic that cries wolf is
   //worse than no diagnostic: keep the handle and ask the real table.
   var _photometryShader = new WeakMap();
+  var _skyVolTex = null;      //setSkyVolume's upload (owned here)
   var _probesLoaded = false;   //a bake's SH atlas is uploaded (so the Preview toggle has something to show)
 
   //Bumped whenever the injected GLSL changes (a sibling registers a new chunk). Rides in
@@ -472,6 +484,101 @@ ALand.runtime = ALand.runtime || {};
     '  vec2 bxz = lm.gb * 2.0 - 1.0;',
     '  float bentY = sqrt(max(1.0 - dot(bxz, bxz), 0.0));',
     '  return lightColor * max(L.y, 0.0) * u_alandGndAlbedo * (1.0 - lm.a) * bentY;',
+    '}'
+  ].join('\n');
+
+  //HOW MUCH OF THE SKY AN OBJECT'S POINT CAN SEE — the occlusion of its sky light (the
+  //environment's diffuse AND its reflection). David, 2026-12-06: a bridge in a gorge under the
+  //Kapoks glowed while the shaded ground beside it was dark. Its sun WAS shadowed; the light was
+  //the sky, which objects took at full strength everywhere while the terrain occludes its own.
+  //
+  //ONE RULE FOR EVERY OBJECT — tree, shrub, rock, house, bridge: its sky is occluded by the
+  //terrain and by every OTHER object, never by itself (LightBake's object sky pass, three samples
+  //up the instance's box, shipped as lighting-objects.json). It rides per instance in
+  //aAlandFadeCut.yzw (no extra vertex attribute — programs already use 13–15 of 16):
+  //  .y = 1 + bottom·65536 + mid·256 + top (bytes; 0 = no data), exact in a float (< 2^24)
+  //  .z = the box's bottom Y, .w = its height (world metres)
+  //Decoded once per vertex; per fragment the value is interpolated by height between the
+  //samples at OBJ_SKY_HEIGHTS (LightBake: 0.15 / 0.5 / 0.9 — check-export pins the match).
+  //An instance with no data (an unbaked world, a moved object, a non-instanced mesh) takes the
+  //terrain skyline alone (alandHorizonSkyVis, SUN_GLSL).
+  var SKY_VARYINGS = 'varying vec4 vAlandSky;\nvarying vec2 vAlandSkyH;';
+  var SKY_VERTEX = [
+    '#ifdef USE_INSTANCING',
+    '  {',
+    '    float alandP = floor(aAlandFadeCut.y + 0.5);',
+    '    vAlandSkyH = aAlandFadeCut.zw;',
+    '    if (alandP > 0.5) {',
+    '      alandP -= 1.0;',
+    '      float alandT = mod(alandP, 256.0); alandP = floor(alandP / 256.0);',
+    '      float alandM = mod(alandP, 256.0); float alandB = floor(alandP / 256.0);',
+    '      vAlandSky = vec4(alandB / 255.0, alandM / 255.0, alandT / 255.0, 1.0);',
+    '    } else { vAlandSky = vec4(0.0); }',
+    '  }',
+    '#else',
+    '  vAlandSky = vec4(0.0); vAlandSkyH = vec2(0.0);',
+    '#endif'
+  ].join('\n');
+  //terrain.frag's skyMultiBounce, verbatim (Jimenez, GTAO 2016): visibility is a single-bounce
+  //integral, and taken literally a pocket goes black — the walls' own bounce comes back in
+  //proportion to albedo. The terrain applies it to its sky term; objects and characters beside
+  //it must too. Guarded: both sky lookups below carry it, and a program must define it once.
+  var MB_GLSL = [
+    '#ifndef ALAND_SKY_MB',
+    '#define ALAND_SKY_MB',
+    'vec3 alandSkyMultiBounce(float vis, vec3 alb) {',
+    '  vec3 a =  2.0404 * alb - 0.3324;',
+    '  vec3 b = -4.7951 * alb + 0.6417;',
+    '  vec3 c =  2.7552 * alb + 0.6903;',
+    '  return max(vec3(vis), ((vis * a + b) * vis + c) * vis);',
+    '}',
+    '#endif'
+  ].join('\n');
+  var SKYVIS_GLSL = [
+    MB_GLSL,
+    'float alandSkyVisAt(vec3 wpos) {',
+    '  if (vAlandSky.w > 0.5 && vAlandSkyH.y > 1e-3) {',
+    '    float t = clamp((wpos.y - vAlandSkyH.x) / vAlandSkyH.y, 0.0, 1.0);',
+    '    return t < 0.5 ? mix(vAlandSky.x, vAlandSky.y, clamp((t - 0.15) / 0.35, 0.0, 1.0))',
+    '                   : mix(vAlandSky.y, vAlandSky.z, clamp((t - 0.5) / 0.4, 0.0, 1.0));',
+    '  }',
+    '  return alandHorizonSkyVis(wpos.xz);',
+    '}'
+  ].join('\n');
+
+  //THE SKY A MOVING RECEIVER SEES — a character, an avatar: what SKYVIS_GLSL is for a placed
+  //object, read live from the sky volume (LightBake; the same rules — terrain and every object,
+  //solids opaque, foliage scattering — on a terrain-following grid, since a walker has no baked
+  //instance). The point's height above its column's ground picks the two layers around it.
+  //Above the top layer: the top layer. Off the grid, or with no volume: the terrain skyline.
+  //Needs SUN_GLSL (alandHorizonSkyVis) before it.
+  var SKYVOL_GLSL = [
+    MB_GLSL,
+    'uniform sampler2DArray u_alandSkyVol;',
+    'uniform float u_alandSkyVolOn;',
+    'uniform vec4 u_alandSkyVolFrame;',
+    'uniform vec2 u_alandSkyVolGround;',
+    'uniform float u_alandSkyVolH[6];',
+    'uniform float u_alandSkyVolN;',
+    'float alandSkyVolAt(vec3 wpos) {',
+    '  vec2 uv = (wpos.xz - u_alandSkyVolFrame.xy) * u_alandSkyVolFrame.zw;',
+    '  if (u_alandSkyVolOn < 0.5 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))',
+    '    return alandHorizonSkyVis(wpos.xz);',
+    '  float n = u_alandSkyVolN;',
+    //hi/lo survive the linear filter exactly (LightBake.encodeSkyVolume): 255·256·hi + 255·lo
+    '  float gh = texture(u_alandSkyVol, vec3(uv, n)).r, gl = texture(u_alandSkyVol, vec3(uv, n + 1.0)).r;',
+    '  float h = wpos.y - (u_alandSkyVolGround.x + (gh * 65280.0 + gl * 255.0) / 65535.0 * u_alandSkyVolGround.y);',
+    '  float lo = 0.0, t = 0.0;',
+    '  if (h > u_alandSkyVolH[0]) {',
+    '    lo = n - 1.0;',
+    '    for (int i = 0; i < 5; i++) {',
+    '      if (float(i) + 1.0 >= n) break;',
+    '      if (h < u_alandSkyVolH[i + 1]) { lo = float(i); t = (h - u_alandSkyVolH[i]) / (u_alandSkyVolH[i + 1] - u_alandSkyVolH[i]); break; }',
+    '    }',
+    '  }',
+    '  float a = texture(u_alandSkyVol, vec3(uv, lo)).r;',
+    '  float b = texture(u_alandSkyVol, vec3(uv, min(lo + 1.0, n - 1.0))).r;',
+    '  return mix(a, b, clamp(t, 0.0, 1.0));',
     '}'
   ].join('\n');
 
@@ -1155,13 +1262,15 @@ ALand.runtime = ALand.runtime || {};
   var FADE_DECL = [
     FADE_VARYING,
     '#ifdef USE_INSTANCING',
-    '  attribute float aAlandFadeCut;',
+    //vec4, not float: .x is the cut; .yzw carry the instance's OWN SKY for adopted objects
+    //(SKYVIS_GLSL — packed samples, bottom Y, height). A program that only wants the cut reads .x.
+    '  attribute vec4 aAlandFadeCut;',
     '#endif'
   ].join('\n');
 
   var FADE_VERTEX = [
     '#ifdef USE_INSTANCING',
-    '  vAlandFadeCut = aAlandFadeCut;',
+    '  vAlandFadeCut = aAlandFadeCut.x;',
     '#else',
     '  vAlandFadeCut = 0.0;',
     '#endif'
@@ -2732,6 +2841,7 @@ ALand.runtime = ALand.runtime || {};
             '#include <common>',
             'varying vec3 vAlandWorldPos;',
             'varying vec3 vAlandWorldNormal;',
+            SKY_VARYINGS,
             'uniform float u_alandTime;',
             //Terrain conform is a-land's own, so it goes in ahead of the sibling chunks — and
             //ahead of the objectVertex hook, so a sibling's wind sway sways the conformed base.
@@ -2762,7 +2872,8 @@ ALand.runtime = ALand.runtime || {};
             '#else',
             '  vAlandWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
             '  vAlandWorldNormal = normalize(mat3(modelMatrix) * objectNormal);',
-            '#endif'
+            '#endif',
+            SKY_VERTEX
           ].join('\n'));
 
         //REPAIR a-starry-sky's FOG POSITION FOR INSTANCED MESHES.
@@ -2805,11 +2916,13 @@ ALand.runtime = ALand.runtime || {};
             '#include <common>',
             'varying vec3 vAlandWorldPos;',
             'varying vec3 vAlandWorldNormal;',
+            SKY_VARYINGS,
             'uniform float u_alandTime;',
             PROBE_GLSL,
             GROUND_GLSL,
             PRINT_GLSL,
             SUN_GLSL,
+            SKYVIS_GLSL,
             causticsOn ? _causticSpan() : '',
             causticsOn ? OBJ_CAUSTIC_LOOKUPS : '',
             _chunks(ext, 'objectPrelude')
@@ -2952,11 +3065,25 @@ ALand.runtime = ALand.runtime || {};
             .replace('#include <lights_fragment_maps>', [
               '#include <lights_fragment_maps>',
               '{',
+              //THE SKY THIS POINT CAN SEE (SKYVIS_GLSL): on both halves, so a dark-and-shiny
+              //surface in deep shade does not mirror an open sky either. The diffuse half is
+              //multi-bounce compensated with the surface's own albedo, as the terrain's is.
+              '  float alandSkyV = alandSkyVisAt(vAlandWorldPos);',
+              //ONLY THE SKY HALF IS OCCLUDED. The baked visibility is the UPPER hemisphere's; the
+              //environment's lower half is the sunlit GROUND (SkyEnvironment._equirect), the
+              //bounce that lights an underside or a wall. Scaling all of it removed that too, and a
+              //tree in shade went near black (David, 2026-12-06: "no ground reflections"). Diffuse:
+              //(1 + n.y)/2 of a cosine lobe faces the sky. Reflection: occluded only when the
+              //mirrored ray points up at it.
+              '  vec3 alandNw = inverseTransformDirection(normal, viewMatrix);',
+              '  float alandVd = mix(1.0, alandSkyV, clamp(0.5 + 0.5 * alandNw.y, 0.0, 1.0));',
+              '  vec3 alandRw = reflect(normalize(vAlandWorldPos - cameraPosition), alandNw);',
+              '  float alandVs = mix(1.0, alandSkyV, smoothstep(-0.1, 0.2, alandRw.y));',
               '  #if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )',
-              '  iblIrradiance *= u_alandEnvScale;',
+              '  iblIrradiance *= u_alandEnvScale * alandSkyMultiBounce(alandVd, diffuseColor.rgb);',
               '  #endif',
               '  #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )',
-              '  radiance *= u_alandEnvScale;',
+              '  radiance *= u_alandEnvScale * alandVs;',
               '  #endif',
               '}'
             ].join('\n'));
@@ -3116,6 +3243,37 @@ ALand.runtime = ALand.runtime || {};
     //
     //Cheap to call — the bus is shared BY REFERENCE with every adopted material, so this
     //is one write for the whole scene rather than a walk over it.
+    //THE SKY VOLUME (LightBake.encodeSkyVolume's {bytes, manifest}; lighting-sky.bin in a build):
+    //what a MOVING receiver's sky is occluded by. One R8 array texture, uploaded here and bound by
+    //reference on the bus, so every sunShadow material sees it at once. null switches it off.
+    //Owned here: a new volume disposes the old one.
+    setSkyVolume: function(manifest, bytes){
+      var u = _bus;
+      if(_skyVolTex){ _skyVolTex.dispose(); _skyVolTex = null; }
+      var M = manifest, L = M && M.heights ? Math.min(6, M.heights.length) : 0;
+      if(!M || !bytes || !L || !(M.nx > 1) || !(M.nz > 1) || bytes.length < M.nx * M.nz * (L + 2)){
+        u.u_alandSkyVol.value = null; u.u_alandSkyVolOn.value = 0;
+        return false;
+      }
+      var t = new THREE.DataArrayTexture(bytes, M.nx, M.nz, L + 2);
+      t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType;
+      t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
+      t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+      t.generateMipmaps = false; t.unpackAlignment = 1;      //R8 rows are not 4-byte aligned in general
+      t.colorSpace = THREE.NoColorSpace;
+      t.needsUpdate = true;
+      _skyVolTex = t;
+      var ex = M.extent || [1, 1];
+      u.u_alandSkyVol.value = t;
+      u.u_alandSkyVolFrame.value.set(0, 0, 1 / Math.max(1e-6, ex[0]), 1 / Math.max(1e-6, ex[1]));
+      u.u_alandSkyVolGround.value.set(M.groundRange[0], Math.max(1e-6, M.groundRange[1] - M.groundRange[0]));
+      var H = u.u_alandSkyVolH.value;
+      for(var i = 0; i < 6; i++) H[i] = i < L ? +M.heights[i] : (i ? H[i - 1] + 1 : 1);
+      u.u_alandSkyVolN.value = L;
+      u.u_alandSkyVolOn.value = 1;
+      return true;
+    },
+
     setGroundLight: function(s){
       var u = _bus;
       if(!s || !s.tex){ u.u_alandGndTex.value = null; u.u_alandGndOn.value = 0; return; }
@@ -3190,7 +3348,11 @@ ALand.runtime = ALand.runtime || {};
         //SAY SO WHEN IT DECLINES. The material is in _photometrySet either way, so an audit
         //would report it as handled while the substitution never landed — a black object and a
         //clean bill of health at once. That combination cost a debugging round.
-        if(self.applyPhotometry(shader, opts)){
+        //A material that carries its own LOCAL reflection (userData.alandLocalReflection — e.g. an
+        //avatar's reflection probe) keeps it un-occluded; read at compile, keyed below.
+        var o2 = opts;
+        if(this.userData && this.userData.alandLocalReflection) o2 = Object.assign({}, opts || {}, {localReflection: true});
+        if(self.applyPhotometry(shader, o2)){
           _photometryLanded.add(m);
           _photometrySrc.set(m, shader.fragmentShader);
           _photometryShader.set(m, shader);
@@ -3211,7 +3373,8 @@ ALand.runtime = ALand.runtime || {};
       var wantsCaustics = !!(opts && opts.sunShadow && opts.caustics);
       if(wantsCaustics) _photometryCaustics.push(m);
       m.customProgramCacheKey = function(){
-        return (prevKey ? prevKey.call(this) : 'stock') + keyTag + (wantsCaustics && _causticsArmed ? '-caustics' : '');
+        return (prevKey ? prevKey.call(this) : 'stock') + keyTag + (wantsCaustics && _causticsArmed ? '-caustics' : '') +
+               (this.userData && this.userData.alandLocalReflection ? '-lrefl' : '');
       };
       _hookOffscreenTone(m);
       _photometrySet.add(m);
@@ -3516,7 +3679,7 @@ ALand.runtime = ALand.runtime || {};
       //The caustics: the very span adopt() splices (cut from terrain.frag) and its lookups, after SUN_GLSL.
       var caustics = wantSun && !!(opts && opts.caustics) && _causticsArmed && !!_causticSpan();
 
-      shader.fragmentShader = heroDef + (wantSun ? SUN_GLSL : [
+      shader.fragmentShader = heroDef + (wantSun ? SUN_GLSL + '\n' + SKYVOL_GLSL : [
         'uniform vec3 u_alandSunLuxRGB;',
         'uniform float u_alandSunLuxOn;',
         'uniform vec3 u_alandEnvScale;'
@@ -3595,19 +3758,34 @@ ALand.runtime = ALand.runtime || {};
       //remaining light, so an object taking the full hemisphere stays bright in a place the
       //ground beside it has gone dark. alandHorizonSkyVis reads the sky fraction back out of
       //the atlas already bound for the shadow.
-      var vis = wantSun ? ' * alandHorizonSkyVis(' + wpos + '.xz)' : '';
+      //(2026-12-06) The sky it can see is read from the SKY VOLUME (alandSkyVolAt: the canopy and
+      //every object over it, live as it walks), and — as for placed objects — only the SKY HALF
+      //is occluded: the environment's lower half is the sunlit ground's bounce, which an underside
+      //keeps. The diffuse half is multi-bounce compensated; the reflection is occluded only where
+      //it mirrors the sky, and not at all for a material that carries its own LOCAL reflection
+      //(opts.localReflection — a probe that already sees the trees and walls around it, which the
+      //sky volume would darken a second time).
       if(hasMaps){
+        var skyLines = wantSun ? [
+          '  float alandSkyV = alandSkyVolAt(' + wpos + ');',
+          '  vec3 alandNw = inverseTransformDirection(normal, viewMatrix);',
+          '  float alandVd = mix(1.0, alandSkyV, clamp(0.5 + 0.5 * alandNw.y, 0.0, 1.0));',
+          (opts && opts.localReflection) ? '  float alandVs = 1.0;' :
+          '  float alandVs = mix(1.0, alandSkyV, smoothstep(-0.1, 0.2, reflect(normalize(' + wpos + ' - cameraPosition), alandNw).y));'
+        ] : [];
         shader.fragmentShader = shader.fragmentShader.replace(MAPS, [
           MAPS,
-          '{',
+          '{'
+        ].concat(skyLines, [
           '  #if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )',
-          '  iblIrradiance *= u_alandEnvScale' + vis + ';',
+          wantSun ? '  iblIrradiance *= u_alandEnvScale * alandSkyMultiBounce(alandVd, diffuseColor.rgb);'
+                  : '  iblIrradiance *= u_alandEnvScale;',
           '  #endif',
           '  #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )',
-          '  radiance *= u_alandEnvScale' + vis + ';',
+          wantSun ? '  radiance *= u_alandEnvScale * alandVs;' : '  radiance *= u_alandEnvScale;',
           '  #endif',
           '}'
-        ].join('\n'));
+        ]).join('\n'));
       }
       //The lux is only half the substitution; the other half is paying it back where three
       //does not (see _spliceOffscreenTone). ensurePhotometry installs the per-draw hook.

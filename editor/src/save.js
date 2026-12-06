@@ -1450,6 +1450,10 @@ window.ALandEditor = window.ALandEditor || {};
   var LIGHTGI_TILE_PATH = P('tiles/light-gi');
   var LIGHT_PROBES_FILE = 'lighting-probes.bin';
   var LIGHT_PROBES_PATH = P(LIGHT_PROBES_FILE);
+  var LIGHT_OBJECTS_FILE = 'lighting-objects.json';
+  var LIGHT_OBJECTS_PATH = P(LIGHT_OBJECTS_FILE);
+  var LIGHT_SKY_FILE = 'lighting-sky.bin';
+  var LIGHT_SKY_PATH = P(LIGHT_SKY_FILE);
   var LIGHTS_JSON_FILE = 'lights.json';
   var LIGHTS_JSON_PATH = P(LIGHTS_JSON_FILE);
   var MAP_PATH = P('map.json');
@@ -2128,6 +2132,33 @@ window.ALandEditor = window.ALandEditor || {};
       }
       return blobToBase64(new Blob([enc.bytes])).then(function(b64){ return postTile(LIGHT_PROBES_PATH, b64); });
     }).then(function(){
+      //lighting-objects.json — every placed object's OWN sky (LightBake objectSky): three
+      //samples up its box, occluded by the terrain and every other object, never by itself.
+      //Keyed by instance id; ObjectInstancer packs them per instance. Rounded to 1/1000: it is
+      //a smooth occlusion fraction, and 3 decimals keep a 100k-object world's file small.
+      var OS = bake.objectSky;
+      park.objectSkyManifest = null;
+      if(!OS || !OS.ids || !OS.ids.length) return null;
+      var byId = {}, n = 0;
+      for(var i = 0; i < OS.ids.length; i++){
+        if(OS.ids[i] == null) continue;
+        byId[OS.ids[i]] = [+OS.vis[i * 3].toFixed(3), +OS.vis[i * 3 + 1].toFixed(3), +OS.vis[i * 3 + 2].toFixed(3),
+                           +OS.bottom[i].toFixed(3), +OS.height[i].toFixed(3)];
+        n++;
+      }
+      park.objectSkyManifest = {file: LIGHT_OBJECTS_FILE, count: n, heights: OS.heights, rays: OS.rays};
+      return postTile(LIGHT_OBJECTS_PATH, jsonToBase64({version: 1, heights: OS.heights, rays: OS.rays,
+        fields: ['skyBottom', 'skyMid', 'skyTop', 'bottomY', 'height'], byId: byId}));
+    }).then(function(){
+      //lighting-sky.bin — the same sky on a terrain-following grid, for MOVING receivers (an
+      //avatar): LightBake.encodeSkyVolume's bytes, read back by ObjectMaterial.setSkyVolume.
+      park.skyVolumeManifest = null;
+      var LB = ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
+      var enc = (LB && LB.encodeSkyVolume) ? LB.encodeSkyVolume(bake.skyVolume) : null;
+      if(!enc) return null;
+      park.skyVolumeManifest = Object.assign({file: LIGHT_SKY_FILE}, enc.manifest);
+      return blobToBase64(new Blob([enc.bytes])).then(function(b64){ return postTile(LIGHT_SKY_PATH, b64); });
+    }).then(function(){
       //lights.json — the live/baked split, DECIDED rather than recomputed. A standalone
       //runtime cannot re-derive it: the rule needs the bake's own state (see
       //core/lights.bakeRole), and the op log that would let it re-fold the lights is
@@ -2190,6 +2221,11 @@ window.ALandEditor = window.ALandEditor || {};
             channels: { rgb: 'irradiance' }, encoding: 'sqrt', irradianceRange: range,
             missing: 'unlit', wrote: wrote          //SAME index — both payloads or neither
           },
+          //Per-object sky (lighting-objects.json): objects' sky-light occlusion, from everything
+          //but themselves. Absent on a bake that predates it → objects take the terrain skyline.
+          objectSky: park.objectSkyManifest || null,
+          //The sky volume (lighting-sky.bin) for moving receivers. Absent → they take the terrain skyline.
+          skyVolume: park.skyVolumeManifest || null,
           surface: { texels: S.n, extent: [S.worldX, S.worldZ] },
           //Mean linear ground albedo, for objects' analytic sun ground-bounce (see LightBake).
           groundAlbedo: bake.groundAlbedo ? bake.groundAlbedo.map(function(v){ return +v.toFixed(4); }) : null,

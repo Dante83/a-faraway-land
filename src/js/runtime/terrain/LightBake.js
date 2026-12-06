@@ -135,6 +135,26 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //orchard. It is per-METRE precisely so the answer doesn't change when the voxel budget
     //picks a different cell size on a bigger map.
     foliageDensity:   0.25,
+    //Rays per sample of the per-object sky pass (three samples per object). An object's sky is
+    //a smooth, low-frequency quantity and the cost is objects × 3 × this — tiny next to the
+    //surface pass.
+    objectSkyRays:    32,
+    //What a canopy SENDS BACK of the sky light it intercepts, for objects' sky (the object sky
+    //pass only). Leaves are not black: they reflect and transmit roughly this share of what they
+    //stop (green light more, red/blue less), and the canopy over a shaded object is itself lit
+    //by sun and sky. Pure Beer–Lambert extinction (0) turned a tree in shade nearly black in the
+    //browser (David, 2026-12-06). Solids and terrain stay opaque — the shader's multi-bounce term
+    //covers what THEY return.
+    foliageScatter:   0.4,
+    //THE SKY VOLUME, for things that MOVE (a character): the same sky as the object sky pass, but
+    //on a terrain-following grid, since a walker has no baked instance to carry it. Columns every
+    //skyVolCellM metres; samples at skyVolHeights metres above each column's ground; skyVolRays
+    //cosine rays each. Nothing is excluded (a walker is in no box) — but a sample INSIDE a solid
+    //box escapes it (_rayOBB ignores a box entered behind the origin), so standing ON a bridge reads
+    //the sky over the bridge, and standing under it reads the deck. 0 rays turns it off.
+    skyVolCellM:      4,
+    skyVolHeights:    [0.5, 1.5, 3, 6, 12, 24],
+    skyVolRays:       24,
     albedoGridN:      256,    //surface-albedo sample resolution per axis
     irradianceRange:  64,     //lx — the encode ceiling for tiles (sqrt-encoded); also the clamp
     emitterCutoff:    0.02    //lx — an emitter stops mattering below this; sets its cull radius
@@ -450,21 +470,25 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //changed.) id = 2+k names which object a ray hit; foliage boxes attenuate instead of stopping.
   //Name kept (`_buildObjectVoxels`) so the one call site and V.obj truthiness are unchanged.
   function _buildObjectVoxels(objects, P, progress){
-    if(!objects.length) return null;
     var list = [], x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     var maxR = 0, i;
     for(i = 0; i < objects.length; i++){
       var o = objects[i];
+      //Light passes straight through a 'none' object; `_box` (its index in `list`, -1 for none)
+      //is how the object sky pass knows which box is the object's OWN.
+      if(o.occlusion === 'none'){ o._box = -1; continue; }
+      o._box = list.length;
       var hx = o.sx / 2, hy = o.sy / 2, hz = o.sz / 2;
       var r = Math.sqrt(hx * hx + hz * hz);          //XZ bounding circle of the yawed box
       if(r > maxR) maxR = r;
       list.push({cx: o.x, cy: o.y + hy, cz: o.z, hx: hx, hy: hy, hz: hz,
                  c: Math.cos(o.yaw), s: Math.sin(o.yaw),     //world->local XZ rotation: the inverse of the instancer's Ry(yaw)
-                 id: Math.min(255, 2 + i), foliage: o.occlusion === 'foliage', albedo: o.albedo || null});
+                 id: Math.min(255, 2 + list.length), foliage: o.occlusion === 'foliage', albedo: o.albedo || null});
       if(o.x - r < x0) x0 = o.x - r; if(o.x + r > x1) x1 = o.x + r;
       if(o.z - r < z0) z0 = o.z - r; if(o.z + r > z1) z1 = o.z + r;
       if(o.y < y0) y0 = o.y;         if(o.y + o.sy > y1) y1 = o.y + o.sy;
     }
+    if(!list.length) return null;
     var pad = Math.max(1, maxR);
     x0 -= pad; z0 -= pad; x1 += pad; z1 += pad; y0 -= 1; y1 += 1;
     //XZ bin: cell ~ the objects' own scale so a box lands in a handful of cells, axis count
@@ -546,7 +570,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //stopped (1 if it crossed none). Foliage is a participating medium: Beer–Lambert over the
   //EXACT segment length inside each canopy box (no voxel-size dependence at all now).
   var EPS_HIT = 1e-4;   //ignore a box whose entry is at/behind the origin (a ray leaving its own face)
-  function _marchVoxels(V, ox, oy, oz, dx, dy, dz, maxDist){
+  //`skip` (optional): a box INDEX (into O.list) to treat as absent — the object a ray starts
+  //from, so an object's own box never occludes it (see the object sky pass in run()).
+  function _marchVoxels(V, ox, oy, oz, dx, dy, dz, maxDist, skip){
     var O = V.obj;
     V.trans = 1;
     //Slab-clip to the objects' union AABB first: the early-out that keeps objects nearly free
@@ -570,6 +596,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Pass 1: nearest solid entry in (EPS, maxDist).
     var bestT = -1, bestId = 0, bnx = 0, bny = 0, bnz = 0;
     for(i = 0; i < n; i++){
+      if(cand[i] === skip) continue;
       L = list[cand[i]];
       if(L.foliage) continue;
       if(_rayOBB(L, ox, oy, oz, dx, dy, dz, R) && R.t0 > EPS_HIT && R.t0 <= maxDist &&
@@ -580,6 +607,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Pass 2: fold in foliage transmission for canopy crossed BEFORE the solid hit (or maxDist).
     var lim = bestT >= 0 ? bestT : maxDist;
     for(i = 0; i < n; i++){
+      if(cand[i] === skip) continue;
       L = list[cand[i]];
       if(!L.foliage) continue;
       if(_rayOBB(L, ox, oy, oz, dx, dy, dz, R)){
@@ -596,7 +624,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   //Nearest hit across BOTH worlds. Terrain goes first: it is the cheap one, AND its distance
   //BOUNDS the object march, so the voxels are never walked past the ground.
-  function _march(V, ox, oy, oz, dx, dy, dz, maxDist){
+  function _march(V, ox, oy, oz, dx, dy, dz, maxDist, skip){
     //Reject non-finite inputs up front. NaN indices defeat EVERY bounds test in both marchers
     //(NaN < 0 and NaN >= vx are both false), so a single NaN would march forever.
     V.trans = 1;
@@ -604,7 +632,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(dx === 0 && dy === 0 && dz === 0) return -1;
     var H = V.H;
     var tH = _marchHeight(H, ox, oy, oz, dx, dy, dz, maxDist);
-    var tO = V.obj ? _marchVoxels(V, ox, oy, oz, dx, dy, dz, tH >= 0 ? tH : maxDist) : -1;
+    var tO = V.obj ? _marchVoxels(V, ox, oy, oz, dx, dy, dz, tH >= 0 ? tH : maxDist, skip) : -1;
     if(tO >= 0) return tO;                    //_marchVoxels already wrote V.hit* for us
     if(tH < 0) return -1;
     //A terrain hit gets the TRUE surface normal, not an axis-aligned voxel face — so a bounce
@@ -1018,6 +1046,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //neighbouring texels decorrelated (no banding) and the seeded rng keeps it deterministic.
   var R2X = 0.7548776662466927, R2Y = 0.5698402909980532;
   var _uvScratch = [0, 0];
+  //Where up an object's box its sky is sampled (fractions of its height). ObjectMaterial
+  //interpolates between them by a fragment's height; the two must agree (it is exported too).
+  var OBJ_SKY_HEIGHTS = [0.15, 0.5, 0.9];
   function _r2(i, ox, oy, out){
     out[0] = (ox + (i + 1) * R2X) % 1;
     out[1] = (oy + (i + 1) * R2Y) % 1;
@@ -1046,6 +1077,30 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
     VERSION: VERSION,
     PROBE_STRIDE: PROBE_STRIDE,
+    OBJ_SKY_HEIGHTS: OBJ_SKY_HEIGHTS,
+
+    //The sky volume as SHIPPED (lighting-sky.bin) and as the runtime uploads it: one byte per
+    //texel, layer-major — the visibility layers first, then the column ground height as two more
+    //layers (16 bits, high then low, over groundRange). An 8-bit array texture filters linearly,
+    //and filtering is linear, so the hi/lo pair still decodes to the bilinear of the heights.
+    //Returns {bytes: Uint8Array, manifest} or null. ObjectMaterial.setSkyVolume reads exactly this.
+    encodeSkyVolume: function(sv){
+      if(!sv || !sv.vis || !sv.base) return null;
+      var nx = sv.nx, nz = sv.nz, L = sv.heights.length, per = nx * nz, i;
+      var lo = Infinity, hi = -Infinity;
+      for(i = 0; i < per; i++){ if(sv.base[i] < lo) lo = sv.base[i]; if(sv.base[i] > hi) hi = sv.base[i]; }
+      lo = +lo.toFixed(3); hi = +hi.toFixed(3); if(!(hi > lo)) hi = lo + 1;
+      var bytes = new Uint8Array(per * (L + 2));
+      for(i = 0; i < per * L; i++) bytes[i] = Math.round(Math.max(0, Math.min(1, sv.vis[i])) * 255);
+      for(i = 0; i < per; i++){
+        var v = Math.round(Math.max(0, Math.min(1, (sv.base[i] - lo) / (hi - lo))) * 65535);
+        bytes[per * L + i] = v >> 8;
+        bytes[per * (L + 1) + i] = v & 255;
+      }
+      return {bytes: bytes, manifest: {version: 1, nx: nx, nz: nz, heights: sv.heights.slice(), rays: sv.rays,
+        extent: [sv.worldX, sv.worldZ], groundRange: [lo, hi],
+        layout: 'u8 layer-major (layer, z, x): heights.length visibility layers, then ground hi, ground lo'}};
+    },
     SURFACE_FIELDS: SURFACE_FIELDS,
     QUALITY: QUALITY,
     probeDims: _probeDims,
@@ -1217,6 +1272,70 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           else { bentX[si] = n[0]; bentZ[si] = n[2]; }   //fully enclosed: the geometric normal
         }
         progress(0.14 + 0.26 * (iz + 1) / shN, 'surface');
+      }
+
+      //--- OBJECT SKY: how much sky each placed object sees, from everything BUT itself --------
+      //The surface field's skyVis is what the GROUND sees, and an object must not read it: the
+      //ground under a house or a bridge looks up through that very object's box, and the ground
+      //under a tree looks up through its own crown. One rule for every object, whatever it is: its
+      //sky is occluded by the terrain and by every OTHER object (solids stop rays, foliage thins
+      //them), never by itself — self-occlusion is the asset's own business (its AO map, its
+      //geometry). Sampled up the box's centre column at OBJ_SKY_HEIGHTS of its height and traced
+      //from that height, so a bridge deck high in a gorge sees more sky than the gorge floor.
+      //ObjectMaterial reads the three values per instance (alandSkyVisAt).
+      var objSky = null;
+      if(objects.length && (P.objectSkyRays | 0) > 0){
+        var nO = objects.length, MS = P.objectSkyRays | 0;
+        var scat = Math.max(0, Math.min(1, +P.foliageScatter || 0));
+        objSky = {heights: OBJ_SKY_HEIGHTS.slice(), rays: MS, vis: new Float32Array(nO * 3),
+                  bottom: new Float32Array(nO), height: new Float32Array(nO), ids: new Array(nO)};
+        var oDir = [0, 0, 0], oUv = [0, 0];
+        for(var ko = 0; ko < nO; ko++){
+          var Oo = objects[ko], yb = Oo.y, hgtO = Oo.sy, own = Oo._box != null ? Oo._box : -1;
+          objSky.bottom[ko] = yb; objSky.height[ko] = hgtO; objSky.ids[ko] = Oo.id;
+          var floorY = _terrainY(V.H, Oo.x, Oo.z) + 0.05;
+          for(var hs = 0; hs < 3; hs++){
+            var oy0 = Math.max(yb + hgtO * OBJ_SKY_HEIGHTS[hs], floorY);
+            var oRng = _mulberry32(((ko * 3 + hs) * 2654435761) ^ 0x27d4eb2d);
+            var jx = oRng(), jy = oRng(), seen = 0;
+            for(var mo = 0; mo < MS; mo++){
+              _r2(mo, jx, jy, oUv);
+              _cosineHemi(0, 1, 0, oUv[0], oUv[1], oDir);
+              if(_march(V, Oo.x, oy0, Oo.z, oDir[0], oDir[1], oDir[2], giR, own) < 0)
+                seen += V.trans + scat * (1 - V.trans);      //transmitted, plus what the leaves scatter back
+            }
+            objSky.vis[ko * 3 + hs] = seen / MS;
+          }
+        }
+        progress(0.41, 'object sky');
+      }
+
+      //--- SKY VOLUME: the same sky for a MOVING receiver (see skyVolCellM) --------------------
+      var skyVol = null, SVH = (P.skyVolHeights || []).slice(0, 6), SVR = P.skyVolRays | 0;
+      if(SVR > 0 && SVH.length >= 1){
+        var cellV = Math.max(0.5, +P.skyVolCellM || 4);
+        var vnx = Math.max(2, Math.min(1024, Math.round(worldX / cellV))), vnz = Math.max(2, Math.min(1024, Math.round(worldZ / cellV)));
+        var vL = SVH.length, vvis = new Float32Array(vnx * vnz * vL), vbase = new Float32Array(vnx * vnz);
+        var sDir = [0, 0, 0], sUv = [0, 0], scatV = Math.max(0, Math.min(1, +P.foliageScatter || 0));
+        for(var vz = 0; vz < vnz; vz++){
+          for(var vx = 0; vx < vnx; vx++){
+            var ci2 = vz * vnx + vx, cx2 = (vx + 0.5) / vnx * worldX, cz2 = (vz + 0.5) / vnz * worldZ;
+            var gy = _terrainY(V.H, cx2, cz2);
+            vbase[ci2] = gy;
+            for(var li = 0; li < vL; li++){
+              var sRng2 = _mulberry32(((ci2 * vL + li) * 2246822519) ^ 0x9e3779b9);
+              var sjx = sRng2(), sjy = sRng2(), seenV = 0, py = gy + SVH[li];
+              for(var mv = 0; mv < SVR; mv++){
+                _r2(mv, sjx, sjy, sUv);
+                _cosineHemi(0, 1, 0, sUv[0], sUv[1], sDir);
+                if(_march(V, cx2, py, cz2, sDir[0], sDir[1], sDir[2], giR) < 0) seenV += V.trans + scatV * (1 - V.trans);
+              }
+              vvis[(li * vnz + vz) * vnx + vx] = seenV / SVR;
+            }
+          }
+          progress(0.41 + 0.04 * (vz + 1) / vnz, 'sky volume');
+        }
+        skyVol = {nx: vnx, nz: vnz, heights: SVH, rays: SVR, worldX: worldX, worldZ: worldZ, vis: vvis, base: vbase};
       }
 
       //--- SURFACE PASS 2: INDIRECT, VIA VIRTUAL POINT LIGHTS ---------------------------
@@ -1429,6 +1548,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         base: probeBase,
         probes: probes,
         stride: PROBE_STRIDE,
+        //Per placed object, aligned with the `objects` input (null with none): see the OBJECT SKY
+        //pass. {heights, rays, vis: n×3 (bottom/mid/top samples), bottom, height, ids}.
+        objectSky: objSky,
+        //The same sky on a terrain-following grid, for moving receivers (see the SKY VOLUME pass):
+        //{nx, nz, heights, rays, worldX, worldZ, vis: layer-major (layer, z, x), base: ground per column}.
+        skyVolume: skyVol,
         surface: {
           n: sN, worldX: worldX, worldZ: worldZ,
           irrR: irrR, irrG: irrG, irrB: irrB,
@@ -1499,12 +1624,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //            of sealing the sky, which is the difference between a wood and a bunker.
       //  'none'    invisible to light (grass, pebbles, small dressing).
       var occ = (o.occlusion === 'foliage' || o.occlusion === 'none') ? o.occlusion : 'solid';
-      if(occ === 'none') continue;
+      //'none' stays in the list: it blocks no light (_buildObjectVoxels skips it) but it still
+      //RECEIVES light, so the object sky pass samples it like any other object.
       var sx = Math.max(0.01, +o.sx || 0), sy = Math.max(0.01, +o.sy || 0), sz = Math.max(0.01, +o.sz || 0);
       var x = +o.x || 0, z = +o.z || 0;
       var y = (o.y != null) ? +o.y : (yLo + _heightAt(grid, w, h, worldX, worldZ, x, z) * yScale);
       out.push({x: x, y: y, z: z, yaw: +o.yaw || 0, sx: sx, sy: sy, sz: sz,
-                albedo: o.albedo || null, occlusion: occ});
+                albedo: o.albedo || null, occlusion: occ, id: o.id != null ? o.id : null});
     }
     return out;
   }

@@ -1959,5 +1959,8 @@
   "Save this object and the lights attached to it to the library. Place copies with Objects ▸ Single; each copy brings its own lights.": "Guarda este objeto y las luces asociadas en la biblioteca. Coloca copias con Objetos ▸ Individual; cada copia trae sus propias luces.",
   "The clip every placed copy plays. Pick one copy and use Transform ▸ Animation to change just that one.": "El clip que reproduce cada copia colocada. Elige una copia y usa Transformar ▸ Animación para cambiar solo esa.",
   "{name} with light": "{name} con luz",
-  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "Este recurso usa texturas KTX2: las partes divididas no se pueden guardar, así que está desactivado. Divídelo en Blender (u otra herramienta 3D) antes de comprimirlo e importa las piezas."
+  "This asset uses KTX2 textures — split parts couldn't be saved, so it's disabled. Split it in Blender (or another 3D tool) before compressing, and import the pieces.": "Este recurso usa texturas KTX2: las partes divididas no se pueden guardar, así que está desactivado. Divídelo en Blender (u otra herramienta 3D) antes de comprimirlo e importa las piezas.",
+  "{count} texture could not be compressed and ships uncompressed, using about 4× the graphics memory (see dist.json).": "{count} textura no se pudo comprimir y se entrega sin comprimir, usando unas 4× más memoria gráfica (ver dist.json).",
+  "{count} textures could not be compressed and ship uncompressed, using about 4× the graphics memory (see dist.json).": "{count} texturas no se pudieron comprimir y se entregan sin comprimir, usando unas 4× más memoria gráfica (ver dist.json).",
+  "The terrain textures could not be compressed and ship as PNG (see dist.json).": "Las texturas del terreno no se pudieron comprimir y se entregan como PNG (ver dist.json)."
 }

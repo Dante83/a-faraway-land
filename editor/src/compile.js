@@ -630,7 +630,7 @@
     //wind-env.bin is the baked wind environment (⌘B); wind-recipes.json is a world's OWN
     //tuned recipes from the wind-breaker bench, merged over echo's defaults. Both optional.
     var loose = ['soundscape-probes.bin', 'navmesh.json',
-                 'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json',
+                 'navmesh-surfaces.bin', 'lighting-probes.bin', 'lighting-objects.json', 'lighting-sky.bin', 'lights.json',
                  'wind-env.bin', 'wind-recipes.json', 'water-env.bin'];
     phases.push({name: 'sidecars', files: loose, optional: true, dense: false});
 
@@ -1412,7 +1412,13 @@
           console.log('[a-faraway-land compile] size pass · ' + k + ': ' + o.optimized + ' of ' + o.files +
                       ' re-encoded · ' + (o.bytesIn / 1e6).toFixed(0) + ' MB → ' + (o.bytesOut / 1e6).toFixed(0) + ' MB' +
                       (o.ktx2 ? ' · ' + o.ktx2 + ' texture(s) → KTX2 (BC7/ASTC on the GPU)' : ''));
+          if(o.ktx2Failed) console.warn('[a-faraway-land compile] size pass · ' + k + ': ' + o.ktx2Failed +
+                                        ' file(s) could NOT be compressed to KTX2 and ship uncompressed: ' + o.ktx2Error);
         });
+        if(ledger.materialArrays && ledger.materialArrays.status === 'failed'){
+          console.warn('[a-faraway-land compile] terrain textures could NOT be compressed to KTX2 and ship as PNG: ' +
+                       ledger.materialArrays.reason);
+        }
         ['objects', 'sounds', 'cookies'].forEach(function(k){
           var r = ledger.assets[k];
           if(!r || (!r.included.length && !r.excluded.length)) return;
@@ -1715,6 +1721,14 @@
         if(d.ktx2.fallbackHash) fileVersions[dest.replace(/(\.glb)?$/i, '-fallback.glb')] = d.ktx2.fallbackHash;
         if(d.ktx2.hash) fileVersions[dest + '.ktx2'] = d.ktx2.hash;
         st.ktx2 = (st.ktx2 || 0) + (d.ktx2.converted || 0);
+        //AN ENCODER THAT FAILS IS NOT "NOTHING TO DO". It used to vanish here: the file shipped
+        //with its WebP/PNG, `failed` stayed empty, and a whole build went out uncompressed (~4×
+        //the graphics memory) without a word (perf-report-2026-12-05.md §1). Counted per kind,
+        //with the first reason, for the summary and the Compile dialog.
+        if(/^failed/.test(d.ktx2.reason || '')){
+          st.ktx2Failed = (st.ktx2Failed || 0) + 1;
+          if(!st.ktx2Error) st.ktx2Error = String(d.ktx2.reason).replace(/^failed:\s*/, '').slice(0, 300);
+        }
       }
       return true;
     }, function(err){

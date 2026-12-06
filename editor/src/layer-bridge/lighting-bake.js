@@ -141,6 +141,9 @@
         //ONE definition, shared with the real-time shadow cutout (ObjectLibrary.occlusionOf).
         var occ = ALand.runtime.ObjectLibrary.occlusionOf(cfg), ms = ALand.runtime.ObjectLibrary.metricSizeOf(a);
         var box = {
+          //The instance's id rides through the bake so its OWN sky samples (LightBake objectSky)
+          //can be matched back to it at runtime (lighting-objects.json).
+          id: inst.id,
           x: inst.x, z: inst.z,
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,

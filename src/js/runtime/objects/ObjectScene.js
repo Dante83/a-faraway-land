@@ -463,7 +463,14 @@ ALand.runtime = ALand.runtime || {};
                                   {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url}, res);
         }));
       };
-      var inflight = 0;
+      //`inflight` counts every model download (stats); `streaming` only the streamer's own. The
+      //streamer gates on ITS count: gated on the shared one, the 4-wide startup pool held it at
+      //4 ≥ STREAM.inflight for the whole load, so no coarser level could be fetched until every
+      //asset's first file had landed — minutes on a big world, with every far instance standing
+      //in at its nearest-instance level (LOD0). Now that the instancer refuses finer stand-ins
+      //(ObjectInstancer _nearestDrawn), far instances WAIT for these fetches, so they must start
+      //from the first frame.
+      var inflight = 0, streaming = 0;
 
       //One level of one asset. Resolves true when it landed.
       var loadLevel = function(id, k){
@@ -583,11 +590,12 @@ ALand.runtime = ALand.runtime || {};
           }
         });
         queue.sort(function(p, q){ return p.d - q.d; });
-        while(inflight < S.inflight && queue.length){
+        while(streaming < S.inflight && queue.length){
           var job = queue.shift();
           if(job.wake){ if(!deferred[job.id]) continue; delete deferred[job.id]; }
           if(stateOf(job.id).state[job.k] !== 'idle') continue;
-          loadLevel(job.id, job.k);
+          streaming++;
+          loadLevel(job.id, job.k).then(function(){ streaming--; }, function(){ streaming--; });
         }
         evict(t);
       };
@@ -628,7 +636,7 @@ ALand.runtime = ALand.runtime || {};
         stream: stream, deferred: deferred, config: S,
         tick: tick,
         stats: function(){
-          var out = {assets: 0, levelsLoaded: 0, bytes: 0, deferred: Object.keys(deferred).length, inflight: inflight};
+          var out = {assets: 0, levelsLoaded: 0, bytes: 0, deferred: Object.keys(deferred).length, inflight: inflight, streaming: streaming};
           Object.keys(stream).forEach(function(id){
             var st = stream[id]; out.assets++;
             for(var k = 0; k < st.state.length; k++) if(st.state[k] === 'loaded'){ out.levelsLoaded++; out.bytes += st.bytes[k]; }

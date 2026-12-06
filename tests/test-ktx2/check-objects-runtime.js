@@ -34,6 +34,8 @@ const { chromium } = (() => { try{ return require(path.join(execSync('npm root -
   const PAGE = `<!doctype html><script src="${AFRAME ? '/_af.js' : 'https://aframe.io/releases/1.8.0/aframe.min.js'}"></script>
 <script>window.ALand = { core: {}, runtime: {} };</script>
 <script src="/src/js/runtime/shading/MaterialKTX2.js"></script>
+<script src="/src/js/vendor/meshopt-decoder.js"></script>
+<script src="/src/js/runtime/objects/ObjectLibrary.js"></script>
 <script src="/src/js/runtime/objects/ObjectScene.js"></script>`;
   const server = http.createServer((q, res) => {
     const u = decodeURIComponent(new URL(q.url, 'http://x').pathname);

@@ -1449,9 +1449,20 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
     if (mode === "custom" && custom && custom.length) {
       custom.forEach((c, i) =>
         rows.push({ name: `LOD${i + 1}`, source: "custom", label: c.name, tris: c.tris || 0,
-                    screen: c.screen != null ? c.screen : Math.max(5, 45 - i * 18) }));
+                    screen: c.screen != null ? c.screen : ALand.runtime.ObjectLibrary.lodScreenDefault(i) }));
     }
     return rows;
+  };
+
+  // Distance (m) at which a level with this screen % takes over, for this asset's height at its
+  // base scale: coverage = h/d · k · 100, k = 1/(2·tan(fov/2)). Null when the height is unknown.
+  const lodMetres = (a, screen) => {
+    const h = (a && a.size && a.size.y) * ((draftCfg && draftCfg.scale) || 1);
+    if (!(h > 0) || !(screen > 0)) return null;
+    const cam = document.querySelector("a-scene")?.camera;
+    const fov = (cam && cam.isPerspectiveCamera && cam.fov) || 80;
+    const k = 1 / (2 * Math.tan(fov * Math.PI / 360));
+    return Math.round(h * k * 100 / screen);
   };
 
   const browseBody = () => (
@@ -2752,10 +2763,16 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
                       % of the viewport) at or below which that level takes over. */}
                   {i === 0
                     ? <span style={{ color: "var(--text-faint)" }}>≤100%</span>
-                    : <input type="number" min={1} max={99} value={r.screen}
-                             onChange={(e) => setLodScreen(i - 1, parseInt(e.target.value, 10) || 1)}
-                             title={t("Screen height, as a % of the viewport, at or below which this level is drawn.")}
-                             style={{ ...selStyle, padding: "2px 6px", fontSize: 11, width: 64 }} />}
+                    : <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <input type="number" min={1} max={99} value={r.screen}
+                               onChange={(e) => setLodScreen(i - 1, parseInt(e.target.value, 10) || 1)}
+                               title={t("Screen height, as a % of the viewport, at or below which this level is drawn.")}
+                               style={{ ...selStyle, padding: "2px 6px", fontSize: 11, width: 52 }} />
+                        {/* The same threshold as a distance, for THIS asset at its base scale and
+                            the live camera's fov (ObjectInstancer._coverage, solved for d). */}
+                        {lodMetres(a, r.screen) != null &&
+                          <span style={{ color: "var(--text-faint)", fontSize: 10.5, whiteSpace: "nowrap" }}>≈{lodMetres(a, r.screen)} m</span>}
+                      </span>}
                 </div>
               ))}
             </div>

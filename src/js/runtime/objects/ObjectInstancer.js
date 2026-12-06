@@ -390,6 +390,17 @@ ALand.runtime.ObjectInstancer = function(director){
     var policy = ALand.runtime.ObjectLibrary.alphaOf(cfg);
     //The user's explicit "this alpha is translucency / is junk" wins over everything below.
     if(policy.mode === 'blend' || policy.mode === 'opaque') return;
+    //A COMPRESSED (KTX2) alpha source is read on the GPU, and at import there may have been no
+    //renderer to ask — a project reload builds its library before the scene is up. Here there is
+    //one for certain, so give auto its read now, once per material, whatever the occlusion
+    //setting: this is the same decision import makes, not the foliage-only fallback below.
+    var src = m.alphaMap || m.map;
+    if(policy.mode === 'auto' && src && src.isCompressedTexture && m.transparent &&
+       OM && OM.autoCutoutMaterial && !(m.userData && m.userData._alandGpuAutoTried)){
+      m.userData = m.userData || {};
+      m.userData._alandGpuAutoTried = true;
+      if(OM.autoCutoutMaterial(m, policy)) return;
+    }
     //'cutout' is the override for a mask the import-time histogram could not see; 'auto' still
     //requires the asset to have declared itself foliage, which is what it has always required.
     if(policy.mode !== 'cutout' && ALand.runtime.ObjectLibrary.occlusionOf(cfg) !== 'foliage') return;
@@ -584,10 +595,13 @@ ALand.runtime.ObjectInstancer = function(director){
     //slightly different bounds, and re-deriving them per level would make an instance hop and
     //re-conform at the moment it swapped — the one thing a LOD system must never do.
     var dropped = { curves: 0, empty: 0 };
+    var OLib = ALand.runtime.ObjectLibrary;
+    if(asset && asset.config && OLib && OLib.migrateLodScreens) OLib.migrateLodScreens(asset.config);
     var lodCfg = (asset && asset.config && asset.config.customLods) || [];
     var screenOf = function(li){
       var e = lodCfg[li] || {};
-      return (typeof e.screen === 'number' && e.screen > 0) ? e.screen : Math.max(1, 45 >> li);
+      if(typeof e.screen === 'number' && e.screen > 0) return e.screen;
+      return (OLib && OLib.lodScreenDefault) ? OLib.lodScreenDefault(li) : Math.max(1, 25 >> li);
     };
     var levels;
     if(stream){

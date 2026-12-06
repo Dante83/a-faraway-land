@@ -422,9 +422,33 @@ ALand.runtime = ALand.runtime || {};
       //The level an asset starts with: its coarsest (a streamed one), or its full model (plain ones,
       //and road kit pieces, which RouteScene builds once from `scene` and must not get coarse).
       var coarsest = function(st){ for(var k = st.urls.length - 1; k >= 0; k--) if(st.urls[k]) return k; return 0; };
+      //A streamed asset with an instance NEAR the opening camera starts at the level that instance
+      //wants, not the coarsest: otherwise the curtain lifts on billboards standing at your feet and
+      //the real trees only arrive afterwards, three files at a time, once _afterTick is hooked
+      //(after this whole pool). Same coverage law as ObjectInstancer._coverage, from horizontal
+      //distance and the asset's height at base scale — a deliberate under-estimate of the true
+      //3D distance's error, erring towards the finer level. Far assets keep coarsest-first.
+      var camK = 1 / (2 * Math.tan(((director.camera && director.camera.fov) || 80) * Math.PI / 360));
+      var startLevel = function(id, st){
+        var a = st.a, cfg = a && a.config;
+        var OLs = ALand.runtime.ObjectLibrary;
+        if(cfg && OLs && OLs.migrateLodScreens) OLs.migrateLodScreens(cfg);
+        var h = ((a && a.size && a.size.y) || 0) * ((cfg && cfg.scale) || 1);
+        var lc = (cfg && cfg.customLods) || [];
+        var c = coarsest(st);
+        if(!(h > 0)) return c;
+        var cov = h * camK * 100 / Math.max(1, nearestDist(id, camX, camZ));
+        var lvl = 0;
+        for(var t = 1; t < st.urls.length; t++){
+          var e = lc[t - 1] || {};
+          var scr = (e.screen > 0) ? e.screen : (OLs && OLs.lodScreenDefault ? OLs.lodScreenDefault(t - 1) : 0);
+          if(st.urls[t] && cov <= scr) lvl = t; else break;
+        }
+        return lvl;
+      };
       var firstLevel = function(id){
         var st = stateOf(id);
-        return (!st.streamed || routeIds[id]) ? 0 : coarsest(st);
+        return (!st.streamed || routeIds[id]) ? 0 : startLevel(id, st);
       };
       var finest = function(st){ for(var k = 0; k < st.scenes.length; k++) if(st.scenes[k]) return st.scenes[k]; return null; };
       //The Materials-tab maps, fetched once per streamed asset and shared by every level.
@@ -570,11 +594,14 @@ ALand.runtime = ALand.runtime || {};
       var evict = function(t){
         var total = 0, cands = [];
         Object.keys(stream).forEach(function(id){
-          var st = stream[id], c = coarsest(st);
+          var st = stream[id], c = coarsest(st), nLoaded = 0;
+          for(var j = 0; j < st.state.length; j++) if(st.state[j] === 'loaded') nLoaded++;
           for(var k = 0; k < st.scenes.length; k++){
             if(st.state[k] !== 'loaded') continue;
             total += st.bytes[k];
-            if(st.streamed && k !== c && !(routeIds[id] && k === 0) && t - st.lastWant[k] > S.evictAfterS * 1000){
+            //Never an asset's LAST loaded level: a near asset starts at a fine level (startLevel),
+            //so the coarsest is not guaranteed to be the one standing in.
+            if(st.streamed && k !== c && nLoaded > 1 && !(routeIds[id] && k === 0) && t - st.lastWant[k] > S.evictAfterS * 1000){
               cands.push({id: id, k: k, at: st.lastWant[k], bytes: st.bytes[k]});
             }
           }
@@ -584,6 +611,10 @@ ALand.runtime = ALand.runtime || {};
         cands.sort(function(p, q){ return p.at - q.at; });
         for(var i = 0; i < cands.length && total > budget; i++){
           var c = cands[i], st = stream[c.id], rec = byId[c.id], sc = st.scenes[c.k];
+          //Re-count: an earlier pass of this loop may have taken the asset's other level.
+          var left = 0;
+          for(var j2 = 0; j2 < st.state.length; j2++) if(st.state[j2] === 'loaded') left++;
+          if(left <= 1) continue;
           inst.dropLevel(c.id, c.k);
           st.scenes[c.k] = null; st.state[c.k] = 'idle'; st.bytes[c.k] = 0;
           if(rec){ rec._lodScenes = st.scenes.slice(1); rec.scene = finest(st); }
@@ -612,12 +643,16 @@ ALand.runtime = ALand.runtime || {};
         };
       });
 
+      //STREAM FROM THE FIRST FRAME, not after the whole pool. The tick only touches assets that
+      //already have an instancer entry (`e._want`), so an asset streams its finer levels as soon
+      //as its first one is built — waiting for the slowest of ~100 assets is what left a world
+      //showing billboards for the better part of a minute (the curtain gives up at 30 s).
+      inst._afterTick = tick;
       return _pool(jobs, 4).then(function(){
         //A last reconciling pass. Every asset that resolved has already been built by its own
         //arrival; this one exists to DROP the entries of assets that turned out to be missing,
         //which the incremental syncs could not distinguish from "still downloading".
         inst.syncGroups(groups, resolve);
-        inst._afterTick = tick;
         var nStreamed = Object.keys(stream).filter(function(id){ return stream[id].streamed; }).length;
         var report = {assets: Object.keys(byId).length, instances: total,
                       layers: plan.length, missing: missing,

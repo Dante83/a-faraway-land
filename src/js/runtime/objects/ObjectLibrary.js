@@ -913,7 +913,33 @@ ALand.runtime.ObjectLibrary.prototype.loadColliderMesh = function(id, file, cb){
 //Screen coverage (% of viewport height) at or below which each custom level takes over. The
 //base mesh is level 0 and is implicitly 100. Editable per level in the inspector; these are
 //the starting points.
-ALand.runtime.ObjectLibrary.LOD_SCREEN_DEFAULTS = [45, 18, 7];
+//
+//WAS [45, 18, 7], and that swapped far too early: coverage ≈ 60·h/d at A-Frame's 80° fov, so a
+//15 m tree left full detail at 20 m and was a billboard by ~220 m. [25, 10, 4] puts the same
+//tree's swaps at ~36 / 89 / 223 m (and a 4th level, 2%, at ~450 m). Levels past the table halve.
+//THE ONE TABLE: the instancer's fallback and the inspector read lodScreenDefault, not their own.
+ALand.runtime.ObjectLibrary.LOD_SCREEN_DEFAULTS = [25, 10, 4];
+ALand.runtime.ObjectLibrary.lodScreenDefault = function(k, table){
+  var D = table || ALand.runtime.ObjectLibrary.LOD_SCREEN_DEFAULTS;
+  k = k | 0;
+  if(k < D.length) return D[k];
+  return Math.max(1, Math.round(D[D.length - 1] / Math.pow(2, k - D.length + 1)));
+};
+//Re-seed thresholds that are still the OLD defaults for their rank (never edited by hand) to the
+//new table. Idempotent; true if anything changed. Called on reload and when the instancer builds
+//levels, so both the editor and an already-compiled world pick the new distances up.
+var _alOldLodScreens = [45, 18, 7];
+ALand.runtime.ObjectLibrary.migrateLodScreens = function(cfg){
+  var L = cfg && cfg.customLods, OL = ALand.runtime.ObjectLibrary, hit = false;
+  if(!L || !L.length || cfg._lodScreensV2) return false;
+  for(var k = 0; k < L.length; k++){
+    var e = L[k];
+    if(!e || e._screenEdited) continue;
+    if(e.screen === OL.lodScreenDefault(k, _alOldLodScreens)){ e.screen = OL.lodScreenDefault(k); hit = true; }
+  }
+  cfg._lodScreensV2 = true;
+  return hit;
+};
 
 //Count the triangles in a parsed scene. Shared by every path that reports a mesh's cost.
 function _alCountTris(scene){
@@ -963,12 +989,9 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
     //Rank by cost, keeping each level's scene beside its metadata through the sort.
     var pairs = cfg.customLods.map(function(entry, k){ return { entry: entry, scene: asset._lodScenes[k] }; });
     pairs.sort(function(a, b){ return (b.entry.tris || 0) - (a.entry.tris || 0); });
-    var D = ALand.runtime.ObjectLibrary.LOD_SCREEN_DEFAULTS;
     cfg.customLods = pairs.map(function(p, k){
       //Re-seed the threshold from the level's new rank unless the user has edited it.
-      if(!p.entry._screenEdited){
-        p.entry.screen = (k < D.length) ? D[k] : Math.max(1, Math.round(D[D.length - 1] / Math.pow(2, k - D.length + 1)));
-      }
+      if(!p.entry._screenEdited) p.entry.screen = ALand.runtime.ObjectLibrary.lodScreenDefault(k);
       p.entry.name = p.entry.name || ('LOD' + (k + 1));
       return p.entry;
     });
@@ -983,8 +1006,9 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
     var fmt = _alFormatOf(file.name);
     var reader = new FileReader();
     reader.onload = function(){
+      var levelScene = null;   //this file's scene, for its own onTextures — see below
       _alParseBuffer(fmt, reader.result, file.name, function(result){
-        var sc = result.scene;
+        var sc = levelScene = result.scene;
         if(!sc){ finish(); return; }
         //Same treatment the base mesh gets, and for the same reasons: no array materials past
         //here (the level is re-exported to its own GLB, which would drop them), and a LOD that
@@ -996,6 +1020,11 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
         //texture back), so save.js writes these original bytes instead — the same thing it does
         //for every base GLB. A plain property, NOT userData: userData is serialized.
         if(result.compressedTextures && fmt === 'glb') sc._alandSourceBytes = file;
+        //glTF's textures are decoded by the time parse calls back (the FBX branch is the only
+        //one with a later onTextures), so a GLB level gets its cutout pass HERE. It never did:
+        //the only call sat in onTextures, which GLB never fires, so a level's leaves kept the
+        //loader's BLEND — unsorted, no depth write, alpha averaging away with distance.
+        if(fmt !== 'fbx') _alFinishLodMaterials(asset, sc);
         asset._lodScenes.push(sc);
         cfg.customLods.push({ name: file.name, source: 'custom', tris: _alCountTris(sc), screen: 0, file: null });
         added++;
@@ -1006,14 +1035,9 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
       }, imagesByName, function(){
         //Textures settled for this level — a cutout LOD needs the same treatment as its base,
         //and so does the dead-map sweep (an impostor whose atlas never resolved is a black card).
-        if(ALand.runtime.ObjectMaterial){
-          var idx = asset._lodScenes.length - 1;
-          if(idx >= 0){
-            ALand.runtime.ObjectMaterial.dropDeadTextures(asset._lodScenes[idx]);
-            ALand.runtime.ObjectMaterial.autoCutoutScene(asset._lodScenes[idx], null,
-              ALand.runtime.ObjectLibrary.alphaOf(asset.config));
-          }
-        }
+        //THIS file's scene, not `_lodScenes.length - 1`: with several files in one pick the
+        //last-pushed level is whichever parsed last, and the sweep landed on the wrong one.
+        if(levelScene) _alFinishLodMaterials(asset, levelScene);
         self._changed();
       });
     };
@@ -1021,6 +1045,15 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
     reader.readAsArrayBuffer(file);
   });
 };
+
+//One LOD level's post-parse material pass (editor paths): drop never-arrived maps, then the
+//asset's alpha policy — the same pair finishStreamedLevel runs for a compiled world.
+function _alFinishLodMaterials(asset, scene){
+  var OM = ALand.runtime.ObjectMaterial;
+  if(!OM || !scene) return;
+  OM.dropDeadTextures(scene);
+  OM.autoCutoutScene(scene, null, ALand.runtime.ObjectLibrary.alphaOf(asset && asset.config));
+}
 
 //The config a split child inherits from its parent.
 //
@@ -1077,6 +1110,9 @@ ALand.runtime.ObjectLibrary.prototype.attachLodScene = function(id, index, buffe
     //Persisted levels are already GLB with MeshStandardMaterial, but normalizing is a no-op
     //there and keeps this honest if the export ever changes.
     if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(result.scene);
+    //…and the alpha policy, which a reloaded level otherwise only got if a Materials-tab record
+    //happened to trigger _alApplyMatCfgCore.
+    _alFinishLodMaterials(asset, result.scene);
     self._changed();
     if(cb) cb(true);
   }, function(){ if(cb) cb(false); });
@@ -1919,6 +1955,7 @@ ALand.runtime.ObjectLibrary.prototype.importBuffer = function(buffer, meta, cb){
     config: meta.config || { collider: 'box', pivot: 'center', upAxis: 'y', useLOD: true, wind: false },
     _failed: false, _persisted: true, _persistFile: meta.file || null
   };
+  ALand.runtime.ObjectLibrary.migrateLodScreens(asset.config);
   self.assets.push(asset);
   _alParseBuffer(fmt, buffer, meta.file || '', function(result){
     result.format = asset.format;   //keep the saved provenance label — see comment above

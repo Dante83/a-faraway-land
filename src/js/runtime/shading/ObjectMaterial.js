@@ -1091,6 +1091,44 @@ ALand.runtime = ALand.runtime || {};
       .replace('#include <project_vertex>', [WIND_APPLY, '#include <project_vertex>'].join('\n'));
   }
 
+  //--- keeping a COMPRESSED cutout alive at distance -----------------------------------------
+  //prepareCutoutTexture rebuilds a cutout's mip chain on the CPU so coverage survives distance.
+  //It cannot for a KTX2/Basis texture: the levels arrive pre-averaged, in a GPU block format, and
+  //there is no image to read. Averaged alpha falls under the cut a few levels down, so leaf cards
+  //on a far LOD vanish and the branches stay — exactly the "leafless distant trees" report.
+  //
+  //The shader-side answer (Ben Golus, "Anti-aliased Alpha Test"): scale alpha by the mip level the
+  //sampler is about to use, so a texel averaged to 0.3 on level 3 reads back above the cut. The
+  //level is estimated from the UV derivatives in texels. With anisotropic filtering the hardware
+  //samples near the MINOR axis' level (up to the aniso cap), so estimate from that, floored by
+  //major − log2(16) — the major axis alone over-thickens oblique cards.
+  //Only for compressed alpha sources (a stable texture property, so the program key is stable):
+  //an uncompressed cutout already has coverage-preserving mips, and boosting those would fatten it.
+  var MIP_ALPHA_K = '0.25';
+  var MIP_ALPHA_FRAGMENT = [
+    '#ifdef USE_ALPHATEST',
+    '{',
+    '#if defined( USE_ALPHAMAP )',
+    '  vec2 alandMaUv = vAlphaMapUv * vec2( textureSize( alphaMap, 0 ) );',
+    '#elif defined( USE_MAP )',
+    '  vec2 alandMaUv = vMapUv * vec2( textureSize( map, 0 ) );',
+    '#else',
+    '  vec2 alandMaUv = vec2( 0.0 );',
+    '#endif',
+    '  vec2 alandMaDx = dFdx( alandMaUv ), alandMaDy = dFdy( alandMaUv );',
+    '  float alandMaA = dot( alandMaDx, alandMaDx ), alandMaB = dot( alandMaDy, alandMaDy );',
+    '  float alandMaLod = max( 0.5 * log2( max( min( alandMaA, alandMaB ), 1e-8 ) ),',
+    '                          0.5 * log2( max( max( alandMaA, alandMaB ), 1e-8 ) ) - 4.0 );',
+    '  diffuseColor.a *= 1.0 + max( alandMaLod, 0.0 ) * ' + MIP_ALPHA_K + ';',
+    '}',
+    '#endif'
+  ].join('\n');
+  function _mipAlphaWanted(m){
+    if(!m || !(m.alphaTest > 0)) return false;
+    var t = m.alphaMap || m.map;
+    return !!(t && t.isCompressedTexture);
+  }
+
   //--- LOD / draw-distance fade --------------------------------------------------------------
   //SCREEN-DOOR FADE, so nothing ever pops. One float per instance says how much of this object to
   //throw away, and a per-pixel dither decides which parts — so an object leaving the draw distance
@@ -1531,54 +1569,81 @@ ALand.runtime = ALand.runtime || {};
     //  opaque  — ignore the alpha channel entirely. The junk-4th-channel case, stated by hand.
     autoCutoutScene: function(scene, report, policy){
       if(!scene) return false;
-      var mode = (policy && policy.mode) || 'auto';
-      var at = (policy && policy.alphaTest > 0) ? policy.alphaTest : 0.5;
-      //Absent means coverage — same default as ObjectLibrary.alphaOf, restated here because this
-      //function is also called with a hand-built policy from the tests.
-      var a2c = !(policy && policy.alphaEdge === 'hard');
       var hits = 0, self = this;
       scene.traverse(function(o){
         if(!o.isMesh || !o.material) return;
         var mats = Array.isArray(o.material) ? o.material : [o.material];
         for(var i = 0; i < mats.length; i++){
-          var m = mats[i];
-          if(!m) continue;
-          if(mode === 'blend' || mode === 'opaque'){
-            //Only walk back a cut WE made. A material the asset author shipped with an alphaTest
-            //is their decision, not the heuristic's, and this setting is not aimed at it.
-            if(m.userData && m.userData._alandCutout){ self.clearCutout(m, mode === 'blend'); hits++; }
-            continue;
-          }
-          //An alphaTest the ASSET AUTHOR shipped is their decision and is left alone. One WE set
-          //is ours to move when the inspector's slider moves — otherwise the cutoff would be
-          //write-once and the control would appear dead after the first import.
-          var ours = !!(m.userData && m.userData._alandCutout);
-          if(m.alphaTest > 0 && !ours) continue;
-          //Already exactly this; nothing to report. THE EDGE IS PART OF "EXACTLY THIS" — compare
-          //it too, or flipping Antialiased/Hard on its own would land on a material whose
-          //alphaTest hasn't moved and get skipped, and the control would look dead.
-          if(ours && m.alphaTest === at && !!m.alphaToCoverage === a2c) continue;
-          if(mode === 'cutout'){
-            if(!m.alphaMap && !m.map) continue;
-            self.applyCutout(m, at, a2c);
-            hits++;
-            if(report) report.push('"' + (m.name || 'material ' + i) + '" (forced by the asset setting)');
-            continue;
-          }
-          var hist = self._alphaHistogram(m.alphaMap || m.map);
-          if(!hist || !self.alphaIsCutout(hist)) continue;
-          self.applyCutout(m, at, a2c);
-          hits++;
-          if(report){
-            var t = hist.total;
-            report.push('"' + (m.name || 'material ' + i) + '" (' +
-              Math.round(hist.opaque / t * 100) + '% opaque / ' +
-              Math.round(hist.clear / t * 100) + '% clear / ' +
-              Math.round(hist.mid / t * 100) + '% soft)');
-          }
+          if(mats[i] && self.autoCutoutMaterial(mats[i], policy, report, mats[i].name || 'material ' + i)) hits++;
         }
       });
       return hits > 0;
+    },
+
+    //One material's half of autoCutoutScene. Also called by ObjectInstancer._foliageCutout at
+    //placement, for a compressed texture whose import-time read had no renderer to ask yet.
+    //True if it changed anything; `report`, if given, collects a line naming `label`.
+    autoCutoutMaterial: function(m, policy, report, label){
+      if(!m) return false;
+      label = label || m.name || 'material';
+      var mode = (policy && policy.mode) || 'auto';
+      var at = (policy && policy.alphaTest > 0) ? policy.alphaTest : 0.5;
+      //Absent means coverage — same default as ObjectLibrary.alphaOf, restated here because this
+      //function is also called with a hand-built policy from the tests.
+      var a2c = !(policy && policy.alphaEdge === 'hard');
+      if(mode === 'blend' || mode === 'opaque'){
+        //Only walk back a cut WE made. A material the asset author shipped with an alphaTest
+        //is their decision, not the heuristic's, and this setting is not aimed at it.
+        if(m.userData && m.userData._alandCutout){ this.clearCutout(m, mode === 'blend'); return true; }
+        //…and walk back an auto-opaque, so Blend really does hand the loader's BLEND back.
+        if(mode === 'blend' && m.userData && m.userData._alandAutoOpaque){
+          m.transparent = true; m.depthWrite = false; m.userData._alandAutoOpaque = false;
+          m.needsUpdate = true;
+          return true;
+        }
+        return false;
+      }
+      //An alphaTest the ASSET AUTHOR shipped is their decision and is left alone. One WE set
+      //is ours to move when the inspector's slider moves — otherwise the cutoff would be
+      //write-once and the control would appear dead after the first import.
+      var ours = !!(m.userData && m.userData._alandCutout);
+      if(m.alphaTest > 0 && !ours) return false;
+      //Already exactly this; nothing to report. THE EDGE IS PART OF "EXACTLY THIS" — compare
+      //it too, or flipping Antialiased/Hard on its own would land on a material whose
+      //alphaTest hasn't moved and get skipped, and the control would look dead.
+      if(ours && m.alphaTest === at && !!m.alphaToCoverage === a2c) return false;
+      if(mode === 'cutout'){
+        if(!m.alphaMap && !m.map) return false;
+        this.applyCutout(m, at, a2c);
+        if(report) report.push('"' + label + '" (forced by the asset setting)');
+        return true;
+      }
+      var hist = this._alphaHistogram(m.alphaMap || m.map);
+      //BLEND IN NAME ONLY. Exporters (the Fab/extractor trees) mark the BARK `alphaMode:
+      //BLEND` too, though its alpha is solid. three hands that the transparent pass with no
+      //depth write, unsorted inside its InstancedMesh — so a trunk and its own leaves trade
+      //places by view angle and whole parts of a tree drop out. Solid alpha + full opacity
+      //means it is opaque; say so. Only ever a material that came in transparent, never one
+      //the user chose Blend for (that mode returned above).
+      if(hist && m.transparent && !(m.opacity < 1) && this.alphaIsSolid(hist)){
+        m.transparent = false;
+        m.depthWrite = true;
+        m.userData = m.userData || {};
+        m.userData._alandAutoOpaque = true;
+        m.needsUpdate = true;
+        if(report) report.push('"' + label + '" (marked BLEND but its alpha is solid — drawn opaque)');
+        return true;
+      }
+      if(!hist || !this.alphaIsCutout(hist)) return false;
+      this.applyCutout(m, at, a2c);
+      if(report){
+        var t = hist.total;
+        report.push('"' + label + '" (' +
+          Math.round(hist.opaque / t * 100) + '% opaque / ' +
+          Math.round(hist.clear / t * 100) + '% clear / ' +
+          Math.round(hist.mid / t * 100) + '% soft)');
+      }
+      return true;
     },
 
     //PUT A MATERIAL INTO CUTOUT STATE. One definition, because there are two independent entry
@@ -1703,6 +1768,13 @@ ALand.runtime = ALand.runtime || {};
       var img = tex && tex.image;
       if(!img || !img.width || !img.height) return null;
       if(typeof document === 'undefined') return null;
+      //A KTX2/Basis texture has no drawable image — `image` is a bare {width, height} and the
+      //texels are GPU-format blocks in `mipmaps`. drawImage throws on it, the catch below
+      //returned null, and AUTO QUIETLY DID NOTHING: every glTF BLEND leaf in an extractor GLB
+      //stayed transparent:true / depthWrite:false, unsorted inside its InstancedMesh, so far
+      //canopies painted over near ones and sub-meshes hid each other by view angle. Ask the GPU,
+      //which can decode whatever format the transcoder picked.
+      if(tex.isCompressedTexture) return this._alphaHistogramGPU(tex);
       try {
         var N = 128;
         var cv = document.createElement('canvas');
@@ -1712,6 +1784,67 @@ ALand.runtime = ALand.runtime || {};
         ctx.drawImage(img, 0, 0, N, N);
         var d = ctx.getImageData(0, 0, N, N).data;
         var opaque = 0, clear = 0, mid = 0;
+        for(var i = 3; i < d.length; i += 4){
+          var a = d[i];
+          if(a >= 250) opaque++;
+          else if(a <= 8) clear++;
+          else mid++;
+        }
+        return { opaque: opaque, clear: clear, mid: mid, total: N * N };
+      } catch(e){
+        return null;
+      }
+    },
+
+    //The same point-sampled 128² histogram, for a texture only the GPU can decode. texelFetch at
+    //level 0 is a true SUBSAMPLE, exactly like the canvas path with smoothing off — sampling
+    //through the mips would hand back the averaged smear the canvas path documents above.
+    //Renders into a private 128² RGBA8 target with NoBlending (alpha written as sampled) and
+    //restores the renderer's target. Null when there is no renderer yet; the placement path
+    //(_foliageCutout) asks again later.
+    _alphaHistogramGPU: function(tex){
+      var A = typeof AFRAME !== 'undefined' && AFRAME.scenes && AFRAME.scenes[0];
+      var r = (A && A.renderer) || null;
+      if(!r || !r.capabilities || !r.capabilities.isWebGL2) return null;
+      var N = 128;
+      try {
+        var g = this._histGPU;
+        if(!g){
+          g = this._histGPU = {
+            rt: new THREE.WebGLRenderTarget(N, N, { depthBuffer: false, type: THREE.UnsignedByteType }),
+            cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1),
+            mat: new THREE.ShaderMaterial({
+              glslVersion: THREE.GLSL3,
+              uniforms: { u_tex: { value: null } },
+              vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+              fragmentShader: [
+                'uniform sampler2D u_tex;',
+                'out vec4 o;',
+                'void main(){',
+                '  ivec2 s = textureSize(u_tex, 0);',
+                '  ivec2 p = ivec2(floor(gl_FragCoord.xy * vec2(s) / ' + N + '.0));',
+                '  o = vec4(0.0, 0.0, 0.0, texelFetch(u_tex, min(p, s - 1), 0).a);',
+                '}'
+              ].join('\n'),
+              blending: THREE.NoBlending, depthTest: false, depthWrite: false
+            }),
+            px: new Uint8Array(N * N * 4)
+          };
+          g.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), g.mat);
+          g.mesh.frustumCulled = false;
+          g.scene = new THREE.Scene();
+          g.scene.add(g.mesh);
+        }
+        g.mat.uniforms.u_tex.value = tex;
+        var prevRT = r.getRenderTarget(), prevXr = r.xr && r.xr.enabled;
+        if(r.xr) r.xr.enabled = false;
+        r.setRenderTarget(g.rt);
+        r.render(g.scene, g.cam);
+        r.readRenderTargetPixels(g.rt, 0, 0, N, N, g.px);
+        r.setRenderTarget(prevRT);
+        if(r.xr) r.xr.enabled = prevXr;
+        g.mat.uniforms.u_tex.value = null;
+        var d = g.px, opaque = 0, clear = 0, mid = 0;
         for(var i = 3; i < d.length; i += 4){
           var a = d[i];
           if(a >= 250) opaque++;
@@ -1741,6 +1874,12 @@ ALand.runtime = ALand.runtime || {};
     //  mid    < 35% — it is a MASK, not a gradient. A soft falloff is translucency — glass, a
     //                 smoke card, a fading decal — and cutting that at 0.5 destroys it. This test
     //                 only means anything because the histogram point-samples; see above.
+    //Solid: under 1% of samples are anything but fully opaque. Pure, like alphaIsCutout.
+    alphaIsSolid: function(hist){
+      if(!hist || !(hist.total > 0)) return false;
+      return (hist.clear + hist.mid) / hist.total < 0.01;
+    },
+
     alphaIsCutout: function(hist){
       if(!hist || !(hist.total > 0)) return false;
       var t = hist.total;
@@ -2131,6 +2270,17 @@ ALand.runtime = ALand.runtime || {};
       //decoded image.
       if(ud._alandCoverageMips && Math.abs((ud._alandCoverageCutoff || 0.5) - want) < 0.02 &&
          (ud._alandCoverageEdge || 'hard') === wantEdge) return true;
+      //COMPRESSED (KTX2/Basis): no image to rebuild a chain from — the shader compensates instead
+      //(MIP_ALPHA_FRAGMENT). Anisotropy is still ours to give, and it is half the same bug.
+      if(tex.isCompressedTexture){
+        if(!ud._alandAnisoSet){
+          var MLc = ALand.runtime.MaterialLibrary;
+          tex.anisotropy = Math.max(tex.anisotropy || 1, (MLc && MLc._maxAnisotropy) || 8);
+          tex.needsUpdate = true;
+          ud._alandAnisoSet = true;
+        }
+        return false;
+      }
       var img = tex.image;
       if(!img || !img.width || !img.height) return false;
       if(typeof document === 'undefined' || typeof ImageData === 'undefined') return false;
@@ -2548,6 +2698,10 @@ ALand.runtime = ALand.runtime || {};
           shader.uniforms.u_waterFieldOn        = W.field.u_waterFieldOn;
         }
         m.userData._alandShader = shader;
+        if(_mipAlphaWanted(m)){
+          shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>',
+            MIP_ALPHA_FRAGMENT + '\n#include <alphatest_fragment>');
+        }
 
         //--- the GLSL3 output shim -------------------------------------------------
         //⚠⚠ THREE DOES NOT SUPPLY pc_fragColor WHEN glslVersion IS SET EXPLICITLY. Its GLSL3
@@ -2858,7 +3012,7 @@ ALand.runtime = ALand.runtime || {};
         //names all three cases and is the single source of truth for both halves.
         var TM = ALand.runtime.TerrainMaterial;
         var fog = TM && TM.starryFogVariant ? TM.starryFogVariant() : 'aland-std-fog';
-        return 'aland-object-' + _generation + '-' + fog;
+        return 'aland-object-' + _generation + '-' + fog + (_mipAlphaWanted(m) ? '-mipa' : '');
       };
       _hookOffscreenTone(m);
       m.needsUpdate = true;

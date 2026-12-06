@@ -277,4 +277,36 @@ C.check(OM.alphaIsCutout({ opaque: 0, clear: 0, mid: 0, total: 0 }) === false,
   C.check(blade.alphaToCoverage === false, '…and actually reaches the material');
 }
 
+//--- BLEND IN NAME ONLY (Fab/extractor trees mark their bark BLEND) ----------------------------
+//Solid alpha on a loader-transparent material → opaque, so it leaves the unsorted transparent
+//pass; Blend hands it back; an author's opacity < 1 is real translucency and is left alone.
+{
+  const OL = ALand.runtime.ObjectLibrary;
+  const bark = { map: tex(0), alphaTest: 0, transparent: true, depthWrite: false, opacity: 1, side: 0, userData: {} };
+  C.check(OM.autoCutoutScene(fakeScene([bark]), null, OL.alphaOf({})) === true &&
+          bark.transparent === false && bark.depthWrite === true && bark.alphaTest === 0,
+          'a BLEND material with solid alpha is drawn opaque, depth-writing, uncut');
+  OM.autoCutoutScene(fakeScene([bark]), null, OL.alphaOf({ alphaMode: 'blend' }));
+  C.check(bark.transparent === true && bark.depthWrite === false, 'Blend walks the auto-opaque back');
+  const glass = { map: tex(0), alphaTest: 0, transparent: true, depthWrite: false, opacity: 0.4, side: 0, userData: {} };
+  OM.autoCutoutScene(fakeScene([glass]), null, OL.alphaOf({}));
+  C.check(glass.transparent === true, 'opacity < 1 stays blended');
+  C.check(OM.alphaIsSolid({ opaque: 995, clear: 5, mid: 0, total: 1000 }) === true &&
+          OM.alphaIsSolid({ opaque: 980, clear: 20, mid: 0, total: 1000 }) === false,
+          'alphaIsSolid: under 1% non-opaque');
+}
+
+//--- LOD thresholds: one table, old defaults migrate, hand edits don't --------------------------
+{
+  const OL = ALand.runtime.ObjectLibrary;
+  C.check(OL.lodScreenDefault(0) === 25 && OL.lodScreenDefault(2) === 4 && OL.lodScreenDefault(3) === 2,
+          'lodScreenDefault: [25, 10, 4], then halving');
+  const cfg = { customLods: [{ screen: 45 }, { screen: 18 }, { screen: 7 }, { screen: 4, _screenEdited: true }, { screen: 2 }] };
+  C.check(OL.migrateLodScreens(cfg) === true, 'old-default thresholds migrate');
+  C.check(cfg.customLods.map(e => e.screen).join(',') === '25,10,4,4,1',
+          '…by rank, leaving a hand-edited level alone (got ' + cfg.customLods.map(e => e.screen).join(',') + ')');
+  cfg.customLods[0].screen = 45;
+  C.check(OL.migrateLodScreens(cfg) === false && cfg.customLods[0].screen === 45, 'migration runs once per config');
+}
+
 C.finish();

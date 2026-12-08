@@ -34,7 +34,7 @@ ALand.runtime = ALand.runtime || {};
 (function(){
   var BU = function(){ return ALand.core.buoyancy; };
 
-  var C_EDGE = 0xb9cfe3, C_FACE = 0x6f8aa6, C_HANDLE = 0xe8e9ec, C_BALL = 0xb9cfe3;
+  var C_EDGE = 0xb9cfe3, C_FACE = 0x6f8aa6, C_HANDLE = 0xe8e9ec, C_BALL = 0xb9cfe3, C_MOVE = 0x8fd3ff;
   var C_WATER = 0x2f5878, C_FILL = 0x3d6a8f;
 
   var _ray = new THREE.Raycaster(), _ndc = new THREE.Vector2();
@@ -49,7 +49,6 @@ ALand.runtime = ALand.runtime || {};
     this._drag = null;
     this._hot = null;
     this._sim = null;           //{sea, body, t, last}
-    this._frameY = 0;           //box centre height at rest (the frame the handles edit in)
 
     var root = this.root = new THREE.Group();
     root.name = 'buoyancy-preview';
@@ -80,8 +79,9 @@ ALand.runtime = ALand.runtime || {};
     //Handles. Corners are cubes, faces spheres (the ▢ / ● of the mockup). Drawn over everything:
     //a handle behind the hull is still a handle.
     this.handles = [];
-    var cubeG = new THREE.BoxGeometry(1, 1, 1), ballG = new THREE.SphereGeometry(0.6, 16, 12);
-    this._handleGeos = [cubeG, ballG];
+    var cubeG = new THREE.BoxGeometry(1, 1, 1), ballG = new THREE.SphereGeometry(0.6, 16, 12),
+        diaG = new THREE.OctahedronGeometry(0.9);
+    this._handleGeos = [cubeG, ballG, diaG];
     var sx, sy, sz, a;
     for(sx = -1; sx <= 1; sx += 2) for(sy = -1; sy <= 1; sy += 2) for(sz = -1; sz <= 1; sz += 2)
       this._addHandle('corner', [sx, sy, sz], cubeG);
@@ -89,6 +89,9 @@ ALand.runtime = ALand.runtime || {};
       var sg = [0, 0, 0]; sg[a] = sx;
       this._addHandle('face', sg, ballG);
     }
+    //◆ at the box centre MOVES it (offset) without resizing: raise the box on a low-riding hull
+    //(an alligator) and the model sits deeper in the water. Shift = up/down only.
+    this._addHandle('move', [0, 0, 0], diaG);
 
     //The sea: one grid, flat at rest, displaced while the wind preview runs.
     this.waterGeo = new THREE.PlaneGeometry(1, 1, 128, 128);
@@ -114,7 +117,7 @@ ALand.runtime = ALand.runtime || {};
   var P = ALand.runtime.BuoyancyPreview.prototype;
 
   P._addHandle = function(kind, signs, geo){
-    var m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color: kind === 'corner' ? C_HANDLE : C_BALL,
+    var m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color: kind === 'corner' ? C_HANDLE : kind === 'move' ? C_MOVE : C_BALL,
       depthTest: false, transparent: true}));
     m.renderOrder = 30;
     m.userData.handle = {kind: kind, signs: signs};
@@ -246,9 +249,6 @@ ALand.runtime = ALand.runtime || {};
     if(this.ghost) this.ghost.scale.setScalar(this.state.scale);
     this._applyMask(st.cfg || null);
     var first = !prev;
-    //Mid-drag the FRAME stays where it was when the drag began: re-seating the box on its
-    //waterline as it grows would slide it out from under the pointer.
-    if(!this._drag) this._frameY = this._restY();
     if(this._sim){
       var b = this._sim.body;
       var nb = BU().createBody(this.state.size, this.state.density, b.y);
@@ -304,17 +304,30 @@ ALand.runtime = ALand.runtime || {};
     this._composeFrame(this._sim ? this._sim.body : null);
   };
 
-  //T(box centre) · R(tilt) · T(−offset). At rest the box centre is (0, frameY, 0) and untilted.
+  //EDITING: THE MODEL NEVER MOVES. The frame is the model's own (its bounds centre at the origin),
+  //the box sits at `offset` in it and goes wherever it is dragged, like a collision part, and the
+  //SEA is drawn where that box would float (box centre less its rest height), so the waterline on
+  //the hull is the answer. An earlier frame kept the box centred and re-seated the model under it
+  //after every edit, which read as the box being tied to the model's centre (Dante, 2026-12-07).
+  //WIND PREVIEW hooks them together: T(body) · R(tilt) · T(−offset), the sea at 0.
   P._composeFrame = function(body){
     var o = this.state.offset;
-    if(body){ _q.set(body.q[0], body.q[1], body.q[2], body.q[3]); _p.set(0, body.y, 0); }
-    else { _q.identity(); _p.set(0, this._frameY, 0); }
-    _m1.compose(_p, _q, _s);
-    _m2.makeTranslation(-o[0], -o[1], -o[2]);
-    this.frame.matrix.multiplyMatrices(_m1, _m2);
+    if(body){
+      _q.set(body.q[0], body.q[1], body.q[2], body.q[3]); _p.set(0, body.y, 0);
+      _m1.compose(_p, _q, _s);
+      _m2.makeTranslation(-o[0], -o[1], -o[2]);
+      this.frame.matrix.multiplyMatrices(_m1, _m2);
+      this.water.position.y = 0;
+      this.p._target.set(0, body.y, 0);
+    } else {
+      this.frame.matrix.identity();
+      this.water.position.y = this._seaY();
+      this.p._target.set(0, 0, 0);
+    }
     this.frame.matrixWorldNeedsUpdate = true;
-    this.p._target.set(0, this._frameY, 0);
   };
+  //Where the sea stands in the model's frame while editing: the box centre less its rest height.
+  P._seaY = function(){ return this.state.offset[1] - this._restY(); };
 
   //--- sea view ------------------------------------------------------------------------------------
   P.setSeaView = function(on){
@@ -364,7 +377,7 @@ ALand.runtime = ALand.runtime || {};
     //Handles hold their size on screen.
     var hs = p.orbit.radius * 0.016;
     for(var i = 0; i < this.handles.length; i++){
-      var h = this.handles[i], k = (h.userData.handle.kind === 'corner' ? hs : hs * 0.9) * (h === this._hot ? 1.4 : 1);
+      var h = this.handles[i], kd = h.userData.handle.kind, k = (kd === 'corner' ? hs : kd === 'move' ? hs * 1.3 : hs * 0.9) * (h === this._hot ? 1.4 : 1);
       if(h.scale.x !== k){ h.scale.setScalar(k); changed = true; }
     }
     var sim = this._sim;
@@ -431,7 +444,10 @@ ALand.runtime = ALand.runtime || {};
     if(this._sim || !this.state) return null;
     this.root.updateMatrixWorld(true);
     var hits = this._rayFrom(e).intersectObjects(this.handles, false);
-    return hits.length ? hits[0].object : null;
+    if(!hits.length) return null;
+    //◆ first: a face handle seen head-on sits right on it.
+    for(var i = 0; i < hits.length; i++) if(hits[i].object.userData.handle.kind === 'move') return hits[i].object;
+    return hits[0].object;
   };
 
   P._hover = function(e){
@@ -443,6 +459,7 @@ ALand.runtime = ALand.runtime || {};
   };
 
   P._down = function(e){
+    if(e.button) return false;                    //middle-drag pans (ObjectPreview)
     var h = this._seaView ? null : this._pick(e);
     if(!h) return false;
     var st = this.state, hd = h.userData.handle;
@@ -453,7 +470,16 @@ ALand.runtime = ALand.runtime || {};
     var start = new THREE.Vector3(st.offset[0] + hd.signs[0] * st.size[0] * 0.5,
                                   st.offset[1] + hd.signs[1] * st.size[1] * 0.5,
                                   st.offset[2] + hd.signs[2] * st.size[2] * 0.5);
-    this._drag = {h: h, signs: hd.signs, kind: hd.kind, opp: opp, start: start};
+    var dr = this._drag = {h: h, signs: hd.signs, kind: hd.kind, opp: opp, start: start, o0: st.offset.slice()};
+    if(hd.kind === 'move'){
+      //the plane through the box centre facing the camera, in the model frame
+      var lr0 = this._localRay(e), n0 = new THREE.Vector3();
+      this.p.camera.getWorldDirection(n0); n0.transformDirection(_inv);
+      var dn0 = n0.dot(lr0.d);
+      if(Math.abs(dn0) < 1e-6){ this._drag = null; return false; }
+      var t0 = n0.dot(new THREE.Vector3().subVectors(start, lr0.o)) / dn0;
+      dr.n = n0; dr.hit0 = lr0.o.clone().addScaledVector(lr0.d, t0);
+    }
     this.p.renderer.domElement.style.cursor = 'move';
     return true;
   };
@@ -472,6 +498,20 @@ ALand.runtime = ALand.runtime || {};
     var dr = this._drag;
     if(!dr) return;
     var lr = this._localRay(e), st = this.state, target = [null, null, null], a;
+    if(dr.kind === 'move'){
+      var dm = dr.n.dot(lr.d);
+      if(Math.abs(dm) < 1e-6) return;
+      var tm = dr.n.dot(new THREE.Vector3().subVectors(dr.start, lr.o)) / dm;
+      var hm = lr.o.clone().addScaledVector(lr.d, tm), mo = dr.o0.slice();
+      for(a = 0; a < 3; a++){
+        if(e.shiftKey && a !== 1) continue;      //Shift: up / down only
+        mo[a] = +(dr.o0[a] + hm.getComponent(a) - dr.hit0.getComponent(a)).toFixed(3);
+      }
+      st.offset = mo;
+      this._layout();
+      if(this.onChange) this.onChange({size: st.size.slice(), offset: mo});
+      return;
+    }
     if(dr.kind === 'face'){
       //Closest point on the line through the handle along its axis.
       for(a = 0; a < 3; a++) if(dr.signs[a]) break;
@@ -510,8 +550,6 @@ ALand.runtime = ALand.runtime || {};
   P._up = function(){
     if(!this._drag) return;
     this._drag = null;
-    //Now re-seat on the waterline the new box implies.
-    this._frameY = this._restY();
     this._layout();
     this.p.renderer.domElement.style.cursor = 'grab';
   };

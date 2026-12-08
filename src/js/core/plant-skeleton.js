@@ -289,13 +289,14 @@ ALand.core = ALand.core || {};
       var cc = comps[i];
       cc.cx /= cc.n; cc.cy /= cc.n; cc.cz /= cc.n;
       //A ring's radius stands in for the branch's thickness — a stiffness term for free.
-      cc.radius = 0;
+      cc.radius = 0; cc.rMean = 0;
     }
     for(i = 0; i < n; i++){
       var c2 = comps[compOf[i]];
       var dx = g.x[i] - c2.cx, dy = g.y[i] - c2.cy, dz = g.z[i] - c2.cz;
       var rr = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if(rr > c2.radius) c2.radius = rr;
+      c2.rMean += rr / c2.n;               //the typical girth (withBranches); one stray vertex moves .radius
     }
 
     //Link each component to the LOWEST-binned component it touches. Requiring exactly bin-1 is
@@ -330,7 +331,9 @@ ALand.core = ALand.core || {};
   //does not have that problem — a trunk is thicker than anything growing out of it, all the way
   //up — and it is also the physical quantity, since a thicker limb is the stiffer one.
   //Reach breaks the tie when two children are equally thick, which is a real fork.
-  function _branches(comps, roots, minLen){
+  //`girth` (opt-in, the collision centrelines) names the thickness measure and turns on a straightness
+  //tie-break: the wind keeps .radius and reach exactly as they were.
+  function _branches(comps, roots, minLen, girth){
     var i, k;
     //Longest geodesic reachable through each component, computed leaves-inward.
     var orderList = [], stack = roots.slice();
@@ -341,9 +344,11 @@ ALand.core = ALand.core || {};
     }
     for(i = orderList.length - 1; i >= 0; i--){
       var ci = orderList[i], cc = comps[ci];
-      cc.tip = cc.dMax;
-      for(k = 0; k < cc.children.length; k++)
+      cc.tip = cc.dMax; cc.mass = cc.n;
+      for(k = 0; k < cc.children.length; k++){
         if(comps[cc.children[k]].tip > cc.tip) cc.tip = comps[cc.children[k]].tip;
+        cc.mass += comps[cc.children[k]].mass;     //everything this ring holds up (withBranches' walk)
+      }
     }
 
     var branches = [];
@@ -364,6 +369,21 @@ ALand.core = ALand.core || {};
       var pi = queue[qi++], pc = comps[pi];
       var kids = pc.children;
       var best = -1, bestR = -Infinity, bestTip = -Infinity;
+      if(girth && kids.length > 1){
+        //THE TRUNK GOES ON where MOST OF THE PLANT IS CARRIED (the pipe model: a limb's girth follows
+        //what it holds up). One ring's girth is not enough: right at a split the way on can be a
+        //sliver (agarwood: radius 0 at the fork) and a side limb wins. Straightness breaks near-ties:
+        //score = mass × (0.75 + 0.25·cos(turn)).
+        var gp = pc.parent >= 0 ? comps[pc.parent] : null, dx0 = 0, dy0 = 1, dz0 = 0;
+        if(gp){ dx0 = pc.cx - gp.cx; dy0 = pc.cy - gp.cy; dz0 = pc.cz - gp.cz; }
+        var l0 = Math.sqrt(dx0 * dx0 + dy0 * dy0 + dz0 * dz0) || 1;
+        for(k = 0; k < kids.length; k++){
+          var kc0 = comps[kids[k]], ex = kc0.cx - pc.cx, ey = kc0.cy - pc.cy, ez = kc0.cz - pc.cz;
+          var el = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1, cosA = (ex * dx0 + ey * dy0 + ez * dz0) / (el * l0);
+          var sc = kc0.mass * (0.75 + 0.25 * Math.max(0, cosA));
+          if(sc > bestR + 1e-9 || (Math.abs(sc - bestR) <= 1e-9 && kc0.tip > bestTip)){ bestR = sc; bestTip = kc0.tip; best = kids[k]; }
+        }
+      } else
       for(k = 0; k < kids.length; k++){
         var kr = comps[kids[k]].radius, kt = comps[kids[k]].tip;
         if(kr > bestR + 1e-9 || (Math.abs(kr - bestR) <= 1e-9 && kt > bestTip)){
@@ -483,8 +503,36 @@ ALand.core = ALand.core || {};
       //order 0 leaves both at zero — the trunk, handled by the plant-wide bend.
     }
 
-    return { seg0: seg0, seg1: seg1, branches: branches.length, welded: g.count,
-             maxOrder: maxOrder, span: span, pieces: g.pieces || 1 };
+    var res = { seg0: seg0, seg1: seg1, branches: branches.length, welded: g.count,
+                maxOrder: maxOrder, span: span, pieces: g.pieces || 1 };
+    //BRANCH CENTRELINES, opt-in (the Collision tab's Generate → Branches; the wind never asks, so its
+    //output and memory are unchanged). Each branch's level-set rings in bin order: their centroids
+    //trace its centreline and their radii its girth. Where a bin holds more than one ring of the same
+    //branch (a spur absorbed by MIN_BRANCH_REL), the biggest ring speaks for the bin.
+    if(opts.withBranches){
+      //Re-walked for the centrelines with the typical girth and the straightness rule (the wind's
+      //arrays above are already written, so this changes nothing of theirs).
+      branches = _branches(cs.comps, croots, diag * MIN_BRANCH_REL, 'rMean');
+      var per = branches.map(function(b){ return { order: b.order, parent: b.parent, bins: {} }; });
+      for(i = 0; i < cs.comps.length; i++){
+        var cp = cs.comps[i], pb = per[cp.branch];
+        if(!pb) continue;
+        var cur = pb.bins[cp.bin];
+        if(!cur || cp.n > cur.n) pb.bins[cp.bin] = cp;
+      }
+      //...and which branch / level-set bin every ORIGINAL vertex fell in (the hull fit gathers a
+      //branch's own bark by these, so it follows the mesh, not a centreline).
+      var vBranch = new Int32Array(n), vBin = new Int32Array(n);
+      for(i = 0; i < n; i++){ var vc = cs.comps[cs.compOf[g.map[i]]]; vBranch[i] = vc.branch; vBin[i] = vc.bin; }
+      res.vBranch = vBranch; res.vBin = vBin;
+      res.branchList = per.map(function(pb){
+        var keys = Object.keys(pb.bins).map(Number).sort(function(a, b){ return a - b; });
+        return { order: pb.order, parent: pb.parent,
+                 pts: keys.map(function(k){ var c = pb.bins[k]; return [c.cx, c.cy, c.cz]; }),
+                 r: keys.map(function(k){ return pb.bins[k].rMean; }) };
+      });
+    }
+    return res;
   }
 
   ALand.core.PlantSkeleton = {

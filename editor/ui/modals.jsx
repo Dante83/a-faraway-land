@@ -1096,8 +1096,17 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
   const [cfgTab, setCfgTab] = useState("setup");   // Configure pane: "setup" | "materials" | "buoyancy" | "collision"
   const [collDesc, setCollDesc] = useState(null);  // Collision tab: what ObjectPhysics would build (describeAsset)
   const [collSel, setCollSel] = useState(0);       // …the selected primitive (index into colliderParts)
-  const [genMethod, setGenMethod] = useState("pieces"); // …Generate: "box" | "hull" | "pieces"
-  const [genDetail, setGenDetail] = useState(8);   // …V-HACD's piece count (a hint)
+  const [genMethod, setGenMethod] = useState("pieces"); // …Generate: "box" | "hull" | "pieces" | "deck" | "branches"
+  const [genDetail, setGenDetail] = useState(8);   // …V-HACD's piece count (a hint) / the deck's stations
+  const [genDepth, setGenDepth] = useState(1);     // …Branches: deepest branch order kept (0 = trunk)
+  const [genMinR, setGenMinR] = useState(0);       // …Branches: thinner than this (m radius) is a twig (0: depth alone decides)
+  const [genTris, setGenTris] = useState(2500);    // …Branches: the bark mesh's triangle budget
+  const [genAxis, setGenAxis] = useState("auto");  // …Deck: span along "auto" | "x" | "z"
+  const [genThick, setGenThick] = useState(0.25);  // …Deck: slab thickness (m)
+  const [genSpan, setGenSpan] = useState([0, 100]); // …Deck: the stretch of the model's length searched, %
+  const [genInfo, setGenInfo] = useState("");      // …what the last Generate found (where branches came from)
+  const [collMode, setCollMode] = useState("size"); // …gizmo: "size" | "rotate" (R over the preview flips it)
+  const [collXray, setCollXray] = useState(false); // …X-ray: nothing hides anything
   const [genBusy, setGenBusy] = useState(false);
   const [buoyWind, setBuoyWind] = useState(false); // Buoyancy tab: the wind preview is running
   const [buoySea, setBuoySea] = useState(false);   // Buoyancy tab: Sea view (opaque hull + sea, to check the water mask)
@@ -1164,10 +1173,12 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
     draftCfg.collides, draftCfg.upAxis, draftCfg.scale, draftCfg.wind, draftCfg.occlusion, draftCfg.colliderMesh, draftCfg.colliderTris, collSel]) : "";
   useEffect(() => {
     if (!collTab || view !== "inspect" || !prev || !prev.setCollision || !sel) { if (!collTab && collDesc) setCollDesc(null); return; }
-    setCollDesc(prev.setCollision(sel.id, { cfg: draftCfg, scale: draftCfg.scale != null ? +draftCfg.scale : 1, sel: collSel, onSelect: setCollSel },
+    setCollDesc(prev.setCollision(sel.id, { cfg: draftCfg, scale: draftCfg.scale != null ? +draftCfg.scale : 1, sel: collSel, onSelect: setCollSel, onMode: setCollMode },
       (patch) => setDraftCfg(p => ({ ...p, ...patch }))));
   }, [collKey, view, activeId, collTab]);
-  useEffect(() => { setCollSel(0); }, [activeId]);
+  useEffect(() => { setCollSel(0); setGenInfo(""); }, [activeId]);
+  useEffect(() => { if (collTab && prev && prev.setCollisionMode) prev.setCollisionMode(collMode); }, [collMode, collTab, activeId]);
+  useEffect(() => { if (collTab && prev && prev.setCollisionXray) prev.setCollisionXray(collXray); }, [collXray, collTab, activeId]);
 
   // BUOYANCY TAB → the preview. Declared AFTER the mount effect on purpose: effects run in
   // declaration order, so on a (re)mount the model is borrowed before the ghost is cloned from it.
@@ -1705,6 +1716,9 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
     const dimMax = Math.max(2, Math.ceil(Math.max(cs[0], cs[1], cs[2]) * scale * 2),
                             Math.ceil(Math.max(r.size[0], r.size[1], r.size[2])));
     const setDim = (i) => (v) => { const size = r.size.slice(); size[i] = Math.max(BUm.MIN_SIZE_M, +v); setBuoy({ size }); };
+    // The box's centre relative to the model's (the ◆ handle drags the same thing). Raise it and the
+    // model rides deeper. Range fixed per asset, like the size sliders.
+    const setOff = (i) => (v) => { const offset = r.offset.slice(); offset[i] = +v; setBuoy({ offset }); };
     return (
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 240px", gap: 16, padding: 16, minHeight: 0 }}>
         <div style={{ position: "relative", border: "1px solid var(--border)", borderRadius: 5, background: "#0e1014",
@@ -1712,7 +1726,7 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
           {prev
             ? <div ref={inspectPreviewRef} style={{ position: "absolute", inset: 0 }} />
             : <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--text-faint)", fontSize: 11 }}>{t("no preview")}</span>}
-          <div className="buoy-tip" style={{ left: 10, top: 8 }}>{buoySea ? t("sea view · orbit above to look into the hull") : t("drag ▢ corner / ● face to size · drag empty space to rotate")}</div>
+          <div className="buoy-tip" style={{ left: 10, top: 8 }}>{buoySea ? t("sea view · orbit above to look into the hull") : t("▢ ● size · ◆ move (Shift: up/down) · drag to orbit · middle-drag to pan")}</div>
           <div className="buoy-tip" style={{ left: 10, bottom: 8, color: "var(--accent-text)" }}>
             {sinks ? t("sinks · no waterline") : t("waterline · {depth} m deep", { depth: draft.toFixed(2) })}
           </div>
@@ -1726,6 +1740,12 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
               <Slider label="Width" value={r.size[0]} min={BUm.MIN_SIZE_M} max={dimMax} step={0.01} unit=" m" onChange={setDim(0)} />
               <Slider label="Height" value={r.size[1]} min={BUm.MIN_SIZE_M} max={dimMax} step={0.01} unit=" m" onChange={setDim(1)} />
               <Slider label="Depth" value={r.size[2]} min={BUm.MIN_SIZE_M} max={dimMax} step={0.01} unit=" m" onChange={setDim(2)} />
+            </div>
+            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", marginTop: 4 }}>{t("Box position")}</span>
+            <div>
+              <Slider label="Offset X" value={r.offset[0]} min={-dimMax} max={dimMax} step={0.01} unit=" m" onChange={setOff(0)} />
+              <Slider label="Offset Y" value={r.offset[1]} min={-dimMax} max={dimMax} step={0.01} unit=" m" onChange={setOff(1)} />
+              <Slider label="Offset Z" value={r.offset[2]} min={-dimMax} max={dimMax} step={0.01} unit=" m" onChange={setOff(2)} />
             </div>
           </div>
 
@@ -1827,8 +1847,24 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
       const size = type === "plane" ? [w, 0, dp] : type === "sphere" ? [0, 0, 0].fill(Math.min(w, h, dp))
                  : (type === "cylinder" || type === "capsule") ? [Math.min(w, dp) * 0.5, h, Math.min(w, dp) * 0.5]
                  : [w * 0.5, h * 0.5, dp * 0.5];
+      if (type === "deck") return deckOf({ offset: [0, 0, 0], rot: [0, 0, 0], size: [w, 0.25, dp * 0.6] });
       return { type, offset: [0, 0, 0], rot: [0, 0, 0], size: size.map(r3) };
     };
+    // A DECK FROM A BOX-ISH PART: three points along its longer level side, on its top face, the
+    // shorter side its width. Drag the points (or Generate → Deck curve) to bend it.
+    const deckOf = (pt) => {
+      const z = pt.size || [1, 0.25, 1], alongX = z[0] >= z[2], L = Math.max(z[0], z[2]), W = Math.min(z[0], z[2]);
+      const top = r3(z[1] / 2 - Math.min(z[1], 0.25) / 2), pts = [];
+      [-0.5, 0, 0.5].forEach((f) => pts.push(alongX ? r3(L * f) : 0, top, alongX ? 0 : r3(L * f)));
+      return { type: "deck", offset: (pt.offset || [0, 0, 0]).slice(), rot: (pt.rot || [0, 0, 0]).slice(),
+               size: [r3(W), r3(Math.min(z[1], 0.25)) || 0.25, r3(W)], points: pts, segments: 24 };
+    };
+    // How long a deck is along the ground (first point to last), and that length changed by sliding
+    // every point in or out from the middle; heights stay.
+    const deckLen = (pt) => { const p = pt.points || []; if (p.length < 6) return 0; const n = p.length - 3;
+      return Math.hypot(p[n] - p[0], p[n + 2] - p[2]); };
+    const deckStretch = (pt, len) => { const L0 = deckLen(pt); if (!(L0 > 1e-6)) return pt;
+      const k = Math.max(0.05, +len) / L0; return { ...pt, points: pt.points.map((v, i) => i % 3 === 1 ? v : r3(v * k)) }; };
     // THE IMPORT SCALE THE PARTS WERE AUTHORED AT (ObjectColliders.partsCarry): every write records it
     // (colliderPartsScale), and a list from before that — or authored at another scale — is first
     // rewritten at this one, so the part edited and the parts beside it never disagree.
@@ -1857,20 +1893,28 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
       const h = dpart ? dpart.h.map(v => r3(v * 2 * scale)) : newPart(type).size;
       const size = type === "sphere" ? [0, 0, 0].fill(Math.max(h[0], h[1], h[2]))
                  : (type === "cylinder" || type === "capsule") ? [Math.max(h[0], h[2]), h[1], Math.max(h[0], h[2])] : h;
-      editPart({ type, size, points: undefined });
+      if (type === "deck") { editPart(deckOf({ ...part, size })); return; }
+      editPart({ type, size, points: undefined, tris: undefined, segments: undefined });
     };
     const setSize = (axes) => (v) => editPart({ size: (part.size || [1, 1, 1]).map((x, i) => axes.indexOf(i) >= 0 ? Math.max(0.05, +v) : x) });
     const setRot = (i) => (v) => editPart({ rot: (part.rot || [0, 0, 0]).map((x, k) => k === i ? +v : x) });
+    const setOff = (i) => (v) => editPart({ offset: (part.offset || [0, 0, 0]).map((x, k) => k === i ? +v : x) });
     const generate = () => {
       if (!sel || !prev || !prev.generateCollision || genBusy) return;
       setGenBusy(true);
+      const detail = genMethod === "branches" ? genDepth : genDetail;
+      const opts = genMethod === "deck" ? { axis: genAxis === "auto" ? undefined : genAxis, thickness: genThick, from: genSpan[0] / 100, to: genSpan[1] / 100 }
+                 : genMethod === "branches" ? { minRadius: genMinR, maxTris: genTris } : undefined;
       // Let the "Generating…" label paint before V-HACD blocks the thread.
       setTimeout(() => {
-        prev.generateCollision(sel.id, draftCfg, genMethod, genDetail).then((list) => {
+        prev.generateCollision(sel.id, draftCfg, genMethod, detail, opts).then((list) => {
           setGenBusy(false);
-          if (!list) { window.alert(t("Couldn't generate a shape for this model.")); return; }
-          setDraftCfg(p => stamped({ ...p, collider: "parts" }, list));
-          setCollSel(0);
+          if (!list) { setGenInfo(""); window.alert(t("Couldn't generate a shape for this model.")); return; }
+          setGenInfo(list.info || "");
+          // A deck is ADDED to what is there (railings, piers stay); every other method replaces the list.
+          const keep = genMethod === "deck" && draftCfg.collider === "parts" ? carried(draftCfg) : [];
+          setDraftCfg(p => stamped({ ...p, collider: "parts" }, keep.concat(list)));
+          setCollSel(keep.length);
         }, (err) => { setGenBusy(false); console.warn("[a-land] generate collision failed", err); });
       }, 30);
     };
@@ -1900,7 +1944,10 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
             ? <div ref={inspectPreviewRef} style={{ position: "absolute", inset: 0 }} />
             : <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--text-faint)", fontSize: 11 }}>{t("no preview")}</span>}
           <div className="buoy-tip" style={{ left: 10, top: 8 }}>
-            {d && d.kind === "compound" ? t("click a part · ▢ ● size · ◆ move · rings turn (Shift snaps) · drag empty space to rotate")
+            {d && d.kind === "compound" ? (part && part.type === "deck" && collMode === "size"
+                ? t("● points: drag up/down (Shift: free) · Shift-click the deck to add · Delete removes · middle-drag pans")
+                : collMode === "rotate" ? t("click a part · rings turn (Shift snaps) · ◆ move · R: size · middle-drag pans")
+                : t("click a part · ▢ ● size · ◆ move · R: rotate · middle-drag pans"))
               : d && d.kind === "box" ? t("drag to rotate · scroll to zoom")
               : d && d.kind === "trunk" ? t("drag ● to set the radius · drag empty space to rotate")
               : t("drag to rotate · scroll to zoom")}
@@ -1908,6 +1955,21 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
           <div className="buoy-tip" style={{ left: 10, bottom: 8 }}>
             <span style={{ color: "#5fbf7a" }}>■</span> {t("carries")} · <span style={{ color: "#d9625b" }}>■</span> {t("blocks")}
           </div>
+          {prev && d && (
+            <div style={{ position: "absolute", right: 8, top: 8, display: "flex", gap: 4 }}>
+              {d.kind === "compound" && (
+                <div className="seg" style={{ height: 22 }}>
+                  {[["size", t("Size"), t("Corner and face handles size the part (R)")], ["rotate", t("Rotate"), t("Rings turn the part (R)")]].map(([v, l, tip]) => (
+                    <div key={v} className={`opt ${collMode === v ? "active" : ""}`} title={tip} onClick={() => setCollMode(v)} style={{ padding: "0 8px" }}>{l}</div>
+                  ))}
+                </div>
+              )}
+              <button className={`btn sm ${collXray ? "active" : ""}`} onClick={() => setCollXray(v => !v)}
+                      title={t("X-ray: see every shape through the model. Off, the model hides what is behind or inside it (hidden edges stay faint).")}>{t("X-ray")}</button>
+              <button className="btn sm" onClick={() => prev.collisionSideView && prev.collisionSideView()}
+                      title={t("Look square-on at the span from the side, to check a deck's height along a bridge. Double-click the view to re-centre.")}>{t("Side view")}</button>
+            </div>
+          )}
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden" }}>
@@ -1954,16 +2016,32 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
             )}
             {/* GENERATE: fill the primitive list from the model. Pieces = V-HACD (Rapier's). */}
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}
-                 title={t("Builds primitives from the model. Box: one box round it. Hull: one shape hugging it. Pieces: several shapes that follow its hollows (V-HACD).")}>
+                 title={t("Builds primitives from the model. Box: one box round it. Hull: one shape hugging it. Pieces: several shapes that follow its hollows (V-HACD). Deck curve: a bridge's walking surface, added to the list. Branches: a tree's own bark, trunk and limbs, simplified into one mesh.")}>
               <select className="dd" value={genMethod} onChange={(e) => setGenMethod(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
                 <option value="box">{t("Box")}</option>
                 <option value="hull">{t("Hull")}</option>
                 <option value="pieces">{t("Pieces")}</option>
+                <option value="deck">{t("Deck curve")}</option>
+                <option value="branches">{t("Branches")}</option>
               </select>
               <button className="btn sm" onClick={generate} disabled={genBusy}>{genBusy ? t("Generating…") : t("Generate")}</button>
             </div>
             {genMethod === "pieces" &&
               <Slider label="Pieces" value={genDetail} min={2} max={32} step={1} onChange={(v) => setGenDetail(+v)} />}
+            {genMethod === "deck" && <>
+              <Slider label="Stations" value={genDetail} min={2} max={32} step={1} onChange={(v) => setGenDetail(+v)} />
+              <Slider label="Thickness" value={genThick} min={0.05} max={2} step={0.05} unit=" m" onChange={(v) => setGenThick(+v)} />
+              <Seg label="" options={["Auto", "X", "Z"]} value={({ x: "X", z: "Z" })[genAxis] || "Auto"}
+                   onChange={(x) => setGenAxis(x === "Auto" ? "auto" : x.toLowerCase())} />
+              <Slider label="Span start" value={genSpan[0]} min={0} max={100} step={1} unit=" %" onChange={(v) => setGenSpan(([, b]) => [Math.min(+v, b - 2), b])} />
+              <Slider label="Span end" value={genSpan[1]} min={0} max={100} step={1} unit=" %" onChange={(v) => setGenSpan(([a]) => [a, Math.max(+v, a + 2)])} />
+            </>}
+            {genMethod === "branches" && <>
+              <Slider label="Branch depth" value={genDepth} min={0} max={4} step={1} onChange={(v) => setGenDepth(+v)} />
+              <Slider label="Min thickness" value={genMinR} min={0} max={0.5} step={0.005} unit=" m" onChange={(v) => setGenMinR(+v)} />
+              <Slider label="Triangles" value={genTris} min={500} max={10000} step={100} onChange={(v) => setGenTris(+v)} />
+            </>}
+            {genInfo && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{t("Generated {what}.", { what: genInfo })}</div>}
             {shape === "parts" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 {parts.map((pt, i) => (
@@ -1973,9 +2051,11 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
                     <span style={{ fontSize: 10.5, color: "var(--text-faint)", width: 16, textAlign: "right" }}>{i + 1}</span>
                     <select className="dd" value={pt.type} style={{ flex: 1, minWidth: 0 }}
                             onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => { setCollSel(i); if (i === sp) changeType(e.target.value); else setParts(l => { l[i] = { ...l[i], type: e.target.value, points: undefined }; return l; }); }}>
-                      {[["box", "Box"], ["plane", "Plane"], ["cylinder", "Cylinder"], ["capsule", "Capsule"], ["sphere", "Sphere"]]
-                        .concat(pt.type === "hull" ? [["hull", "Hull"]] : []).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                            onChange={(e) => { const v = e.target.value; setCollSel(i); if (i === sp) changeType(v);
+                              else setParts(l => { l[i] = v === "deck" ? deckOf(l[i]) : { ...l[i], type: v, points: undefined, tris: undefined, segments: undefined }; return l; }); }}>
+                      {[["box", "Box"], ["plane", "Plane"], ["cylinder", "Cylinder"], ["capsule", "Capsule"], ["sphere", "Sphere"], ["deck", "Deck curve"]]
+                        .concat(pt.type === "hull" ? [["hull", "Hull"]] : pt.type === "mesh" ? [["mesh", "Mesh"]] : [])
+                        .map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
                     </select>
                     <button className="btn sm" title={t("Remove this primitive")}
                             onClick={(e) => { e.stopPropagation(); setParts(l => { l.splice(i, 1); return l; }); if (sp >= i && sp > 0) setCollSel(sp - 1); }}>×</button>
@@ -1983,7 +2063,16 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
                 ))}
                 <button className="btn sm" style={{ alignSelf: "flex-start" }}
                         onClick={() => { setParts(l => l.concat([newPart("box")])); setCollSel(parts.length); }}>{t("+ Add primitive")}</button>
-                {part && part.type !== "hull" && (
+                {part && part.type === "deck" && (
+                  <div style={{ marginTop: 4 }}>
+                    <Slider label="Length" value={r3(deckLen(part))} min={0.1} max={dimMax} step={0.01} unit=" m"
+                            onChange={(v) => setParts(l => { if (l[sp]) l[sp] = deckStretch(l[sp], v); return l; })} />
+                    <Slider label="Width" value={part.size[0]} min={0.05} max={dimMax} step={0.01} unit=" m" onChange={setSize([0, 2])} />
+                    <Slider label="Thickness" value={part.size[1]} min={0.05} max={2} step={0.01} unit=" m" onChange={setSize([1])} />
+                    <Slider label="Segments" value={part.segments || 24} min={2} max={96} step={1} onChange={(v) => editPart({ segments: Math.round(+v) })} />
+                  </div>
+                )}
+                {part && part.type !== "hull" && part.type !== "deck" && part.type !== "mesh" && (
                   <div style={{ marginTop: 4 }}>
                     {part.type === "box" && <>
                       <Slider label="Width" value={part.size[0]} min={0.05} max={dimMax} step={0.01} unit=" m" onChange={setSize([0])} />
@@ -2004,6 +2093,9 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
                 )}
                 {part && (
                   <div>
+                    {["X", "Y", "Z"].map((ax, i) => (
+                      <Slider key={"o" + ax} label={`Offset ${ax}`} value={(part.offset || [0, 0, 0])[i]} min={-dimMax} max={dimMax} step={0.01} unit=" m" onChange={setOff(i)} />
+                    ))}
                     {["X", "Y", "Z"].map((ax, i) => (
                       <Slider key={ax} label={`Turn ${ax}`} value={(part.rot || [0, 0, 0])[i]} min={-180} max={180} step={1} unit="°" onChange={setRot(i)} />
                     ))}

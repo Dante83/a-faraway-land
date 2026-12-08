@@ -635,11 +635,18 @@ window.ALandEditor = window.ALandEditor || {};
     setCollision:     function(id, st, onChange){ var p = this._get(); return (p && p.setCollision) ? p.setCollision(Object.assign({ asset: this._asset(id) }, st), onChange) : null; },
     clearCollision:   function(){ if(this._inst && this._inst.clearCollision) this._inst.clearCollision(); },
     collisionStats:   function(){ return (this._inst && this._inst.collisionStats) ? this._inst.collisionStats() : null; },
-    //Generate primitives off the render mesh: method 'box' | 'hull' | 'pieces' (V-HACD).
-    //Resolves to a colliderParts list, or null.
-    generateCollision: function(id, cfg, method, detail){
+    //Gizmo mode 'size' | 'rotate' (R over the preview flips it too; st.onMode hears that).
+    setCollisionMode: function(m){ if(this._inst && this._inst.setCollisionMode) this._inst.setCollisionMode(m); },
+    //X-ray: true = nothing hides anything; false (default) = the model hides what is behind / inside it.
+    setCollisionXray: function(on){ if(this._inst && this._inst.setCollisionXray) this._inst.setCollisionXray(on); },
+    //Look square-on at the selected deck's span (or the model's longer plan axis).
+    collisionSideView: function(){ if(this._inst && this._inst.collisionSideView) this._inst.collisionSideView(); },
+    //Generate primitives off the render mesh: method 'box' | 'hull' | 'pieces' (V-HACD) | 'deck'
+    //(a bridge's curved walking surface) | 'branches' (capsules along a tree's limbs). `opts` per
+    //method (ObjectPhysics.generate). Resolves to a colliderParts list (maybe with .info), or null.
+    generateCollision: function(id, cfg, method, detail, opts){
       var PH = ALand.runtime.ObjectPhysics;
-      return (PH && PH.generate) ? PH.generate(this._asset(id), cfg, method, detail) : Promise.resolve(null);
+      return (PH && PH.generate) ? PH.generate(this._asset(id), cfg, method, detail, opts) : Promise.resolve(null);
     },
     //Redraw once. Needed by anything that changes the BORROWED scene from outside the preview
     //(hand-assigned material maps), which the preview's on-demand tick cannot notice by itself.

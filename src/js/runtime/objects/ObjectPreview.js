@@ -34,6 +34,10 @@ ALand.runtime.ObjectPreview = function(){
   //What the camera orbits. The origin (the model's bbox centre) for browsing; the Buoyancy tab
   //moves it to the collider, which floats wherever its waterline puts it.
   this._target = new THREE.Vector3();
+  //The user's PAN (middle-drag), added to _target: modes (BuoyancyPreview) re-aim _target every
+  //frame, and a pan must ride on top of that rather than be overwritten by it.
+  this._pan = new THREE.Vector3();
+  this._aim = new THREE.Vector3();
   //Optional per-frame hook (returns true when it changed something that needs a redraw) and
   //pointer hook ({down, move, up, hover}; `down` returning true claims the drag from the orbit).
   //Both are how a mode layered on this viewport — BuoyancyPreview — drives it without forking it.
@@ -116,8 +120,10 @@ ALand.runtime.ObjectPreview.prototype._bindInput = function(){
       self._dirty = true;
       return;
     }
-    self._drag = { x: e.clientX, y: e.clientY };
-    el.style.cursor = 'grabbing';
+    //MIDDLE-DRAG PANS (slides the orbit centre in the view plane); any other button orbits.
+    if(e.button === 1) e.preventDefault();   //no browser autoscroll
+    self._drag = { x: e.clientX, y: e.clientY, pan: e.button === 1 };
+    el.style.cursor = e.button === 1 ? 'move' : 'grabbing';
     el.setPointerCapture && el.setPointerCapture(e.pointerId);
   });
   el.addEventListener('pointermove', function(e){
@@ -125,6 +131,7 @@ ALand.runtime.ObjectPreview.prototype._bindInput = function(){
     if(!self._drag){ if(self._pointerHook && self._pointerHook.hover) self._pointerHook.hover(e); return; }
     var dx = e.clientX - self._drag.x, dy = e.clientY - self._drag.y;
     self._drag.x = e.clientX; self._drag.y = e.clientY;
+    if(self._drag.pan){ self.pan(dx, dy); return; }
     self.orbit.theta -= dx * 0.01;
     self.orbit.phi = Math.max(0.15, Math.min(Math.PI - 0.15, self.orbit.phi - dy * 0.01));
     self._dirty = true;
@@ -138,6 +145,12 @@ ALand.runtime.ObjectPreview.prototype._bindInput = function(){
     self._drag = null; el.style.cursor = 'grab'; el.releasePointerCapture && e && e.pointerId != null && el.releasePointerCapture(e.pointerId); };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
+  //Middle-click on Linux pastes / autoscrolls — swallow it on the canvas.
+  el.addEventListener('auxclick', function(e){ if(e.button === 1) e.preventDefault(); });
+  //Double-click empty space re-centres on the model (escape hatch after panning away).
+  el.addEventListener('dblclick', function(){
+    self._pan.set(0, 0, 0); self._dirty = true;
+  });
   el.addEventListener('wheel', function(e){
     e.preventDefault();
     self.orbit.radius = Math.max(self.minR, Math.min(self.maxR, self.orbit.radius * (1 + e.deltaY * 0.0012)));
@@ -235,6 +248,7 @@ ALand.runtime.ObjectPreview.prototype.setObject = function(asset){
   this._holder = holder;
 
   //Frame the object: distance scales with its largest dimension. Keep some headroom.
+  this._pan.set(0, 0, 0);   //a pan on the previous object must not carry over
   this.orbit.radius = maxDim * 2.0;
   this.minR = maxDim * 0.4; this.maxR = maxDim * 8;
   this.camera.near = Math.max(maxDim * 0.005, 0.001);
@@ -346,7 +360,7 @@ ALand.runtime.ObjectPreview.prototype._start = function(){
     if(!self._dirty) return;
     self._dirty = false;
     var o = self.orbit, sp = Math.sin(o.phi);
-    var tg = self._target;
+    var tg = self._aim.copy(self._target).add(self._pan);
     self.camera.position.set(
       tg.x + o.radius * sp * Math.sin(o.theta),
       tg.y + o.radius * Math.cos(o.phi),
@@ -362,8 +376,28 @@ ALand.runtime.ObjectPreview.prototype._stop = function(){
   if(this._raf){ cancelAnimationFrame(this._raf); this._raf = null; }
 };
 
+//Slide the orbit centre by a screen-space drag (px), along the camera's right/up, scaled by
+//the orbit radius so the model tracks the cursor at any zoom.
+ALand.runtime.ObjectPreview.prototype.pan = function(dx, dy){
+  var e = this.camera.matrixWorld.elements;
+  var k = this.orbit.radius * 0.0015;
+  this._pan.x += (-dx * e[0] + dy * e[4]) * k;
+  this._pan.y += (-dx * e[1] + dy * e[5]) * k;
+  this._pan.z += (-dx * e[2] + dy * e[6]) * k;
+  this._dirty = true;
+};
+
+//Point the orbit at an explicit view: theta/phi in radians (omit to keep). Used by the
+//Collision tab's Side view.
+ALand.runtime.ObjectPreview.prototype.setView = function(theta, phi){
+  if(theta != null) this.orbit.theta = theta;
+  if(phi != null) this.orbit.phi = phi;
+  this._dirty = true;
+};
+
 ALand.runtime.ObjectPreview.prototype.resetView = function(){
   this.orbit.theta = 0.7; this.orbit.phi = Math.PI * 0.42;
+  this._pan.set(0, 0, 0);
   if(this._borrowed && this._borrowed.size){
     var s = this._borrowed.size;
     this.orbit.radius = (Math.max(s.x, s.y, s.z) || 1.6) * 2.0;

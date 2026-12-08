@@ -69,20 +69,31 @@ ALand.runtime.ObjectColliders = (function(){
   }
 
   //PRIMITIVES (the Collision tab's list) — config.collider 'parts' + config.colliderParts:
-  //  [{ type:   'box' | 'plane' | 'cylinder' | 'sphere' | 'capsule' | 'hull',
+  //  [{ type:   'box' | 'plane' | 'cylinder' | 'sphere' | 'capsule' | 'hull' | 'deck' | 'mesh',
   //     offset: [x, y, z]   part centre minus the model's bounds centre, METRES at import scale,
   //                         in the up-axis-corrected frame (the buoyancy box's convention)
   //     rot:    [x, y, z]   degrees, Euler XYZ (three's default order)
   //     size:   [x, y, z]   metres. box: full extents · plane: width, –, depth (always PLANE_M
   //                         thick, so it collides from both sides) · cylinder / capsule: diameter,
   //                         height, diameter · sphere: diameter
-  //     points: [x,y,z,…]   hull only: its points, metres, around the part centre, unrotated }]
+  //     points: [x,y,z,…]   hull: its points · deck: its CONTROL POINTS in order along the span ·
+  //                         mesh: its vertices; metres, around the part centre, unrotated
+  //     tris:   [a,b,c,…]   mesh only: its triangles, as indexes into points (a vertex is 3 numbers)
+  //     segments: n         deck only: how many boxes the curve is cut into (default DECK_SEGS) }]
+  //A DECK (a bridge's walking surface, arched or not) is a smooth curve (centripetal Catmull-Rom)
+  //through its control points, collided as a chain of thin boxes whose TOP faces lie on the curve:
+  //size = [width, thickness, width]. It resolves to ONE part (indexes match the stored list, for the
+  //Collision tab's selection) carrying `segs` (its boxes, describe frame) and `ctrl` (its control
+  //points, part-local, model units); flatParts() swaps it for its boxes where only boxes will do.
   //partsOf → that list resolved into the describe frame (model units = metres ÷ scale), given
   //the bounds centre `bc`: { type, c, q:[x,y,z,w], h:[hx,hy,hz] (the part's own half-extents),
-  //r, hh (cylinder/capsule half-height of the straight bit), pts (hull, describe frame) }.
+  //r, hh (cylinder/capsule half-height of the straight bit), pts (hull/mesh, describe frame),
+  //tris (mesh) }. A MESH collides as its triangles (a Rapier trimesh: a surface, hollow like the
+  //exact-mesh kind) - Generate → Branches makes one out of a tree's own bark, simplified.
   //Without `bc` it only validates (returns the raw list or null).
   var PLANE_M = 0.06;
-  var PART_TYPES = ['box', 'plane', 'cylinder', 'sphere', 'capsule', 'hull'];
+  var PART_TYPES = ['box', 'plane', 'cylinder', 'sphere', 'capsule', 'hull', 'deck', 'mesh'];
+  var DECK_SEGS = 24, DECK_MAX_SEGS = 96;
   function eulerQuat(r){
     var x = (+r[0] || 0) * Math.PI / 360, y = (+r[1] || 0) * Math.PI / 360, z = (+r[2] || 0) * Math.PI / 360;
     var c1 = Math.cos(x), c2 = Math.cos(y), c3 = Math.cos(z), s1 = Math.sin(x), s2 = Math.sin(y), s3 = Math.sin(z);
@@ -98,7 +109,9 @@ ALand.runtime.ObjectColliders = (function(){
   function partsOf(cfg, bc, bs, carry){
     var list = cfg && cfg.collider === 'parts' && cfg.colliderParts;
     if(!list || !list.length) return null;
-    list = list.filter(function(p){ return p && PART_TYPES.indexOf(p.type) >= 0 && (p.type !== 'hull' || (p.points && p.points.length >= 12)); });
+    list = list.filter(function(p){ return p && PART_TYPES.indexOf(p.type) >= 0 && (p.type !== 'hull' || (p.points && p.points.length >= 12))
+                                           && (p.type !== 'deck' || (p.points && p.points.length >= 6))
+                                           && (p.type !== 'mesh' || (p.points && p.points.length >= 9 && p.tris && p.tris.length >= 3)); });
     if(!list.length) return null;
     if(!bc) return list;
     bs = (bs || 1) / (carry > 0 ? carry : 1);         //metres x carry / bs, folded into one divisor
@@ -112,6 +125,19 @@ ALand.runtime.ObjectColliders = (function(){
       else if(p.type === 'sphere'){ out.r = d(0) / 2; out.h = [out.r, out.r, out.r]; }
       else if(p.type === 'cylinder'){ out.r = d(0) / 2; out.hh = d(1) / 2; out.h = [out.r, out.hh, out.r]; }
       else if(p.type === 'capsule'){ out.r = d(0) / 2; out.hh = Math.max(0, d(1) / 2 - out.r); out.h = [out.r, out.hh + out.r, out.r]; }
+      else if(p.type === 'deck'){
+        var ctrl = [];
+        for(var ci = 0; ci + 2 < p.points.length; ci += 3) ctrl.push([p.points[ci] / bs, p.points[ci + 1] / bs, p.points[ci + 2] / bs]);
+        var dk = deckBoxes(ctrl, d(0), d(1), p.segments);
+        out.ctrl = ctrl;
+        out.width = d(0); out.thick = d(1);
+        out.segs = dk.boxes.map(function(b){
+          var wc = qRotate(out.q, b.c);
+          return { type: 'box', c: [out.c[0] + wc[0], out.c[1] + wc[1], out.c[2] + wc[2]], q: qMul(out.q, b.q), h: b.h };
+        });
+        out.curve = dk.curve;                     //sampled curve, part-local (the preview draws it)
+        out.h = dk.h;
+      }
       else {
         var pts = new Float32Array(p.points.length), mx = [0, 0, 0];
         for(var i = 0; i + 2 < p.points.length; i += 3){
@@ -120,9 +146,96 @@ ALand.runtime.ObjectColliders = (function(){
           for(var k = 0; k < 3; k++) mx[k] = Math.max(mx[k], Math.abs(p.points[i + k] / bs));
         }
         out.pts = pts; out.h = mx;
+        if(p.type === 'mesh'){                    //triangles naming a vertex that is not there are dropped
+          var nv = pts.length / 3, tl = [];
+          for(var ti = 0; ti + 2 < p.tris.length; ti += 3){
+            var a = p.tris[ti] | 0, b = p.tris[ti + 1] | 0, c = p.tris[ti + 2] | 0;
+            if(a >= 0 && b >= 0 && c >= 0 && a < nv && b < nv && c < nv) tl.push(a, b, c);
+          }
+          out.tris = Uint32Array.from(tl);
+        }
       }
       return out;
     });
+  }
+  //Hamilton product a·b of [x, y, z, w] quaternions.
+  function qMul(a, b){
+    return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+  }
+  //Unit quaternion of the rotation whose columns are the orthonormal axes x, y, z.
+  function basisQuat(x, y, z){
+    var m00 = x[0], m10 = x[1], m20 = x[2], m01 = y[0], m11 = y[1], m21 = y[2], m02 = z[0], m12 = z[1], m22 = z[2];
+    var tr = m00 + m11 + m22, s;
+    if(tr > 0){ s = 0.5 / Math.sqrt(tr + 1); return [(m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s, 0.25 / s]; }
+    if(m00 > m11 && m00 > m22){ s = 2 * Math.sqrt(1 + m00 - m11 - m22); return [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]; }
+    if(m11 > m22){ s = 2 * Math.sqrt(1 + m11 - m00 - m22); return [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s]; }
+    s = 2 * Math.sqrt(1 + m22 - m00 - m11); return [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
+  }
+  //A centripetal Catmull-Rom curve through `pts` ([[x,y,z],…], ≥ 2), sampled into `n` spans
+  //(n + 1 points). Centripetal (α = ½) never loops or overshoots between close control points.
+  function catmullRom(pts, n){
+    var P = pts.length, out = [];
+    if(P === 2){ for(var s0 = 0; s0 <= n; s0++){ var f = s0 / n; out.push([0, 1, 2].map(function(k){ return pts[0][k] + (pts[1][k] - pts[0][k]) * f; })); } return out; }
+    var ext = function(a, b){ return [2 * a[0] - b[0], 2 * a[1] - b[1], 2 * a[2] - b[2]]; };
+    var Q = [ext(pts[0], pts[1])].concat(pts, [ext(pts[P - 1], pts[P - 2])]);
+    var td = function(a, b){ return Math.pow(Math.max(1e-9, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])), 0.5); };
+    //the samples shared out over the spans by their length, at least one each
+    var lens = [], tot = 0, i;
+    for(i = 0; i < P - 1; i++){ var L = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], pts[i + 1][2] - pts[i][2]); lens.push(L); tot += L; }
+    out.push(pts[0].slice());
+    for(i = 0; i < P - 1; i++){
+      var p0 = Q[i], p1 = Q[i + 1], p2 = Q[i + 2], p3 = Q[i + 3];
+      var t0 = 0, t1 = t0 + td(p0, p1), t2 = t1 + td(p1, p2), t3 = t2 + td(p2, p3);
+      var m = Math.max(1, Math.round(n * (tot > 0 ? lens[i] / tot : 1 / (P - 1))));
+      for(var j = 1; j <= m; j++){
+        var t = t1 + (t2 - t1) * j / m, v = [];
+        for(var k = 0; k < 3; k++){
+          var A1 = (t1 - t) / (t1 - t0) * p0[k] + (t - t0) / (t1 - t0) * p1[k];
+          var A2 = (t2 - t) / (t2 - t1) * p1[k] + (t - t1) / (t2 - t1) * p2[k];
+          var A3 = (t3 - t) / (t3 - t2) * p2[k] + (t - t2) / (t3 - t2) * p3[k];
+          var B1 = (t2 - t) / (t2 - t0) * A1 + (t - t0) / (t2 - t0) * A2;
+          var B2 = (t3 - t) / (t3 - t1) * A2 + (t - t1) / (t3 - t1) * A3;
+          v.push((t2 - t) / (t2 - t1) * B1 + (t - t1) / (t2 - t1) * B2);
+        }
+        out.push(v);
+      }
+    }
+    return out;
+  }
+  //A deck's boxes in its own frame: each joins two neighbouring curve samples, its TOP face on the
+  //chord (so the collision top is the deck surface), `width` across it (horizontal, square to the
+  //chord), `thick` below. Each is lengthened by a little overlap so a bend leaves no slot to catch a
+  //foot. Returns { boxes:[{c, q, h}], curve:[[x,y,z]…], h: half-extents round them all }.
+  function deckBoxes(ctrl, width, thick, segs){
+    var n = Math.max(1, Math.min(DECK_MAX_SEGS, Math.round(+segs || DECK_SEGS)));
+    var curve = catmullRom(ctrl, Math.max(n, ctrl.length - 1)), boxes = [], mx = [0, 0, 0];
+    var lap = Math.min(thick, width) * 0.25;
+    for(var i = 0; i + 1 < curve.length; i++){
+      var a = curve[i], b = curve[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = Math.hypot(dx, dy, dz);
+      if(!(L > 1e-6)) continue;
+      var x = [dx / L, dy / L, dz / L];
+      //across = x × up, horizontal; a vertical chord (a cliff of a deck) borrows the span's own direction
+      var z = [-x[2], 0, x[0]], zl = Math.hypot(z[0], z[2]);
+      if(zl < 1e-4){ var s = [ctrl[ctrl.length - 1][0] - ctrl[0][0], 0, ctrl[ctrl.length - 1][2] - ctrl[0][2]], sl = Math.hypot(s[0], s[2]) || 1; z = [-s[2] / sl, 0, s[0] / sl]; zl = 1; }
+      z = [z[0] / zl, 0, z[2] / zl];
+      var y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];   //z × x: up-ish
+      var c = [(a[0] + b[0]) / 2 - y[0] * thick / 2, (a[1] + b[1]) / 2 - y[1] * thick / 2, (a[2] + b[2]) / 2 - y[2] * thick / 2];
+      var h = [L / 2 + lap, thick / 2, width / 2];
+      boxes.push({ c: c, q: basisQuat(x, y, z), h: h });
+      for(var sx = -1; sx <= 1; sx += 2) for(var sy = -1; sy <= 1; sy += 2) for(var sz = -1; sz <= 1; sz += 2)
+        for(var k = 0; k < 3; k++) mx[k] = Math.max(mx[k], Math.abs(c[k] + sx * h[0] * x[k] + sy * h[1] * y[k] + sz * h[2] * z[k]));
+    }
+    return { boxes: boxes, curve: curve, h: mx };
+  }
+  //Resolved parts with every deck swapped for its boxes (consumers that only know single shapes).
+  function flatParts(parts){
+    if(!parts) return parts;
+    var out = [];
+    for(var i = 0; i < parts.length; i++){
+      if(parts[i].segs) Array.prototype.push.apply(out, parts[i].segs); else out.push(parts[i]);
+    }
+    return out;
   }
   //PRIMITIVES AUTHORED AT ANOTHER IMPORT SCALE (David, 2026-11-27: an invisible wall 110 m from a
   //1.7 m bone - ALand.debug.instance showed obj-93's collider as a 180 x 257 x 266 m box). The parts
@@ -161,7 +274,7 @@ ALand.runtime.ObjectColliders = (function(){
   //Axis-aligned bounds of resolved parts: [minX, minY, minZ, maxX, maxY, maxZ].
   function partsBounds(parts){
     var b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    parts.forEach(function(p){
+    flatParts(parts).forEach(function(p){
       if(p.pts){ for(var i = 0; i < p.pts.length; i += 3) for(var k = 0; k < 3; k++){ b[k] = Math.min(b[k], p.pts[i + k]); b[k + 3] = Math.max(b[k + 3], p.pts[i + k]); } return; }
       for(var sx = -1; sx <= 1; sx += 2) for(var sy = -1; sy <= 1; sy += 2) for(var sz = -1; sz <= 1; sz += 2){
         var v = qRotate(p.q, [sx * p.h[0], sy * p.h[1], sz * p.h[2]]);
@@ -171,7 +284,15 @@ ALand.runtime.ObjectColliders = (function(){
     return b;
   }
   //Cache-signature part for the primitives.
-  function partsSig(cfg){ var l = partsOf(cfg); return l ? JSON.stringify(l) + '@' + (cfg.colliderPartsScale || '') : ''; }
+  //A long array (a mesh part's points and triangles: thousands of numbers, and this runs on every
+  //physics query) goes in as its length and a position-weighted sum, not the whole of it.
+  function _sigArr(k, v){
+    if(!Array.isArray(v) || v.length <= 64 || typeof v[0] !== 'number') return v;
+    var s = 0;
+    for(var i = 0; i < v.length; i++) s = (s + (+v[i] || 0) * (i % 997 + 1)) % 1e9;
+    return '#' + v.length + ':' + s.toFixed(4);
+  }
+  function partsSig(cfg){ var l = partsOf(cfg); return l ? JSON.stringify(l, _sigArr) + '@' + (cfg.colliderPartsScale || '') : ''; }
 
   //SEE-THROUGH FACES ARE NOT SOLID. A face drawn with an alpha-cut or alpha-blended texture (a
   //grass card, a leaf, a chain-link fence, a decal) is mostly air: its triangle is not where the
@@ -350,12 +471,30 @@ ALand.runtime.ObjectColliders = (function(){
     if(!shape || shape.kind === 'none') return [];
     if(!(shape.parts && shape.parts.length)){ var one = footprint(shape, baseScale, sA, yaw); return one ? [one] : []; }
     var bs = baseScale || 1, ky = bs * ((sA && sA[1]) || 1), base = shape.baseY != null ? shape.baseY : shape.minY;
-    return shape.parts.map(function(pt){
+    return [].concat.apply([], flatParts(shape.parts).map(function(pt){ return pt.type === 'mesh' ? meshCells(pt) : [pt]; })).map(function(pt){
       var b = partsBounds([pt]);
       var f = footprint({ kind: 'box', cx: (b[0] + b[3]) / 2, cz: (b[2] + b[5]) / 2, hx: (b[3] - b[0]) / 2, hz: (b[5] - b[2]) / 2 }, baseScale, sA, yaw);
       f.dy = (b[1] - base) * ky; f.sy = (b[4] - b[1]) * ky;
       return f;
     });
+  }
+
+  //A mesh part as point sets, one per occupied cell of a coarse grid over it (a triangle goes to the
+  //cell of its centre): its bounds would be the whole tree's crown, blocking the ground under every
+  //limb. Capped at MESH_CELLS_MAX by widening the cells.
+  var MESH_CELLS = 10, MESH_CELLS_MAX = 64;
+  function meshCells(pt){
+    var P = pt.pts, T = pt.tris, b = partsBounds([pt]), span = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2], 1e-6);
+    for(var n = MESH_CELLS; n >= 1; n = Math.floor(n * 0.7)){
+      var cs = span / n, cells = {}, keys = [];
+      for(var t = 0; t + 2 < T.length; t += 3){
+        var k = [0, 1, 2].map(function(ax){ return Math.floor(((P[T[t] * 3 + ax] + P[T[t + 1] * 3 + ax] + P[T[t + 2] * 3 + ax]) / 3 - b[ax]) / cs); }).join(',');
+        if(!cells[k]){ cells[k] = []; keys.push(k); }
+        for(var j = 0; j < 3; j++) cells[k].push(P[T[t + j] * 3], P[T[t + j] * 3 + 1], P[T[t + j] * 3 + 2]);
+      }
+      if(keys.length <= MESH_CELLS_MAX || n === 1) return keys.map(function(k){ return { type: 'hull', pts: cells[k] }; });
+    }
+    return [pt];
   }
 
   //Each proto's SOLID vertices in the instancer's local frame (through its .cl), one flat array
@@ -605,6 +744,100 @@ ALand.runtime.ObjectColliders = (function(){
 
   //An asset's meshes framed the way the instancer frames them (up-axis correction × each mesh's
   //world matrix), as { geometry, cl } protos. Needs THREE.
+  //A RIGGED MODEL'S BONES as branch chains for Generate → Branches, in the describe frame (protosOf's):
+  //[{ order, pts:[[x,y,z]…], r:[radius per point] }], or null when it has no bones. A chain runs from a
+  //bone through its children; at a fork the THICKEST child (by the radius below) carries the parent's
+  //chain on and the others start new ones an order deeper — the mesh skeleton's rule, for its reason:
+  //a limb can reach further than the trunk above it. Equal girth (or none measured): the longest
+  //chain below wins. A bone's radius is the median distance to its segment of the vertices it
+  //owns most (skinWeight); a bone that owns none takes 0.6 × its parent's.
+  //The bones are read as they stand (the library holds the rest pose; a clip playing in the preview
+  //would bend them).
+  function boneBranches(asset, c){
+    if(!asset || !asset.scene || typeof THREE === 'undefined') return null;
+    c = c || asset.config || {};
+    var corr = new THREE.Matrix4();
+    if(c.upAxis === 'z') corr.makeRotationX(-Math.PI / 2);
+    asset.scene.updateMatrixWorld(true);
+    if(asset.scene.parent) corr.multiply(new THREE.Matrix4().copy(asset.scene.parent.matrixWorld).invert());
+    var bones = [], idOf = new Map(), v = new THREE.Vector3();
+    asset.scene.traverse(function(o){ if(o.isBone){ idOf.set(o, bones.length); bones.push(o); } });
+    if(bones.length < 2) return null;
+    var pos = bones.map(function(b){ v.setFromMatrixPosition(new THREE.Matrix4().multiplyMatrices(corr, b.matrixWorld)); return [v.x, v.y, v.z]; });
+    var kids = bones.map(function(b){ return b.children.filter(function(k){ return k.isBone; }).map(function(k){ return idOf.get(k); }); });
+    //vertices per owning bone (by largest skin weight), describe frame
+    var owned = bones.map(function(){ return []; });
+    asset.scene.traverse(function(o){
+      if(!o.isSkinnedMesh || !o.skeleton || !o.geometry) return;
+      var g = o.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+      if(!P || !SI || !SW) return;
+      var m = corr.clone().multiply(o.matrixWorld), step = Math.max(1, Math.floor(P.count / 20000));
+      for(var i = 0; i < P.count; i += step){
+        var best = 0, bw = -1;
+        for(var k = 0; k < 4; k++){ var w = SW.getComponent(i, k); if(w > bw){ bw = w; best = SI.getComponent(i, k); } }
+        var bone = o.skeleton.bones[best], id = bone ? idOf.get(bone) : undefined;
+        if(id === undefined) continue;
+        v.fromBufferAttribute(P, i).applyMatrix4(m);
+        owned[id].push(v.x, v.y, v.z);
+      }
+    });
+    //how far each bone's chain runs below it (for the fork rule)
+    var reach = new Float32Array(bones.length);
+    (function walk(order){
+      for(var i = order.length - 1; i >= 0; i--){
+        var b = order[i];
+        for(var k = 0; k < kids[b].length; k++){
+          var ch = kids[b][k], d = Math.hypot(pos[ch][0] - pos[b][0], pos[ch][1] - pos[b][1], pos[ch][2] - pos[b][2]) + reach[ch];
+          if(d > reach[b]) reach[b] = d;
+        }
+      }
+    })((function(){ var out = [], st = bones.map(function(b, i){ return i; }).filter(function(i){ return !(bones[i].parent && bones[i].parent.isBone); });
+                    while(st.length){ var b = st.pop(); out.push(b); Array.prototype.push.apply(st, kids[b]); } return out; })());
+    //Radii of the segments from bone b to each of its children: each vertex b owns goes to the
+    //NEAREST of those segments, and a segment's radius is the median distance of its share (a share
+    //under a tenth of them is no girth at all: 0).
+    var segDist = function(px, py, pz, a, e){
+      var dx = e[0] - a[0], dy = e[1] - a[1], dz = e[2] - a[2], L2 = dx * dx + dy * dy + dz * dz;
+      var t = L2 > 0 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy + (pz - a[2]) * dz) / L2)) : 0;
+      return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy, pz - a[2] - t * dz);
+    };
+    var forkRadii = function(b, ks){
+      var pts = owned[b], share = ks.map(function(){ return []; }), n = pts.length / 3;
+      for(var i = 0; i < pts.length; i += 3){
+        var bk = -1, bd = Infinity;
+        for(var k = 0; k < ks.length; k++){ var dd = segDist(pts[i], pts[i + 1], pts[i + 2], pos[b], pos[ks[k]]); if(dd < bd){ bd = dd; bk = k; } }
+        if(bk >= 0) share[bk].push(bd);
+      }
+      return share.map(function(ds){
+        if(!ds.length || ds.length < Math.max(3, n * 0.1)) return 0;
+        ds.sort(function(x, y){ return x - y; });
+        return ds[ds.length >> 1];
+      });
+    };
+    var chains = [];
+    //a side chain starts AT ITS FORK (from), so the limb's first segment is not lost
+    var start = function(b, order, parentR, from, fromR){
+      var ch = from != null ? { order: order, pts: [pos[from].slice(), pos[b].slice()], r: [fromR || (parentR > 0 ? parentR * 0.6 : 0)] }
+                            : { order: order, pts: [pos[b].slice()], r: [] };
+      if(from != null) parentR = ch.r[0];
+      chains.push(ch);
+      var cur = b, r0 = parentR;
+      while(kids[cur].length){
+        var ks = kids[cur], rk = forkRadii(cur, ks), next = ks[0], nr = rk[0];
+        for(var k = 1; k < ks.length; k++){
+          if(rk[k] > nr * 1.1 || (rk[k] >= nr / 1.1 && reach[ks[k]] > reach[next])){ next = ks[k]; nr = rk[k]; }
+        }
+        var r = nr || (r0 > 0 ? r0 * 0.6 : 0);
+        ch.pts.push(pos[next].slice()); ch.r.push(r);
+        for(k = 0; k < ks.length; k++) if(ks[k] !== next) start(ks[k], order + 1, r, cur, rk[k]);
+        r0 = r; cur = next;
+      }
+      ch.r.push(ch.r.length ? ch.r[ch.r.length - 1] : (parentR > 0 ? parentR * 0.6 : 0));
+    };
+    bones.forEach(function(b, i){ if(!(b.parent && b.parent.isBone)) start(i, 0, 0); });
+    return chains.filter(function(ch){ return ch.pts.length >= 2; });
+  }
+
   function protosOf(asset, c){
     var corr = new THREE.Matrix4();
     if(c.upAxis === 'z') corr.makeRotationX(-Math.PI / 2);
@@ -650,9 +883,16 @@ ALand.runtime.ObjectColliders = (function(){
       return shape;
     },
     protosOf: protosOf,
+    boneBranches: boneBranches,
     partsOf: partsOf,
     partsSig: partsSig,
     partsBounds: partsBounds,
+    flatParts: flatParts,
+    deckBoxes: deckBoxes,
+    catmullRom: catmullRom,
+    qMul: qMul,
+    basisQuat: basisQuat,
+    DECK_SEGS: DECK_SEGS,
     eulerQuat: eulerQuat,
     qRotate: qRotate,
     PLANE_M: PLANE_M,

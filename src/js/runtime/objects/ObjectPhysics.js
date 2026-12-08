@@ -67,6 +67,8 @@ ALand.runtime.ObjectPhysics = (function(){
   //body cannot get inside a closed mesh it is pushed out of. Capped: a mesh over this many solid
   //triangles keeps the hulls (a trimesh is built per nearby instance).
   var MESH_MAX_TRIS = 200000;
+  //Generate's Deck curve and Branches only SAMPLE the model (rays, a skeleton), so they take far more.
+  var GEN_MAX_TRIS = 3000000;
   var MESH_SCALE_SLACK = 1.5;     //an instance's shell piece may stretch to this x SHELL_MAX_M before the mesh takes over
 
   var R = null, world = null, loading = null, failed = false;
@@ -170,10 +172,10 @@ ALand.runtime.ObjectPhysics = (function(){
     }
     return d;
   })();
-  function supportPoints(pts){
-    var keep = {}, out = [];
-    for(var k = 0; k < SUPPORT_DIRS.length; k += 3){
-      var dx = SUPPORT_DIRS[k], dy = SUPPORT_DIRS[k + 1], dz = SUPPORT_DIRS[k + 2];
+  function supportPoints(pts, dirs){
+    var keep = {}, out = [], D = dirs || SUPPORT_DIRS;
+    for(var k = 0; k < D.length; k += 3){
+      var dx = D[k], dy = D[k + 1], dz = D[k + 2];
       var best = -Infinity, bi = -1;
       for(var i = 0; i < pts.length; i += 3){
         var v = pts[i] * dx + pts[i + 1] * dy + pts[i + 2] * dz;
@@ -207,7 +209,8 @@ ALand.runtime.ObjectPhysics = (function(){
   //The SOLID triangles of an asset (see-through faces left out unless `everything`), in the
   //instancer's local frame (through each proto's .cl, as drawn): { verts: Float32Array, idx:
   //Uint32Array, tris, plan (m, larger plan extent in model units) }, or null (no triangles / too many).
-  function solidTriMesh(protos, everything){
+  function solidTriMesh(protos, everything, maxTris){
+    var cap = maxTris || MESH_MAX_TRIS;
     var OC = ALand.runtime.ObjectColliders, verts = [], idx = [], base = 0;
     var lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
     for(var k = 0; k < (protos || []).length; k++){
@@ -228,12 +231,25 @@ ALand.runtime.ObjectPhysics = (function(){
         var a = ix ? (ix.getX ? ix.getX(t) : ix.array[t]) : t, b = ix ? (ix.getX ? ix.getX(t + 1) : ix.array[t + 1]) : t + 1, c = ix ? (ix.getX ? ix.getX(t + 2) : ix.array[t + 2]) : t + 2;
         if(keep && !(keep[a] && keep[b] && keep[c])) continue;
         idx.push(base + a, base + b, base + c);
-        if(idx.length / 3 > MESH_MAX_TRIS) return null;
+        if(idx.length / 3 > cap) return null;
       }
       base += pos.count;
     }
     if(!idx.length) return null;
-    return { verts: Float32Array.from(verts), idx: Uint32Array.from(idx), tris: idx.length / 3, plan: Math.max(hi[0] - lo[0], hi[1] - lo[1]) };
+    //ONLY THE VERTICES A KEPT FACE USES: a see-through sub-mesh's faces are dropped but its vertices
+    //were pushed with the rest, and loose points read as hundreds of one-point "branches" to the
+    //plant skeleton (agarwood: 359 instead of 8), and can be taken for its root.
+    var remap = new Int32Array(verts.length / 3).fill(-1), vk = [], nv = 0;
+    for(var q = 0; q < idx.length; q++){
+      var vi = idx[q];
+      if(remap[vi] < 0){ remap[vi] = nv++; vk.push(verts[vi * 3], verts[vi * 3 + 1], verts[vi * 3 + 2]); }
+      idx[q] = remap[vi];
+    }
+    if(vk.length !== verts.length){
+      lo = [Infinity, Infinity]; hi = [-Infinity, -Infinity];
+      for(q = 0; q < vk.length; q += 3){ if(vk[q] < lo[0]) lo[0] = vk[q]; if(vk[q] > hi[0]) hi[0] = vk[q]; if(vk[q + 2] < lo[1]) lo[1] = vk[q + 2]; if(vk[q + 2] > hi[1]) hi[1] = vk[q + 2]; }
+    }
+    return { verts: Float32Array.from(vk), idx: Uint32Array.from(idx), tris: idx.length / 3, plan: Math.max(hi[0] - lo[0], hi[1] - lo[1]) };
   }
 
   function _planBound(parts){
@@ -313,14 +329,25 @@ ALand.runtime.ObjectPhysics = (function(){
   //  'hull'   — one hull: the model's support points (what Auto collides as, made editable).
   //  'pieces' — V-HACD, from the engine (Rapier's convexDecomposition), one hull per piece.
   //             `detail` is the piece count it aims for; V-HACD treats it as a hint, not a cap.
+  //  'deck'   — a bridge's walking surface: ONE deck part (ObjectColliders' curve of boxes) through
+  //             points found on the top of the model, `detail` stations along its span. opts:
+  //             { axis: 'x' | 'z' (default the longer plan axis), thickness: m }.
+  //  'branches' — a tree's trunk and limbs: off a rig, capsules along its bones; off a mesh, ONE
+  //             'mesh' part, its own bark simplified (barkMesh), the branches told apart by the
+  //             skeleton the wind uses (core/plant-skeleton). `detail` = deepest branch order kept
+  //             (0 trunk only, 1 + main limbs, …); opts { minRadius: m (leaves twigs out),
+  //             maxTris (the mesh's triangle budget) }.
   //Resolves to the list, or null. 'pieces' needs the engine, and blocks while it runs (~0.2 s
   //for a simple concave shape; a dense mesh is first thinned to MAX_GEN_TRIS triangles).
+  //The answer may carry `.info` (a short note for the tab: where branches came from).
   var MAX_GEN_TRIS = 20000;
-  function generate(asset, cfg, method, detail){
+  function generate(asset, cfg, method, detail, opts){
     var OC = ALand.runtime.ObjectColliders;
     if(!asset || !asset.scene || !OC) return Promise.resolve(null);
     var c = cfg || asset.config || {}, bs = c.scale || 1, protos = OC.protosOf(asset, c), bc = OC.boundsCentre(protos);
     var r3 = function(v){ return Math.round(v * 1000) / 1000; };
+    if(method === 'deck') return Promise.resolve(genDeck(protos, bc, bs, detail, opts || {}, c));
+    if(method === 'branches') return Promise.resolve(genBranches(asset, c, protos, bc, bs, detail, opts || {}));
     var hullPart = function(pts){                   //describe-frame points → a hull part, metres
       var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], i, k;
       for(i = 0; i < pts.length; i += 3) for(k = 0; k < 3; k++){ lo[k] = Math.min(lo[k], pts[i + k]); hi[k] = Math.max(hi[k], pts[i + k]); }
@@ -381,6 +408,485 @@ ALand.runtime.ObjectPhysics = (function(){
     });
   }
 
+  //DECK: walk the span in `n` stations (between opts.from and opts.to, fractions of the model's
+  //length); at each, drop rays straight down across the WHOLE width and split the highest hits into
+  //LEVEL RUNS (neighbours within a step of each other). A railing's top is a narrow run, the road a
+  //wide one. The deck is SEEDED on the widest run near mid-span and FOLLOWED outward: each next
+  //station must have a run that overlaps the last one sideways and is no steeper than the walk slope
+  //away. Two stations in a row with no such run end the deck there, which is how its start and end
+  //are found (abutments, stairs down, the ground). Bridges are straight in plan, so the centre-line's
+  //sideways position is a straight-line fit through the runs' middles: one odd station (a lamp post,
+  //a step in the kerb) cannot pull it to the side. Describe frame, model units, until the part is
+  //written in metres.
+  var DECK_ACROSS = 41, DECK_STEP_M = 0.3, DECK_GAP_M = 0.35, DECK_FINE_M = 0.1, DECK_JUMP_M = 0.12;
+  function genDeck(protos, bc, bs, n, opts, cfg){
+    var tm = solidTriMesh(protos, false, GEN_MAX_TRIS) || solidTriMesh(protos, true, GEN_MAX_TRIS);
+    if(!tm) return null;
+    var V = tm.verts, I = tm.idx, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], i, k;
+    for(i = 0; i < V.length; i += 3) for(k = 0; k < 3; k++){ if(V[i + k] < lo[k]) lo[k] = V[i + k]; if(V[i + k] > hi[k]) hi[k] = V[i + k]; }
+    var a = opts.axis === 'x' ? 0 : opts.axis === 'z' ? 2 : (hi[0] - lo[0] >= hi[2] - lo[2] ? 0 : 2), b = 2 - a;
+    var slopeDeg = cfg.walkSlopeDeg > 0 ? cfg.walkSlopeDeg : Math.acos(cosWalkDefault) * 180 / Math.PI;
+    var cw = Math.cos(slopeDeg * Math.PI / 180), tw = Math.tan(Math.min(80, slopeDeg) * Math.PI / 180);
+    //walkable (upward) triangles only
+    var tris = [];
+    for(i = 0; i < I.length; i += 3){
+      var p0 = I[i] * 3, p1 = I[i + 1] * 3, p2 = I[i + 2] * 3;
+      var ux = V[p1] - V[p0], uy = V[p1 + 1] - V[p0 + 1], uz = V[p1 + 2] - V[p0 + 2];
+      var vx = V[p2] - V[p0], vy = V[p2 + 1] - V[p0 + 1], vz = V[p2 + 2] - V[p0 + 2];
+      var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, nl = Math.hypot(nx, ny, nz);
+      if(!(nl > 0) || Math.abs(ny) / nl < cw) continue;          //either winding: a deck's top may face either way in the file
+      tris.push(p0, p1, p2);
+    }
+    if(!tris.length) return null;
+    //highest hit of a vertical ray at (x, z) on the given triangle list, or -Infinity
+    var downHit = function(list, x, z){
+      var best = -Infinity;
+      for(var t = 0; t < list.length; t += 3){
+        var A = list[t], B = list[t + 1], C = list[t + 2];
+        var x0 = V[A], z0 = V[A + 2], x1 = V[B], z1 = V[B + 2], x2 = V[C], z2 = V[C + 2];
+        var d = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2);
+        if(Math.abs(d) < 1e-12) continue;
+        var w0 = ((z1 - z2) * (x - x2) + (x2 - x1) * (z - z2)) / d, w1 = ((z2 - z0) * (x - x2) + (x0 - x2) * (z - z2)) / d, w2 = 1 - w0 - w1;
+        if(w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
+        var y = w0 * V[A + 1] + w1 * V[B + 1] + w2 * V[C + 1];
+        if(y > best) best = y;
+      }
+      return best;
+    };
+    var clamp01 = function(v, d){ v = +v; return isFinite(v) ? Math.max(0, Math.min(1, v)) : d; };
+    var f0 = clamp01(opts.from, 0), f1 = clamp01(opts.to, 1);
+    if(f1 - f0 < 0.02){ var fm = (f0 + f1) / 2; f0 = Math.max(0, fm - 0.01); f1 = Math.min(1, fm + 0.01); }
+    var N = Math.max(2, Math.min(32, Math.round(n || 8))), spanA = hi[a] - lo[a], spanB = hi[b] - lo[b];
+    var step = DECK_STEP_M / bs, gapMax = DECK_GAP_M / bs, cell = spanB / DECK_ACROSS, med = function(l){ l = l.slice().sort(function(x, y){ return x - y; }); return l[l.length >> 1]; };
+    //every station's level runs: {l, r, y, w}
+    var st = [];
+    for(var si = 0; si < N; si++){
+      var sa = lo[a] + spanA * (f0 + (f1 - f0) * (0.02 + 0.96 * si / (N - 1)));
+      var slab = [];
+      for(i = 0; i < tris.length; i += 3){
+        var m0 = V[tris[i] + a], m1 = V[tris[i + 1] + a], m2 = V[tris[i + 2] + a];
+        if(Math.min(m0, m1, m2) <= sa && Math.max(m0, m1, m2) >= sa) slab.push(tris[i], tris[i + 1], tris[i + 2]);
+      }
+      //A run may jump a GAP of up to DECK_GAP_M with no walkable hit under it (between planks, the
+      //valley between two logs, a drain): a deck of logs is still one deck.
+      var runs = [], cur = null, gap = 0;
+      for(k = 0; k < DECK_ACROSS; k++){
+        var sb = lo[b] + cell * (k + 0.5), y = -Infinity;
+        if(slab.length) y = a === 0 ? downHit(slab, sa, sb) : downHit(slab, sb, sa);
+        if(!isFinite(y)){ if(cur && ++gap * cell > gapMax) cur = null; continue; }
+        if(cur && Math.abs(y - cur.last) <= step){ cur.ys.push(y); cur.r = sb + cell / 2; cur.last = y; }
+        else { cur = { l: sb - cell / 2, r: sb + cell / 2, ys: [y], last: y }; runs.push(cur); }
+        gap = 0;
+      }
+      runs.forEach(function(rn){ rn.y = med(rn.ys); rn.w = rn.r - rn.l; });
+      st.push({ sa: sa, runs: runs });
+    }
+    //seed: the widest run among the middle stations (nearest the middle wins a tie)
+    var seed = -1, seedRun = null, mid = (N - 1) / 2;
+    for(si = 0; si < N; si++){
+      if(Math.abs(si - mid) > Math.max(1, N / 4)) continue;
+      st[si].runs.forEach(function(rn){
+        if(!seedRun || rn.w > seedRun.w + cell * 0.5 || (rn.w > seedRun.w - cell * 0.5 && Math.abs(si - mid) < Math.abs(seed - mid))){ seed = si; seedRun = rn; }
+      });
+    }
+    if(!seedRun) for(si = 0; si < N; si++) st[si].runs.forEach(function(rn){ if(!seedRun || rn.w > seedRun.w){ seed = si; seedRun = rn; } });
+    if(!seedRun) return null;
+    var pick = new Array(N); pick[seed] = seedRun;
+    //BETWEEN two stations the centre-line must be smooth: walked in DECK_FINE_M steps, no jump bigger
+    //than DECK_JUMP_M (a stair's edge, the drop off an abutment). Gaps between planks are skipped.
+    var fine = DECK_FINE_M / bs, jump = DECK_JUMP_M / bs;
+    var smooth = function(s0, c0, s1, c1){
+      var lo2 = Math.min(s0, s1), hi2 = Math.max(s0, s1), band = [];
+      for(var t = 0; t < tris.length; t += 3){
+        var q0 = V[tris[t] + a], q1 = V[tris[t + 1] + a], q2 = V[tris[t + 2] + a];
+        if(Math.max(q0, q1, q2) >= lo2 && Math.min(q0, q1, q2) <= hi2) band.push(tris[t], tris[t + 1], tris[t + 2]);
+      }
+      var steps = Math.max(1, Math.ceil(Math.abs(s1 - s0) / fine)), last = null;
+      for(var u = 0; u <= steps; u++){
+        var f = u / steps, sa2 = s0 + (s1 - s0) * f, sb2 = c0 + (c1 - c0) * f;
+        var y2 = a === 0 ? downHit(band, sa2, sb2) : downHit(band, sb2, sa2);
+        if(!isFinite(y2)) continue;
+        if(last != null && Math.abs(y2 - last) > jump) return false;
+        last = y2;
+      }
+      return true;
+    };
+    var follow = function(dir){
+      var prev = seedRun, pi = seed, miss = 0;
+      for(var j = seed + dir; j >= 0 && j < N; j += dir){
+        var rise = Math.abs(st[j].sa - st[pi].sa) * tw + step, best = null, bestO = 0;
+        st[j].runs.forEach(function(rn){
+          var o = Math.min(rn.r, prev.r) - Math.max(rn.l, prev.l);
+          if(o < 0.3 * Math.min(rn.w, prev.w) || Math.abs(rn.y - prev.y) > rise) return;
+          if(o > bestO){ bestO = o; best = rn; }
+        });
+        if(best && !smooth(st[pi].sa, (prev.l + prev.r) / 2, st[j].sa, (best.l + best.r) / 2)) best = null;
+        if(!best){ if(++miss >= 2) break; continue; }
+        miss = 0; pick[j] = best; prev = best; pi = j;
+      }
+    };
+    follow(1); follow(-1);
+    var used = [];
+    for(si = 0; si < N; si++) if(pick[si]) used.push({ sa: st[si].sa, y: pick[si].y, c: (pick[si].l + pick[si].r) / 2, w: pick[si].w });
+    if(used.length < 2) return null;
+    //sideways: a straight line through the middles (least squares on the span coordinate)
+    //weighted by run width: a narrow run at an end (a newel post's top) says little about the line
+    var mA = 0, mC = 0, sw = 0;
+    used.forEach(function(u){ mA += u.w * u.sa; mC += u.w * u.c; sw += u.w; }); mA /= sw; mC /= sw;
+    var sxx = 0, sxy = 0;
+    used.forEach(function(u){ sxx += u.w * (u.sa - mA) * (u.sa - mA); sxy += u.w * (u.sa - mA) * (u.c - mC); });
+    var slope = sxx > 1e-12 ? sxy / sxx : 0;
+    var lineB = function(sa){ return mC + slope * (sa - mA); };
+    //THE ENDS: from the first and last stations, walk on outward along the line in DECK_FINE_M steps
+    //until the deck stops (no walkable hit for more than a gap, or a jump), so the curve reaches
+    //where the deck really starts and finishes instead of the station before it.
+    var reach = function(u0, dir){
+      var sa0 = u0.sa, last = u0.y, end = null, missed = 0, limit = lo[a] + spanA * (dir > 0 ? f1 : f0);   //never past Span start / end
+      var band = [], lo3 = Math.min(sa0, limit), hi3 = Math.max(sa0, limit);
+      for(var t = 0; t < tris.length; t += 3){
+        var q0 = V[tris[t] + a], q1 = V[tris[t + 1] + a], q2 = V[tris[t + 2] + a];
+        if(Math.max(q0, q1, q2) >= lo3 && Math.min(q0, q1, q2) <= hi3) band.push(tris[t], tris[t + 1], tris[t + 2]);
+      }
+      for(var sa3 = sa0 + dir * fine; dir > 0 ? sa3 <= limit : sa3 >= limit; sa3 += dir * fine){
+        var y3 = a === 0 ? downHit(band, sa3, lineB(sa3)) : downHit(band, lineB(sa3), sa3);
+        if(!isFinite(y3)){ if(++missed * fine > gapMax) break; continue; }
+        if(Math.abs(y3 - last) > jump * (missed + 1)) break;
+        missed = 0; last = y3; end = { sa: sa3, y: y3, w: u0.w, c: lineB(sa3) };
+      }
+      return end && Math.abs(end.sa - sa0) > 2 * fine ? end : null;
+    };
+    var e0 = reach(used[0], -1), e1 = reach(used[used.length - 1], 1);
+    if(e0) used.unshift(e0);
+    if(e1) used.push(e1);
+    var pts = used.map(function(u){ var P3 = [0, u.y, 0]; P3[a] = u.sa; P3[b] = lineB(u.sa); return P3; });
+    //a run measured straight across a diagonal deck is 1/cos too wide
+    var width = med(used.map(function(u){ return u.w; })) / Math.sqrt(1 + slope * slope), thick = Math.max(0.05, +opts.thickness || 0.25);
+    //the part centre: middle of its points; points around it, metres
+    var pc = [0, 1, 2].map(function(kk){ var s0 = 0; pts.forEach(function(p){ s0 += p[kk]; }); return s0 / pts.length; });
+    var r3 = function(v){ return Math.round(v * 1000) / 1000; }, flat = [];
+    pts.forEach(function(p){ for(var kk = 0; kk < 3; kk++) flat.push(r3((p[kk] - pc[kk]) * bs)); });
+    var out = [{ type: 'deck', offset: [0, 1, 2].map(function(kk){ return r3((pc[kk] - bc[kk]) * bs); }), rot: [0, 0, 0],
+                 size: [r3(width * bs), r3(thick), r3(width * bs)], points: flat, segments: ALand.runtime.ObjectColliders.DECK_SEGS }];
+    out.info = (used.length - (e0 ? 1 : 0) - (e1 ? 1 : 0)) + ' of ' + N + ' stations on the deck';
+    return out;
+  }
+
+  //+Y turned onto the unit vector d, as Euler XYZ degrees (three's convention, as part.rot is read).
+  function eulerYTo(d){
+    var q;
+    if(d[1] < -0.999999) q = [1, 0, 0, 0];
+    else { q = [d[2], 0, -d[0], 1 + d[1]]; var l = Math.hypot(q[0], q[1], q[2], q[3]); q = q.map(function(v){ return v / l; }); }
+    var x = q[0], y = q[1], z = q[2], w = q[3];
+    var m11 = 1 - 2 * (y * y + z * z), m12 = 2 * (x * y - z * w), m13 = 2 * (x * z + y * w);
+    var m22 = 1 - 2 * (x * x + z * z), m23 = 2 * (y * z - x * w), m32 = 2 * (y * z + x * w), m33 = 1 - 2 * (x * x + y * y);
+    var ey = Math.asin(Math.max(-1, Math.min(1, m13))), ex, ez;
+    if(Math.abs(m13) < 0.9999999){ ex = Math.atan2(-m23, m33); ez = Math.atan2(-m12, m11); }
+    else { ex = Math.atan2(m32, m22); ez = 0; }
+    return [ex, ey, ez].map(function(v){ return Math.round(v * 180 / Math.PI * 100) / 100; });
+  }
+
+  //BRANCHES: chains of centreline points (bones, or the mesh skeleton) → capsules. Each chain of order
+  //≤ depth is cut into runs at least 2 radii (and 1/16 of the plant) long; a run thinner than minRadius
+  //is a twig and stops its chain there. More than MAX_BRANCH_CAPS capsules: runs grow until it fits.
+  var MAX_BRANCH_CAPS = 64, FORK_RING_K = 1.25;
+  function genBranches(asset, c, protos, bc, bs, depth, opts, meshOnly){
+    var OC = ALand.runtime.ObjectColliders, chains = !meshOnly && OC.boneBranches ? OC.boneBranches(asset, c) : null, src;
+    if(chains && chains.length) src = 'from ' + (asset.bones || chains.length) + ' bones';
+    else {
+      var PS = ALand.core && ALand.core.PlantSkeleton, tm = solidTriMesh(protos, false, GEN_MAX_TRIS) || solidTriMesh(protos, true, GEN_MAX_TRIS);
+      if(!PS || !tm) return null;
+      var sk;
+      try { sk = PS.extract(tm.verts, tm.idx, { up: [0, 1, 0], withBranches: true }); }
+      catch(e){ console.warn('[a-land] branch skeleton failed', e); return null; }
+      chains = (sk && sk.branchList) || [];
+      src = 'from the mesh skeleton (' + chains.length + ' branches)';
+      //THE BARK ITSELF, off a mesh (Dante, 2026-12-07: capsules sat off the limbs, and hulls "don't
+      //have the vertices to shrinkwrap"): the skeleton only says WHICH triangles are trunk and which
+      //limbs (depth, thickness); those triangles, simplified, are the part. Exact on every bend and
+      //fork, where one hull per run took in a nub of each limb leaving it.
+      if(sk && sk.vBranch && chains.length){
+        var mp = barkMesh(tm.verts, tm.idx, sk, chains, bc, bs, depth, opts);
+        if(mp){ var ml = [mp]; ml.info = src + ', ' + mp.tris.length / 3 + ' triangles'; return ml; }
+      }
+    }
+    if(!chains.length) return null;
+    //A FORK'S RING is both limbs at once: fatter than the branch and centred between them, so it
+    //kinks the centreline sideways. Rings much fatter than their branch's median are dropped.
+    //Against its NEIGHBOURS (two rings each way), not the whole chain: a trunk tapers, so its base is
+    //always fatter than the chain's median and was dropped, leaving the bottom of the tree bare.
+    chains = chains.map(function(ch){
+      var P = [], R = [], n = ch.pts.length;
+      for(var i = 0; i < n; i++){
+        var nb = [];
+        for(var j = Math.max(0, i - 4); j <= Math.min(n - 1, i + 4); j++) if(j !== i) nb.push(ch.r[j]);
+        nb.sort(function(x, y){ return x - y; });
+        var loc = nb.length ? nb[nb.length >> 1] : ch.r[i];
+        if(!(ch.r[i] > FORK_RING_K * loc) || n <= 2 || i === 0){ P.push(ch.pts[i]); R.push(i === 0 ? Math.min(ch.r[i], FORK_RING_K * loc || ch.r[i]) : ch.r[i]); }
+      }
+      //A fork ring's CENTRE is pulled toward the limb leaving there even when it is no fatter: a
+      //5-point running median across the run (each axis) takes out a one- or two-ring kink and
+      //leaves a real bend alone.
+      if(P.length >= 5){
+        var Q = P.map(function(p){ return p.slice(); });
+        for(var m = 1; m < P.length - 1; m++){
+          var w0 = Math.max(0, m - 2), w1 = Math.min(P.length - 1, m + 2);
+          for(var ax = 0; ax < 3; ax++){
+            var win = [];
+            for(var q = w0; q <= w1; q++) win.push(P[q][ax]);
+            win.sort(function(x, y){ return x - y; });
+            Q[m][ax] = win[win.length >> 1];
+          }
+        }
+        P = Q;
+      }
+      return { order: ch.order, pts: P, r: R };
+    }).filter(function(ch){ return ch.pts.length >= 2; });
+    var D = Math.max(0, Math.round(depth == null ? 1 : depth)), minR = Math.max(0, +opts.minRadius >= 0 ? +opts.minRadius : 0) / bs;
+    var lo = Infinity, hi = -Infinity;
+    chains.forEach(function(ch){ ch.pts.forEach(function(p){ lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }); });
+    var span = Math.max(1e-6, hi - lo), r3 = function(v){ return Math.round(v * 1000) / 1000; };
+    var build = function(k){
+      var out = [];
+      chains.forEach(function(ch){
+        if(ch.order > D) return;
+        var P = ch.pts, R = ch.r, i0 = 0;
+        while(i0 < P.length - 1){
+          var rs = [R[i0]], i1 = i0 + 1, len = 0;
+          for(; i1 < P.length; i1++){
+            rs.push(R[i1]);
+            len = Math.hypot(P[i1][0] - P[i0][0], P[i1][1] - P[i0][1], P[i1][2] - P[i0][2]);
+            var rm = rs.slice().sort(function(x, y){ return x - y; })[rs.length >> 1];
+            if(len >= Math.max(2 * rm, span / 16) * k) break;
+          }
+          if(i1 >= P.length) i1 = P.length - 1;
+          len = Math.hypot(P[i1][0] - P[i0][0], P[i1][1] - P[i0][1], P[i1][2] - P[i0][2]);
+          var r = rs.sort(function(x, y){ return x - y; })[rs.length >> 1];
+          if(!(len > 1e-6)) break;
+          //a twig from here out. NOT the trunk: a sapling's trunk is thinner than a big tree's twigs
+          //(agarwood: 6 cm), and Min thickness is there to trim limbs, not to leave nothing at all.
+          if(!(r >= minR) && ch.order > 0) break;
+          var dir = [(P[i1][0] - P[i0][0]) / len, (P[i1][1] - P[i0][1]) / len, (P[i1][2] - P[i0][2]) / len];
+          var mid = [(P[i0][0] + P[i1][0]) / 2, (P[i0][1] + P[i1][1]) / 2, (P[i0][2] + P[i1][2]) / 2];
+          out.push({ type: 'capsule', offset: [0, 1, 2].map(function(a){ return r3((mid[a] - bc[a]) * bs); }), rot: eulerYTo(dir),
+                     size: [r3(2 * r * bs), r3((len + 2 * r) * bs), r3(2 * r * bs)] });
+          i0 = i1;
+        }
+      });
+      return out;
+    };
+    var parts = build(1);
+    for(var kk = 1.5; parts.length > MAX_BRANCH_CAPS && kk < 40; kk *= 1.5) parts = build(kk);
+    //a rig whose bones skin nothing (helper bones, a rig for a different mesh) gives no girth: try the mesh
+    if(!parts.length) return meshOnly || !(chains && src.indexOf('bones') > 0) ? null : genBranches(asset, c, protos, bc, bs, depth, opts, true);
+    parts.info = src;
+    return parts;
+  }
+
+  //BRANCHES OFF A MESH → ONE 'mesh' PART: the solid triangles (bark; leaf cards are not solid) of the
+  //branches kept, simplified to opts.maxTris (BARK_TRIS). A branch is kept to `depth` (its order: 0 the
+  //trunk, 1 its limbs, …); along a limb (not the trunk) the first ring thinner than minRadius ends it:
+  //a twig from there out. A triangle stays when all three of its corners do.
+  var BARK_TRIS = 2500, BARK_MAX_TRIS = 20000;
+  function barkMesh(V, I, sk, chains, bc, bs, depth, opts){
+    var D = Math.max(0, Math.round(depth == null ? 1 : depth)), minR = Math.max(0, +opts.minRadius >= 0 ? +opts.minRadius : 0) / bs;
+    var nb = chains.length, vb = sk.vBranch, vn = sk.vBin, nv = vb.length, i, b;
+    //each kept branch's bins in order, with the ring radius there (mean distance from the bin's centre)
+    var perB = [];
+    for(b = 0; b < nb; b++) perB.push({});
+    for(i = 0; i < nv; i++){
+      b = vb[i];
+      if(b < 0 || b >= nb || chains[b].order > D) continue;
+      (perB[b][vn[i]] = perB[b][vn[i]] || []).push(i);
+    }
+    var keepV = new Uint8Array(nv);
+    for(b = 0; b < nb; b++){
+      var keys = Object.keys(perB[b]).map(Number).sort(function(x, y){ return x - y; });
+      var rr = keys.map(function(k){
+        var L = perB[b][k], c = [0, 0, 0], r = 0;
+        L.forEach(function(v){ c[0] += V[v * 3]; c[1] += V[v * 3 + 1]; c[2] += V[v * 3 + 2]; });
+        c = c.map(function(x){ return x / L.length; });
+        L.forEach(function(v){ r += Math.hypot(V[v * 3] - c[0], V[v * 3 + 1] - c[1], V[v * 3 + 2] - c[2]); });
+        return r / L.length;
+      });
+      //A limb's FIRST ring is the fork, both branches at once and far fatter than the limb: it never
+      //counts. A limb thinner than minRadius overall (the median of its other rings) is a twig and goes
+      //whole; a thicker one goes as far as it stays thick (each ring judged with its neighbours, a
+      //median of three, the rings being noisy).
+      var thin = function(x){ return chains[b].order > 0 && minR > 0 && !(x >= minR); };
+      var body = rr.slice(1).sort(function(x, y){ return x - y; });
+      if(body.length && thin(body[body.length >> 1])) continue;
+      for(var q = 0; q < keys.length; q++){
+        var q0 = Math.max(1, q - 1), q1 = Math.min(keys.length - 1, q + 1);
+        var w = q0 <= q1 ? rr.slice(q0, q1 + 1).sort(function(x, y){ return x - y; })[(q1 - q0) >> 1] : rr[q];
+        if(q > 0 && thin(w)) break;
+        perB[b][keys[q]].forEach(function(v){ keepV[v] = 1; });
+      }
+    }
+    var T = [];
+    for(i = 0; i + 2 < I.length; i += 3) if(keepV[I[i]] && keepV[I[i + 1]] && keepV[I[i + 2]]) T.push(I[i], I[i + 1], I[i + 2]);
+    if(!T.length) return null;
+    var target = Math.max(100, Math.min(BARK_MAX_TRIS, Math.round(+opts.maxTris || BARK_TRIS)));
+    var sm = simplifyMesh(V, T, target);
+    if(!sm || !sm.tris.length) return null;
+    var P = sm.verts, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], k;
+    for(i = 0; i < P.length; i += 3) for(k = 0; k < 3; k++){ lo[k] = Math.min(lo[k], P[i + k]); hi[k] = Math.max(hi[k], P[i + k]); }
+    var mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], r3 = function(v){ return Math.round(v * 1000) / 1000; };
+    var pts = new Array(P.length);                 //millimetres: the stored config stays small
+    for(i = 0; i < P.length; i += 3) for(k = 0; k < 3; k++) pts[i + k] = r3((P[i + k] - mid[k]) * bs);
+    return { type: 'mesh', offset: [0, 1, 2].map(function(a){ return r3((mid[a] - bc[a]) * bs); }), rot: [0, 0, 0],
+             points: pts, tris: Array.prototype.slice.call(sm.tris) };
+  }
+
+  //A TRIANGLE MESH SIMPLIFIED to about `target` triangles (Garland-Heckbert quadric error, edge
+  //collapse to whichever of the two ends or their middle costs least). Corners at the same place are
+  //welded first (UV seams split a model's vertices). Open edges (where a twig was cut off, a limb's
+  //end) carry a stiff plane square to the face, so an opening keeps its shape instead of shrinking.
+  //A collapse that would turn a face over, or join two sheets at a point (the link condition), is
+  //refused. `V` flat xyz, `T` flat indexes → { verts: Float32Array, tris: Uint32Array }.
+  function simplifyMesh(V, T, target){
+    //weld
+    var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], i, j, k;
+    for(i = 0; i < T.length; i++) for(k = 0; k < 3; k++){ var x0 = V[T[i] * 3 + k]; if(x0 < lo[k]) lo[k] = x0; if(x0 > hi[k]) hi[k] = x0; }
+    var eps = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1e-5 || 1e-6;
+    var key = {}, remap = {}, P = [];
+    for(i = 0; i < T.length; i++){
+      var s = T[i];
+      if(remap[s] != null) continue;
+      var kk = Math.round(V[s * 3] / eps) + ',' + Math.round(V[s * 3 + 1] / eps) + ',' + Math.round(V[s * 3 + 2] / eps);
+      if(key[kk] == null){ key[kk] = P.length / 3; P.push(V[s * 3], V[s * 3 + 1], V[s * 3 + 2]); }
+      remap[s] = key[kk];
+    }
+    var n = P.length / 3, F = [], seen = {};
+    for(i = 0; i + 2 < T.length; i += 3){
+      var a = remap[T[i]], b = remap[T[i + 1]], c = remap[T[i + 2]];
+      if(a === b || b === c || a === c) continue;
+      var fk = [a, b, c].sort(function(x, y){ return x - y; }).join(',');
+      if(seen[fk]) continue;
+      seen[fk] = 1; F.push(a, b, c);
+    }
+    var m = F.length / 3;
+    if(m <= target) return { verts: Float32Array.from(P), tris: Uint32Array.from(F) };
+    //quadrics: [a², ab, ac, ad, b², bc, bd, c², cd, d²] per vertex
+    var Q = new Float64Array(n * 10);
+    var addPlane = function(v, nx, ny, nz, d, w){
+      var o = v * 10;
+      Q[o] += w * nx * nx; Q[o + 1] += w * nx * ny; Q[o + 2] += w * nx * nz; Q[o + 3] += w * nx * d;
+      Q[o + 4] += w * ny * ny; Q[o + 5] += w * ny * nz; Q[o + 6] += w * ny * d;
+      Q[o + 7] += w * nz * nz; Q[o + 8] += w * nz * d; Q[o + 9] += w * d * d;
+    };
+    var faceN = function(a, b, c, pa){          //unnormalised normal of a,b,c (pa: a's position override)
+      var ax = pa ? pa[0] : P[a * 3], ay = pa ? pa[1] : P[a * 3 + 1], az = pa ? pa[2] : P[a * 3 + 2];
+      var ux = P[b * 3] - ax, uy = P[b * 3 + 1] - ay, uz = P[b * 3 + 2] - az, vx = P[c * 3] - ax, vy = P[c * 3 + 1] - ay, vz = P[c * 3 + 2] - az;
+      return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    };
+    var edgeUse = {}, vt = [];
+    for(i = 0; i < n; i++) vt.push([]);
+    for(var f = 0; f < m; f++){
+      var A = F[f * 3], B = F[f * 3 + 1], C = F[f * 3 + 2], N = faceN(A, B, C), L = Math.hypot(N[0], N[1], N[2]);
+      vt[A].push(f); vt[B].push(f); vt[C].push(f);
+      if(!(L > 0)) continue;
+      var nx = N[0] / L, ny = N[1] / L, nz = N[2] / L, d = -(nx * P[A * 3] + ny * P[A * 3 + 1] + nz * P[A * 3 + 2]), area = L / 2;
+      addPlane(A, nx, ny, nz, d, area); addPlane(B, nx, ny, nz, d, area); addPlane(C, nx, ny, nz, d, area);
+      [[A, B], [B, C], [C, A]].forEach(function(e){
+        var ek = e[0] < e[1] ? e[0] * n + e[1] : e[1] * n + e[0];
+        var u = edgeUse[ek] || (edgeUse[ek] = { n: 0, f: f, a: e[0], b: e[1] });
+        u.n++;
+      });
+    }
+    //open edges: a stiff plane through the edge, square to its face
+    Object.keys(edgeUse).forEach(function(ek){
+      var u = edgeUse[ek];
+      if(u.n !== 1) return;
+      var f0 = u.f, N = faceN(F[f0 * 3], F[f0 * 3 + 1], F[f0 * 3 + 2]), L = Math.hypot(N[0], N[1], N[2]);
+      var ex = P[u.b * 3] - P[u.a * 3], ey = P[u.b * 3 + 1] - P[u.a * 3 + 1], ez = P[u.b * 3 + 2] - P[u.a * 3 + 2], el = Math.hypot(ex, ey, ez);
+      if(!(L > 0) || !(el > 0)) return;
+      var px = (ey * N[2] - ez * N[1]) / (el * L), py = (ez * N[0] - ex * N[2]) / (el * L), pz = (ex * N[1] - ey * N[0]) / (el * L);
+      var d = -(px * P[u.a * 3] + py * P[u.a * 3 + 1] + pz * P[u.a * 3 + 2]), w = 100 * el * el;
+      addPlane(u.a, px, py, pz, d, w); addPlane(u.b, px, py, pz, d, w);
+    });
+    var err = function(qa, qb, x, y, z){
+      var o = qa * 10, p = qb * 10, q = function(t){ return Q[o + t] + Q[p + t]; };
+      return q(0) * x * x + 2 * q(1) * x * y + 2 * q(2) * x * z + 2 * q(3) * x + q(4) * y * y + 2 * q(5) * y * z + 2 * q(6) * y
+           + q(7) * z * z + 2 * q(8) * z + q(9);
+    };
+    var ver = new Int32Array(n), dead = new Uint8Array(n), fdead = new Uint8Array(m);
+    //binary heap of [cost, a, b, verA, verB, x, y, z]
+    var H = [];
+    var push = function(e){ H.push(e); var c = H.length - 1; while(c > 0){ var p = (c - 1) >> 1; if(H[p][0] <= H[c][0]) break; var t = H[p]; H[p] = H[c]; H[c] = t; c = p; } };
+    var pop = function(){
+      var top = H[0], last = H.pop();
+      if(H.length){ H[0] = last; var c = 0; for(;;){ var l = 2 * c + 1, r = l + 1, s2 = c;
+        if(l < H.length && H[l][0] < H[s2][0]) s2 = l; if(r < H.length && H[r][0] < H[s2][0]) s2 = r;
+        if(s2 === c) break; var t = H[s2]; H[s2] = H[c]; H[c] = t; c = s2; } }
+      return top;
+    };
+    var cand = function(a, b){
+      var best = null, cs = [[P[a * 3], P[a * 3 + 1], P[a * 3 + 2]], [P[b * 3], P[b * 3 + 1], P[b * 3 + 2]],
+                             [(P[a * 3] + P[b * 3]) / 2, (P[a * 3 + 1] + P[b * 3 + 1]) / 2, (P[a * 3 + 2] + P[b * 3 + 2]) / 2]];
+      for(var t = 0; t < 3; t++){ var e = err(a, b, cs[t][0], cs[t][1], cs[t][2]); if(!best || e < best[0]) best = [e, cs[t]]; }
+      push([Math.max(0, best[0]), a, b, ver[a], ver[b], best[1][0], best[1][1], best[1][2]]);
+    };
+    Object.keys(edgeUse).forEach(function(ek){ var u = edgeUse[ek]; cand(u.a, u.b); });
+    var live = m;
+    var ring = function(v){                     //neighbour vertices of v over its live faces
+      var out = {};
+      vt[v].forEach(function(f){ if(fdead[f]) return; for(var t = 0; t < 3; t++){ var w = F[f * 3 + t]; if(w !== v) out[w] = 1; } });
+      return out;
+    };
+    while(live > target && H.length){
+      var e = pop(), a = e[1], b = e[2];
+      if(dead[a] || dead[b] || ver[a] !== e[3] || ver[b] !== e[4]) continue;
+      //link condition: the shared neighbours are exactly the faces' third corners
+      var ra = ring(a), rb = ring(b), shared = 0, edgeFaces = 0;
+      if(!ra[b]) continue;
+      for(var w in ra) if(rb[w]) shared++;
+      vt[a].forEach(function(f){ if(!fdead[f] && (F[f * 3] === b || F[f * 3 + 1] === b || F[f * 3 + 2] === b)) edgeFaces++; });
+      if(shared !== edgeFaces) continue;
+      //no face turns over (or collapses to a sliver)
+      var np = [e[5], e[6], e[7]], ok = true;
+      [a, b].forEach(function(v){
+        if(!ok) return;
+        vt[v].forEach(function(f){
+          if(!ok || fdead[f]) return;
+          var c0 = F[f * 3], c1 = F[f * 3 + 1], c2 = F[f * 3 + 2];
+          if((c0 === a || c1 === a || c2 === a) && (c0 === b || c1 === b || c2 === b)) return;
+          var N0 = faceN(c0, c1, c2), o = [c0, c1, c2].indexOf(v), tri = [c0, c1, c2];
+          //the moved corner first, so faceN can take its new position
+          var N1 = faceN(tri[o], tri[(o + 1) % 3], tri[(o + 2) % 3], np);
+          var l0 = Math.hypot(N0[0], N0[1], N0[2]), l1 = Math.hypot(N1[0], N1[1], N1[2]);
+          if(!(l1 > 1e-12) || (l0 > 0 && (N0[0] * N1[0] + N0[1] * N1[1] + N0[2] * N1[2]) / (l0 * l1) < 0.2)) ok = false;
+        });
+      });
+      if(!ok) continue;
+      //collapse b into a
+      P[a * 3] = np[0]; P[a * 3 + 1] = np[1]; P[a * 3 + 2] = np[2];
+      for(k = 0; k < 10; k++) Q[a * 10 + k] += Q[b * 10 + k];
+      vt[b].forEach(function(f){
+        if(fdead[f]) return;
+        var hasA = F[f * 3] === a || F[f * 3 + 1] === a || F[f * 3 + 2] === a;
+        if(hasA){ fdead[f] = 1; live--; return; }
+        for(var t = 0; t < 3; t++) if(F[f * 3 + t] === b) F[f * 3 + t] = a;
+        vt[a].push(f);
+      });
+      dead[b] = 1; vt[b] = [];
+      vt[a] = vt[a].filter(function(f){ return !fdead[f]; });
+      ver[a]++;                                 //a's old edges go stale; its new ones are queued
+      var nbs = ring(a);
+      for(var w2 in nbs) cand(a, +w2);
+    }
+    //compact
+    var idx = new Int32Array(n).fill(-1), outV = [], outT = [];
+    for(var g = 0; g < m; g++){
+      if(fdead[g]) continue;
+      for(var t2 = 0; t2 < 3; t2++){
+        var v2 = F[g * 3 + t2];
+        if(idx[v2] < 0){ idx[v2] = outV.length / 3; outV.push(P[v2 * 3], P[v2 * 3 + 1], P[v2 * 3 + 2]); }
+        outT.push(idx[v2]);
+      }
+    }
+    return { verts: Float32Array.from(outV), tris: Uint32Array.from(outT) };
+  }
+
   //Instance matrix (column-major T·R·S) → translation, unit quaternion, per-axis scale.
   function decompose(m){
     var sx = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) || 1;
@@ -411,8 +917,16 @@ ALand.runtime.ObjectPhysics = (function(){
       //One collider per primitive. A part's own rotation rides on the instance's; its extents
       //take the instance scale along the part's own axes (exact for uniform scale, the usual case).
       var OC = ALand.runtime.ObjectColliders, iq = [D.q.x, D.q.y, D.q.z, D.q.w];
-      for(var k = 0; k < desc.parts.length; k++){
-        var pt = desc.parts[k], c0 = pt.c;
+      var flat = OC.flatParts ? OC.flatParts(desc.parts) : desc.parts;   //a deck collides as its boxes
+      for(var k = 0; k < flat.length; k++){
+        var pt = flat[k], c0 = pt.c;
+        if(pt.type === 'mesh'){                       //a trimesh: hollow, like the exact mesh below
+          var mp = new Float32Array(pt.pts.length);
+          for(var mj = 0; mj < mp.length; mj += 3){ mp[mj] = pt.pts[mj] * sx; mp[mj + 1] = pt.pts[mj + 1] * sy; mp[mj + 2] = pt.pts[mj + 2] * sz; }
+          cd = R.ColliderDesc.trimesh(mp, pt.tris);
+          if(cd){ var mcol = world.createCollider(cd.setTranslation(D.t.x, D.t.y, D.t.z).setRotation(D.q)); mcol._alandHollow = true; out.push(mcol); }
+          continue;
+        }
         if(pt.type === 'hull'){
           var hp = new Float32Array(pt.pts.length);
           for(var j = 0; j < hp.length; j += 3){ hp[j] = pt.pts[j] * sx; hp[j + 1] = pt.pts[j + 1] * sy; hp[j + 2] = pt.pts[j + 2] * sz; }
@@ -891,7 +1405,7 @@ ALand.runtime.ObjectPhysics = (function(){
       else if(d.kind === 'hulls') for(k = 0; k < d.parts.length; k++) for(j = 0; j < d.parts[k].length; j++) pts.push(d.parts[k][j]);
       else if(d.kind === 'compound') for(k = 0; k < d.parts.length; k++){
         var pt = d.parts[k];
-        if(pt.type === 'hull') for(j = 0; j < pt.pts.length; j++) pts.push(pt.pts[j]);
+        if(pt.pts) for(j = 0; j < pt.pts.length; j++) pts.push(pt.pts[j]);   //hull, mesh
         else { var rr = pt.h ? Math.max(pt.h[0], pt.h[1], pt.h[2]) : Math.max(pt.r || 0, pt.hh || 0) + (pt.r || 0); corners(pt.c, [rr, rr, rr]); }
       }
       else if(d.kind === 'trunk') corners(d.c, [d.r, d.hh, d.r]);
@@ -913,6 +1427,7 @@ ALand.runtime.ObjectPhysics = (function(){
       return describe({ assetRef: asset, protos: OC.protosOf(asset, c), baseScale: c.scale || 1 }, c);
     },
     generate: generate,
+    _solidTriMesh: function(p, e, m){ return solidTriMesh(p, e, m); },   //tests + diagnostics
     supportPoints: supportPoints,
     hullPartsOf: hullPartsOf,
     decompose: decompose,

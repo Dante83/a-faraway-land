@@ -10,9 +10,14 @@
 //  · hulls (Auto on something solid, or an uploaded Mesh) — each part's CONVEX HULL, built by
 //    three's ConvexHull from the same points Rapier hulls. A concave part shows filled in, which
 //    is exactly how it collides.
-//  · compound (PRIMITIVES: box, plane, cylinder, sphere, capsule, hull) — every part; the
-//    SELECTED one carries a gizmo: ▢ corner / ● face handles to size it, a centre ◆ to move it,
-//    and X / Y / Z rings to turn it (Shift snaps to 15°). Clicking a part selects it.
+//  · compound (PRIMITIVES: box, plane, cylinder, sphere, capsule, hull, deck) — every part; the
+//    SELECTED one carries a gizmo in one of two MODES (setMode; R over the preview flips it):
+//    SIZE — ▢ corner / ● face handles; ROTATE — X / Y / Z rings (Shift snaps to 15°). The centre ◆
+//    moves it in both. A DECK instead shows a ● per control point: drag = up/down, Shift = free,
+//    Shift-click its body = add a point (Alt alias), Delete over a point = remove it. Clicking a part selects it.
+//OCCLUSION: by default a depth-only copy of the model hides what is behind or inside it, and every
+//edge is drawn twice — solid where seen, faint where hidden — so "is the collision above the deck"
+//reads at a glance. setXray(true) brings back the see-through-everything view.
 //  · trunk — a cylinder, with a ● handle on a ring that sets the radius.
 //  · nothing (Phantom, too small, grass with no trunk) — just the ghost.
 //GREEN faces carry (n.y ≥ cos walkSlope), RED ones block. It is the slope law ObjectPhysics
@@ -29,7 +34,7 @@
 ALand.runtime = ALand.runtime || {};
 
 (function(){
-  var C_CARRY = 0x5fbf7a, C_BLOCK = 0xd9625b, C_EDGE = 0xe8e9ec, C_SEL = 0x8fd3ff, C_HANDLE = 0xe8e9ec, C_BALL = 0xb9cfe3;
+  var C_CARRY = 0x5fbf7a, C_BLOCK = 0xd9625b, C_EDGE = 0xe8e9ec, C_SEL = 0x8fd3ff, C_HANDLE = 0xe8e9ec, C_BALL = 0xb9cfe3, C_POINT = 0xffd36b;
   var C_AXES = [0xe0605a, 0x7fcf6a, 0x5b8fe8];
   var MIN_M = 0.05, SNAP_DEG = 15;
   var ROUND = { cylinder: 1, capsule: 1, sphere: 1 };
@@ -46,6 +51,9 @@ ALand.runtime = ALand.runtime || {};
     this._drag = null;
     this._hot = null;
     this._sig = '';
+    this._mode = 'size';        //'size' | 'rotate': which handles the selected part shows
+    this._xray = false;         //true: nothing hides anything (the old view)
+    this._over = false;         //pointer over the preview (R / Delete only act then)
 
     var root = this.root = new THREE.Group();
     root.name = 'collision-preview';
@@ -57,9 +65,16 @@ ALand.runtime = ALand.runtime || {};
     this._mats = {
       carry: new THREE.MeshBasicMaterial({color: C_CARRY, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide}),
       block: new THREE.MeshBasicMaterial({color: C_BLOCK, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide}),
-      tint:  new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide}),
-      edge:  new THREE.LineBasicMaterial({color: C_EDGE, transparent: true, opacity: 0.8, depthTest: false}),
-      sel:   new THREE.LineBasicMaterial({color: C_SEL, transparent: true, opacity: 1, depthTest: false})
+      //pulled toward the camera a hair: a deck's top lies ON the model's deck, and would z-fight it
+      tint:  new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide,
+                                          polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4}),
+      edge:  new THREE.LineBasicMaterial({color: C_EDGE, transparent: true, opacity: 0.85}),
+      sel:   new THREE.LineBasicMaterial({color: C_SEL, transparent: true, opacity: 1}),
+      //the same edges where something is in front of them: faint, never hidden
+      edgeHid: new THREE.LineBasicMaterial({color: C_EDGE, transparent: true, opacity: 0.2, depthTest: false}),
+      selHid:  new THREE.LineBasicMaterial({color: C_SEL, transparent: true, opacity: 0.4, depthTest: false}),
+      curve:   new THREE.LineBasicMaterial({color: C_POINT, transparent: true, opacity: 0.9, depthTest: false}),
+      depth:   new THREE.MeshBasicMaterial({colorWrite: false, side: THREE.DoubleSide})
     };
 
     //TRUNK rig: a cylinder (side · top · bottom groups), a ring at mid-height and its handle.
@@ -70,6 +85,9 @@ ALand.runtime = ALand.runtime || {};
     this.trunkFaces.renderOrder = 5;
     this.trunkEdges = new THREE.LineSegments(this._cylEdges, this._mats.edge);
     this.trunkEdges.renderOrder = 20;
+    this.trunkHid = new THREE.LineSegments(this._cylEdges, this._mats.edgeHid);
+    this.trunkHid.renderOrder = 19;
+    this.trunkRig.add(this.trunkHid);
     var ringPts = [], k, a;
     for(k = 0; k <= 64; k++){ a = k / 64 * Math.PI * 2; ringPts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))); }
     this._ringGeo = new THREE.BufferGeometry().setFromPoints(ringPts);
@@ -110,6 +128,8 @@ ALand.runtime = ALand.runtime || {};
       this.rings.push(rm);
     }
     this.radiusHandle = this._addHandle(this.trunkRig, 'radius', [1, 0, 0], ballG, C_BALL);
+    this._ballG = ballG;
+    this.pointHandles = [];     //a deck's control points, made as needed (kind 'point', idx)
 
     this.ghost = null;
     this._ghostSrc = null;
@@ -138,8 +158,48 @@ ALand.runtime = ALand.runtime || {};
       down: function(e){ return self._down(e); },
       move: function(e){ self._move(e); },
       up: function(){ self._up(); },
-      hover: function(e){ self._hover(e); }
+      hover: function(e){ self._over = true; self._hover(e); }
     };
+    if(!this._keyFn && typeof window !== 'undefined' && window.addEventListener){
+      this._leaveFn = function(){ self._over = false; };
+      //CAPTURE phase, and only while the pointer is over the preview: Delete there must not reach
+      //the editor (which would delete the selected world objects), nor R anything else.
+      this._keyFn = function(e){ self._key(e); };
+      window.addEventListener('keydown', this._keyFn, true);
+    }
+    var el = p.renderer && p.renderer.domElement;
+    if(this._leaveFn && el && el.addEventListener && this._leaveEl !== el){
+      if(this._leaveEl) this._leaveEl.removeEventListener('pointerleave', this._leaveFn);
+      this._leaveEl = el;
+      el.addEventListener('pointerleave', this._leaveFn);
+    }
+  };
+
+  P._key = function(e){
+    if(!this.state || !this._over || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target, tag = t && t.tagName;
+    if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+    if(e.code === 'KeyR' && !e.repeat){
+      this.setMode(this._mode === 'size' ? 'rotate' : 'size');
+      if(this.onMode) this.onMode(this._mode);
+      e.preventDefault(); e.stopPropagation();
+    } else if((e.code === 'Delete' || e.code === 'Backspace') && this._hot && this._hot.userData.handle.kind === 'point'){
+      this._removePoint(this._hot.userData.handle.idx);
+      e.preventDefault(); e.stopPropagation();
+    }
+  };
+
+  //'size' | 'rotate'.
+  P.setMode = function(m){
+    this._mode = m === 'rotate' ? 'rotate' : 'size';
+    this._layoutGizmo();
+    this.p._dirty = true;
+  };
+
+  P.setXray = function(on){
+    this._xray = !!on;
+    if(this.depthCopy) this.depthCopy.visible = !this._xray;
+    this.p._dirty = true;
   };
 
   P.detach = function(){
@@ -149,6 +209,10 @@ ALand.runtime = ALand.runtime || {};
     this._clearShapes();
     p._frameHook = null;
     p._pointerHook = null;
+    if(this._keyFn){ window.removeEventListener('keydown', this._keyFn, true); this._keyFn = null; }
+    if(this._leaveEl){ this._leaveEl.removeEventListener('pointerleave', this._leaveFn); this._leaveEl = null; }
+    this._over = false;
+    this.onMode = null;
     this.state = null;
     this.desc = null;
     this._sig = '';
@@ -184,11 +248,20 @@ ALand.runtime = ALand.runtime || {};
     this._ghostSrc = src;
     this._ghostKey = key;
     this.root.add(copy);
+    //THE DEPTH PRE-PASS: the model's shape in the depth buffer only, before anything else, so the
+    //collision faces and solid edges behind or inside it are hidden (setXray turns it off).
+    var dm = this._mats.depth, dc = src.clone(true);
+    dc.visible = !this._xray;
+    dc.traverse(function(o){ if(o.isMesh){ o.material = dm; o.renderOrder = 1; } });
+    this.depthCopy = dc;
+    this.root.add(dc);
     src.visible = false;
   };
 
   P._dropGhost = function(){
     if(this.ghost && this.ghost.parent) this.ghost.parent.remove(this.ghost);
+    if(this.depthCopy && this.depthCopy.parent) this.depthCopy.parent.remove(this.depthCopy);
+    this.depthCopy = null;
     this._ghostMats.forEach(function(m){ m.dispose(); });
     this._ghostMats.length = 0;
     if(this._ghostSrc) this._ghostSrc.visible = true;
@@ -209,6 +282,7 @@ ALand.runtime = ALand.runtime || {};
   P.set = function(st, onChange){
     this.onChange = onChange || null;
     this.onSelect = st.onSelect || null;
+    if(st.onMode) this.onMode = st.onMode;
     this.state = {asset: st.asset, cfg: st.cfg || {}, scale: +st.scale || 1, sel: st.sel != null ? st.sel : -1};
     this.attach();
     this._ensureGhost();
@@ -265,7 +339,7 @@ ALand.runtime = ALand.runtime || {};
     }
     if(d && this.shapeRig.visible){
       var sig = JSON.stringify([d.kind, d.kind === 'mesh' ? [d.idx.length, d.verts.length] : d.kind === 'hulls' ? d.parts.map(function(p){ return [p.length, p[0], p[p.length - 1]]; })
-                                : d.kind === 'compound' ? d.parts.map(function(p){ return [p.type, p.c, p.q, p.h]; }) : [d.c, d.h],
+                                : d.kind === 'compound' ? d.parts.map(function(p){ return [p.type, p.c, p.q, p.h, p.ctrl || 0, p.segs ? p.segs.length : 0]; }) : [d.c, d.h],
                                 cw.toFixed(4), this.state.sel]);
       if(sig !== this._sig){
         this._clearShapes();
@@ -283,7 +357,9 @@ ALand.runtime = ALand.runtime || {};
   //Tint a geometry (in part-local space, turned by q) per face, by walk slope. Returns
   //{geo, carry, faces}.
   var _n = new THREE.Vector3(), _qq = new THREE.Quaternion();
-  function tinted(geo, q, cw){
+  //`hollow`: a surface with no inside (a trimesh), whose faces carry from whichever side is up,
+  //as groundAt treats them: winding is not to be trusted in an asset mesh.
+  function tinted(geo, q, cw, hollow){
     var g = geo.index ? geo.toNonIndexed() : geo;
     g.deleteAttribute('normal'); g.deleteAttribute('uv');
     g.computeVertexNormals();
@@ -292,8 +368,8 @@ ALand.runtime = ALand.runtime || {};
     var cC = new THREE.Color(C_CARRY), cB = new THREE.Color(C_BLOCK);
     for(var i = 0; i < nrm.count; i += 3){
       _n.fromBufferAttribute(nrm, i).applyQuaternion(_qq);
-      var c = _n.y >= cw ? cC : cB;
-      if(_n.y >= cw) carry++;
+      var ny = hollow ? Math.abs(_n.y) : _n.y, c = ny >= cw ? cC : cB;
+      if(ny >= cw) carry++;
       for(var k = 0; k < 3; k++){ col[(i + k) * 3] = c.r; col[(i + k) * 3 + 1] = c.g; col[(i + k) * 3 + 2] = c.b; }
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -322,14 +398,18 @@ ALand.runtime = ALand.runtime || {};
     return g;
   }
 
-  P._addBody = function(geo, q, cw, edgeMat, parent){
-    var t = tinted(geo, q, cw);
+  P._addBody = function(geo, q, cw, edgeMat, parent, hollow){
+    var t = tinted(geo, q, cw, hollow);
     var mesh = new THREE.Mesh(t.geo, this._mats.tint);
     mesh.renderOrder = 5;
     parent.add(mesh);
-    var lines = new THREE.LineSegments(new THREE.EdgesGeometry(t.geo, 20), edgeMat);
+    var eg = new THREE.EdgesGeometry(t.geo, 20);
+    var lines = new THREE.LineSegments(eg, edgeMat);
     lines.renderOrder = 20;
     parent.add(lines);
+    var hid = new THREE.LineSegments(eg, edgeMat === this._mats.sel ? this._mats.selHid : this._mats.edgeHid);
+    hid.renderOrder = 19;
+    parent.add(hid);
     this._hullStats.faces += t.faces; this._hullStats.carry += t.carry; this._hullStats.parts++;
     return mesh;
   };
@@ -342,7 +422,7 @@ ALand.runtime = ALand.runtime || {};
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(d.idx), 1));
     g = g.toNonIndexed();
     g.computeVertexNormals();
-    this._addBody(g, [0, 0, 0, 1], cw, this._mats.edge, this.shapeRig);
+    this._addBody(g, [0, 0, 0, 1], cw, this._mats.edge, this.shapeRig, true);
     this.p._dirty = true;
   };
 
@@ -362,14 +442,43 @@ ALand.runtime = ALand.runtime || {};
     var sel = fixed ? -1 : this.state.sel;
     for(var i = 0; i < parts.length; i++){
       var pt = parts[i], geo;
-      if(pt.type === 'hull'){
+      if(pt.type === 'deck'){
+        //its boxes, each in its own frame, all picking as this part; and the curve they follow
+        for(var s2 = 0; s2 < pt.segs.length; s2++){
+          var sg = pt.segs[s2], sgrp = new THREE.Group();
+          sgrp.position.set(sg.c[0], sg.c[1], sg.c[2]);
+          sgrp.quaternion.set(sg.q[0], sg.q[1], sg.q[2], sg.q[3]);
+          var sb = this._addBody(new THREE.BoxGeometry(sg.h[0] * 2, sg.h[1] * 2, sg.h[2] * 2), sg.q, cw, i === sel ? this._mats.sel : this._mats.edge, sgrp);
+          sb.userData.part = i;
+          if(!fixed) this._partMeshes.push(sb);
+          this.shapeRig.add(sgrp);
+        }
+        if(i === sel && pt.curve){
+          var cg = new THREE.Group(), cpts = pt.curve.map(function(v){ return new THREE.Vector3(v[0], v[1], v[2]); });
+          cg.position.set(pt.c[0], pt.c[1], pt.c[2]);
+          cg.quaternion.set(pt.q[0], pt.q[1], pt.q[2], pt.q[3]);
+          var cl = new THREE.Line(new THREE.BufferGeometry().setFromPoints(cpts), this._mats.curve);
+          cl.renderOrder = 26;
+          cg.add(cl);
+          this.shapeRig.add(cg);
+        }
+        continue;
+      }
+      if(pt.type === 'hull' || pt.type === 'mesh'){
         //Back into the part's own frame: q⁻¹ · (p − c).
         var inv = new THREE.Quaternion(pt.q[0], pt.q[1], pt.q[2], pt.q[3]).invert(), v = new THREE.Vector3(), loc = [];
         for(var j = 0; j < pt.pts.length; j += 3){
           v.set(pt.pts[j] - pt.c[0], pt.pts[j + 1] - pt.c[1], pt.pts[j + 2] - pt.c[2]).applyQuaternion(inv);
           loc.push(v.x, v.y, v.z);
         }
-        geo = hullGeometry(loc);
+        if(pt.type === 'mesh'){                       //its own triangles, flat-shaded as it collides
+          geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(loc), 3));
+          geo.setIndex(new THREE.BufferAttribute(new Uint32Array(pt.tris), 1));
+          geo = geo.toNonIndexed();
+          geo.computeVertexNormals();
+        }
+        else geo = hullGeometry(loc);
       }
       else if(pt.type === 'sphere') geo = new THREE.SphereGeometry(pt.r, 20, 14);
       else if(pt.type === 'cylinder') geo = new THREE.CylinderGeometry(pt.r, pt.r, pt.hh * 2, 28);
@@ -379,7 +488,7 @@ ALand.runtime = ALand.runtime || {};
       var grp = new THREE.Group();
       grp.position.set(pt.c[0], pt.c[1], pt.c[2]);
       grp.quaternion.set(pt.q[0], pt.q[1], pt.q[2], pt.q[3]);
-      var body = this._addBody(geo, pt.q, cw, i === sel ? this._mats.sel : this._mats.edge, grp);
+      var body = this._addBody(geo, pt.q, cw, i === sel ? this._mats.sel : this._mats.edge, grp, pt.type === 'mesh');
       body.userData.part = i;
       if(!fixed) this._partMeshes.push(body);
       this.shapeRig.add(grp);
@@ -394,7 +503,21 @@ ALand.runtime = ALand.runtime || {};
     if(!pt) return;
     this.gizmo.position.set(pt.c[0], pt.c[1], pt.c[2]);
     this.gizmo.quaternion.set(pt.q[0], pt.q[1], pt.q[2], pt.q[3]);
-    var h = pt.h, round = ROUND[pt.type], sizeable = pt.type !== 'hull';
+    var sizing = this._mode !== 'rotate';
+    var h = pt.h, round = ROUND[pt.type], sizeable = sizing && pt.type !== 'hull' && pt.type !== 'deck' && pt.type !== 'mesh';
+    for(var r = 0; r < 3; r++) this.rings[r].visible = !sizing;
+    //a deck's control points (size mode)
+    var ctrl = pt.type === 'deck' && sizing ? pt.ctrl : [];
+    while(this.pointHandles.length < ctrl.length){
+      var ph = this._addHandle(this.gizmo, 'point', [0, 0, 0], this._ballG, C_POINT);
+      ph.userData.handle.idx = this.pointHandles.length;
+      this.pointHandles.push(ph);
+    }
+    for(var pi = 0; pi < this.pointHandles.length; pi++){
+      var on = pi < ctrl.length;
+      this.pointHandles[pi].visible = on;
+      if(on) this.pointHandles[pi].position.set(ctrl[pi][0], ctrl[pi][1], ctrl[pi][2]);
+    }
     for(var i = 0; i < this.handles.length; i++){
       var hm = this.handles[i], hd = hm.userData.handle;
       if(hd.kind === 'corner' || hd.kind === 'face'){
@@ -416,7 +539,7 @@ ALand.runtime = ALand.runtime || {};
     var hs = p.orbit.radius * 0.016;
     for(var i = 0; i < this.handles.length; i++){
       var h = this.handles[i], kd = h.userData.handle.kind;
-      var k = (kd === 'corner' ? hs : kd === 'move' ? hs * 1.3 : hs * 0.9) * (h === this._hot ? 1.4 : 1);
+      var k = (kd === 'corner' ? hs : kd === 'move' ? hs * 1.3 : kd === 'point' ? hs * 1.1 : hs * 0.9) * (h === this._hot ? 1.4 : 1);
       if(h.scale.x !== k){ h.scale.setScalar(k); changed = true; }
     }
     //Rings: never smaller than a fixed share of the view, so a small part can still be turned.
@@ -441,7 +564,8 @@ ALand.runtime = ALand.runtime || {};
     if(!d) return [];
     if(d.kind === 'trunk') return [this.radiusHandle];
     if(!this._selPart()) return [];
-    return this.handles.filter(function(h){ return h.visible && h.parent && h.userData.handle.kind !== 'radius'; }).concat(this.rings);
+    return this.handles.filter(function(h){ return h.visible && h.parent && h.userData.handle.kind !== 'radius'; })
+      .concat(this.rings.filter(function(r){ return r.visible; }));
   };
 
   P._pick = function(e){
@@ -455,6 +579,7 @@ ALand.runtime = ALand.runtime || {};
     //(a ring seen edge-on lies across them), then the ring that faces the camera most (two rings
     //cross at four points, and an edge-on one cannot be turned).
     var i, kind = function(k){ return hits[k].object.userData.handle.kind; };
+    for(i = 0; i < hits.length; i++) if(kind(i) === 'point') return hits[i].object;
     for(i = 0; i < hits.length; i++) if(kind(i) === 'move') return hits[i].object;
     for(i = 0; i < hits.length; i++) if(kind(i) !== 'rotate') return hits[i].object;
     var view = this._viewIn(this.gizmo), best = null, bd = -1;
@@ -469,7 +594,7 @@ ALand.runtime = ALand.runtime || {};
     var h = this._pick(e);
     if(h === this._hot) return;
     this._hot = h;
-    this.p.renderer.domElement.style.cursor = h ? (h.userData.handle.kind === 'rotate' ? 'crosshair' : 'move') : 'grab';
+    this.p.renderer.domElement.style.cursor = h ? (h.userData.handle.kind === 'rotate' ? 'crosshair' : h.userData.handle.kind === 'point' ? 'ns-resize' : 'move') : 'grab';
     this.p._dirty = true;
   };
 
@@ -498,7 +623,11 @@ ALand.runtime = ALand.runtime || {};
   };
 
   P._down = function(e){
+    if(e.button) return false;                    //middle-drag pans (ObjectPreview)
     var h = this._pick(e);
+    //Shift-click (Alt alias) the selected deck's body: a new control point there. A handle under the
+    //pointer wins (Shift on a point = free drag).
+    if((e.shiftKey || e.altKey) && !h){ var ins = this._insertPoint(e); if(ins) return false; }
     if(!h){
       //Not a handle: clicking a primitive selects it (and the drag still orbits).
       if(this._partMeshes.length && this.onSelect){
@@ -518,7 +647,13 @@ ALand.runtime = ALand.runtime || {};
       var dr = this._drag = {kind: hd.kind, signs: hd.signs, axis: hd.axis, h: pt.h.slice(), c: pt.c.slice(), gInv: gInv,
                              view: this._viewIn(this.gizmo),
                              q: new THREE.Quaternion(pt.q[0], pt.q[1], pt.q[2], pt.q[3]), type: pt.type};
-      if(hd.kind === 'move'){
+      if(hd.kind === 'point'){
+        dr.idx = hd.idx;
+        dr.p0 = new THREE.Vector3().copy(h.position).applyQuaternion(dr.q).add(new THREE.Vector3(pt.c[0], pt.c[1], pt.c[2]));
+        dr.n = this._viewIn(this.frame);
+        dr.start = hitPlane(this._rayIn(e, this.frame), dr.p0, dr.n);
+        dr.ctrl = pt.ctrl.map(function(v){ return v.slice(); });
+      } else if(hd.kind === 'move'){
         dr.n = this._viewIn(this.frame);
         var lrF = this._rayIn(e, this.frame);
         dr.start = hitPlane(lrF, new THREE.Vector3(pt.c[0], pt.c[1], pt.c[2]), dr.n);
@@ -526,7 +661,7 @@ ALand.runtime = ALand.runtime || {};
         dr.n = new THREE.Vector3(); dr.n.setComponent(hd.axis, 1);
         dr.start = hitPlane(lr0, new THREE.Vector3(), dr.n);
       }
-      if((hd.kind === 'move' || hd.kind === 'rotate') && !dr.start){ this._drag = null; return false; }
+      if((hd.kind === 'move' || hd.kind === 'rotate' || hd.kind === 'point') && !dr.start){ this._drag = null; return false; }
     }
     this.p.renderer.domElement.style.cursor = hd.kind === 'rotate' ? 'crosshair' : 'move';
     return true;
@@ -548,6 +683,19 @@ ALand.runtime = ALand.runtime || {};
       return;
     }
     var c = dr.c.slice(), h = dr.h.slice(), q = dr.q.clone(), a;
+    if(dr.kind === 'point'){
+      //describe frame: up/down only (Shift: free in the view plane), then back into the part's own frame
+      var ph = hitPlane(this._rayIn(e, this.frame), dr.p0, dr.n);
+      if(!ph) return;
+      var np = dr.p0.clone();
+      if(e.shiftKey) np.add(ph.clone().sub(dr.start));
+      else np.y += ph.y - dr.start.y;
+      np.sub(new THREE.Vector3(dr.c[0], dr.c[1], dr.c[2])).applyQuaternion(dr.q.clone().invert());
+      var ctrl = dr.ctrl.map(function(v){ return v.slice(); });
+      ctrl[dr.idx] = [np.x, np.y, np.z];
+      this._emitPoints(ctrl);
+      return;
+    }
     if(dr.kind === 'move'){
       var hit = hitPlane(this._rayIn(e, this.frame), new THREE.Vector3(dr.c[0], dr.c[1], dr.c[2]), dr.n);
       if(!hit) return;
@@ -613,13 +761,78 @@ ALand.runtime = ALand.runtime || {};
       offset: [0, 1, 2].map(function(k){ return r3((c[k] - bc[k]) * sc); }),
       rot: [eu.x, eu.y, eu.z].map(function(v){ return +(v * 180 / Math.PI).toFixed(2); })
     });
-    if(part.type !== 'hull'){
+    if(part.type !== 'hull' && part.type !== 'mesh'){
       var size = [0, 1, 2].map(function(k){ return r3(Math.max(MIN_M, h[k] * 2 * sc)); });
       if(part.type === 'plane') size[1] = (list[i].size && list[i].size[1]) || 0;
       part.size = size;
     }
     list[i] = part;
     this.onChange({colliderParts: list, colliderPartsScale: sc});
+  };
+
+  //A deck's control points (part frame, model units) → its stored points, metres.
+  P._emitPoints = function(ctrl){
+    if(!this.onChange) return;
+    var list = (this.state.cfg.colliderParts || []).slice(), i = this.state.sel;
+    if(!list[i]) return;
+    var OCp = ALand.runtime.ObjectColliders, carry = this.desc && this.desc.partsCarry;
+    if(OCp && OCp.carryParts && carry > 0 && carry !== 1) list = OCp.carryParts(list, carry);
+    var sc = this.state.scale, flat = [];
+    ctrl.forEach(function(v){ for(var k = 0; k < 3; k++) flat.push(+(v[k] * sc).toFixed(3)); });
+    list[i] = Object.assign({}, list[i], {points: flat});
+    this.onChange({colliderParts: list, colliderPartsScale: sc});
+  };
+
+  P._insertPoint = function(e){
+    var pt = this._selPart();
+    if(!pt || pt.type !== 'deck' || !this.onChange) return false;
+    this.root.updateMatrixWorld(true);
+    var mine = this._partMeshes.filter(function(m){ return m.userData.part === this.state.sel; }, this);
+    var hit = this._rayFrom(e).intersectObjects(mine, false);
+    if(!hit.length) return false;
+    var f = hit[0].point.clone().applyMatrix4(_inv.copy(this.frame.matrixWorld).invert());
+    var inv = new THREE.Quaternion(pt.q[0], pt.q[1], pt.q[2], pt.q[3]).invert();
+    var l = f.sub(new THREE.Vector3(pt.c[0], pt.c[1], pt.c[2])).applyQuaternion(inv);
+    //onto the curve's top, between the two control points it falls between
+    var C = pt.ctrl, best = 0, bd = Infinity;
+    for(var j = 0; j + 1 < C.length; j++){
+      var a = new THREE.Vector3().fromArray(C[j]), b = new THREE.Vector3().fromArray(C[j + 1]);
+      var ab = b.clone().sub(a), t = Math.max(0, Math.min(1, l.clone().sub(a).dot(ab) / Math.max(1e-12, ab.lengthSq())));
+      var dd = a.clone().addScaledVector(ab, t).distanceToSquared(l);
+      if(dd < bd){ bd = dd; best = j; }
+    }
+    var ctrl = C.map(function(v){ return v.slice(); });
+    //its height from the curve as it stands (a click on a slab's side lands below the top)
+    var cy = l.y, cd = Infinity;
+    (pt.curve || []).forEach(function(v){ var q = (v[0] - l.x) * (v[0] - l.x) + (v[2] - l.z) * (v[2] - l.z); if(q < cd){ cd = q; cy = v[1]; } });
+    ctrl.splice(best + 1, 0, [l.x, cy, l.z]);
+    this._emitPoints(ctrl);
+    return true;
+  };
+
+  P._removePoint = function(idx){
+    var pt = this._selPart();
+    if(!pt || pt.type !== 'deck' || pt.ctrl.length <= 2) return;
+    var ctrl = pt.ctrl.map(function(v){ return v.slice(); });
+    ctrl.splice(idx, 1);
+    this._hot = null;
+    this._emitPoints(ctrl);
+  };
+
+  //Look square-on at the span: the selected deck's (first → last point), else the model's longer plan axis.
+  P.sideView = function(){
+    var pt = this._selPart(), sx = 1, sz = 0;
+    if(pt && pt.type === 'deck' && pt.ctrl.length >= 2){
+      var q = new THREE.Quaternion(pt.q[0], pt.q[1], pt.q[2], pt.q[3]);
+      var d = new THREE.Vector3().fromArray(pt.ctrl[pt.ctrl.length - 1]).sub(new THREE.Vector3().fromArray(pt.ctrl[0])).applyQuaternion(q);
+      sx = d.x; sz = d.z;
+    } else if(this.p._borrowed && this.p._borrowed.size){
+      var s = this.p._borrowed.size, flip = (this.state.cfg.upAxis || 'y') === 'z';
+      if((flip ? s.x < s.y : s.x < s.z)){ sx = 0; sz = 1; }
+    }
+    if(!(Math.hypot(sx, sz) > 1e-9)){ sx = 1; sz = 0; }
+    //camera offset square to the span, horizontal
+    this.p.setView(Math.atan2(-sz, sx), Math.PI / 2);
   };
 
   P._up = function(){
@@ -637,6 +850,9 @@ ALand.runtime = ALand.runtime || {};
       return this._coll.set(st, onChange);
     };
     OP.clearCollision = function(){ if(this._coll && this._coll.state) this._coll.detach(); };
+    OP.setCollisionMode = function(m){ if(this._coll) this._coll.setMode(m); };
+    OP.setCollisionXray = function(on){ if(this._coll) this._coll.setXray(on); };
+    OP.collisionSideView = function(){ if(this._coll && this._coll.state) this._coll.sideView(); };
     OP.collisionStats = function(){ return this._coll ? this._coll._hullStats || null : null; };
     var release = OP._release;
     OP._release = function(){

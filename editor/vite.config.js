@@ -4,6 +4,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import http from 'node:http';
+import https from 'node:https';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { optimizeAsset, ffmpegVersion } from './optimize-dist.mjs';
 import * as ktx2 from './scripts/bake-ktx2.mjs';
@@ -176,17 +179,25 @@ function sameOriginGuard(req, res, next) {
   res.end('cross-origin request refused');
 }
 
-//Is this an address the stream proxy must never fetch? Loopback, private, link-local,
-//unique-local and unspecified — the dev server's own network, not "a radio station".
+//Is this an address the stream proxy must never fetch? Every special-purpose range (IANA
+//special-purpose registries): the dev server's own network, not "a radio station".
+const BLOCKED_NETS = new net.BlockList();
+for (const [a, p] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16],
+  ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4]
+]) BLOCKED_NETS.addSubnet(a, p, 'ipv4');
+for (const [a, p] of [
+  ['::', 128], ['::1', 128], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 23],
+  ['2001:db8::', 32], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]
+]) BLOCKED_NETS.addSubnet(a, p, 'ipv6');
 function isPrivateAddress(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
-  }
-  const v6 = ip.toLowerCase();
-  if (v6.startsWith('::ffff:')) return isPrivateAddress(v6.slice(7));
-  return v6 === '::' || v6 === '::1' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80');
+  const v6 = String(ip).toLowerCase();
+  const mapped = v6.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mapped) return isPrivateAddress(mapped[1]);
+  if (net.isIPv4(ip)) return BLOCKED_NETS.check(ip, 'ipv4');
+  if (net.isIPv6(ip)) return BLOCKED_NETS.check(ip, 'ipv6');
+  return true;
 }
 
 //Serve the entire repo root so editor/index.html can <script>-include
@@ -923,15 +934,50 @@ function echoEnginePlugin() {
 //machine's own network, so the relay can't reach local services. Redirects are followed
 //by hand (stations bounce between hosts a lot) so every hop gets the same check.
 //Returns the upstream Response, or null when a hop was refused.
+//
+//The check runs INSIDE the socket's own DNS lookup (publicLookup), so the address that was
+//checked is the address that gets connected to. A separate lookup-then-fetch would resolve
+//twice, and a rebinding DNS server could answer "public" to the check and "127.0.0.1" to
+//the connect.
+class PrivateAddressError extends Error {}
+function publicLookup(hostname, options, cb) {
+  dns.lookup(hostname, {all: true}).then((addrs) => {
+    if (!addrs.length || addrs.some((a) => isPrivateAddress(a.address))) {
+      throw new PrivateAddressError('private or loopback address refused');
+    }
+    if (options && options.all) cb(null, addrs);
+    else cb(null, addrs[0].address, addrs[0].family);
+  }).catch((e) => cb(e));
+}
+//One GET with the pinned lookup. Resolves a fetch-Response-shaped object (ok, status,
+//headers.get, body as a web ReadableStream) so the relay reads it the same way.
+function requestPinned(url) {
+  return new Promise((resolve, reject) => {
+    const mod = url.protocol === 'https:' ? https : http;
+    const req = mod.get(url, {headers: {'Origin': 'http://localhost'}, lookup: publicLookup}, (res) => {
+      resolve({
+        ok: res.statusCode >= 200 && res.statusCode < 300,
+        status: res.statusCode,
+        headers: {get: (k) => { const v = res.headers[String(k).toLowerCase()]; return v == null ? null : Array.isArray(v) ? v.join(', ') : v; }},
+        body: Readable.toWeb(res),
+        destroy: () => res.destroy()
+      });
+    });
+    req.on('error', reject);
+  });
+}
 async function fetchPublic(url) {
   for (let hop = 0; hop < 5; hop++) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    //An IP literal never goes through the lookup, so check it here (no DNS, so no race).
     const host = url.hostname.replace(/^\[|\]$/g, '');
-    const addrs = net.isIP(host) ? [{address: host}] : await dns.lookup(host, {all: true});
-    if (!addrs.length || addrs.some((a) => isPrivateAddress(a.address))) return null;
-    const r = await fetch(url.href, { headers: { 'Origin': 'http://localhost' }, redirect: 'manual' });
+    if (net.isIP(host) && isPrivateAddress(host)) return null;
+    let r;
+    try { r = await requestPinned(url); }
+    catch (e) { if (e instanceof PrivateAddressError) return null; throw e; }
     const loc = r.status >= 300 && r.status < 400 && r.headers.get('location');
     if (!loc) return r;
+    r.destroy();
     url = new URL(loc, url);
   }
   throw new Error('too many redirects');
@@ -958,8 +1004,8 @@ function streamProxyPlugin() {
           const corsOk = !!upstream.headers.get('access-control-allow-origin');
           res.setHeader('X-Upstream-Cors', corsOk ? '1' : '0');
           res.setHeader('Content-Type', upstream.headers.get('content-type') || 'audio/mpeg');
-          if (probeOnly) { res.statusCode = upstream.ok ? 200 : upstream.status; return res.end(); }
-          if (!upstream.ok || !upstream.body) { res.statusCode = upstream.status || 502; return res.end('upstream error'); }
+          if (probeOnly) { upstream.destroy(); res.statusCode = upstream.ok ? 200 : upstream.status; return res.end(); }
+          if (!upstream.ok || !upstream.body) { upstream.destroy(); res.statusCode = upstream.status || 502; return res.end('upstream error'); }
           res.statusCode = 200;
           //Pipe the live body through. A radio stream never ends, so this stays open until
           //the client disconnects — which is exactly what we want.

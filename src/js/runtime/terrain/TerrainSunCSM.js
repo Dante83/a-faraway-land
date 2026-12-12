@@ -855,10 +855,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //plane, which here would put the character wholly in shadow.
     var prevTarget = renderer.getRenderTarget();
     var prevBg = this.scene.background;
+    var prevFog = this.scene.fog;
     var prevAutoClear = renderer.autoClear;
     var prevAuto = renderer.shadowMap.autoUpdate;
     var prevNeeds = renderer.shadowMap.needsUpdate;
     this.scene.background = null;
+    this.scene.fog = null;   //see _renderCascades: fog is part of every program's key
     renderer.autoClear = false;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = false;
@@ -905,6 +907,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     h.passes++;
 
     this.scene.background = prevBg;
+    this.scene.fog = prevFog;
     renderer.autoClear = prevAutoClear;
     renderer.shadowMap.autoUpdate = prevAuto;
     renderer.shadowMap.needsUpdate = prevNeeds;
@@ -1724,6 +1727,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //renderer.render at all.)
     var prevBg = this.scene.background;
     this.scene.background = null;
+    //...AND THE FOG. These casters draw moments, not colour, so fog never reaches the map, but
+    //three keys every program on whether the scene HAS fog. Above water a-starry-sky mounts
+    //none; underwater a-water mounts its ocean fog, so the first dive compiled every caster
+    //program a second time, identical but for that bit (sunken-shores, 2026-12-07).
+    var prevFog = this.scene.fog;
+    this.scene.fog = null;
 
     //autoClear OFF for the whole pass: every renderer.render() below would otherwise clear the
     //target it is about to draw into, and the first thing we draw into each cascade is the
@@ -1909,6 +1918,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //EVSM garbage, which is a loud enough failure to be worth two lines.
     this._endTerrainCasters();
     this.scene.background = prevBg;
+    this.scene.fog = prevFog;
     renderer.autoClear = prevAutoClear;
     renderer.shadowMap.autoUpdate = prevAuto;
     renderer.shadowMap.needsUpdate = prevNeeds;

@@ -80,9 +80,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //unpack below is the same three lines HeightmapDecoder uses.
   function fetchTile(director, lod, tx, ty){
     var tileMath = ALand.core.tileMath;
-    var cached = director.heightCache && director.heightCache.get(tileMath.tileId(lod, tx, ty));
-    if(cached && cached.data) return Promise.resolve(cached);
-    var url = director._urlForTile('height', lod, tx, ty);
+    //⚠ IN THE EDITOR, NEITHER THE CACHE NOR director._urlForTile IS "WHAT A BUILD SHIPS".
+    //The editor streams the PRISTINE sidecar (tiles/height-src, routed by its _urlForTile
+    //override) and composes the layer stack on top by folding — so at map load, when this
+    //runs, its resident tiles are the bare pre-edit ground. On starry-desert that is a flat
+    //seabed: the full sweep read it, found "perfectly level", refused, and left the coarse
+    //preview installed for good (the coarse pass only looked right because it happened to
+    //fetch the baked lod-2 tile before the override existed). The editor sets
+    //ALand.runtime.horizonReadsDisk; then read tiles/height straight off the map's own
+    //source template — the last save, exactly what a compiled world fetches.
+    var fromDisk = !!(ALand.runtime && ALand.runtime.horizonReadsDisk);
+    if(!fromDisk){
+      var cached = director.heightCache && director.heightCache.get(tileMath.tileId(lod, tx, ty));
+      if(cached && cached.data) return Promise.resolve(cached);
+    }
+    var TD = ALand.runtime.director && ALand.runtime.director.TerrainDirector;
+    var url = (fromDisk && TD) ? TD.prototype._urlForTile.call(director, 'height', lod, tx, ty)
+                               : director._urlForTile('height', lod, tx, ty);
     return fetch(url).then(function(r){
       if(!r.ok) throw new Error('height ' + r.status);
       return r.arrayBuffer();

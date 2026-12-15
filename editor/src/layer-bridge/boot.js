@@ -159,6 +159,12 @@
       });
   }
 
+  //The terrain sun-shadow rebuild (HorizonRuntime) previews what a BUILD shows, so in the
+  //editor it must read tiles/height from disk — never the resident tiles (pristine until the
+  //fold) or the pristine-sidecar routing below. Set at script load: the director starts that
+  //rebuild the moment map.json parses, before onDirectorReady.
+  if(window.ALand && ALand.runtime) ALand.runtime.horizonReadsDisk = true;
+
   //--- base capture + load-then-replay once the director is ready ------------
   //Project save stores the layers + op logs (NOT baked tiles); the height tiles on
   //disk stay pristine. So on load we replay the ops onto the streamed terrain to

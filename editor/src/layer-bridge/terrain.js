@@ -392,6 +392,75 @@
   LBP._pending = false;
   LBP._foldRunning = false;
   var _foldDirty = false;
+
+  //--- a tile's BASE was replaced under the fold's cache ---------------------------------
+  //The compositor caches each layer as ABSOLUTE tiles (base + that layer) and folds by taking
+  //`entry − base`. When a tile's pre-edit bytes are swapped (ground.js _repristineHeightTiles:
+  //a tile that streamed from the BAKED pyramid gets its pristine bytes back), every cached
+  //entry holding that tile still carries the old base inside it, and the fold reads the
+  //difference as part of the layer — the bake's edits land twice. Drop every entry and
+  //checkpoint that holds such a tile and refold.
+  //
+  //A fold IN FLIGHT is the same hazard a moment later: its layer replays started from the
+  //old base and it will install those entries and commit their result when it lands. So the
+  //pristine bytes are held until it does, put back as the tile's base (and live bytes), its
+  //fresh entries dropped too, and the rerun folds from the right ground.
+  var _rebasePending = null;
+  function _entryHoldsAny(e, ids){
+    if(!e) return false;
+    for(var k in ids){
+      if(!ids.hasOwnProperty(k)) continue;
+      if((e.tiles && e.tiles[k]) || (e.cov && e.cov[k])) return true;
+    }
+    return false;
+  }
+  function _dropLayerResultsFor(ids){
+    var d = B.director, n = 0;
+    if(!d) return 0;
+    var lc = d._layerCache || {};
+    for(var lid in lc){
+      if(lc.hasOwnProperty(lid) && _entryHoldsAny(lc[lid], ids)){ delete lc[lid]; n++; }
+    }
+    var ck = d._layerCkpt || {};
+    for(var cid in ck){
+      if(!ck.hasOwnProperty(cid)) continue;
+      var ring = ck[cid] || [];
+      for(var i = ring.length - 1; i >= 0; i--) if(_entryHoldsAny(ring[i], ids)){ ring.splice(i, 1); n++; }
+    }
+    return n;
+  }
+  function _applyRebase(pristineById){
+    var d = B.director;
+    if(!d || !d.heightCache) return;
+    d._compBase = d._compBase || {};
+    for(var id in pristineById){
+      if(!pristineById.hasOwnProperty(id)) continue;
+      var e = d.heightCache.map.get(Number(id)), t = e && e.tile, p = pristineById[id];
+      if(!t || !t.data || !p || p.length !== t.data.length) continue;
+      d._compBase[id] = p.slice();    //the pre-edit snapshot IS these bytes
+      t.data.set(p);
+      delete t._bakeSig;
+      ALand.runtime.streaming.tileTouched(t);
+    }
+  }
+  LBP._baseReplaced = function(pristineById){
+    var any = false;
+    for(var k in pristineById){ if(pristineById.hasOwnProperty(k)){ any = true; break; } }
+    if(!any) return;
+    if(LBP._foldRunning){
+      _rebasePending = _rebasePending || {};
+      for(var id in pristineById) if(pristineById.hasOwnProperty(id)) _rebasePending[id] = pristineById[id];
+      _dropLayerResultsFor(pristineById);
+      _foldDirty = true;                //rerun once the in-flight fold lands (see below)
+      return;
+    }
+    //Nothing cached from before the swap (the boot sweep, ahead of layers.json): nothing to do.
+    if(_dropLayerResultsFor(pristineById)){
+      _applyRebase(pristineById);
+      _scheduleRecompute();
+    }
+  };
+
   function _runRecompute(){
     LBP._pending = false;
     if(!B.director || !B.director._ready) return;
@@ -422,6 +491,15 @@
     }).then(function(){
       LBP._foldRunning = false;
       B.foldJob = null;
+      //A base swapped while this fold was in flight (LBP._baseReplaced): what it just cached
+      //and committed was built on the old bytes. Restore the pristine base, drop its entries,
+      //and let the _foldDirty rerun below fold from the right ground.
+      if(_rebasePending){
+        var rb = _rebasePending; _rebasePending = null;
+        _dropLayerResultsFor(rb);
+        _applyRebase(rb);
+        _foldDirty = true;
+      }
       _stampFoldedTilesCurrent();   //fold owns what it authored; the sweep owns the rest
       //Re-author the TEXTURES of every tile this fold actually changed. Height/slope masks read
       //the height tile; a texture pass that ran before or during the fold (it waits at most

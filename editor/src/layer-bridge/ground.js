@@ -437,7 +437,7 @@
     });
     if(!suspect.length) return Promise.resolve(0);
 
-    var decode = ALand.runtime.streaming.decodeHeightmapPng, fixed = [], absent = 0;
+    var decode = ALand.runtime.streaming.decodeHeightmapPng, fixed = [], absent = 0, pristineById = {};
     return Promise.all(suspect.map(function(s){
       var t = s.tile;
       //_urlForTile now routes to the sidecar. An index of 0 means there was nothing on disk
@@ -453,6 +453,7 @@
         delete t._bakeSig;               //force _recomposeStaleBakeTiles to rebuild this tile
         t._pristineSrc = true;
         fixed.push(s.id);
+        pristineById[s.id] = res.data.slice();
       }, function(){
         //Unreachable pristine tile. Index 0 (nothing existed pre-bake) lands here by design;
         //so does a deleted sidecar. Either way we cannot reconstruct the pre-bake bytes, so
@@ -475,6 +476,18 @@
         console.info('[a-faraway-land editor] re-sourced ' + fixed.length + ' height tile(s) from ' +
                      'tiles/height-src — they had streamed from the baked pyramid before the ' +
                      'project file loaded');
+        //⚠ THE FOLD'S CACHED LAYER RESULTS WERE BUILT ON THE BAKED BYTES. A layer entry holds
+        //ABSOLUTE tiles (base + that layer), and the fold takes each layer's change as
+        //`entry − base`. Swap the base for the pristine bytes under a live entry and that
+        //change becomes `layer + (baked − pristine)` = the layer PLUS every edit already in
+        //the bake: the whole stack lands twice, on a tile stamped pristine, and every later
+        //fold re-applies it from the cache. Only the LATE sweep can hit this (a baked fetch
+        //still in flight when the project file loaded lands after a fold has run); the boot
+        //sweep runs before layers.json. Dante's starry-desert, 2026-12-15: lod-2 root tile
+        //54.8 m against its children's 32.1 m in Firefox, a ring of risen ground at the
+        //morph distance. Drop those results and refold (terrain.js _baseReplaced).
+        if(LBP._baseReplaced) LBP._baseReplaced(pristineById);
+        if(B._invalidateGround0) B._invalidateGround0();
       }
       if(absent){
         console.warn('[a-faraway-land editor] ' + absent + ' height tile(s) have no pristine copy to ' +

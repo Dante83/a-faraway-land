@@ -1047,6 +1047,10 @@ vec4 matParams2(int id) {
 vec4 matParams3(int id) {
   return texelFetch(u_matParams, ivec2(id, 2), 0);
 }
+//   row 3: r = stochastic tiling, 1 = on (default), 0 = plain periodic tiling (MaterialLibrary.stochasticOf)
+bool matStochastic(int id) {
+  return texelFetch(u_matParams, ivec2(id, 3), 0).r > 0.5;
+}
 
 // ---- Wet ground beside a sibling's water (a-water WATER-TYPES Phase 9a) ----------------------
 // Ground wets where the water field says water is: under it, and up the bank by capillary
@@ -1469,6 +1473,9 @@ void hexGrid(vec2 uv, out float w1, out float w2, out float w3,
 }
 const float HEX_MIN_WEIGHT = 0.05;
 vec3 sampleHexArray(sampler2DArray smp, vec2 uv, int layer, vec2 duvdx, vec2 duvdy) {
+  // A material whose pattern is MEANT to line up (tiles, bricks, a grid) opts out: one plain
+  // tap, no offsets. Materials come in large patches, so whole warps take the same branch.
+  if (!matStochastic(layer)) return textureGrad(smp, vec3(uv, float(layer)), duvdx, duvdy).rgb;
   float w1, w2, w3; vec2 v1, v2, v3;
   hexGrid(uv, w1, w2, w3, v1, v2, v3);
   // Sharpen the barycentric weights so most of each triangle shows a single
@@ -1491,6 +1498,7 @@ vec3 sampleHexArray(sampler2DArray smp, vec2 uv, int layer, vec2 duvdx, vec2 duv
 // sampler to spare for a fifth array. Same hex grid + hash as every other map, so the glow
 // sits exactly on the texel it was painted on. Bytes are sRGB, decoded after filtering.
 vec3 sampleHexEmissive(vec2 uv, int layer, vec2 duvdx, vec2 duvdy) {
+  if (!matStochastic(layer)) return textureGrad(u_heightArray, vec3(uv, float(layer)), duvdx, duvdy).gba;
   float w1, w2, w3; vec2 v1, v2, v3;
   hexGrid(uv, w1, w2, w3, v1, v2, v3);
   vec3 s1 = textureGrad(u_heightArray, vec3(uv + hexHash22(v1), float(layer)), duvdx, duvdy).gba;
@@ -2054,10 +2062,13 @@ void blendChannel(
   vec3 macroN, vec3 tpW, vec3 worldPos, vec2 yProjXZ,
   inout vec3 albedo, inout vec3 worldN, inout vec3 orm, inout vec3 avgAlbedo
 ){
-  albedo += triplanarAlbedo(layer, worldPos, yProjXZ, tpW, uvScale, dWdx, dWdy, dPdx, dPdy) * weight;
+  vec3 a = triplanarAlbedo(layer, worldPos, yProjXZ, tpW, uvScale, dWdx, dWdy, dPdx, dPdy);
+  albedo += a * weight;
   // Layer average colour (top mip ≈ the whole texture box-filtered to one
-  // texel; UV is irrelevant there). Used by the distance repeat fade.
-  avgAlbedo += textureLod(u_albedoArray, vec3(0.5, 0.5, float(layer)), 16.0).rgb * weight;
+  // texel; UV is irrelevant there). Used by the distance repeat fade. A material
+  // with stochastic tiling off is a pattern meant to be SEEN repeating, so it
+  // fades to itself (no fade): the mips already average it out at range.
+  avgAlbedo += (matStochastic(layer) ? textureLod(u_albedoArray, vec3(0.5, 0.5, float(layer)), 16.0).rgb : a) * weight;
   worldN += triplanarNormalWorld(layer, worldPos, yProjXZ, macroN, tpW, uvScale, dWdx, dWdy, dPdx, dPdy) * weight;
   orm    += triplanarORM(layer, worldPos, yProjXZ, tpW, uvScale, dWdx, dWdy, dPdx, dPdy) * weight;
 }

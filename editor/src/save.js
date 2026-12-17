@@ -1726,6 +1726,8 @@ window.ALandEditor = window.ALandEditor || {};
     set('persistDir', mat._persistDir);
     set('heightBlend', mat._hbExplicit ? mat.heightBlend : undefined);
     set('displacementScale', mat.displacementScale);
+    //Written only when OFF; absent = on (MaterialLibrary.stochasticOf).
+    set('stochasticTiling', mat.stochasticTiling === false ? false : undefined);
     //Emissive strength in nits; absent = MaterialLibrary.DEFAULT_EMISSIVE_NITS.
     set('emissiveIntensity', (mat.emissiveIntensity != null) ? mat.emissiveIntensity : undefined);
     set('folder', (mat.folder != null) ? mat.folder : undefined);

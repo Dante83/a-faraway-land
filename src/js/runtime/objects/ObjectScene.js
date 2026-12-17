@@ -66,8 +66,23 @@ ALand.runtime = ALand.runtime || {};
 
   //`fallback` (optional): the same model with ordinary textures (<name>-fallback.glb), tried when
   //`url` cannot load — in practice, when its KTX2 textures cannot be transcoded here.
-  function _loadGltf(url, director, fallback){
+  //`key` (optional): the asset's key from objects.json `crypto.keys` — the build encrypted its object
+  //files (AssetCrypto). The file is fetched and decrypted here and PARSED from memory: no blob URL,
+  //so the plain bytes are never addressable and there is no extra copy to revoke.
+  function _loadGltf(url, director, fallback, key){
+    var AC = ALand.runtime.AssetCrypto;
     var once = function(L, u){
+      if(key){
+        if(!AC) return Promise.resolve({error: new Error('encrypted build without AssetCrypto.js')});
+        return AC.fetchBytes(u, key).then(function(buf){
+          return new Promise(function(resolve){
+            //Resource path for any relative URI inside the file (a GLB has none; a .gltf would).
+            L.parse(buf, u.replace(/[?#].*$/, '').replace(/[^/]*$/, ''),
+              function(gltf){ resolve(gltf && gltf.scene ? gltf : null); },
+              function(err){ resolve({error: err}); });
+          });
+        }, function(err){ return {error: err}; });
+      }
       return new Promise(function(resolve){
         L.load(u, function(gltf){ resolve(gltf && gltf.scene ? gltf : null); },
           undefined,
@@ -342,6 +357,11 @@ ALand.runtime = ALand.runtime || {};
       var texVer = doc.textureVersions || {};
       var texUrl = function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n) + (texVer[n] ? '?b=' + texVer[n] : ''); };
       var texKtx2Url = function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n + '.ktx2') + (texVer[n + '.ktx2'] ? '?b=' + texVer[n + '.ktx2'] : ''); };
+      //Encrypted build (Compile Land's "Encrypt object files"): one key per asset, and one per
+      //Materials-tab map ('tex:' + name, shared with its .ktx2). Absent → every file loads as before.
+      var cryptoKeys = (doc.crypto && doc.crypto.keys) || null;
+      var keyOf = function(id){ return (cryptoKeys && cryptoKeys[id]) || null; };
+      var texKeyOf = cryptoKeys ? function(n){ return cryptoKeys['tex:' + n] || null; } : null;
 
       var ids = Object.keys(used), missing = [];
       var byId = {};
@@ -460,7 +480,7 @@ ALand.runtime = ALand.runtime || {};
         }
         return (st.tex = new Promise(function(res){
           OL.loadMaterialTextures(OL.materialTextureNames(st.a.config), texUrl,
-                                  {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url}, res);
+                                  {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url, keyFor: texKeyOf}, res);
         }));
       };
       //`inflight` counts every model download (stats); `streaming` only the streamer's own. The
@@ -480,7 +500,7 @@ ALand.runtime = ALand.runtime || {};
         inflight++;
         var url = _siblingOf(mapUrl, st.urls[k]), fb = st.fbs[k] ? _siblingOf(mapUrl, st.fbs[k]) : null;
         return (st.streamed ? texReady(st) : Promise.resolve(null)).then(function(cache){
-          return _loadGltf(url, director, fb).then(function(gltf){ return {gltf: gltf, cache: cache}; });
+          return _loadGltf(url, director, fb, keyOf(id)).then(function(gltf){ return {gltf: gltf, cache: cache}; });
         }).then(function(r){
           inflight--;
           var gltf = r.gltf;
@@ -504,7 +524,7 @@ ALand.runtime = ALand.runtime || {};
             var applied = (OLp && OLp.applyMaterialConfigFrom && OLp.hasMaterialConfig(rec0.config))
               ? new Promise(function(res){
                   OLp.applyMaterialConfigFrom(rec0, texUrl, res,
-                                              {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url});
+                                              {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url, keyFor: texKeyOf});
                 })
               : Promise.resolve();
             return applied.then(function(){
@@ -548,7 +568,7 @@ ALand.runtime = ALand.runtime || {};
         var a = table[id], rec = byId[id];
         if(!a || !a.collider || !rec || rec._colliderLoading) return;
         rec._colliderLoading = true;
-        _loadGltf(_siblingOf(mapUrl, a.collider), director).then(function(cg){
+        _loadGltf(_siblingOf(mapUrl, a.collider), director, null, keyOf(id)).then(function(cg){
           if(cg && cg.scene){ rec._colliderScene = cg.scene; rec._colliderPersisted = true; }
         });
       };

@@ -1102,6 +1102,91 @@ function syntheticMap(){
     });
   });
 
+  //--- 11. "ENCRYPT OBJECT FILES" -----------------------------------------------------------
+  //With the project setting on, every object file the build ships is encrypted in place by the
+  //dev server (/editor-api/encrypt-dist, editor/scripts/asset-crypto.mjs) and objects.json carries
+  //the per-asset keys. What the compile must get right: ask for every shipped object file and its
+  //size-pass siblings, AFTER the copies (it encrypts what ships) and BEFORE the content versions
+  //(?b= must be the hash of the ENCRYPTED bytes, or a visitor's cache serves stale plain files);
+  //ship keys only for assets the manifest names; and FAIL rather than ship in the clear when the
+  //server cannot encrypt \u2014 the setting exists because some licences ask for it.
+  chain = chain.then(() => {
+    const calls = [], writes = {};
+    let disk = {}, encryptImpl = null;
+    const realFetch = global.fetch;
+    global.fetch = (url, init) => {
+      if(String(url) === '/editor-api/encrypt-dist'){
+        const body = JSON.parse(init.body);
+        calls.push('encrypt:' + body.files.join(','));
+        return encryptImpl(body);
+      }
+      const key = String(url).replace('/projects/w/', '');
+      if(Object.prototype.hasOwnProperty.call(disk, key)){
+        return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(disk[key])});
+      }
+      return Promise.resolve({ok: false, status: 404});
+    };
+    B._postFile = (p, b64) => {
+      if(/objects\.json$/.test(p)){ calls.push('write:objects.json'); writes.objects = JSON.parse(Buffer.from(b64, 'base64').toString('utf8')); }
+      return Promise.resolve(true);
+    };
+    B._jsonToBase64 = (o) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64');
+    B.writeMapJson = (d) => { disk['map.json'] = d.mapJson; return Promise.resolve(true); };
+    const placed = [{id: 'L1', kind: 'objects', name: 'Trees', visible: true,
+                     opLog: {ops: [{kind: 'place', payload: {instances: [{id: 'i1', assetId: 'obj-2', x: 1, z: 2, scale: 1, rotationY: 0}]}}]}}];
+    B.layers = {getState: () => ({layers: placed}), serialize: () => ({layers: placed.map(l => Object.assign({}, l, {opLog: l.opLog.ops}))})};
+    const KEY = Buffer.alloc(32, 9).toString('base64');
+    const ok = (body) => Promise.resolve({ok: true, status: 200, json: () => Promise.resolve({
+      ok: true,
+      keys: Object.fromEntries(body.files.map(f => { const m = /^objects\/(?:textures\/(.+?)(?:\.ktx2)?|([^/]+)\/[^/]+)$/.exec(f); return [m[1] ? 'tex:' + m[1] : m[2], 'k-' + (m[1] || m[2])]; })),
+      files: Object.fromEntries(body.files.filter(f => !/-fallback/.test(f)).map(f => [f, {hash: 'enc' + f.length.toString(16).padStart(9, '0'), bytesIn: 100, bytesOut: 80, gzip: true}])),
+      skipped: body.files.filter(f => /-fallback/.test(f))
+    })});
+    const run = (on, impl) => {
+      calls.length = 0; delete writes.objects;
+      encryptImpl = impl || ok;
+      disk = {'objects.json': {assets: [
+        {id: 'obj-2', name: 'oak', file: 'obj-2.glb', config: {}, size: {x: 1, y: 2, z: 1}},
+        {id: 'obj-77', name: 'unused', file: 'obj-77.glb', config: {}}]}};
+      B.director = {mapJson: syntheticMap(), materialExtensions: null};
+      B._manifest = {name: 'w'};
+      B._bakeReport = {steps: [], failed: 0};
+      B.bake = () => Promise.resolve(1);
+      B.assetEncryption = () => ({on: on, key: on ? KEY : null});
+      return B.compile(B.director, {bake: false});
+    };
+    const restore = () => { global.fetch = realFetch; delete B.assetEncryption; };
+    return run(true).then((led) => {
+      const enc = calls.filter(c => c.indexOf('encrypt:') === 0);
+      const files = enc.join(',').replace(/encrypt:/g, '').split(',');
+      assert(enc.length >= 1 && files.includes('objects/obj-2/lod0.glb') && files.includes('objects/obj-2/lod0-fallback.glb'),
+        'with the setting on, the compile asks the server to encrypt each shipped model and its -fallback.glb (got ' + JSON.stringify(files) + ')');
+      const lastEnc = calls.lastIndexOf(enc[enc.length - 1]);
+      assert(calls.indexOf('write:objects.json') < calls.indexOf(enc[0]) && calls.slice(lastEnc).includes('write:objects.json'),
+        '...after objects.json and the copies are written, and objects.json is written again after');
+      const doc = writes.objects;
+      assert(doc && doc.crypto && doc.crypto.v === 1 && doc.crypto.keys['obj-2'] === 'k-obj-2',
+        'objects.json carries the placed asset\'s key (crypto.keys)');
+      assert(doc && !doc.crypto.keys['obj-77'] && !JSON.stringify(doc).includes(KEY),
+        '...but no key for an asset nothing places, and never the project\'s own key');
+      const a = doc && doc.assets.find(x => x.id === 'obj-2');
+      assert(a && /\?b=enc0+[0-9a-f]+$/.test(a.url),
+        'the model\'s ?b= version is the hash of the ENCRYPTED file (got ' + (a && a.url) + ')');
+      assert(led.encryption && led.encryption.on === true && led.encryption.files >= 1, 'dist.json records the encryption pass');
+      return run(false);
+    }).then((led) => {
+      assert(!calls.some(c => c.indexOf('encrypt:') === 0) && !(writes.objects && writes.objects.crypto),
+        'with the setting off nothing is encrypted and objects.json has no crypto block');
+      assert(led.encryption && led.encryption.on === false, '...and dist.json says it was off');
+      return run(true, () => Promise.resolve({ok: false, status: 404, text: () => Promise.resolve('')}))
+        .then(() => false, (e) => e);
+    }).then((err) => {
+      assert(err && /too old to encrypt/.test(err.message),
+        'a server that cannot encrypt FAILS the compile instead of shipping the files in the clear');
+      restore();
+    }, (e) => { restore(); throw e; });
+  });
+
   chain.then(() => {
     console.log((fail ? '\u2717 ' : '\u2713 ') + 'check-compile: ' + pass + ' passed, ' + fail + ' failed');
     process.exit(fail ? 1 : 0);

@@ -298,8 +298,11 @@ ALand.core.validateMap = function(mapJson){
       if(typeof m.name !== 'string')   errors.push(label + '.name required (string)');
       else                              materialNames[m.name] = i;
       if(typeof m.albedo !== 'string') errors.push(label + '.albedo required (string)');
-      if(typeof m.normal !== 'string') errors.push(label + '.normal required (string)');
-      if(typeof m.orm    !== 'string') errors.push(label + '.orm required (string)');
+      //normal/orm are optional like height: an albedo-only material (e.g. a prototype
+      //texture pack) saves only albedo.png, and MaterialLibrary._rasterizeLayer fills the
+      //neutral defaults (flat 128,128,255 normal; 255,230,0 ORM) for whatever is absent.
+      if(m.normal !== undefined && typeof m.normal !== 'string') errors.push(label + '.normal must be a string path');
+      if(m.orm    !== undefined && typeof m.orm    !== 'string') errors.push(label + '.orm must be a string path');
       if(m.height      !== undefined && typeof m.height      !== 'string') errors.push(label + '.height must be a string path');
       if(m.emissive    !== undefined && typeof m.emissive    !== 'string') errors.push(label + '.emissive must be a string path');
       if(m.tiling      !== undefined && typeof m.tiling      !== 'number') errors.push(label + '.tiling must be a number');

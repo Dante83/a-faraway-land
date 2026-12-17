@@ -106,6 +106,17 @@ ALand.runtime.MaterialLibrary.entrySnapshot = function(entry){
 //editor, and saving that form silently changed the material.
 ALand.runtime.MaterialLibrary._TILING_DEFAULT = 8.0;
 
+//Stochastic tiling (terrain.frag/.vert sampleHex*): every hex cell shows the texture at its own
+//random offset, so a repeat never lines up. Right for grass, dirt, rock: nearly every material,
+//hence ON unless map.json says `"stochasticTiling": false`. Wrong for a pattern MEANT to line up
+//(floor tiles, bricks, paving, a prototype grid), which it chops into offset fragments. Off, the
+//material also skips the 3-tap blend (one fetch per projection instead of up to three) and the
+//distance fade toward its average colour. The ONE reader of the flag: paramsTex row 3 and
+//TerrainDirector.getDisplacementAt (the CPU twin of the displaced ground) both ask here.
+ALand.runtime.MaterialLibrary.stochasticOf = function(mat){
+  return !(mat && mat.stochasticTiling === false);
+};
+
 ALand.runtime.MaterialLibrary._HB_DEFAULT = 0.3;
 ALand.runtime.MaterialLibrary._resolveHeightBlend = function(mat, hasHeight){
   //No height map, no height blending — the shader would sample the flat 128 fill and get a
@@ -160,13 +171,16 @@ ALand.runtime.MaterialLibrary._resolveWetness = function(mat){
 //  ROW 2 (y=2):
 //    rgb = emissive tint (white for now)   a = emissive strength in NITS, 0 = no emissive map.
 //        The emissive colour itself rides in the height array's G/B/A (see _rasterizeLayer).
+//  ROW 3 (y=3):
+//    r = stochastic tiling, 1 = on (the default), 0 = plain periodic tiling. See stochasticOf.
+//    gba = reserved (0).
 //Row 1 is what lets the shader normalize each material's height map to a full 0..1 before
 //comparing materials (see _heightRange). It is a second ROW rather than more channels
 //because row 0's channel order is pinned by the shader and by tests/test-splat-index.
 //Nearest, no mips, no color space: this is data.
 ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
   var n = Math.max(this.materials.length, 1);   //a 0-material library still needs a bound sampler
-  var data = new Float32Array(n * 3 * 4);
+  var data = new Float32Array(n * 4 * 4);
   for(var i = 0; i < this.materials.length; i++){
     var t = this.tiling[i];
     data[i*4]     = (t > 0) ? 1 / t : 1/16;     //fallback matches the old unbound-channel scale
@@ -188,15 +202,17 @@ ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
     data[(2*n + i)*4 + 1] = 1;
     data[(2*n + i)*4 + 2] = 1;
     data[(2*n + i)*4 + 3] = ALand.runtime.MaterialLibrary.emissiveNitsOf(this.materials[i]);
+    //Row 3 starts at texel 3n.
+    data[(3*n + i)*4]     = ALand.runtime.MaterialLibrary.stochasticOf(this.materials[i]) ? 1 : 0;
   }
   if(this.paramsTex && this.paramsTex.image && this.paramsTex.image.width === n &&
-     this.paramsTex.image.height === 3){
+     this.paramsTex.image.height === 4){
     this.paramsTex.image.data.set(data);
     this.paramsTex.needsUpdate = true;
     return this.paramsTex;
   }
   if(this.paramsTex) this.paramsTex.dispose();
-  var tex = new THREE.DataTexture(data, n, 3, THREE.RGBAFormat, THREE.FloatType);
+  var tex = new THREE.DataTexture(data, n, 4, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -1098,6 +1114,8 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   //row, acoustic {low,mid,high} overrides it outright. Consumed by the sound probe bake +
   //soundscape export (acoustics.resolve falls back to 'default' when both are unset).
   if(spec.surfaceType) mat.surfaceType = spec.surfaceType;
+  //Written only when OFF, the same way map.json carries it (see stochasticOf).
+  if(spec.stochasticTiling === false) mat.stochasticTiling = false;
   if(spec.porosity != null) mat.porosity = spec.porosity;
   if(spec.capillaryRiseM != null) mat.capillaryRiseM = spec.capillaryRiseM;
   if(spec.acoustic) mat.acoustic = spec.acoustic;
@@ -1216,6 +1234,11 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
     else { mat.heightBlend = spec.heightBlend; mat._hbExplicit = true; }
   }
   if(spec.displacementScale != null){ mat.displacementScale = spec.displacementScale; if(this.dispScale) this.dispScale[index] = spec.displacementScale; }
+  //undefined = leave alone; false = plain tiling; anything else = back to the default (on),
+  //which map.json spells by leaving the field out. paramsTex row 3 is republished below.
+  if(spec.stochasticTiling !== undefined){
+    if(spec.stochasticTiling === false) mat.stochasticTiling = false; else delete mat.stochasticTiling;
+  }
   if(spec.folder !== undefined) mat.folder = spec.folder;
   //Acoustic profile: undefined = leave alone; null = clear back to the type default.
   if(spec.surfaceType !== undefined){ if(spec.surfaceType) mat.surfaceType = spec.surfaceType; else delete mat.surfaceType; }

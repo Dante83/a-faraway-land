@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { optimizeAsset, ffmpegVersion } from './optimize-dist.mjs';
 import * as ktx2 from './scripts/bake-ktx2.mjs';
+import * as assetCrypto from './scripts/asset-crypto.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(here, '..');
@@ -315,6 +316,41 @@ function editorApiPlugin() {
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify(Object.assign({ok: true}, out)));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(String(err && err.message || err));
+        }
+      });
+
+      //Compile Land's "Encrypt object files" pass (scripts/asset-crypto.mjs): encrypt the named
+      //dist/objects/ files in place with per-asset keys derived from the project's key.
+      //  POST {project, key: <base64 32 bytes>, files: ['objects/<id>/lod0.glb', ...]}
+      //    → {ok, keys: {<keyId>: base64}, files: {rel: {hash, bytesIn, bytesOut, gzip}}, skipped: [rel]}
+      //Only files under the project's dist/objects/ are touched, and only ones whose key id the
+      //path names (keyIdFor). The key comes from the .aland; this server never stores it.
+      server.middlewares.use('/editor-api/encrypt-dist', async (req, res, next) => {
+        if (req.method !== 'POST') return next();
+        try {
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (!PROJECT_ID_RE.test(String(body.project)) || typeof body.key !== 'string' || !Array.isArray(body.files)) {
+            res.statusCode = 400; res.end('expected { project, key, files: [] }'); return;
+          }
+          const base = await projectDir(body.project);
+          const objectsDir = path.join(base, 'dist', 'objects');
+          const files = [], keys = {};
+          for (const rel of body.files) {
+            const id = assetCrypto.keyIdFor(rel);
+            const abs = id ? resolveWithin(path.join(base, 'dist'), String(rel)) : null;
+            if (!abs || !abs.startsWith(objectsDir + path.sep)) { res.statusCode = 403; res.end('not an object file: ' + rel); return; }
+            files.push({abs, rel: String(rel), id});
+            if (!keys[id]) keys[id] = assetCrypto.deriveKey(body.key, id).toString('base64');
+          }
+          const out = await assetCrypto.encryptFiles(body.key, files);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(Object.assign({ok: true, keys}, out)));
         } catch (err) {
           res.statusCode = 500;
           res.end(String(err && err.message || err));

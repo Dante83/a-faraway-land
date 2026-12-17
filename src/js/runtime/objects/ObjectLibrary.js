@@ -714,23 +714,45 @@ ALand.runtime.ObjectLibrary.loadMaterialTextures = function(names, urlFor, opts,
   var finish = function(){ cb(cache); };
   if(!left || typeof THREE === 'undefined' || !THREE.TextureLoader){ finish(); return; }
   var loader = new THREE.TextureLoader();
+  //Encrypted build: opts.keyFor(name) → the map's key (ObjectScene, from objects.json `crypto`).
+  //Fetched and decrypted by AssetCrypto; a .ktx2 is then transcoded straight from the buffer.
+  var AC = ALand.runtime.AssetCrypto;
+  var keyOf = function(n){ return (opts.keyFor && AC) ? opts.keyFor(n) : null; };
+  var missing = function(n){
+    console.warn('[a-land] missing object texture ' + n + ' — the build will not match the editor');
+    if(--left === 0) finish();
+  };
+  var got = function(n, t){ cache[n] = t; if(--left === 0) finish(); };
   var plain = function(n){
-    loader.load(urlFor(n), function(t){
-      cache[n] = t;
-      if(--left === 0) finish();
-    }, undefined, function(){
-      console.warn('[a-land] missing object texture ' + n + ' — the build will not match the editor');
-      if(--left === 0) finish();
+    var key = keyOf(n), url = urlFor(n);
+    if(!key){ loader.load(url, function(t){ got(n, t); }, undefined, function(){ missing(n); }); return; }
+    //An image decodes from a URL (TextureLoader → <img>, which keeps flipY and colour handling
+    //exactly as an unencrypted build has them), so the decrypted bytes get a blob: URL for the
+    //length of the decode and it is revoked the moment the image has loaded or failed.
+    AC.fetchBytes(url, key).then(function(buf){
+      var ext = (/\.([a-z0-9]+)(?:[?#]|$)/i.exec(url) || [])[1];
+      var type = ({png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp'})[String(ext).toLowerCase()] || '';
+      var blobUrl = URL.createObjectURL(new Blob([buf], type ? {type: type} : undefined));
+      loader.load(blobUrl, function(t){ URL.revokeObjectURL(blobUrl); got(n, t); },
+                  undefined, function(){ URL.revokeObjectURL(blobUrl); missing(n); });
+    }, function(err){
+      console.warn('[a-land] could not decrypt object texture ' + n + ': ' + ((err && err.message) || err));
+      missing(n);
     });
   };
+  var ktx2 = function(n){
+    var K = opts.ktx2Loader, url = opts.ktx2Url ? opts.ktx2Url(n) : urlFor(n) + '.ktx2', key = keyOf(n);
+    if(!key){ K.load(url, function(t){ got(n, t); }, undefined, function(){ plain(n); }); return; }
+    AC.fetchBytes(url, key).then(function(buf){
+      return new Promise(function(res, rej){
+        if(K.parse) K.parse(buf, res, rej);
+        else if(K._createTexture) K._createTexture(buf).then(res, rej);
+        else rej(new Error('this KTX2Loader cannot parse a buffer'));
+      });
+    }).then(function(t){ got(n, t); }, function(){ plain(n); });
+  };
   names.forEach(function(n){
-    if(opts.ktx2Loader && opts.ktx2 && opts.ktx2[n]){
-      opts.ktx2Loader.load(opts.ktx2Url ? opts.ktx2Url(n) : urlFor(n) + '.ktx2', function(t){
-        cache[n] = t;
-        if(--left === 0) finish();
-      }, undefined, function(){ plain(n); });
-      return;
-    }
+    if(opts.ktx2Loader && opts.ktx2 && opts.ktx2[n]){ ktx2(n); return; }
     plain(n);
   });
 };

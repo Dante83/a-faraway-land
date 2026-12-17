@@ -117,6 +117,7 @@ function ImportModal({ onClose, layerId, onPick, pickLabel }) {
   const [matFolder, setMatFolder] = useState(null);
   const [slots, setSlots] = useState({});   // key -> { file, url } (new pick) | { current:true } (existing)
   const [normalFlipY, setNormalFlipY] = useState(false);   // GL(+Y) default; true = DX(-Y) source
+  const [matStochastic, setMatStochastic] = useState(true);   // stochastic tiling: on unless the pattern must line up
   const [ormRouting, setOrmRouting] = useState({ ao: "r", rough: "g", metal: "b" });
   // Acoustic profile — lives ON the material (the painted splat spatializes it; nothing to
   // paint twice). surfaceType picks a preset row; the custom toggles override per property:
@@ -252,7 +253,7 @@ function ImportModal({ onClose, layerId, onPick, pickLabel }) {
   const resetForm = () => {
     revokeAll();
     setSlots({}); setMatName(""); setMatTilingStr("4"); setMatDispStr("0.15"); setMatHBStr(""); setMatEmisStr("");
-    setNormalFlipY(false);
+    setNormalFlipY(false); setMatStochastic(true);
     setOrmRouting({ ao: "r", rough: "g", metal: "b" }); setMatFolder(null);
     setMatSurface(""); setMatCredit(null); setMatAcousticOn(false); setMatAbs({ low: 30, mid: 30, high: 30 });
     setMatScatterAuto(true); setMatScatter(null); setMatTransOn(false); setMatTrans({ low: 10, mid: 5, high: 2 });
@@ -279,6 +280,7 @@ function ImportModal({ onClose, layerId, onPick, pickLabel }) {
     setSlots(seed);
     setMatName(m.name);
     setMatTilingStr(String(m.tiling));
+    setMatStochastic(m.stochasticTiling !== false);
     setMatDispStr(String(m.displacementScale != null ? m.displacementScale : 0.15));
     setMatHBStr(m.heightBlendExplicit ? String(m.heightBlend) : "");
     setMatEmisStr(m.emissiveIntensity != null ? String(m.emissiveIntensity) : "");
@@ -371,9 +373,9 @@ function ImportModal({ onClose, layerId, onPick, pickLabel }) {
     deriveP.then((derivedS) => {
       const acoustic = buildAcoustic(derivedS);
       if (isEdit && B && B.updateMaterial) {
-        B.updateMaterial({ index: editingIndex, tiling, displacementScale, heightBlend, emissiveIntensity, clearEmissive, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, credit: matCredit, files }).then(done).catch(fail);
+        B.updateMaterial({ index: editingIndex, tiling, stochasticTiling: matStochastic, displacementScale, heightBlend, emissiveIntensity, clearEmissive, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, credit: matCredit, files }).then(done).catch(fail);
       } else if (B && B.importMaterial) {
-        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, heightBlend, emissiveIntensity, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, credit: matCredit, files }).then(done).catch(fail);
+        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, stochasticTiling: matStochastic, displacementScale, heightBlend, emissiveIntensity, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, credit: matCredit, files }).then(done).catch(fail);
       } else done(null);
     }).catch(fail);
   };
@@ -540,6 +542,12 @@ function ImportModal({ onClose, layerId, onPick, pickLabel }) {
                  onBlur={() => { const n = parseFloat(matTilingStr); if (!isFinite(n) || n <= 0) setMatTilingStr("4"); }}
                  style={{ background: "var(--bg-panel-2)", color: "var(--text)", border: "1px solid var(--border)",
                           borderRadius: 4, padding: "7px 10px", fontSize: 14 }} />
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer",
+                        flex: "1 1 130px", paddingBottom: 9 }}
+               title={t("Hides the repeat by showing the texture at a different random offset in each small patch. Leave it on for natural ground (grass, dirt, rock). Turn it off for patterns that must line up — floor tiles, bricks, paving, a prototype grid — which it would chop apart. Off is also a little cheaper to draw.")}>
+          <input type="checkbox" checked={matStochastic} onChange={(e) => setMatStochastic(e.target.checked)} />
+          <span>{t("Stochastic tiling")}</span>
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "1 1 110px" }}>
           <span>{t("Relief — m deep")}</span>

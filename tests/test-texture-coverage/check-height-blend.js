@@ -141,7 +141,7 @@ function makeLib(materials, images){
     check(lib.hasHeight[1] === 0, 'the flat one does not');
 
     const tex = lib.paramsTex, n = tex.image.width, d = tex.image.data;
-    check(n === 2 && tex.image.height === 3, 'paramsTex is N×3', `${n}×${tex.image.height}`);
+    check(n === 2 && tex.image.height === 4, 'paramsTex is N×4', `${n}×${tex.image.height}`);
     //Row 0 unchanged — the shader and check-invariants both index it by swizzle.
     near(d[1], 0.3, 1e-5, 'row 0 still carries heightBlend for the relief material');
     near(d[5], 0, 1e-5, 'and 0 for the one with none');
@@ -150,6 +150,9 @@ function makeLib(materials, images){
     near(d[n*4 + 1], 1 / 0.6, 0.15, 'and the gain (~1.67)');
     near(d[(n+1)*4], 0, 1e-5, 'a material with no relief normalizes to itself: lo 0');
     near(d[(n+1)*4 + 1], 1, 1e-5, '…and gain 1 — bit-exactly the old behaviour');
+    //Row 3 starts at texel 3n: stochastic tiling, on unless map.json says false.
+    near(d[3*n*4], 1, 1e-6, 'row 3: stochastic tiling defaults ON');
+    near(d[(3*n+1)*4], 1, 1e-6, '…for every material that does not opt out');
 
     blendMath();
   }, (err) => { check(false, 'library loaded', String(err)); finish(); });

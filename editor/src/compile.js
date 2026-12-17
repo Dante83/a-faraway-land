@@ -104,6 +104,9 @@
     //meshopt-decoder defines the global MeshoptDecoder that ALand.runtime.gltfLoader (in
     //ObjectLibrary) hands every GLTFLoader: without it an EXT_meshopt_compression GLB fails to load.
     'vendor/meshopt-decoder.js',
+    //Decrypts the object files of a build made with "Encrypt object files" (Project Properties).
+    //ObjectLibrary (Materials-tab maps) and ObjectScene (models) call it; it does nothing otherwise.
+    'runtime/objects/AssetCrypto.js',
     'runtime/objects/ObjectLibrary.js', 'runtime/objects/ObjectInstancer.js',
     'runtime/objects/ObjectColliders.js', 'runtime/objects/ObjectPhysics.js',
     //Buoyant objects ride a-water's sea. The instancer builds ObjectFloat lazily on its first
@@ -1344,6 +1347,11 @@
       if(!changed) return null;
       return B._postFile(distPath('objects.json'), B._jsonToBase64(objectScene));
     }).then(function(){
+      //"Encrypt object files": every model and object texture just written, encrypted in place.
+      //After the size pass (it encrypts the bytes that ship) and before applyVersions (the content
+      //versions must be of the encrypted bytes).
+      return encryptObjects(objectScene, phases, ledger, opts);
+    }).then(function(){
       //AFTER the copies: the bake reads the same project files the materials phase just shipped,
       //and the PNGs are in dist/ before map.json ever promises the arrays that replace them.
       if(opts.ktx2 === false || B.distKtx2 === false){
@@ -1770,6 +1778,73 @@
   function optBreak(why){
     if(!optBroken) console.warn('[a-faraway-land compile] size pass unavailable — shipping originals: ' + why);
     optBroken = why;
+  }
+
+  //--- "Encrypt object files" (Project Properties → settings.encryption) -----------------------
+  //Every file the objects phase shipped — models, LOD levels, colliders, Materials-tab maps — and
+  //the siblings the size pass made beside them (-fallback.glb, .ktx2), encrypted in place by the
+  //dev server (editor/scripts/asset-crypto.mjs, which also says what this protects and what it
+  //does not). objects.json then carries one key per asset ('tex:' + name per map); the project's
+  //own key never leaves the .aland. Same key every compile, deterministic IVs: an unchanged file
+  //encrypts to the same bytes, keeps its ?b= version, and stays in visitors' caches.
+  //
+  //ON MEANS ON. Asked to encrypt and unable to, the compile FAILS rather than shipping the files
+  //in the clear: the setting exists because some assets' licences ask for it.
+  var ENCRYPT_BATCH = 8;
+  function encryptObjects(objectScene, phases, ledger, opts){
+    var enc = B.assetEncryption ? B.assetEncryption() : {on: false};
+    if(!enc.on){ ledger.encryption = {on: false}; return Promise.resolve(); }
+    var ph = phases.filter(function(p){ return p.name === 'objects'; })[0];
+    var files = [], seen = {};
+    var add = function(rel){ if(!seen[rel]){ seen[rel] = 1; files.push(rel); } };
+    (ph ? ph.files : []).forEach(function(rel){
+      var dest = (ph.remap && ph.remap[rel]) || rel;
+      add(dest);
+      if(/\.glb$/i.test(dest)) add(dest.replace(/\.glb$/i, '-fallback.glb'));
+      if(dest.indexOf('objects/textures/') === 0) add(dest + '.ktx2');
+    });
+    if(!files.length){ ledger.encryption = {on: true, files: 0}; return Promise.resolve(); }
+    var keys = {}, stats = {files: 0, bytesIn: 0, bytesOut: 0, gzip: 0, skipped: 0};
+    var batches = [];
+    for(var i = 0; i < files.length; i += ENCRYPT_BATCH) batches.push(files.slice(i, i + ENCRYPT_BATCH));
+    var done = 0;
+    return batches.reduce(function(chain, batch){
+      return chain.then(function(){
+        return fetch('/editor-api/encrypt-dist', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({project: B.projectId, key: enc.key, files: batch})
+        }).then(function(r){
+          if(!r.ok) return r.text().then(function(t){
+            throw new Error('Encrypt object files: ' + (r.status === 404 ? 'this editor server is too old to encrypt (restart it)' : (t || 'HTTP ' + r.status)));
+          });
+          return r.json();
+        }).then(function(d){
+          Object.keys(d.keys || {}).forEach(function(id){ keys[id] = d.keys[id]; });
+          Object.keys(d.files || {}).forEach(function(rel){
+            var f = d.files[rel];
+            fileVersions[rel] = f.hash;
+            stats.files++;
+            stats.bytesOut += f.bytesOut || 0;
+            stats.bytesIn += (f.bytesIn != null ? f.bytesIn : f.bytesOut) || 0;
+            if(f.gzip) stats.gzip++;
+          });
+          stats.skipped += (d.skipped || []).length;
+          done += batch.length;
+          if(opts.onProgress) opts.onProgress(done, files.length, 'encrypting objects', 'files');
+        });
+      });
+    }, Promise.resolve()).then(function(){
+      ledger.encryption = {on: true, files: stats.files, gzipped: stats.gzip, bytesIn: stats.bytesIn, bytesOut: stats.bytesOut};
+      console.log('[a-faraway-land compile] encrypted ' + stats.files + ' object files (' + stats.gzip + ' gzipped first): ' +
+                  (stats.bytesIn / 1e6).toFixed(1) + ' MB → ' + (stats.bytesOut / 1e6).toFixed(1) + ' MB');
+      if(!objectScene) return null;
+      //Only the keys this manifest's assets and maps need: an asset nothing places ships no key.
+      var out = {};
+      (objectScene.assets || []).forEach(function(a){ if(a && keys[a.id]) out[a.id] = keys[a.id]; });
+      Object.keys(keys).forEach(function(id){ if(id.indexOf('tex:') === 0) out[id] = keys[id]; });
+      objectScene.crypto = {v: 1, alg: 'A256GCM', keys: out};
+      return B._postFile(distPath('objects.json'), B._jsonToBase64(objectScene));
+    });
   }
 
   //Copy with an optional destination rename (objects/<id>.glb → objects/<id>/lod0.glb).

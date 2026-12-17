@@ -1433,9 +1433,15 @@ ALand.runtime.director.TerrainDirector.prototype._defaultFades = function(){
   //Nothing gains from fading past the far corner — beyond it there is no terrain to fade.
   var size = (this.mapJson && this.mapJson.bounds && this.mapJson.bounds.size) || [1024, 1024];
   var diag = Math.sqrt(size[0] * size[0] + size[1] * size[1]);
+  //The corner clamp may only pull the END in as far as the start. A small map otherwise
+  //inverts the pair: a 256 m world with 8 m tiling derived repeat [1040, 362], and GLSL's
+  //smoothstep with edge0 > edge1 returns 1 for every nearer fragment, so the whole terrain
+  //drew its materials' AVERAGE colour, at your feet (checkerboard-islands, 2026-12-16).
+  //Start past the corner just means nothing on this map is far enough to fade.
+  function span(start, end){ return [start, Math.max(Math.min(end, diag), start + 1)]; }
   return {
-    detail: [Math.max(10 * tiling, 80), Math.min(Math.max(38 * tiling, 300), diag)],
-    repeat: [Math.max(130 * tiling, 150), Math.min(Math.max(430 * tiling, 700), diag)],
+    detail: span(Math.max(10 * tiling, 80), Math.max(38 * tiling, 300)),
+    repeat: span(Math.max(130 * tiling, 150), Math.max(430 * tiling, 700)),
     pom:    [30, 100]
   };
 };
@@ -2866,6 +2872,8 @@ function _alSampleHex(levels, u, v, mip){
 }
 //For tests (tests/test-drawn-surface): the CPU twin of terrain.vert's sampleHexHeight over a mip pyramid.
 ALand.runtime.director.TerrainDirector._sampleHexHeight = _alSampleHex;
+//...and of its plain branch (stochastic tiling off): one trilinear tap, no offsets.
+ALand.runtime.director.TerrainDirector._samplePlainHeight = _alSampleMip;
 ALand.runtime.director.TerrainDirector.prototype.getDisplacementAt = function(worldX, worldZ){
   if(!this._ready || !this.heightSource) return 0;
   var lib = this.materialLibrary;
@@ -2892,7 +2900,10 @@ ALand.runtime.director.TerrainDirector.prototype.getDisplacementAt = function(wo
     if(!levels) continue;
     var inv = lib.tiling[i] > 0 ? 1 / lib.tiling[i] : 1 / 16;     //the param row's r (UV per metre)
     var mip = Math.log2(Math.max(spacing * inv * levels[0].w, 1));
-    disp += (_alSampleHex(levels, worldX * inv, worldZ * inv, mip) - 0.5) * (wgt / sum) * lib.dispScale[i];
+    //terrain.vert sampleHexHeight: a material with stochastic tiling off takes one plain tap.
+    var hv = ALand.runtime.MaterialLibrary.stochasticOf(m) ? _alSampleHex(levels, worldX * inv, worldZ * inv, mip)
+           : _alSampleMip(levels, worldX * inv, worldZ * inv, mip);
+    disp += (hv - 0.5) * (wgt / sum) * lib.dispScale[i];
   }
   //…and none under a kit road's pieces (terrain.vert alandRoadDispKeep, the same field's bytes).
   var RMBd = ALand.runtime.RouteMeshBuilder;

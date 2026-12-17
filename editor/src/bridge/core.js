@@ -988,6 +988,7 @@ window.ALandEditor = window.ALandEditor || {};
         tiling: (m.tiling != null ? m.tiling : ML._TILING_DEFAULT),
         hasHeight: ML.hasHeightImage(m),
         displacementScale: (m.displacementScale != null ? m.displacementScale : 0.15),
+        stochasticTiling: ML.stochasticOf(m),
         //Height-blend strength: what the library RESOLVED (auto-on at 0.3 when the material
         //has a height map, 0 when it doesn't), plus whether that was set by hand — the form
         //shows a blank "auto" field until someone overrides it.
@@ -1381,7 +1382,7 @@ window.ALandEditor = window.ALandEditor || {};
       var index = lib.addMaterial(
         { name: spec.name, tiling: spec.tiling, heightBlend: spec.heightBlend,
           displacementScale: spec.displacementScale, folder: spec.folder != null ? spec.folder : null,
-          emissiveIntensity: spec.emissiveIntensity,
+          emissiveIntensity: spec.emissiveIntensity, stochasticTiling: spec.stochasticTiling,
           surfaceType: spec.surfaceType, acoustic: spec.acoustic, movement: spec.movement },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : null }
@@ -1504,6 +1505,7 @@ window.ALandEditor = window.ALandEditor || {};
         { tiling: spec.tiling, heightBlend: spec.heightBlend,
           displacementScale: spec.displacementScale, folder: spec.folder,
           emissiveIntensity: spec.emissiveIntensity, clearEmissive: !!spec.clearEmissive,
+          stochasticTiling: spec.stochasticTiling,
           surfaceType: spec.surfaceType, acoustic: spec.acoustic, movement: spec.movement },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : undefined }

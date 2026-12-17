@@ -24,6 +24,7 @@ const THREE_STUB = {   //what TerrainDirector.js touches at load (tests/test-lod
 new Function('ALand', 'THREE', fs.readFileSync(path.join(ROOT, 'src/js/runtime/director/TerrainDirector.js'), 'utf8'))(ALand, THREE_STUB);
 const TD = ALand.runtime.director.TerrainDirector;
 const sampleHex = TD._sampleHexHeight;
+const samplePlain = TD._samplePlainHeight;
 
 //A 256² height layer with structure at every scale (stones + a gradient + fine grain), like a real map.
 const W = 256, H = 256;
@@ -60,16 +61,19 @@ for(let i = 0; i < 64; i++){
 }
 const cpu = pts.map((p) => sampleHex(levels, p[0], p[1], p[2]));
 const cpuR8 = pts.map((p) => sampleHex(levelsR8, p[0], p[1], p[2]));
+//a material with stochastic tiling OFF (MaterialLibrary.stochasticOf): one plain tap, both sides
+const cpuPlain = pts.map((p) => samplePlain(levels, p[0], p[1], p[2]));
 
 //--- the GPU side: the shader's own functions -------------------------------------------------------------------
 const vert = fs.readFileSync(path.join(ROOT, 'src/glsl/terrain/terrain.vert'), 'utf8');
 const cut = (from, to) => { const a = vert.indexOf(from), b = vert.indexOf(to, a); if(a < 0 || b < 0){ throw new Error('terrain.vert changed: cannot find ' + from); } return vert.slice(a, b); };
-const glsl = cut('const float HEX_GRID_SCALE', '// One splat channel');
+//sampleHexHeight asks the param table (row 3) whether this layer tiles stochastically
+const glsl = cut('bool matStochastic', '}') + '}\n' + cut('const float HEX_GRID_SCALE', '// One splat channel');
 
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await b.newPage();
-  const run = (r8) => p.evaluate(({ glsl, bytes, W, H, pts, r8 }) => {
+  const run = (r8, stochastic) => p.evaluate(({ glsl, bytes, W, H, pts, r8, stochastic }) => {
     const c = document.createElement('canvas'), gl = c.getContext('webgl2');
     if(!gl || !gl.getExtension('EXT_color_buffer_float')){ return { error: 'no WebGL2 float target' }; }
     const tex = gl.createTexture();
@@ -87,6 +91,12 @@ const glsl = cut('const float HEX_GRID_SCALE', '// One splat channel');
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
     //the points ride in a float texture: one texel per point (u, v, mip)
+    //MaterialLibrary.paramsTex for one material: 1 x 4 RGBA32F, row 3 r = the stochastic flag
+    const mp = new Float32Array(16); mp[12] = stochastic ? 1 : 0;
+    const mpT = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, mpT);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 4, 0, gl.RGBA, gl.FLOAT, mp);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     const N = pts.length, inp = new Float32Array(N * 4);
     pts.forEach((q, i) => { inp[i * 4] = q[0]; inp[i * 4 + 1] = q[1]; inp[i * 4 + 2] = q[2]; });
     const pt = gl.createTexture();
@@ -99,7 +109,7 @@ const glsl = cut('const float HEX_GRID_SCALE', '// One splat channel');
     //result handed to the fragment stage untouched
     const vs2 = `#version 300 es
       precision highp float; precision highp sampler2DArray;
-      uniform sampler2DArray u_heightArray; uniform sampler2D u_pts; uniform int u_n;
+      uniform sampler2DArray u_heightArray; uniform sampler2D u_pts; uniform int u_n; uniform sampler2D u_matParams;
       ${glsl}
       flat out float v_h;
       void main(){
@@ -125,17 +135,20 @@ const glsl = cut('const float HEX_GRID_SCALE', '// One splat channel');
     gl.uniform1i(gl.getUniformLocation(prog, 'u_heightArray'), 0);
     gl.uniform1i(gl.getUniformLocation(prog, 'u_pts'), 1);
     gl.uniform1i(gl.getUniformLocation(prog, 'u_n'), N);
+    gl.uniform1i(gl.getUniformLocation(prog, 'u_matParams'), 3);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
     gl.drawArrays(gl.POINTS, 0, N);
     const out = new Float32Array(N * 4);
     gl.readPixels(0, 0, N, 1, gl.RGBA, gl.FLOAT, out);
     return { h: Array.from({ length: N }, (_, i) => out[i * 4]), renderer: gl.getParameter(gl.RENDERER) };
-  }, { glsl, bytes: Array.from(r8 ? heightR8 : bytes), W, H, pts, r8 });
-  const gpu = await run(false);
-  const gpuR8 = gpu.error ? gpu : await run(true);
+  }, { glsl, bytes: Array.from(r8 ? heightR8 : bytes), W, H, pts, r8, stochastic });
+  const gpu = await run(false, true);
+  const gpuR8 = gpu.error ? gpu : await run(true, true);
+  const gpuPlain = gpu.error ? gpu : await run(false, false);
   await b.close();
   if(gpu.error){ console.log('SKIP: ' + gpu.error); process.exit(0); }
   if(gpuR8.error){ console.log('FAIL R8 height array: ' + gpuR8.error); process.exit(1); }
+  if(gpuPlain.error){ console.log('FAIL stochastic tiling off: ' + gpuPlain.error); process.exit(1); }
 
   let failed = false;
   const ok = (c, m) => { console.log(c ? 'ok  ' : 'FAIL', m); if(!c){ failed = true; } };
@@ -154,5 +167,12 @@ const glsl = cut('const float HEX_GRID_SCALE', '// One splat channel');
   ok(gpuR8.h.every((v, i) => v === gpu.h[i]), 'R8: the shader samples the R8 array bit for bit as it sampled the RGBA8 one');
   const dR8 = cpuR8.map((v, i) => Math.abs(v - gpuR8.h[i]));
   ok(Math.max(...dR8) === d[d.length - 1], 'R8: so CPU vs GPU parity is exactly what it was');
+  //Stochastic tiling OFF: the shader takes one plain tap, and so must the twin.
+  const dP = cpuPlain.map((v, i) => Math.abs(v - gpuPlain.h[i])).sort((a, b) => a - b);
+  const qP = (f) => dP[Math.min(dP.length - 1, Math.floor(dP.length * f))];
+  console.log(`stochastic off, |cpu - gpu|: median ${qP(0.5).toFixed(4)}, p95 ${qP(0.95).toFixed(4)}, max ${dP[dP.length - 1].toFixed(4)}`);
+  ok(qP(0.5) < 0.004 && qP(0.95) < 0.02 && dP[dP.length - 1] < 0.08, 'stochastic off: the twin follows the plain tap');
+  const moved = gpuPlain.h.filter((v, i) => Math.abs(v - gpu.h[i]) > 0.02).length;
+  ok(moved > pts.length / 4, `stochastic off: the flag really switched the shader (${moved}/${pts.length} samples moved)`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

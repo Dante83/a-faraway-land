@@ -788,6 +788,12 @@ function ProjectPropertiesModal({ onClose }) {
   const [texComp, setTexComp] = useState(texComp0);
   const texCompChanged = texComp !== texComp0;
   const writeTexComp = () => (texCompChanged && B.setTextureCompression ? Promise.resolve(B.setTextureCompression(texComp)) : Promise.resolve());
+  // "Encrypt object files" (settings.encryption). Staged, written on Apply; it only changes what the
+  // NEXT compile produces. The key is made on first switch-on and kept (project-file.js).
+  const encrypt0 = !!(B && B.assetEncryption && B.assetEncryption().on);
+  const [encrypt, setEncrypt] = useState(encrypt0);
+  const encryptChanged = encrypt !== encrypt0;
+  const writeEncrypt = () => (encryptChanged && B.setAssetEncryption ? Promise.resolve(B.setAssetEncryption(encrypt)) : Promise.resolve());
 
   // 24-bit storage: a wider envelope buys headroom and pays in resolution. Showing the
   // tradeoff here is what makes "just pick something generous" an informed choice.
@@ -803,9 +809,9 @@ function ProjectPropertiesModal({ onClose }) {
     // already in the .aland when an envelope change reloads the editor.
     if (seaChanged && B.setSeaLevel) B.setSeaLevel(seaLevel);
     if (!changed) {
-      if (!coverChanged && !nameChanged && !legalChanged && !badgeChanged && !texCompChanged) { onClose(); return; }
+      if (!coverChanged && !nameChanged && !legalChanged && !badgeChanged && !texCompChanged && !encryptChanged) { onClose(); return; }
       setSaving(true);
-      writeName().then(writeCover).then(writeLegal).then(writeBadge).then(writeTexComp).then(onClose, (err) => { setSaving(false); setError(t("Could not save: {reason}", { reason: String((err && err.message) || err) })); });
+      writeName().then(writeCover).then(writeLegal).then(writeBadge).then(writeTexComp).then(writeEncrypt).then(onClose, (err) => { setSaving(false); setError(t("Could not save: {reason}", { reason: String((err && err.message) || err) })); });
       return;
     }
     if (!B.setHeightEnvelope) { setError(t("This build has no setHeightEnvelope — use src/python/reencode-height.sh")); return; }
@@ -817,7 +823,7 @@ function ProjectPropertiesModal({ onClose }) {
     // in-memory caches (tiles, compositor base, journal, patch uniforms) are all
     // snapshots of disk truth, so a reload is simpler and safer than invalidating each.
     // The loading image goes first, so the reload cannot lose it.
-    writeName().then(writeCover).then(writeLegal).then(writeBadge).then(writeTexComp)
+    writeName().then(writeCover).then(writeLegal).then(writeBadge).then(writeTexComp).then(writeEncrypt)
       .then(() => B.setHeightEnvelope(floor, ceiling, (frac, phase) => setProgress({ frac, phase }), { allowClip: !!allowClip }))
       .then((res) => {
         if (res && res.changed) window.location.reload();
@@ -890,6 +896,10 @@ function ProjectPropertiesModal({ onClose }) {
           <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>{t("Water")}</div>
           <SeaLevelField value={seaLevel} onChange={setSeaLevel} min={Math.floor(floor)} max={Math.ceil(ceiling)} />
           <TextureCompressionField value={texComp} onChange={setTexComp} />
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button className={`btn sm ${encrypt ? "on" : ""}`} disabled={saving} onClick={() => setEncrypt(v => !v)}>{t("Encrypt object files")}</button>
+            <InfoTip>{t("Compile Land stores every model and object texture in the build encrypted, so a file saved out of the build on its own can't be opened. The world decrypts them as it loads, with keys it carries. This keeps assets from being lifted out of a build casually; it is not copy protection, since anyone with the browser's developer tools can still get at them. The download stays about the same size and stays cached between compiles. An encrypted build must be served over https:// or from localhost.")}</InfoTip>
+          </div>
           </>}
           {propTab === "loading" && <>
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>

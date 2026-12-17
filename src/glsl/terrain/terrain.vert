@@ -257,6 +257,10 @@ float tileHeight(float layer, vec2 uv) {
 vec4 matParams(int id) {
   return texelFetch(u_matParams, ivec2(id, 0), 0);
 }
+// Row 3 r: stochastic tiling on (1, the default) or off (0). See terrain.frag matStochastic.
+bool matStochastic(int id) {
+  return texelFetch(u_matParams, ivec2(id, 3), 0).r > 0.5;
+}
 
 // ---- Splat resolve — vertex-stage mirror of terrain.frag ---------------------
 // Same contract, same merge-by-material-id, same 2x2 kernel. Kept in step with the
@@ -372,6 +376,9 @@ void hexGrid(vec2 uv, out float w1, out float w2, out float w3,
 // No screen-space derivatives in the vertex stage, so the caller passes an
 // explicit mip level chosen from the vertex grid's spacing (see main).
 float sampleHexHeight(vec2 uv, int layer, float mip) {
+  // Plain tiling: one tap, no offsets. TerrainDirector.getDisplacementAt mirrors this branch
+  // (MaterialLibrary.stochasticOf), or feet would plant on a surface the eye does not see.
+  if (!matStochastic(layer)) return textureLod(u_heightArray, vec3(uv, float(layer)), mip).r;
   float w1, w2, w3; vec2 v1, v2, v3;
   hexGrid(uv, w1, w2, w3, v1, v2, v3);
   float s1 = textureLod(u_heightArray, vec3(uv + hexHash22(v1), float(layer)), mip).r;

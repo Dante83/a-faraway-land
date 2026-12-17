@@ -286,6 +286,28 @@ window.ALandEditor = window.ALandEditor || {};
     return B.setProjectSettings('compression', Object.assign({}, cur, {textures: mode}));
   };
 
+  //"Encrypt object files" (settings.encryption): Compile Land stores every model and object texture
+  //the build ships encrypted, and objects.json carries the per-asset keys the runtime decrypts them
+  //with (editor/scripts/asset-crypto.mjs says what that does and does not protect against). `key` is
+  //32 random bytes, base64, made the first time the setting is switched on and KEPT when it is
+  //switched off: the same key means a recompile writes the same bytes, so returning visitors keep
+  //their cache. It lives only here; a build ships keys derived from it, never the key itself.
+  B.assetEncryption = function(){
+    var e = B.projectSettings('encryption');
+    return {on: e.on === true && typeof e.key === 'string' && e.key.length > 0, key: e.key || null};
+  };
+  B.setAssetEncryption = function(on){
+    var cur = B.projectSettings('encryption');
+    var key = cur.key;
+    if(on && !key){
+      if(!(window.crypto && crypto.getRandomValues)) return Promise.reject(new Error('this browser has no secure random source'));
+      var b = crypto.getRandomValues(new Uint8Array(32)), s = '';
+      for(var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+      key = btoa(s);
+    }
+    return B.setProjectSettings('encryption', key ? {on: !!on, key: key} : {});
+  };
+
   //The loading screen's "supports a-loveable-avatar" badge (settings.visitors.badge). OFF unless the
   //author turns it on: it is a promise to visitors, so it is never made by default.
   B.visitors = function(){ return {badge: B.projectSettings('visitors').badge === true}; };

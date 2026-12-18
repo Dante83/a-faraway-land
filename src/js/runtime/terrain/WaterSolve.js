@@ -3938,16 +3938,22 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       };
     };
     //does the solve still run water over this lip? (the largest discharge within a cell of the
-    //lip's centre and of the point one cell back up the approach)
+    //lip, ANYWHERE ACROSS ITS WIDTH, and of the line one cell back up the approach). Only round
+    //the lip's centre, it missed a 3.5 m lip the compiled ground's creek crossed 1 m off centre
+    //(0.25 m cells): the site got no fall and the creek ran off the cliff as a bare sheet of
+    //surface (checkerboard-islands' west fall, 2026-12-17).
     var carries = function(St){
       if(!flow || !flow.discharge || !flow.w) return true;
       var Qg = flow.discharge, fw = flow.w, fh = flow.h || Math.floor(Qg.length / fw), top = 0;
-      var nl = Math.sqrt(St.fx * St.fx + St.fy * St.fy) || 1;
+      var nl = Math.sqrt(St.fx * St.fx + St.fy * St.fy) || 1, ux = St.fx / nl, uy = St.fy / nl;
+      var half = Math.ceil((St.halfW || 0) / spacing);
       for(var b = 0; b <= 1; b++){
-        var px = Math.round(St.x - b * St.fx / nl), py = Math.round(St.y - b * St.fy / nl);
-        for(var yy = py - 1; yy <= py + 1; yy++) for(var xx = px - 1; xx <= px + 1; xx++){
-          if(xx < 0 || yy < 0 || xx >= fw || yy >= fh) continue;
-          if(Qg[yy * fw + xx] > top) top = Qg[yy * fw + xx];
+        for(var a = -half; a <= half; a++){
+          var px = Math.round(St.x - b * ux - a * uy), py = Math.round(St.y - b * uy + a * ux);
+          for(var yy = py - 1; yy <= py + 1; yy++) for(var xx = px - 1; xx <= px + 1; xx++){
+            if(xx < 0 || yy < 0 || xx >= fw || yy >= fh) continue;
+            if(Qg[yy * fw + xx] > top) top = Qg[yy * fw + xx];
+          }
         }
       }
       return top >= (flow.minQ > 0 ? flow.minQ : 0);

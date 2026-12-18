@@ -377,6 +377,15 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
   falls = [seg(50, 2.7)];
   hit = Solve.attachFallSites(falls, [A, B], 1, { discharge: dry, w: W, h: W, minQ: 0.5 });
   assert(hit === 1 && falls.length === 1 && falls[0].site === A, `a site whose lip carries no water gets none (${falls.length} entry)`);
+  //the river crosses the lower lip OFF CENTRE (2 cells of its 3 to the side): still its water. Only
+  //round the centre, checkerboard-islands' west fall lost its waterfall (2026-12-17).
+  const off = dx => { const q = new Float32Array(W * W); for(let y = 0; y < W; y++) q[y * W + (y < 55 ? 50 : 50 + dx)] = 2.7; return q; };
+  falls = [seg(50, 2.7)];
+  hit = Solve.attachFallSites(falls, [A, B], 1, { discharge: off(2), w: W, h: W, minQ: 0.5 });
+  assert(hit === 2 && falls.some(f => f.site === B), `a creek crossing a lip off its centre still gets the fall (${hit} sited)`);
+  falls = [seg(50, 2.7)];
+  hit = Solve.attachFallSites(falls, [A, B], 1, { discharge: off(8), w: W, h: W, minQ: 0.5 });
+  assert(hit === 1 && !falls.some(f => f.site === B), `(control) a creek well beside the lip does not (${hit} sited)`);
   //a fall well away from any site stays bare
   falls = [seg(50, 2.7), Object.assign(seg(20, 1), { cx0: 20, cx1: 20 })];
   Solve.attachFallSites(falls, [A, B], 1, flow);

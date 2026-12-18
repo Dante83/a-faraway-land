@@ -252,7 +252,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(!a || !a.delta) continue;   //unresolvable (e.g. pre-persistence project) → op stays a no-op
       manifest.push({ id: id, file: id + '.bin', w: a.w, h: a.h,
                       worldX: a.worldX, worldZ: a.worldZ,
-                      originX: a.originX, originZ: a.originZ, spanX: a.spanX, spanZ: a.spanZ });
+                      originX: a.originX, originZ: a.originZ, spanX: a.spanX, spanZ: a.spanZ, sharp: a.sharp || undefined });
       if(a._persisted) continue;     //bytes already on disk this session (or loaded from disk)
       (function(asset, assetId){
         chain = chain.then(function(){
@@ -336,6 +336,7 @@ window.ALandEditor = window.ALandEditor || {};
         if(entry.originZ != null) a.originZ = entry.originZ;
         if(entry.spanX != null) a.spanX = entry.spanX;
         if(entry.spanZ != null) a.spanZ = entry.spanZ;
+        if(entry.sharp) a.sharp = true;   //read bilinearly at LOD 0 (LayerReplay._gridRadius)
         B._bakeAssets[entry.id] = a;
         return true;
       })['catch'](function(){ return false; /* skip a bad asset */ });

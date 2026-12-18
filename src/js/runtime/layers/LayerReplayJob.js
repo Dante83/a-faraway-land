@@ -55,7 +55,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //repair path has no business holding references to them either).
   function gridShipment(a){
     return { delta: a.delta, w: a.w, h: a.h, worldX: a.worldX, worldZ: a.worldZ,
-             originX: a.originX, originZ: a.originZ, spanX: a.spanX, spanZ: a.spanZ };
+             originX: a.originX, originZ: a.originZ, spanX: a.spanX, spanZ: a.spanZ, sharp: a.sharp };
   }
 
   L.LayerReplayJob = {

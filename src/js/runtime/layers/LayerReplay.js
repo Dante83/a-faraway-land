@@ -211,6 +211,19 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //Consistency, not the filter choice, is what kills seams: this function is the ONE
   //producer for grid deltas at every lod, on live apply, replay, and stream-in alike.
   //`r` is the texel's half-footprint in grid cells; r<0.75 → bilinear.
+  //
+  //A SHARP asset (water's Channels carve) is read bilinearly at LOD 0 however fine its grid.
+  //The box suits a smooth field, but the carve is creases: a 0.25 m cut against uncut ground.
+  //Boxed over the metre a texel spans, a cut 2.4 m deep at the texel came out 1.1 m, while the
+  //ground it was added to is the texel's own height, not a box. So every steep cut edge kept a
+  //fin of the old slope (spikes 0.5-1.4 m tall, and a lip smeared over a metre: checkerboard-
+  //islands' crater outlet, 2026-12-17). Read at the texel, the 1 m ground holds exactly the
+  //carved surface at every texel. Coarse lods still box (far away, and they must not alias).
+  function _gridRadius(asset, wpp, lod){
+    var gr = (wpp * asset.w) / (2 * (asset.spanX || asset.worldX || 1));
+    return (asset.sharp && !(lod > 0)) ? 0.5 : gr;
+  }
+  L.LayerReplay._gridRadius = _gridRadius;
   function _sampleGridArea(g, w, h, fx, fy, r){
     if(r < 0.75) return _sampleGrid(g, w, h, fx, fy);
     var x0 = Math.round(fx - r), x1 = Math.round(fx + r);
@@ -264,7 +277,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //Texel half-footprint in delta-grid cells: one tile texel spans `wpp` world units,
     //which is wpp/(spanX/gw) grid cells; half of that is the box-average radius. ~0.5 at
     //LOD-0 (1:1 → bilinear), grows with LOD so coarse tiles downsample the LOD-0 edit.
-    var gr = (wpp * gw) / (2 * rsx);
+    var gr = _gridRadius(asset, wpp, lod);
     var touched = false;
     for(var py = 0; py < H; py++){
       var wz = originZ + py * wpp;
@@ -322,7 +335,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var rsx = asset.spanX || asset.worldX || 1, rsz = asset.spanZ || asset.worldZ || 1;
     if(worldX < rox - wpp || worldX > rox + rsx + wpp ||
        worldZ < roz - wpp || worldZ > roz + rsz + wpp) return 0;
-    var gr = (wpp * gw) / (2 * rsx);
+    var gr = _gridRadius(asset, wpp, L);
     //The texel lattice is GLOBAL: a tile's origin is tx*(tileSize-1)*wpp, so texel centres land
     //on multiples of wpp world-wide and a point's four neighbours are the same four whichever
     //tile answers for it.

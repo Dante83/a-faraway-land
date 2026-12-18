@@ -1304,6 +1304,8 @@
     function _commitChannels(delta, stats, fallSites, spillForks){
       for(var k = 0; k < channelLayers.length; k++) B.layers.deleteLayer(channelLayers[k].layer.id);
       var bakeId = LBP._storeBakeAsset(delta, n, size);
+      //Creases, not a smooth field: the 1 m ground reads it at the texel (LayerReplay._gridRadius).
+      if(B._bakeAssets[bakeId]) B._bakeAssets[bakeId].sharp = true;
       //At the TOP of the Terrain group, so the carve composes LAST. Filed in the active group (the
       //Water group, at the bottom of the stack) it composed first, under everything: a Replace
       //layer over a canyon wiped the river's bed while the water still stood at the carved level

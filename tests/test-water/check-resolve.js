@@ -39,12 +39,34 @@ const worst = (a, b) => { let m = 0; for(let i = 0; i < a.length; i++) m = Math.
     const r = Solve.run({ grid: g.slice(), w: carveN, h: carveN, geom, intents, params: {} });
     const c = Solve.carveChannels({ grid: g, w: carveN, h: carveN, geom, params: {}, solve: r, sources: intents.sources });
     const asset = { delta: c.delta, w: carveN, h: carveN, worldX: WORLD, worldZ: WORLD };
-    const clean = await sample(n, []), back = await sample(n, [asset]);
-    LR.subtractAppliedDelta(stub, asset, 1, back, n, WORLD, WORLD);
-    const off = worst(clean, back);
-    assert(c.stats.maxCutM > 0.5 && off < 0.002, `a ${n} re-solve sees the uncarved ground: worst ${(1000 * off).toFixed(2)} mm off (cuts to ${c.stats.maxCutM.toFixed(1)} m)`);
+    const sharp = Object.assign({}, asset, { sharp: true });
+    const clean = await sample(n, []);
+    for(const A of [asset, sharp]){
+      const back = await sample(n, [A]);
+      LR.subtractAppliedDelta(stub, A, 1, back, n, WORLD, WORLD);
+      const off = worst(clean, back);
+      assert(c.stats.maxCutM > 0.5 && off < 0.002, `a ${n} re-solve sees the uncarved ground${A.sharp ? ' (sharp carve)' : ''}: worst ${(1000 * off).toFixed(2)} mm off (cuts to ${c.stats.maxCutM.toFixed(1)} m)`);
+    }
     if(n !== carveN) continue;
-    const naive = await sample(n, [asset]);
+    //THE 1 m GROUND HOLDS THE CARVED SURFACE. At each texel: pristine + the carve read there. Boxed,
+    //every steep cut edge kept a fin of the old slope (the crater outlet's spikes, 2026-12-17).
+    const fin = A => { let m = 0;
+      for(let ty = 0; ty < 2; ty++) for(let tx = 0; tx < 2; tx++){
+        const t = { data: pristine[tx + ',' + ty].slice(), width: TS, height: TS, x: tx, y: ty, lod: 0 };
+        LR.applyBakeAssetToTile(stub, t, '0/' + tx + '_' + ty, A, 1, true);
+        for(let y = 0; y < TS; y++) for(let x = 0; x < TS; x++){
+          const wx = (tx + x / (TS - 1)) * TS, wz = (ty + y / (TS - 1)) * TS;
+          const fx = Math.min(carveN - 1, Math.max(0, wx / cell - 0.5)), fy = Math.min(carveN - 1, Math.max(0, wz / cell - 0.5));
+          const x0 = fx | 0, y0 = fy | 0, x1 = Math.min(carveN - 1, x0 + 1), y1 = Math.min(carveN - 1, y0 + 1), u = fx - x0, v = fy - y0, D = c.delta;
+          const want = pristine[tx + ',' + ty][y * TS + x] + (D[y0 * carveN + x0] * (1 - u) + D[y0 * carveN + x1] * u) * (1 - v) + (D[y1 * carveN + x0] * (1 - u) + D[y1 * carveN + x1] * u) * v;
+          m = Math.max(m, (t.data[y * TS + x] - want) * vS);
+        }
+      }
+      return m; };
+    assert(fin(sharp) < 0.001, `a sharp carve leaves no fin on the 1 m ground: ${(1000 * fin(sharp)).toFixed(2)} mm`);
+    assert(fin(asset) > 0.3, `(control) boxed, a steep cut edge keeps a fin ${fin(asset).toFixed(2)} m tall`);
+    const naive = await sample(n, [asset]), back = await sample(n, [asset]);
+    LR.subtractAppliedDelta(stub, asset, 1, back, n, WORLD, WORLD);
     for(let i = 0; i < naive.length; i++) naive[i] -= c.delta[i];
     assert(worst(clean, naive) > 0.3, `(control) taking out the carve's own cells leaves a ghost ${worst(clean, naive).toFixed(2)} m high`);
     const r2 = Solve.run({ grid: back.slice(), w: n, h: n, geom, intents, params: {} });

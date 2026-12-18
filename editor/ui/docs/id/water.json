@@ -12,7 +12,7 @@
     { "t": "table", "head": ["Alat", "Fungsinya"], "rows": [
       ["{{Lake}}**Danau**", "Klik untuk menempatkan danau. **Di mana** Anda klik menentukan cekungan yang akan terisi; **Level Air** menentukan setinggi apa air berdiri, sebagai ketinggian dalam meter pada skala yang sama dengan permukaan laut. Seret penggeser dan air naik atau turun secara langsung. Level selalu menang: jika cekungan tidak sanggup menampungnya, luapan akan tumpah lewat tepi-tepi rendah sebagai sungai. Penanda berwarna **biru** saat danau tertampung dan **kuning oranye** saat meluap. Klik penanda untuk menyetel ulang, seret untuk memindahkannya, [[Shift]]-klik untuk menghapusnya. Dropdown **Pengaturan** (Danau gunung tenang, Kolam keruh, Danau bersih) belum tersambung: memilih salah satunya tidak mengubah apa pun, jadi Anda boleh mengabaikannya."],
       ["{{Brush}}**Lukis Danau**", "Lukis bentuk danau dengan tangan, untuk saat level saja tidak memberi bentuk yang Anda mau. Air tidak bisa keluar dari area yang dilukis. Satu danau yang dilukis per lapisan air: lukis dulu, lalu letakkan penanda **Danau** di dalamnya untuk mengatur levelnya. Di tempat tepi yang dilukis turun di bawah level itu, sungai akan mengalir keluar. [[Shift]]-seret (atau mode **Hapus**) untuk menghapusnya."],
-      ["{{Spring}}**Sumber Air**", "Mata air atau masukan, mengalir selamanya. **Volume Aliran** adalah tombol utamanya (sekitar 20% adalah anak sungai, 50% adalah sungai kecil, 100% adalah sungai 100 m³/detik). Pemecah masalah mengalirkannya menuruni bukit, menggenangkannya, dan menandai air terjun serta arus deras. Juga ada: Arah, Lebar, Tinggi, Kedalaman, Umur Partikel, Percikan."],
+      ["{{Spring}}**Sumber Air**", "Mata air atau masukan, mengalir selamanya. **Volume Aliran** adalah tombol utamanya (sekitar 20% adalah anak sungai, 50% adalah sungai kecil, 100% adalah sungai 100 m³/detik). Di dunia yang lebih kecil dari 1 km, tombol yang sama membuat sungai yang lebih kecil, sehingga pulau kecil dapat menampungnya, dan penggeser menampilkan aliran dalam m³/detik. Pemecah masalah mengalirkannya menuruni bukit, menggenangkannya, dan menandai air terjun serta arus deras. Juga ada: Arah, Lebar, Tinggi, Kedalaman, Umur Partikel, Percikan."],
       ["{{Eraser}}**Zona Kering**", "Lukis tempat air diam tidak boleh tergenang: laut maupun danau. Gunakan untuk menyembunyikan laut di lembah yang turun di bawah permukaan laut (lihat di bawah), atau untuk mengeringkan teluk dengan sebuah jalur melintang di mulutnya. Sungai tetap mengalir melintasinya. **Sembunyikan air** melukis, **Pulihkan** (atau [[Shift]]-seret) mengembalikan air. **Selesaikan Air** menerapkannya, dan laut ikut diperbarui secara langsung."]
     ] },
     {"t": "tip", "text": "Tidak ada alat sungai, dan Anda tidak membutuhkannya. Sungai berasal dari **Sumber Air** dan dari **Danau** yang meluap. Selesaikan Air menjalankannya menuruni bukit dengan sendirinya."},
@@ -32,14 +32,14 @@
     {"t": "h", "text": "Selesaikan Air"},
     {"t": "p", "text": "Di panel Properti sebuah lapisan air, **Selesaikan Air** menjalankan hidrologinya. Tombol ⚙ membuka pengaturannya:"},
     { "t": "list", "items": [
-      "**Resolusi penyelesaian**: seberapa halus pemecah masalah memeriksa. Lebih tinggi berarti lebih lambat dan lebih tajam.",
+      "**Resolusi penyelesaian**: seberapa halus pemecah masalah memeriksa. Lebih tinggi berarti lebih lambat dan lebih tajam. Tidak pernah lebih halus dari 0,25 m per sel, sehingga dunia kecil menggunakan lebih sedikit daripada yang ditawarkan menu.",
       "**Lebar sungai**: seberapa lebar sebuah sungai menjadi untuk aliran tertentu. Lebar adalah faktor dikali akar kuadrat dari aliran.",
       "**Meander**: membiarkan saluran menyimpang dari jalur turun tercuram yang lurus sehingga aliran-aliran sejajar bisa bertemu.",
       "**Limpasan ambien (hujan)**: hujan turun pada setiap kilometer persegi dan memberi makan sungai meski tidak ada sumber yang ditempatkan. Atur ke 0 untuk air yang hanya dibuat secara manual.",
       "**Serapan sungai**: seberapa cepat sungai meresap ke dalam tanah sepanjang alirannya.",
       "**Danau otomatis di cekungan**: membiarkan lekukan tanah terisi dengan sendirinya."
     ] },
-    {"t": "tip", "text": "Kompilasi Daratan menyelesaikan ulang pada resolusi penyelesaian terakhir Anda, jadi atur pengaturan Anda sebelum mengompilasi."},
+    {"t": "tip", "text": "Kompilasi Daratan menyelesaikan ulang pada resolusi penyelesaian terakhir Anda, jadi atur pengaturan Anda sebelum mengompilasi. Jika penyelesaian masih berjalan, Kompilasi Daratan menunggu hingga selesai terlebih dahulu."},
     {"t": "h", "text": "Hal-hal yang mengapung"},
     {"t": "p", "text": "Perahu, pelampung, dan bebek yang sangat berani dibahas di bab Daya apung, tepat setelah bab ini."},
     {"t": "story", "title": "Ode untuk permukaan laut", "paras": [

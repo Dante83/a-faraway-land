@@ -905,6 +905,17 @@
   //Gather engine intents from the placed markers + the project's sea level. World →
   //solve-grid cells; world-Y meters → normalized heights. Discharge: the Water Source
   //tool's Flow Volume % maps linearly onto 0..10 m³/s (50% default = a healthy creek).
+  //A source's discharge (m³/s) for its Flow Volume %. Cubic (round 5: "how do we get rivers of
+  //different sizes"): 20% ≈ 0.8 m³/s brook, 50% ≈ 12.5 creek, 100% = 100 m³/s river, so width
+  //4·√Q spans ~3.6 m to 40 m. On a world smaller than 1 km it scales by s² (WaterSolve.worldScale):
+  //a 256 m world's 50% is 0.8 m³/s, a creek its 40 m islands can hold.
+  B.sourceDischarge = function(pct){
+    var fv = (pct != null ? +pct : 50) / 100;
+    var Sv = ALand.runtime.terrain && ALand.runtime.terrain.WaterSolve;
+    var size = B.getWorldSize ? B.getWorldSize() : null;
+    var sc = (Sv && Sv.worldScale && size) ? Sv.worldScale(size[0], size[1]) : 1;
+    return 100 * fv * fv * fv * sc * sc;
+  };
   function _gatherWaterIntents(n, size, vr){
     var vScale = (vr[1] - vr[0]) || 1;
     var toCellX = function(x){ return x / size[0] * n - 0.5; };
@@ -938,7 +949,7 @@
           //sizes"): 20% ≈ 0.8 m³/s brook, 50% ≈ 12.5 creek, 100% = 100 m³/s river —
           //width 4·√Q then spans ~3.6 m to 40 m instead of everything being a creek.
           var fv = (it.flowVolume != null ? it.flowVolume : 50) / 100;
-          intents.sources.push({ cx: toCellX(it.x), cy: toCellY(it.z), discharge: 100 * fv * fv * fv });
+          intents.sources.push({ cx: toCellX(it.x), cy: toCellY(it.z), discharge: B.sourceDischarge(fv * 100) });
         } else if(it.waterKind === 'sink'){
           intents.sinks.push({ cx: toCellX(it.x), cy: toCellY(it.z),
                                radiusM: it.radiusM || 12, absorb: (it.absorbRate != null ? it.absorbRate : 50) / 100 });
@@ -958,6 +969,35 @@
   //recompute). Samples the live composited terrain at native/requested resolution,
   //runs WaterSolve off-thread, parks the fields + metadata on B._waterSolve, refreshes
   //the preview. Returns Promise<stats|null>.
+  //FINEST SOLVE: 0.25 m A CELL. The solve's hydraulics were tuned at 0.25-0.5 m cells, and a
+  //4096 solve over a 256 m world (6 cm cells) took six minutes, held ~1.7 GB of arrays and gave
+  //noisier currents (neighbour heading spread p90 14.8 deg at 12.5 cm vs 8.5 deg at 0.5 m,
+  //checkerboard-islands 2026-12-16), over terrain whose tiles hold one height per metre anyway.
+  B.WATER_MIN_CELL_M = 0.25;
+  B.waterSolveResolution = function(requested){
+    var size = B.getWorldSize ? B.getWorldSize() : null;
+    var n = requested | 0;
+    if(!size) return n;
+    var cap = 256;
+    while(cap * B.WATER_MIN_CELL_M < Math.max(size[0], size[1])) cap *= 2;
+    return Math.min(n, cap);
+  };
+
+  //Every terrain layer holding a Channels bake op: [{layer, op, asset}].
+  B.channelLayers = function(){
+    var out = [], ls = B.layers._stack.layers;
+    for(var i = 0; i < ls.length; i++){
+      var l = ls[i];
+      if(l.kind !== 'terrain' || !l.opLog || !l.opLog.ops) continue;
+      for(var j = 0; j < l.opLog.ops.length; j++){
+        var op = l.opLog.ops[j];
+        if(op && op.kind === 'bake' && op.toolId === 'channels' && op.payload){
+          out.push({ layer: l, op: op, asset: B._bakeAssets ? B._bakeAssets[op.payload.bakeId] : null });
+        }
+      }
+    }
+    return out;
+  };
   B.generateWaterSolve = function(params, onProgress){
     if(B._waterSolvePromise){
       console.warn('[a-faraway-land editor] water solve already running — ignoring re-entry');
@@ -988,7 +1028,7 @@
       }
     }
     params = params || {};
-    var n = (params.resolution | 0) || B.nativeBakeResolution();
+    var n = B.waterSolveResolution((params.resolution | 0) || B.nativeBakeResolution());
     //CHANNEL CARVING (WaterSolve.carveChannels). An interactive Solve carves: it solves on the
     //ground WITHOUT the current Channels layer, derives the bed those rivers cut, replaces the
     //Channels layer with it, and solves again on the carved ground (the carve is a fixed point
@@ -1002,13 +1042,30 @@
                            'levels, depths and river physics will be WRONG (vertical scale defaults to 1 m).');
     var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
-    var geom = { spacingWorld: size[0] / n, vScale: vScale };
+    var Sv = ALand.runtime.terrain && ALand.runtime.terrain.WaterSolve;
+    var geom = { spacingWorld: size[0] / n, vScale: vScale,
+                 worldScale: Sv && Sv.worldScale ? Sv.worldScale(size[0], size[1]) : 1 };
     var intents = _gatherWaterIntents(n, size, vr);
     var engineParams = Object.assign({}, B.waterSettings().params || {}, params.params || {});
     if(engineParams.carveChannels === false) carve = false;
 
     var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
-    var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
+    //The ground generation this solve samples (ground.js bumps it on every terrain edit). A
+    //solve takes minutes at high resolution, and the terrain can change under it: Dante's
+    //flatten strokes on checkerboard-islands landed mid-solve, 2026-12-16. _park says so.
+    var gen0 = null;
+    var t0 = Date.now();
+    //ONCE THE TERRAIN HAS STOPPED REFOLDING. A stroke, or the last solve's Channels commit, only
+    //SCHEDULES the fold, and the sampler reads the live tiles: solving twice in a row took the new
+    //carve out of ground that still held the old one, 1.56 m wrong along the creek
+    //(checkerboard-islands, 2026-12-17).
+    var p = (B.whenTerrainSettled ? B.whenTerrainSettled(60000) : Promise.resolve(true))
+      .then(function(settled){
+        if(!settled) console.warn('[a-faraway-land editor] water solve: the terrain was still recomputing after 60 s; its rivers may not fit the finished ground.');
+        gen0 = B._ground0Gen ? B._ground0Gen() : null;
+        channelLayers = _channelLayers();
+        return B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null);
+      })
       .then(function(grid){
         if(!grid){ console.warn('[a-faraway-land editor] water solve: no height sampled (terrain not streamed?)'); return null; }
         if(carve) _subtractChannels(grid, n, channelLayers);
@@ -1063,7 +1120,17 @@
       });
     }
     function _park(m){
+      var editedDuring = gen0 != null && B._ground0Gen && B._ground0Gen() !== gen0;
       if(carve && m.carveDelta) _commitChannels(m.carveDelta, m.carveStats, m.fallSites, m.spillForks);
+      if(editedDuring){
+        console.warn('[a-faraway-land editor] the terrain changed while the water solve ran: the water (and its ' +
+                     'channel carve) fit the ground as it was when the solve started. Solve Water again.');
+        if(window.ALandNotify && params.interactive) window.ALandNotify({ kind: 'err', tr: 'both', title: 'Terrain changed while solving water',
+                                                     detail: 'Solve Water again so the rivers fit the new ground.' });
+      } else if(window.ALandNotify && params.interactive && Date.now() - t0 > 10000){
+        //Long solves run on while you work in another mode, where nothing on screen says so.
+        window.ALandNotify({ tr: true, title: 'Water solved', detail: ((Date.now() - t0) / 1000).toFixed(0) + ' s' });
+      }
       if(carve && m.spillForks && m.spillForks.length) console.log('[a-faraway-land] spill forks: ' + m.spillForks.length +
         ' pond outlet(s) split over a second notch (' + m.spillForks.map(function(f){ return Math.round(100 * f.share) + '%'; }).join(', ') + ')');
       //Dams cut through instead of filled (WaterSolve._breachDams): say how many, so a river that
@@ -1078,8 +1145,9 @@
       var sites = carve ? (m.fallSites || []) : _savedFallSites();
       if(Ssv && Ssv.attachFallSites){
         //(with the solve's discharge, so a site the river has moved off gets no fall)
-        var Pmin = (Ssv.DEFAULTS && Ssv.DEFAULTS.waterfallMinDischargeM3s) || 0;
-        if(engineParams.waterfallMinDischargeM3s != null) Pmin = +engineParams.waterfallMinDischargeM3s;
+        //(the solve's own threshold: a small world scales the default, see WaterSolve.worldScale)
+        var Pmin = Ssv._mergeParams ? +Ssv._mergeParams(engineParams, geom).waterfallMinDischargeM3s
+                                    : ((Ssv.DEFAULTS && Ssv.DEFAULTS.waterfallMinDischargeM3s) || 0);
         var hit = Ssv.attachFallSites(m.waterfalls, sites, geom.spacingWorld,
                                       m.discharge && m.w ? { discharge: m.discharge, w: m.w, h: m.h, minQ: Pmin } : null);
         var cs = (carve && m.carveStats) || null;
@@ -1104,6 +1172,9 @@
         bed: m.bed || null,
         bodies: m.bodies, waterfalls: m.waterfalls, fallSites: sites, stats: m.stats,
         w: m.w, h: m.h, worldX: size[0], worldZ: size[1],
+        //The ground this water stands on: the generation sampled, or the one the carve just made.
+        //A solve on ground edited meanwhile is stamped stale (-1), so Compile never ships it.
+        groundGen: editedDuring ? -1 : (B._ground0Gen ? B._ground0Gen() : null),
         vr: vr, vScale: vScale, seaLevel: intents.seaLevel,
         intentCounts: { lakes: intents.lakes.length, sources: intents.sources.length, sinks: intents.sinks.length }
       };
@@ -1195,46 +1266,15 @@
       return _refineFV(res2, carved).then(_park);
     }
     //Every visible-or-not terrain layer holding a Channels bake op, with its asset.
-    function _channelLayers(){
-      var out = [], ls = B.layers._stack.layers;
-      for(var i = 0; i < ls.length; i++){
-        var l = ls[i];
-        if(l.kind !== 'terrain' || !l.opLog || !l.opLog.ops) continue;
-        for(var j = 0; j < l.opLog.ops.length; j++){
-          var op = l.opLog.ops[j];
-          if(op && op.kind === 'bake' && op.toolId === 'channels' && op.payload){
-            out.push({ layer: l, op: op, asset: B._bakeAssets ? B._bakeAssets[op.payload.bakeId] : null });
-          }
-        }
-      }
-      return out;
-    }
-    //The sampled grid includes the current carve; take it back out so re-solving never deepens
-    //the channels. BILINEAR, the way the terrain applied it (LayerReplay.applyBakeAssetToTile:
-    //cell centres at (i + 0.5) / n, bilinear at LOD 0). This used to take the NEAREST cell, which
-    //agrees with that only when the carve was made at the solve's own resolution: a 2048 carve
-    //taken out of a 4096 solve left ridges and grooves decimetres high along both edges of every
-    //old channel, and the shallow water ran down them as side streams beside each river (the
-    //"triplets", island-sholes 2026-09-22).
+    function _channelLayers(){ return B.channelLayers(); }
+    //The sampled grid includes the current carve; take it back out so re-solving never deepens the
+    //channels or sees what is left of them. It must come out as the TERRAIN holds it, resampled
+    //onto the 1 m texels, not as the asset's own 0.25-0.5 m cells: see subtractAppliedDelta.
     function _subtractChannels(grid, gn, layers){
       for(var k = 0; k < layers.length; k++){
         var a = layers[k].asset, l = layers[k].layer;
         if(!a || !a.delta || l.visible === false) continue;
-        var op = (l.opacity != null ? l.opacity : 1);
-        var aw = a.w, ah = a.h, D = a.delta;
-        for(var y = 0; y < gn; y++){
-          var fy = (y + 0.5) / gn * ah - 0.5;
-          if(fy < 0) fy = 0; else if(fy > ah - 1) fy = ah - 1;
-          var y0 = fy | 0, y1 = y0 < ah - 1 ? y0 + 1 : y0, ty = fy - y0;
-          for(var x = 0; x < gn; x++){
-            var fx = (x + 0.5) / gn * aw - 0.5;
-            if(fx < 0) fx = 0; else if(fx > aw - 1) fx = aw - 1;
-            var x0 = fx | 0, x1 = x0 < aw - 1 ? x0 + 1 : x0, tx = fx - x0;
-            var v = (D[y0 * aw + x0] * (1 - tx) + D[y0 * aw + x1] * tx) * (1 - ty)
-                  + (D[y1 * aw + x0] * (1 - tx) + D[y1 * aw + x1] * tx) * ty;
-            grid[y * gn + x] -= op * v;
-          }
-        }
+        L.LayerReplay.subtractAppliedDelta(d, a, l.opacity, grid, gn, size[0], size[1]);
       }
     }
     //The fall sites the visible Channels layer was carved with, at this solve's resolution.
@@ -1300,7 +1340,28 @@
     //shipped the spill the loop had removed (2026-09-22). One resolution end to end: raise
     //Solve Water's resolution to get a native bake, and the loop runs there too.
     var res = (B._waterSolve && B._waterSolve.w) || (B.waterSettings() || {}).resolution || 2048;
-    return B.generateWaterSolve({ carve: false, resolution: res }, null).then(function(r){ return !!r; });
+    //ITS OWN SOLVE, ALWAYS. An interactive Solve Water still running when Compile started used to
+    //be handed back as this refresh's result (generateWaterSolve's re-entry guard): Compile
+    //shipped that solve's water while the terrain it had already baked lacked the solve's carve,
+    //and the rivers ran 1.5-2.5 m under the ground (checkerboard-islands, 2026-12-16). Compile
+    //now waits for it up front (B.awaitWaterSolve); this waits again in case one started since.
+    return B.awaitWaterSolve().then(function(){
+      return B.generateWaterSolve({ carve: false, resolution: res }, null);
+    }).then(function(r){
+      //Null with water authored is a FAILED solve (worker out of memory, no ground), not "this
+      //world has no water": say so in the compile report instead of quietly skipping the step.
+      if(!r) throw new Error('the water solve did not complete (see the console); this build has no fresh water');
+      return true;
+    });
+  };
+  //Resolves once no water solve is running (its Channels carve committed). Compile and Bake call
+  //it before they touch the terrain, so a running Solve Water can never land its carve after the
+  //tiles were written. And once the terrain has refolded: the commit only schedules the fold.
+  B.awaitWaterSolve = function(){
+    var pending = B._waterSolvePromise;
+    if(!pending) return B.whenTerrainSettled ? B.whenTerrainSettled(60000).then(function(){}) : Promise.resolve();
+    console.log('[a-faraway-land editor] waiting for the running water solve to finish first\u2026');
+    return pending.then(function(){}, function(){}).then(function(){ return B.awaitWaterSolve(); });
   };
 
   //Viewport preview: one translucent surface mesh built from the solved level field at

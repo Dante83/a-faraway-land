@@ -347,6 +347,35 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   }
   L.LayerReplay.appliedDeltaAt = appliedDeltaAt;
 
+  //Take a world-covering asset back out of a uniform n x n grid sampled off the LOD-0 tiles
+  //(BakeInputAssembler: cell centres, bilinear between texels). Same field as appliedDeltaAt,
+  //which would box-sample the asset four times per cell: here each texel is resampled once and
+  //the cells read the lattice.
+  //
+  //Water's Channels carve is stored at the solve's cells (0.25-0.5 m) and the terrain holds one
+  //height a metre. Subtracting the carve itself left notches and spikes metres high along every
+  //steep bank and fall, so each re-solve routed its rivers round the ghost of the last carve
+  //(checkerboard-islands, 2026-12-17).
+  function subtractAppliedDelta(director, asset, opacity, grid, n, worldX, worldZ){
+    if(!asset || !asset.delta) return;
+    var tileSize = (director && director.heightSource) ? director.heightSource.tileSize : 256;
+    var wpp = tileSize / (tileSize - 1);
+    var tw = Math.ceil(worldX / wpp) + 2, th = Math.ceil(worldZ / wpp) + 2;
+    var tex = new Float32Array(tw * th);
+    for(var j = 0; j < th; j++){
+      for(var i = 0; i < tw; i++) tex[j * tw + i] = appliedDeltaAt(director, asset, i * wpp, j * wpp, opacity, 0);
+    }
+    for(var y = 0; y < n; y++){
+      var fz = (y + 0.5) / n * worldZ / wpp, z0 = fz | 0, tz = fz - z0;
+      for(var x = 0; x < n; x++){
+        var fx = (x + 0.5) / n * worldX / wpp, x0 = fx | 0, tx = fx - x0, k = z0 * tw + x0;
+        var v = (tex[k] * (1 - tx) + tex[k + 1] * tx) * (1 - tz) + (tex[k + tw] * (1 - tx) + tex[k + tw + 1] * tx) * tz;
+        if(v) grid[y * n + x] -= v;
+      }
+    }
+  }
+  L.LayerReplay.subtractAppliedDelta = subtractAppliedDelta;
+
   //Apply a stored erosion delta grid over EVERY cached LOD tile, the layer-isolated way:
   //the tiles were just reset to base, so adding the delta yields base+delta (this layer's
   //absolute height).

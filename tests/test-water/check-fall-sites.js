@@ -243,7 +243,8 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
          `the fall lands in the lake, or a pool dug into it at its level (${desc(S)}, pool ${poolM.toFixed(2)} m, lake ${lakeM.toFixed(2)} m)`);
   let touched = 0, lakeCells = 0;
   for(let i = 0; i < m * m; i++) if(R.r1.body[i] >= 0){ lakeCells++; if(R.c.delta[i] !== 0) touched++; }
-  assert(lakeCells > 100 && touched === 0, `the lake is never carved (${lakeCells} cells, ${touched} touched)`);
+  //(but for the notch where its creek leaves: the bed is cut back into a pond the solve found, 1f)
+  assert(lakeCells > 100 && touched <= 0.03 * lakeCells, `the lake is not carved, bar its outlet's notch (${lakeCells} cells, ${touched} touched)`);
 }
 
 //--- 4. a sea cliff ---
@@ -307,7 +308,7 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
   const floorAt = u => u < 50 ? 60 - 0.02 * u : (u < 66 ? 59 : (u < 67 ? 59 - 6 * (u - 66) : 53 - 0.01 * (u - 67)));
   const g = creek(floorAt), intents = { sources: [{ ...srcAt(6), discharge: 9.1 }] };
   const line = on => {
-    const r = Solve.run({ grid: g, w: m, h: m, geom, intents, params: { routeWander: 0, brinkDrawdown: on } });
+    const r = Solve.run({ grid: g, w: m, h: m, geom, intents, params: { routeWander: 0, brinkDrawdown: on, backwaterMaxM: 0 } });   //(the backwater rule also flattens it)
     const pts = [];
     for(let u = 50; u <= 65.5; u += 0.5){ const x = Math.round(ox + fx * u - 0.5), y = Math.round(oy + fy * u - 0.5), i = y * m + x;
       if(r.depth[i] > 0) pts.push({ u, lvl: M(r.level[i]), d: r.depth[i] }); }
@@ -334,9 +335,10 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
   const floorAt = u => u < L ? 60 - 0.01 * u : u < L + 1 ? 59.4 - 6 * (u - L) : u < L2 ? 53.4 - 0.01 * (u - L - 1) : u < L2 + 1 ? 53.27 - 7 * (u - L2) : 46.3 - 0.01 * (u - L2);
   //(rough in grid coordinates: recover them from the creek frame)
   const extra = (u, v) => { const x = Math.round(ox + fx * u - fy * v - 0.5), y = Math.round(oy + fy * u + fx * v - 0.5); return 0.8 * (vn(x / 9, y / 9) + 0.5 * vn(x / 3.7, y / 3.7)); };
-  //(breachDams off: with it the roughness between the ledges is cut through and they link as one
-  //staircase, which is the better outcome but not the case this guards)
-  const R = solve(creek(floorAt, extra), { breachDams: false }, { sources: [{ ...srcAt(6), discharge: 30 }] });
+  //(breachDams and autoPondMinWidths off: with either the roughness between the ledges is cut
+  //through, or its pocket runs as creek, and they link as one staircase, which is the better
+  //outcome but not the case this guards)
+  const R = solve(creek(floorAt, extra), { breachDams: false, autoPondMinWidths: 0 }, { sources: [{ ...srcAt(6), discharge: 30 }] });
   const S = R.c.fallSites.slice().sort((a, b) => b.level - a.level), top = S[0];
   assert(S.length === 2 && S[0].cascade !== S[1].cascade, `two ledges the roughness keeps apart are two sites (${desc(S)})`);
   const behind = cellsNear(top, -8, -1.5, 0.8 * top.halfW).map(c => M(R.g2[c.i]) - M(top.level));

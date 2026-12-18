@@ -270,6 +270,8 @@ function WaterSolveRow() {
   // so the carve loop's walls meet the grid they were built for. Raise it here for a native bake.
   const cfg = (B && B.waterSettings) ? B.waterSettings() : {};
   const P = cfg.params || {};
+  // Small worlds cap the solve at 0.25 m a cell (B.waterSolveResolution): show what it really uses.
+  const resCap = (B && B.waterSolveResolution) ? B.waterSolveResolution(1 << 16) : 4096;
   const saveCfg = (patch, paramPatch) => {
     if (!B || !B.saveWaterSettings) return;
     const next = { ...cfg, ...patch, params: { ...P, ...(paramPatch || {}) } };
@@ -278,7 +280,7 @@ function WaterSolveRow() {
   const solve = () => {
     if (!B || !B.generateWaterSolve || busy) return;
     setBusy(true); setProg(0);
-    B.generateWaterSolve({ resolution: cfg.resolution || 2048 }, (f) => setProg(f || 0))
+    B.generateWaterSolve({ resolution: cfg.resolution || 2048, interactive: true }, (f) => setProg(f || 0))
       .then(() => { setBusy(false); bump(x => x + 1); })
       .catch((e) => { setBusy(false); console.error("[a-faraway-land editor] water solve:", e); });
   };
@@ -318,11 +320,13 @@ function WaterSolveRow() {
         <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "6px 2px 2px" }}>
           <label style={{ fontSize: 11, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
             {t("Solve resolution")}
-            <select className="dd sm" value={cfg.resolution || 2048}
+            <select className="dd sm" value={Math.min(cfg.resolution || 2048, resCap)}
+                    title={resCap < 4096 ? t("This world is small: the solve never runs finer than {cell} m a cell, so {res} is the most it uses.", { cell: 0.25, res: resCap }) : undefined}
                     onChange={(e) => saveCfg({ resolution: +e.target.value })}>
-              <option value={1024}>{t("Fast · 1024")}</option>
-              <option value={2048}>{t("Balanced · 2048")}</option>
-              <option value={4096}>{t("Native · 4096")}</option>
+              {resCap < 1024 && <option value={resCap}>{resCap}</option>}
+              <option value={1024} disabled={1024 > resCap}>{t("Fast · 1024")}</option>
+              <option value={2048} disabled={2048 > resCap}>{t("Balanced · 2048")}</option>
+              <option value={4096} disabled={4096 > resCap}>{t("Native · 4096")}</option>
             </select>
           </label>
           <Slider label="River width" unit="×√Q m"

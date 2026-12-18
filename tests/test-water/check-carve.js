@@ -57,7 +57,9 @@ const floatCarved = floatingBeside(carved, g1);
 assert(floatPlain > 20, `uncarved creek floats over its low bank (${floatPlain} cells)`);
 assert(floatCarved * 5 <= floatPlain, `carved creek sits in its bed (${floatPlain} → ${floatCarved} floating cells)`);
 
-//2. surface ≈ original ground along the channel centre
+//2. surface ≈ original ground along the channel centre, less the incision (1d: the river runs
+//carveIncisionK x its width under the land, at most carveIncisionMaxM; 14 m wide here, so 1 m)
+const D0 = Solve.DEFAULTS, incM = Math.min(D0.carveIncisionMaxM, D0.carveIncisionK * D0.widthK * Math.sqrt(12.5));
 let checked = 0, worst = 0;
 for(let y = 20; y < n - 20; y += 4){
   let best = -1, bestV = 0;
@@ -67,11 +69,11 @@ for(let y = 20; y < n - 20; y += 4){
   }
   if(best < 0) continue;
   checked++;
-  worst = Math.max(worst, Math.abs(carved.level[best] - g0[best]) * vScale);
+  worst = Math.max(worst, Math.abs(carved.level[best] - g0[best] + incM / vScale) * vScale);
 }
 //Tolerance: these cells are 4 m, and on the 0.09 m-per-cell cross-slope the re-solved
 //centreline may sit one cell off the original path.
-assert(checked > 10 && worst < 0.2, `re-solved surface follows the original ground (${checked} rows, worst ${worst.toFixed(3)} m)`);
+assert(checked > 10 && worst < 0.2, `re-solved surface follows the original ground, ${incM.toFixed(2)} m under it (${checked} rows, worst ${worst.toFixed(3)} m)`);
 
 //3. bounds
 const P = Solve.DEFAULTS;
@@ -161,7 +163,9 @@ function ridgeCase(maxCut){
   }
   const intents = { sources: [{ cx: 48, cy: 4, discharge: 6.4 }] };
   const carved = (on, sites = false) => {
-    const params = { carveStepChutes: on, carveFallSites: sites, routeWander: 0 };
+    //(carveIncisionK 0: the incision eases to nothing at every fall cell, and on an unstepped face
+    //that is a step of its own; this guards the stepping, not the incision)
+    const params = { carveStepChutes: on, carveFallSites: sites, routeWander: 0, carveIncisionK: 0 };
     const r1 = Solve.run({ grid: g, w: m, h: m, geom, intents, params });
     const c = Solve.carveChannels({ grid: g, w: m, h: m, geom, solve: r1, params });
     const g2 = Float32Array.from(g, (v, i) => v + c.delta[i]);
@@ -182,4 +186,35 @@ function ridgeCase(maxCut){
          site.falls.every(f => f.dropM >= Solve.DEFAULTS.waterfallMinDropM),
          `with fall sites, a staircase of ${site.c.stats.fallSites} sites (${desc(site.falls)})`);
 }
+//--- the carve keeps an authored lake's rim (carveLakeRimM) ----------------------------------
+//checkerboard-islands (2026-12-16): the creek out of a small crater lake was trenched from the
+//lake's edge on, lowering the crest the lake pours over (6.00 -> 5.24 m), so the re-solve poured
+//1.7x harder, and at full size drained the crater. A crater on a cone, notched north, 0.5 m cells.
+{
+  const n = 160, geom = { spacingWorld: 0.5, vScale: 320 }, N = (m) => m / 320, base = 0.25;
+  const g = new Float32Array(n * n);
+  for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+    const r = Math.hypot(x - 80, y - 80) * 0.5;                                  //metres
+    let v = base + N(10) - N(0.35) * Math.max(0, r - 9);                          //cone, top 10 m
+    if(r < 7) v = base + N(5) + N(3) * (r / 7) ** 2;                               //crater floor 5..8 m
+    if(x >= 78 && x <= 82 && y < 80 && r >= 6 && r <= 10) v = Math.min(v, base + N(8.6));   //notch north, crest 8.6 m
+    g[y * n + x] = Math.max(0, v);
+  }
+  const intents = { seaLevel: base, lakes: [{ cx: 80, cy: 80, level: base + N(9.5), pours: true }] };
+  const trial = (params) => {
+    const r1 = Solve.run({ grid: g, w: n, h: n, geom, intents, params });
+    const c = Solve.carveChannels({ grid: g, w: n, h: n, geom, params, solve: r1 });
+    const cg = new Float32Array(n * n);
+    for(let i = 0; i < n * n; i++) cg[i] = Math.min(1, Math.max(0, g[i] + c.delta[i]));
+    const r2 = Solve.run({ grid: cg, w: n, h: n, geom, intents, params, fallSites: c.fallSites, spillForks: c.spillForks });
+    const lk = (r) => r.bodies.find((b) => b.kind === 'lake' && !b.auto) || { cells: 0, outletM3s: 0 };
+    return { a: lk(r1), b: lk(r2), held: c.stats.lakeRimCells };
+  };
+  const on = trial({}), off = trial({ carveLakeRimM: 0 });
+  assert(on.held > 0 && on.b.cells >= 0.9 * on.a.cells && on.b.outletM3s <= 2 * on.a.outletM3s,
+         `the carve keeps the lake's rim: ${on.a.cells} -> ${on.b.cells} cells, outlet ${on.a.outletM3s.toFixed(2)} -> ${on.b.outletM3s.toFixed(2)} m³/s (${on.held} rim cells held)`);
+  assert(off.b.outletM3s > 4 * off.a.outletM3s,
+         `control (carveLakeRimM 0): the trench lowers the crest (outlet ${off.a.outletM3s.toFixed(2)} -> ${off.b.outletM3s.toFixed(2)} m³/s)`);
+}
+
 console.log(process.exitCode ? 'check-carve: FAIL' : 'check-carve: PASS');

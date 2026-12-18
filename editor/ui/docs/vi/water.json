@@ -12,7 +12,7 @@
     { "t": "table", "head": ["Công cụ", "Nó làm gì"], "rows": [
       ["{{Lake}}**Hồ**", "Nhấn để đặt một hồ. **Chỗ bạn nhấn** chọn lòng chảo mà nó sẽ đầy; **Mực nước** đặt độ cao nước đứng, như một độ cao tính bằng mét trên cùng thang với mực biển. Kéo thanh trượt và nước dâng lên hạ xuống ngay lập tức. Mực nước luôn thắng: nếu lòng chảo không giữ nổi, phần tràn đổ qua các mép thấp thành sông. Điểm đánh dấu có màu **xanh dương** khi hồ được giữ kín và màu **hổ phách** khi nó tràn. Nhấn một điểm đánh dấu để chỉnh lại, kéo để di chuyển, [[Shift]]-nhấn để xóa. Danh sách **Cài đặt** (Hồ nước lặng, Ao đục, Hồ trong) chưa được kết nối: chọn một mục không thay đổi gì, nên bạn có thể bỏ qua."],
       ["{{Brush}}**Vẽ hồ**", "Vẽ hình dạng của một hồ bằng tay, khi chỉ một mực nước không cho bạn hình dạng bạn muốn. Nước không thể rời khỏi vùng đã vẽ. Mỗi lớp nước có một hồ được vẽ: vẽ nó trước, rồi thả một điểm đánh dấu **Hồ** bên trong để đặt mực nước. Chỗ mép vẽ hạ xuống dưới mực đó, sông sẽ đổ ra. [[Shift]]-kéo (hoặc chế độ **Tẩy**) để xóa nó."],
-      ["{{Spring}}**Nguồn nước**", "Một mạch nước hoặc dòng vào, chảy mãi mãi. **Lưu lượng** là núm chính (khoảng 20% là một con suối nhỏ, 50% là một con lạch, 100% là một con sông 100 m³/s). Bộ giải chạy nó xuống dốc, gom thành vũng, và đánh dấu thác và nước xoáy. Ngoài ra: Hướng, Độ rộng, Chiều cao, Độ sâu, Thời gian hạt, Bọt nước."],
+      ["{{Spring}}**Nguồn nước**", "Một mạch nước hoặc dòng vào, chảy mãi mãi. **Lưu lượng** là núm chính (khoảng 20% là một con suối nhỏ, 50% là một con lạch, 100% là một con sông 100 m³/s). Trên thế giới nhỏ hơn 1 km, cùng núm này tạo ra các con sông nhỏ hơn, để những hòn đảo nhỏ có thể chứa được, và thanh trượt hiển thị lưu lượng bằng m³/s. Bộ giải chạy nó xuống dốc, gom thành vũng, và đánh dấu thác và nước xoáy. Ngoài ra: Hướng, Độ rộng, Chiều cao, Độ sâu, Thời gian hạt, Bọt nước."],
       ["{{Eraser}}**Vùng khô**", "Vẽ những chỗ nước đứng yên không được phép nằm: biển và cả hồ. Dùng nó để ẩn biển trong các thung lũng thấp hơn mực biển (xem bên dưới), hoặc để tháo cạn một vịnh bằng một dải ngang cửa vịnh. **Ẩn nước** để vẽ, **Khôi phục** (hoặc [[Shift]]-kéo) đưa nước trở lại. **Giải nước** áp dụng nó, và biển cập nhật ngay lập tức."]
     ] },
     {"t": "tip", "text": "Không có công cụ sông, và bạn không cần nó. Sông đến từ **Nguồn nước** và từ các **Hồ** bị tràn. Giải nước sẽ tự chạy chúng xuống dốc."},
@@ -32,14 +32,14 @@
     {"t": "h", "text": "Giải nước"},
     {"t": "p", "text": "Trong ngăn Thuộc tính của một lớp nước, **Giải nước** chạy phần thủy văn. Nút ⚙ mở các cài đặt của nó:"},
     { "t": "list", "items": [
-      "**Độ phân giải giải**: bộ giải nhìn chi tiết đến mức nào. Cao hơn thì chậm hơn và sắc nét hơn.",
+      "**Độ phân giải giải**: bộ giải nhìn chi tiết đến mức nào. Cao hơn thì chậm hơn và sắc nét hơn. Nó không bao giờ mịn hơn 0.25 m mỗi ô, nên thế giới nhỏ sẽ dùng ít hơn mức menu đưa ra.",
       "**Độ rộng sông**: một sông rộng đến mức nào với một lưu lượng nhất định. Độ rộng bằng hệ số nhân với căn bậc hai của lưu lượng.",
       "**Uốn khúc**: cho phép các kênh lệch khỏi đường dốc nhất đi xuống để các dòng song song có thể nhập lại.",
       "**Dòng chảy nền (mưa)**: mưa rơi trên mỗi kilômét vuông và nuôi sông ngay cả khi không đặt nguồn nào. Đặt về 0 để chỉ có nước được tạo thủ công.",
       "**Thấm sông**: sông thấm xuống đất nhanh đến mức nào dọc theo chiều dài của chúng.",
       "**Tự động tạo hồ trong chỗ trũng**: cho phép các chỗ lõm trên mặt đất tự đầy nước."
     ] },
-    {"t": "tip", "text": "Biên dịch Land giải lại ở độ phân giải của lần giải gần nhất, nên hãy chốt các cài đặt trước khi biên dịch."},
+    {"t": "tip", "text": "Biên dịch Land giải lại ở độ phân giải của lần giải gần nhất, nên hãy chốt các cài đặt trước khi biên dịch. Nếu lần giải vẫn đang chạy, Biên dịch Land sẽ đợi nó hoàn tất trước."},
     {"t": "h", "text": "Những thứ nổi"},
     {"t": "p", "text": "Thuyền, phao và những con vịt rất dũng cảm được đề cập trong chương Lực nổi, ngay sau chương này."},
     {"t": "story", "title": "Bài ca gửi mực nước biển", "paras": [

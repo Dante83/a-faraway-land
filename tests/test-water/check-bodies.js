@@ -470,4 +470,24 @@ const n = 128;
   assert(armed <= plain + 40, `the arm stays off the flank (${armed} cells with Min Width, ${plain} without)`);
 }
 
+//--- 12: a small world pours smaller rivers (WaterSolve.worldScale) --------------------------
+//The defaults were tuned on 1-4 km worlds; a 256 m world's islands could not hold the 10-14 m
+//rivers they made (checkerboard-islands, 2026-12-16). Below 1 km the lake-outlet defaults scale:
+//the weir's crest length by s (so its discharge by s), the floor by s². An author's own value is
+//used as given.
+{
+  assert(Solve.worldScale(256, 256) === 0.25 && Solve.worldScale(1024, 1024) === 1 && Solve.worldScale(4096, 4096) === 1 &&
+         Solve.worldScale(64, 64) === 0.25, 'worldScale: 0.25 at 256 m, 1 from 1 km up, floored at 0.25');
+  const g = bowl(n, 64, 64, 30, 0.1, 0.05);
+  const pour = (geom, params) => {
+    const r = Solve.run({ grid: g, w: n, h: n, geom, params,
+                          intents: { lakes: [{ cx: 64, cy: 64, level: 0.7, pours: true }] } });
+    return (r.bodies.find(b => b.kind === 'lake' && !b.auto) || {}).outletM3s || 0;
+  };
+  const big = pour(GEOM), small = pour(Object.assign({}, GEOM, { worldScale: 0.25 }));
+  assert(big > 0 && Math.abs(small / big - 0.25) < 0.02, `a quarter-scale world pours a quarter of the weir (${big.toFixed(2)} -> ${small.toFixed(2)} m³/s)`);
+  const own = pour(Object.assign({}, GEOM, { worldScale: 0.25 }), { weirCrestM: 4 });
+  assert(Math.abs(own - big) < 1e-6, `...but a crest length the author set is not scaled (${own.toFixed(2)} m³/s)`);
+}
+
 console.log(process.exitCode ? 'check-bodies: FAIL' : 'check-bodies: PASS');

@@ -22,6 +22,12 @@ echo
 echo "=== check-spill-forks ==="
 node check-spill-forks.js
 echo
+echo "=== check-continuity ==="
+node check-continuity.js
+echo
+echo "=== check-resolve ==="
+node check-resolve.js
+echo
 echo "=== check-carve-loop ==="
 node check-carve-loop.js
 echo

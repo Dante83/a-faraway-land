@@ -648,6 +648,8 @@ function FoldProgressOverlay() {
 // Snackbar — bottom-left, auto-dismissing. Anything long-running (or any save-to-disk) calls
 // window.ALandNotify({ title, detail?, kind? }) when it finishes: `title` is the headline,
 // `detail` a smaller line under it (a file name / path), kind "err" tints it as a failure, "warn" as a heads-up (a rebound hotkey).
+// Bridge code (editor/src) has no t(): it passes English keys with tr: true (title) or "both" (title and
+// detail), and lists them in engine-strings.js.
 // Newest replaces the current one — a stack of stale confirmations helps nobody.
 function Snackbar() {
   const { t } = useTranslation();
@@ -667,8 +669,8 @@ function Snackbar() {
     <div className={`snackbar ${item.kind === "err" ? "err" : item.kind === "warn" ? "warn" : ""}`} key={item.id} role="status">
       <div className="sn-ic">{item.kind === "err" ? <I.Close /> : item.kind === "warn" ? <I.Pin /> : <I.Check />}</div>
       <div className="sn-body">
-        <div className="sn-title">{item.title}</div>
-        {item.detail && <div className="sn-detail" title={item.detail}>{item.detail}</div>}
+        <div className="sn-title">{item.tr ? t(item.title) : item.title}</div>
+        {item.detail && <div className="sn-detail" title={item.detail}>{item.tr === "both" ? t(item.detail) : item.detail}</div>}
       </div>
       <button className="sn-x" onClick={() => setItem(null)} title={t("Dismiss")}><I.Close /></button>
     </div>

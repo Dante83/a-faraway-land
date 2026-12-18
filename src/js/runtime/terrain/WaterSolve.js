@@ -80,7 +80,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     manningN:           0.035,  //Manning roughness (natural channel, some stones/weeds).
     widthK:             4.0,    //width = widthK·√Q meters (Leopold–Maddock exponent 0.5).
     minRiverWidthM:     1.5,    //...but never narrower than this, nor shallower than minRiverDepthM: the
-    minRiverDepthM:     0.15,   //1 m water tiles drew a thinner creek as a ribbon that blinked in and out,
+    minRiverDepthM:     0.3,    //1 m water tiles drew a thinner creek as a ribbon that blinked in and out,
                                 //and a-water fades water under 3 cm (Dante 2026-10-25: "a minimum width
                                 //and depth they can't go below so that there's always something there")
     maxRiverWidthM:     80,     //hydraulic-geometry cap so a flood stays a river.
@@ -166,6 +166,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //square to the reach within 6°, but a straight row of cells, no jog)
     carveFallScourRimK: 0.5,    //sea landings: share of the scoured sand piled in a rim round
                                 //the pool (Dante: "a bit of rising ... in a ring about it")
+    carveLakeRimM:      1,      //within this of an authored lake's water the carve never cuts below the
+                                //lake's crest (its lowest edge): a creek's trench must not lower the rim
+                                //the lake pours over, or drain the lake (checkerboard-islands, 2026-12-16).
+    carvePondLeadM:     12,     //a creek leaving a pond is cut back INTO the pond, up to this far, until the
+                                //pond's floor is as low as the creek's bed (1f): no dam between the two
+    carveRunoutM:       12,     //a fall landing within this of the sea or a lake (or carveRunoutWidths x the
+    carveRunoutWidths:  3,      //river's width, if more) runs out to it as ONE even channel (1e)...
+    carveRunoutSlope:   0.02,   //...rising this much per metre from the mouth back to the fall's foot
+    carveRunoutMaxCutM: 2,      //...unless that cuts deeper than this below the plain carve's bed
     carveMaxCutM:       3,      //deepest a creek trenches through a rise along its reach. Past
                                 //this it stops carving and follows the ground, leaving the pit
                                 //behind the rise for the re-solve to fill as a lake that spills
@@ -188,6 +197,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //1.2 m at p90 and 4.1 m at p99. Matches carveMaxCutM, so a
                                 //creek may trench 3 m and bank 3 m and no further.
     carveBankK:         0.5,    //bank band width = max(2 cells, carveBankK · channel width).
+    carveIncisionK:     0.1,    //the river's surface sinks this x its width below the old ground (a channel cut
+                                //into the land, its walls framing the water: 1d)...
+    carveIncisionMaxM:  1,      //...at most this deep...
+    carveIncisionFallWidths: 4, //...easing in over this many river widths below a fall or a channel's head (a reach
+                                //that ENDS at a fall is not incised: its site is planned from the creek's own level)
+    carveBedFlatK:      0.9,    //the channel bed is flat out to this share of the half-width, then a bank rises to the
+                                //surface at the edge.
     carveFreeboardM:    0.15,   //how far the bank lip stands above the water surface.
     carveSmoothPasses:  3,      //along-reach smoothing of the surface before carving (the
                                 //ground under a D8 path zig-zags cell to cell).
@@ -213,6 +229,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //lower than its centreline's bed is deeper than the channel. It
                                 //may be deeper by at most this; past it (a bank that falls away
                                 //down a hillside) the surface follows the ground.
+    pocketMaxM2:       100,    //(pocketMaxCells, as an area: the larger of the two. 400 cells was 100 m² on the
+                                //0.5 m grids it was tuned on, 25 m² on a small world's 0.25 m one)
     pocketMaxCells:    400,    //a dry hollow beside a creek or a raised pond, lower than the water
                                 //next to it, fills when it closes within this many cells (ground
                                 //rising above the water all round it). One that doesn't close is a
@@ -237,6 +255,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     fallHeadingMaxTurnDeg: 30,  //a fall's exported heading (the reach chord) may differ from its own
                                 //lip→foot run by at most this; past it the run wins (creek turning
                                 //at the lip: the sheet looped up and over to reach its foot)
+    backwaterMaxM:      1.5,    //a creek surface lower than the water just below it backs up to it, by at most this
+    lakeTongueSlope:    0.35,   //water leaving an authored lake comes down from the lake's surface at this slope
+    lakeTongueMaxM:     1.5,    //...from at most this far over its rim
     brinkMaxRiseM:      0,      //...and the surface may rise at most this much toward a lip (m per
                                 //step): a steep approach runs shallower than the brink's critical
                                 //depth, and flooring the lip at yc made it jut above the creek
@@ -253,17 +274,41 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //at this slope (m/m) instead of ending in the air above it.
     //--- body claiming ---
     minLakeDepthM:      0.05,   //ponds shallower than this are puddles — ignored.
+    autoPondMinWidths:  2,      //...but a hollow smaller than this x (the creek's width)² stays creek (0 = any size)
+    autoPondMaxDepthM:  0.6,    //...when it is also shallower than this
     autoLakes:          true,   //rivers flowing into an unclaimed depression fill it to spill.
     //--- water-type seeds (indices into simulation.waterTypes; the Look layer paints over) ---
     typeOcean: 0, typeLake: 1, typeRiver: 2, typeWhitewater: 3,
     whitewaterTypeAt:   0.75    //energy above which a river cell seeds the whitewater type.
   };
 
-  function _mergeParams(p){
+  //WORLD SCALE. The defaults were tuned on 1-4 km worlds. On checkerboard-islands (256 m, islands
+  //40-60 m across, 2026-12-16) a default source (12.5 m³/s) and a lake 1.4 m over its rim
+  //(11.45 m³/s) each ran a 10-14 m river down a hill narrower than four of them, and a fall site
+  //cut 5.6 m into it. A world smaller than WORLD_SCALE_REF_M scales the river-SIZE defaults:
+  //discharge by s² (so widths, ∝ √Q, by s), a lip's crest length and a site's cut depth by s.
+  //Floors that exist for the 1 m water tiles (minRiverWidthM/DepthM) stay in metres. Only
+  //defaults scale: a value the author set is used as given.
+  var WORLD_SCALE_REF_M = 1024, WORLD_SCALE_MIN = 0.25;
+  function worldScale(worldX, worldZ){
+    if(!(worldX > 0) || !(worldZ > 0)) return 1;
+    var s = Math.sqrt(worldX * worldZ) / WORLD_SCALE_REF_M;
+    return s >= 1 ? 1 : (s < WORLD_SCALE_MIN ? WORLD_SCALE_MIN : s);
+  }
+  var _SCALED_SQ = ['outletFloorM3s', 'outletPerKm2', 'waterfallMinDischargeM3s'];   //discharges: x s²
+  var _SCALED_LIN = ['weirCrestM', 'carveFallMaxCutM'];      //lengths: x s
+
+  function _mergeParams(p, geom){
     var out = {}; p = p || {};
     for(var k in DEFAULTS){ if(DEFAULTS.hasOwnProperty(k)){
       out[k] = (p[k] === undefined || p[k] === null) ? DEFAULTS[k] : p[k];
     }}
+    var sc = geom && geom.worldScale > 0 && geom.worldScale < 1 ? geom.worldScale : 1;
+    if(sc < 1){
+      var i2;
+      for(i2 = 0; i2 < _SCALED_SQ.length; i2++) if(p[_SCALED_SQ[i2]] == null) out[_SCALED_SQ[i2]] *= sc * sc;
+      for(i2 = 0; i2 < _SCALED_LIN.length; i2++) if(p[_SCALED_LIN[i2]] == null) out[_SCALED_LIN[i2]] *= sc;
+    }
     return out;
   }
 
@@ -681,9 +726,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //run()'s opts.spillForks) instead: the same pond (by its lowest cell), the same path, the same
   //share. Returns the forks applied, in grid cells: { seed:[x,y], chain:[[x,y]…], share, level }.
   //Mutates down/down2/frac2; the caller re-orders and re-accumulates.
-  function _spillForks(forksIn, g, F0, Q, down, down2, frac2, body, dryMask, w, h, P, minDepthN, spacing, vScale, areaC){
+  function _spillForks(forksIn, g, F0, Q, down, down2, frac2, body, dryMask, w, h, P, minDepthN, spacing, vScale, areaC, skipSeed){
     var n = w * h, out = [];
     var ponds = _throughPonds(g, F0, Q, down, body, w, h, minDepthN, P.minRiverDischarge);
+    //(skipSeed: the [x, y] of a pond that gets no fork, see run()'s cycle fallback)
+    if(skipSeed) ponds.list.forEach(function(p0){ if(p0.low === skipSeed[1] * w + skipSeed[0]) p0.exit = -1; });
     if(!ponds.list.length) return out;
     var lab = ponds.label;
     var used = new Uint8Array(n);                //cells on a fork's re-pointed path
@@ -719,7 +766,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var stack = [down[c0], down2[c0]], steps = 0;     //c0: the crest, both its edges
       while(stack.length){
         var c = stack.pop();
-        if(c < 0 || body[c] >= 0 || seenL[c] === stampL) continue;
+        //(THROUGH lakes: their water leaves by an outlet. Stopping at one passed a fork that ran into
+        //the crater lake above its own pond, and the loop it closed dropped every fork of the world:
+        //sunken-shores, 2026-12-17)
+        if(c < 0 || seenL[c] === stampL) continue;
         if(seenL[c] === -stampL || lab[c] === pd.id || c === pd.exit || c === split) return true;
         if(++steps > 400000) return true;
         seenL[c] = stampL;
@@ -1282,6 +1332,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   T.WaterSolve = {
     DEFAULTS: DEFAULTS,
+    worldScale: worldScale,
 
     //run(opts) — the solve.
     //  opts.grid      Float32Array normalized heights 0..1, length w*h, row-major.
@@ -1322,14 +1373,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //"Channels" terrain layer before solving again.
     run: function(opts){
       opts = opts || {};
-      var w = opts.w | 0, h = opts.h | 0, g = opts.grid;
+      var w = opts.w | 0, h = opts.h | 0, g = opts.grid, gIn = opts.grid;   //g: breached below
       if(!g || !w || !h || g.length < w * h){
         throw new Error('[WaterSolve] opts.grid + opts.w + opts.h are required (grid length must be w*h)');
       }
       var geom = opts.geom || {};
       var spacing = geom.spacingWorld || 1, vScale = geom.vScale || 1;
       if(vScale <= 1e-6) vScale = 1;
-      var P = _mergeParams(opts.params);
+      var P = _mergeParams(opts.params, geom);
       var intents = opts.intents || {};
       var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
       var n = w * h, i, k, x, y;
@@ -1472,6 +1523,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //Shared pour → outlet machinery (pressure AND painted lakes): one weir at the
       //deepest head total (max of floor / area term / q ≈ 1.7·L·H^1.5, head capped),
       //split ∝ head^1.5 across up to maxLakeOutlets lowest crests outletSepM apart.
+      var lakePours = [];
       function _pourOutlets(pourList, lakeBody2, reqLevel2){
         pourList.sort(function(a, b){ return a.crest - b.crest; });
         var sepC = Math.max(1, Math.round(P.outletSepM / spacing));
@@ -1504,7 +1556,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           }
           return c;
         };
-        for(pi = 0; pi < picks.length; pi++) R[outOfLake(picks[pi].cell)] += total * (wts[pi] / wSum);
+        for(pi = 0; pi < picks.length; pi++){
+          var pourC = outOfLake(picks[pi].cell);
+          R[pourC] += total * (wts[pi] / wSum);
+          lakePours.push({ cell: pourC, level: reqLevel2 });      //where the tongue starts (5)
+        }
         lakeBody2.outletM3s = total;
         lakeBody2.outlets = picks.length;
       }
@@ -1711,9 +1767,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(spillForks.length){
           var reOrder = _kahnOrder(down, down2, n);
           if(reOrder){ order = reOrder; accumulate(); }
-          else {                                   //cannot happen by construction; never ship a cycle
-            down.set(dnBak); down2.set(d2Bak); frac2.set(f2Bak); spillForks = [];
-            console.warn('[WaterSolve] spill forks made a cycle; dropped');
+          else {
+            //Cannot happen by construction; never ship a cycle. Leave out the one pond whose fork
+            //closes it, so one bad split does not cost the world all of them; failing that, all.
+            var allForks = spillForks, okF = null;
+            var restoreF = function(){ down.set(dnBak); down2.set(d2Bak); frac2.set(f2Bak); };
+            for(var bf = 0; bf < allForks.length && !okF; bf++){
+              restoreF();
+              var keepF = _spillForks(forksIn, g, F0, Q, down, down2, frac2, body, dryMask, w, h, P, minDepthN, spacing, vScale, areaC, allForks[bf].seed);
+              reOrder = keepF.length ? _kahnOrder(down, down2, n) : null;
+              if(reOrder) okF = keepF;
+            }
+            if(okF){ spillForks = okF; order = reOrder; accumulate(); }
+            else { restoreF(); spillForks = []; }
+            console.warn('[WaterSolve] a spill fork made a cycle; ' + (allForks.length - spillForks.length) + ' of ' + allForks.length + ' dropped');
           }
         }
       }
@@ -1743,7 +1810,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           //at each cell's own F0 (the pond surface is F0 by construction).
           var autoBody = { kind: 'lake', level: F0[i], cells: 0, areaM2: 0, auto: true };
           var autoId = bodies.length;
-          var head = 0, tail = 0, nearBody = false;
+          var head = 0, tail = 0, nearBody = false, pondDeep = F0[i] - g[i];
           queue[tail++] = i; body[i] = autoId; wl[i] = F0[i]; autoBody.cells++;
           while(head < tail){
             var pi = queue[head++];
@@ -1755,10 +1822,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               if(body[pj] >= 0 && body[pj] !== autoId && bodies[body[pj]].kind === 'lake' && !bodies[body[pj]].auto) nearBody = true;
               if(body[pj] >= 0 || F0[pj] - g[pj] <= minDepthN || (dryMask && dryMask[pj]) || (forkPath && forkPath[pj])) continue;
               body[pj] = autoId; wl[pj] = F0[pj]; autoBody.cells++;
+              if(F0[pj] - g[pj] > pondDeep) pondDeep = F0[pj] - g[pj];
               queue[tail++] = pj;
             }
           }
-          if(nearBody){
+          //A POCKET IS NOT A LAKE. A hollow a creek runs through that is only a few river widths
+          //across stood as its own still body: a straight-edged slab with no current in the middle
+          //of the creek, the dark patches on checkerboard-islands (2026-12-17). Under
+          //autoPondMinWidths x (the creek's width)² and shallower than autoPondMaxDepthM (a carved
+          //channel's pockets; a real pond is deeper) it stays creek: unclaimed here, the river stamp
+          //and the 5d hollow fill wet it at the creek's level, flowing.
+          var tinyPond = P.autoPondMinWidths > 0 && pondDeep * vScale < P.autoPondMaxDepthM &&
+                         autoBody.cells * cellAreaM2 < P.autoPondMinWidths * Math.pow(_riverWidthM(Q[i], P, spacing), 2);
+          if(nearBody || tinyPond){
             //The rest of a user lake's basin: the ground between its surface
             //and the basin's spill. Claiming it at F0 stood a second, higher sheet against
             //the lake (the two-level lake). That ground drains INTO the body; it is shore.
@@ -1991,6 +2067,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(run5.keep || (run5.cur >= 0 && isFall[run5.cur])) continue;
         for(var rc5 = 0; rc5 < run5.cells.length; rc5++) fallStep[run5.cells[rc5]] = 0;
       }
+      //THE GROUND AS IT IS from here on. A breached dam (_breachDams) is cut in the solve's own copy of
+      //the ground, to route by; the terrain never gets that cut. Laid in it, a creek ran 31 cm deep in
+      //a one-cell notch that does not exist, 6 cm over the real rim (checkerboard-islands' spring,
+      //2026-12-17; sunken-shores breaches 560 of them). Its surface stands its own depth over the
+      //real rim, and the hollow behind fills to it (the backwater below, 5d's pockets).
+      if(gIn !== g){
+        for(i = 0; i < n; i++) if(isCentre[i] && gIn[i] > g[i]) surfC[i] += gIn[i] - g[i];
+        g = gIn;
+      }
       //A surface no higher than the water it runs into lets it stand: where that water is lower,
       //the flow over this bed accelerates to it and stands at critical depth, not Manning's normal
       //depth, and the surface may fall at most a creek's steepest slope (waterfallSlopeDeg) per
@@ -2009,7 +2094,56 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var ycN = Math.max(Math.cbrt(Math.pow(Q[i] / wB, 2) / GRAVITY), P.minRiverDepthM) / vScale;
         var bxB = (dB % w) - (i % w), byB = ((dB - dB % w) / w) - ((i - i % w) / w);
         var capB = Math.max(sB, g[i] + ycN) + slopeFallTan * spacing * ((bxB !== 0 && byB !== 0) ? 1.41421356 : 1) / vScale;
+        //Drowned by the water below (that stands over this bed by more than the critical depth), it is
+        //a backwater: its surface rises upstream by friction alone, not by a creek's steepest slope.
+        //At a spring's hollow that slope climbed half a metre over the rim in six cells, and the edge
+        //ramp (5e) then drained the whole spring to a film (checkerboard-islands, 2026-12-17).
+        //(Only over a bed that is flat or rises: on one that falls, Manning's normal depth above holds.)
+        if(P.backwaterMaxM > 0 && (sB - g[i]) * vScale > Math.cbrt(Math.pow(Q[i] / wB, 2) / GRAVITY) &&
+           _reachSlope(g, down, i, w, spacing, vScale, P.reachSlopeCells, 0, fallStep) < 1.5 * P.carveMinSlope){
+          var hB = (sB - g[i]) * vScale, nq = P.manningN * Q[i] / wB;
+          capB = sB + nq * nq / Math.pow(hB, 10 / 3) * spacing * ((bxB !== 0 && byB !== 0) ? 1.41421356 : 1) / vScale;
+        }
         if(surfC[i] > capB) surfC[i] = Math.max(capB, g[i] + 0.02 / vScale);
+      }
+      //WATER BACKS UP. Where a centre's surface stands under the one below it, the bed between is flat
+      //or rises (a spring's hollow, a pool's tail), and the water above fills to the level below, up
+      //to backwaterMaxM over its own depth. Only then is the rest cut down by the rule that follows:
+      //it lowers the DOWNSTREAM side, so one shallow centre at a spring left the whole creek below
+      //it 4-14 cm deep, inside a-water's thin-water fade (checkerboard-islands, 2026-12-17).
+      //Downstream first, so a raise carries up the reach. Over both arms of a fork: a split cell
+      //backs up to whichever arm stands higher.
+      if(P.backwaterMaxM > 0){
+        var backN = P.backwaterMaxM / vScale;
+        for(k = n - 1; k >= 0; k--){
+          i = order[k];
+          if(!isCentre[i] || fallStep[i]) continue;
+          var toB = -Infinity;
+          if(down[i] >= 0 && isCentre[down[i]]) toB = surfC[down[i]];
+          if(down2[i] >= 0 && isCentre[down2[i]] && surfC[down2[i]] > toB) toB = surfC[down2[i]];
+          if(toB > surfC[i]) surfC[i] = Math.min(toB, surfC[i] + backN);
+        }
+      }
+      //A LAKE POURS OVER ITS RIM AS A TONGUE. A lake held over its rim (its level is the author's)
+      //ended at the last lake cell, and its creek began beside it on the bare rim: a wall of water
+      //1.1 m high, then 4 cm of creek (checkerboard-islands' crater, 7.0 m over a 6.0 m rim,
+      //2026-12-17). The surface now leaves at the lake's level
+      //and comes down to the creek's own at lakeTongueSlope. Every outlet has its own.
+      if(P.lakeTongueSlope > 0){
+        for(var lp5 = 0; lp5 < lakePours.length; lp5++){
+          var tc5 = lakePours[lp5].cell, tDist = 0;
+          if(!isCentre[tc5] || body[tc5] >= 0) continue;
+          var headT = Math.min(Math.max(0, lakePours[lp5].level - g[tc5]), P.lakeTongueMaxM / vScale);
+          var tTop = g[tc5] + headT;      //(from the lake's own level: a step here is a wall a-water does not draw)
+          while(tc5 >= 0 && isCentre[tc5] && !fallStep[tc5]){
+            var tL = tTop - P.lakeTongueSlope * tDist / vScale;
+            if(!(tL > surfC[tc5])) break;
+            surfC[tc5] = tL;
+            var tn5 = down[tc5];
+            if(tn5 >= 0) tDist += _stepLen(tc5, tn5, w, spacing);
+            tc5 = tn5;
+          }
+        }
       }
       //...and the approach to a lip never RISES toward it. The brink floors its lip at critical
       //depth, which is right over a mild approach (the M2 curve comes DOWN to yc), but on a steep
@@ -2161,7 +2295,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var regId = new Int32Array(n), regCount = 0;
       var visitedP = new Uint8Array(n);
       var pLvl = new Float32Array(n), pSrc = new Int32Array(n), pCom = new Uint8Array(n);
-      var reg = new Int32Array(P.pocketMaxCells + 1);
+      var pocketMax = Math.max(P.pocketMaxCells, Math.round(P.pocketMaxM2 / cellAreaM2));
+      var reg = new Int32Array(pocketMax + 1);
       var work = new Int32Array(n);
       //Water a hollow may take its level from: a creek, or an auto-pond raised in 5c. Never a
       //user lake (a painted lake's water exists only inside its paint) or the ocean; those
@@ -2192,7 +2327,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             var rj = (rcy + _NB[k][1]) * w + rcx + _NB[k][0];
             if(regId[rj] === rid || wl[rj] >= 0 || body[rj] >= 0) continue;
             if(g[rj] >= lam || (dryMask && dryMask[rj])) continue;
-            if(rn >= P.pocketMaxCells){ ok = false; break; }
+            if(rn >= pocketMax){ ok = false; break; }
             reg[rn++] = rj; regId[rj] = rid; visitedP[rj] = 1;
           }
           if(!ok) break;
@@ -2596,7 +2731,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var geom = opts.geom || {};
     var spacing = geom.spacingWorld || 1, vScale = geom.vScale || 1;
     if(vScale <= 1e-6) vScale = 1;
-    var P = _mergeParams(opts.params);
+    var P = _mergeParams(opts.params, geom);
     var n = w * h, i, j, k;
     var down = S.down, order = S.order, body = S.body, Q = S.discharge;
     var delta = new Float32Array(n);
@@ -2749,6 +2884,66 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     for(i = 0; i < n; i++){
       if(isR[i] && surf[i] < g[i] - maxCutN) surf[i] = g[i] - maxCutN;
     }
+    //1d. INCISION: the river runs BELOW the land, the way game rivers are cut (a channel profile
+    //sunk into the terrain, its walls framing the water). With the surface AT the old ground the
+    //channel was one water depth deep, 15-30 cm under a 15 cm bank; the 1 m height tiles blurred
+    //that to a dish, and on checkerboard-islands' flattened outlet shelf the creek wandered across
+    //it in strands, 44% of its texels under 10 cm (2026-12-17). The surface drops by
+    //carveIncisionK x the river's width (at most carveIncisionMaxM), easing in below a fall or a
+    //channel's head.
+    //Uniform along a reach (width only grows downstream), so the surface stays non-increasing.
+    if(P.carveIncisionK > 0 && P.carveIncisionMaxM > 0){
+      var lipD = new Uint8Array(n);                //1: the reach runs on into a fall (not the sea or a lake)
+      for(var oi = n - 1; oi >= 0; oi--){
+        var oc = order[oi], od = down[oc];
+        if(!isR[oc]) continue;
+        //(a fall or a cut step is a mouth too: its lip and approach keep their height, so the
+        //site above it is carved the same as without incision; the creek sinks again below)
+        var lipHere = isFall[oc] || (stepCut && stepCut[oc]);
+        var toBody = od < 0 || body[od] >= 0;
+        lipD[oc] = lipHere ? 1 : ((toBody || !isR[od]) ? 0 : lipD[od]);
+      }
+      //...and the distance DOWN from the last fall above: a site plans its pool and the next
+      //approach from the creek below its foot, so the incision eases back in there too.
+      //A channel's HEAD (a spring, a lake's outlet: no river cell above) counts as such a start
+      //too, so a spring pool keeps its level and a lake outlet does not cut back into the rim.
+      //(A fork's second arm is fed through down2, not down: not a head. Started at 0 it stayed
+      //uncut while the main arm sank, and the re-solve sent all the water down the main arm.)
+      var fallD = new Float32Array(n).fill(Infinity), fed2 = new Uint8Array(n), D2 = S.down2;
+      if(D2) for(i = 0; i < n; i++) if(isR[i] && D2[i] >= 0) fed2[D2[i]] = 1;
+      for(i = 0; i < n; i++) if(isR[i] && up[i] < 0 && !fed2[i]) fallD[i] = 0;
+      walkDown(function(c){
+        var dj = down[c];
+        if(!isR[dj]) return;
+        var fromC = (isFall[c] || (stepCut && stepCut[c])) ? stepOf(c, dj) : fallD[c] + stepOf(c, dj);
+        if(fromC < fallD[dj]) fallD[dj] = fromC;
+      });
+      var incMaxN = P.carveIncisionMaxM / vScale, incOf = new Float32Array(n);
+      for(i = 0; i < n; i++){
+        if(!isR[i]) continue;
+        var wInc = _riverWidthM(Q[i], P, spacing);
+        var fallLen = Math.max(4 * spacing, P.carveIncisionFallWidths * wInc);
+        //A reach that ends at a fall is not incised: the surface never rises downstream, so the
+        //incision cannot ease out before a lip, and the site's lip and approach would sink with it
+        //(the fall-site checks: shorter plunges, gorges, a staircase that re-plans).
+        //(No easing toward the sea or a lake: the surface never rises downstream, so an easing
+        //there is undone by the walk below and the cut cap turns it into a step, a bare fall at
+        //the mouth. The body takes the incised creek as it is.)
+        var ease = lipD[i] ? 0 : 1;
+        if(fallD[i] < Infinity) ease = Math.min(ease, fallD[i] / fallLen);
+        incOf[i] = Math.min(incMaxN, P.carveIncisionK * wInc / vScale) * ease;
+        surf[i] -= incOf[i];
+      }
+      walkDown(function(c){
+        var dj = down[c];
+        if(isR[dj] && surf[dj] > surf[c]) surf[dj] = surf[c];
+      });
+      //...and the cut cap still holds (plus the incision itself): behind a rise taller than
+      //carveMaxCutM the surface follows the ground, as above, rather than trenching to the pit.
+      for(i = 0; i < n; i++){
+        if(isR[i] && surf[i] < g[i] - maxCutN - incOf[i]) surf[i] = g[i] - maxCutN - incOf[i];
+      }
+    }
 
     //2. hydraulics per river cell, then a centreline bed that never rises downstream.
     //Manning depth grows where a steep reach flattens, so surface − depth alone dips
@@ -2791,6 +2986,47 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var dBed = Math.pow(Q[i] * P.manningN / (widthOf[i] * Math.sqrt(bedSlope)), 0.6);
       if(dBed < P.minRiverDepthM) dBed = P.minRiverDepthM;
       levelC[i] = bedC[i] + dBed / vScale;
+    }
+
+    //1e. THE RUN-OUT. A fall that lands a few metres from the sea left a shelf between the two: a
+    //pool, a sill behind it, then a second steep descent to the water. The creek over that descent is
+    //steeper than a surface may be beside a fall (a-water leaves it to the sheet), so nothing drew it,
+    //and the river ended at the pool (checkerboard-islands, both falls, 2026-12-17). Dante: "they'd
+    //just flow over the edge with a single waterfall each". So from each mouth back up to the first
+    //fall within reach, the bed is one line rising carveRunoutSlope from just over the body's level,
+    //and the fall takes the whole drop. Every river arm has its own mouth, so a split river grades
+    //each arm on its own.
+    if(P.carveRunoutM > 0){
+      var bodiesR = S.bodies || [], runCut = P.carveRunoutMaxCutM / vScale;
+      for(i = 0; i < n; i++){
+        if(!isR[i]) continue;
+        var mb = body[down[i]] >= 0 ? bodiesR[body[down[i]]] : null;
+        if(!mb || mb.auto) continue;
+        var reachR = Math.max(P.carveRunoutM, P.carveRunoutWidths * widthOf[i]);
+        var runC = [], runS = [], cu = i, dU2 = 0, hitFall = false;
+        while(cu >= 0 && dU2 <= reachR){
+          //(a steep step too low to be a fall, the shelf's own edge at the shore, is graded through)
+          if(isFall[cu] || (stepCut && stepCut[cu] === 1)){
+            var tf = cu;
+            while(up[tf] >= 0 && (isFall[up[tf]] || (stepCut && stepCut[up[tf]] === 1))) tf = up[tf];
+            if((g[tf] - g[down[cu]]) * vScale >= P.waterfallMinDropM){ hitFall = true; break; }
+          }
+          runC.push(cu); runS.push(dU2);
+          if(up[cu] >= 0) dU2 += stepOf(up[cu], cu);
+          cu = up[cu];
+        }
+        if(!hitFall) continue;
+        var tooDeep = false, lineN = function(d){ return mb.level + (0.08 + P.carveRunoutSlope * d) / vScale; };
+        for(k = 0; k < runC.length && !tooDeep; k++) if(bedC[runC[k]] - lineN(runS[k]) > runCut) tooDeep = true;
+        if(tooDeep) continue;
+        for(k = 0; k < runC.length; k++){
+          var rcC = runC[k], lnR = lineN(runS[k]);
+          if(!(bedC[rcC] > lnR)) continue;
+          var dRun = Math.max(P.minRiverDepthM, Math.pow(Q[rcC] * P.manningN / (widthOf[rcC] * Math.sqrt(P.carveRunoutSlope)), 0.6));
+          bedC[rcC] = lnR; levelC[rcC] = lnR + dRun / vScale;
+          stats.runoutCells = (stats.runoutCells || 0) + 1;
+        }
+      }
     }
 
     //1c. FALL SITES: each fall run becomes a canonical site (see _carveFallSites). They override
@@ -2869,6 +3105,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var edgeMarginN = P.carveEdgeMarginM / vScale;
     var bank = new Float32Array(n).fill(-Infinity);
     var fbN = P.carveFreeboardM / vScale;
+    var bedFlatK = Math.min(0.97, Math.max(0, P.carveBedFlatK));
     for(i = 0; i < n; i++){
       if(!isR[i] || (FS && FS.own[i])) continue;
       var widthM = widthOf[i];
@@ -2895,10 +3132,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           if(rM <= halfM){
             var capHere = (g[i] - bedC[i]) + edgeMarginN;
             if(capHere > cutCap[j]) cutCap[j] = capHere;
-            //Flat bed to 60% of the half-width, then a smooth bank up to the surface at
-            //the edge: the wet width stays the hydraulic width (a parabola wets only
-            //the middle, its outer third centimetres deep and dried by the export).
-            var u = (rM / halfM - 0.6) / 0.4;
+            //Flat bed to carveBedFlatK of the half-width, then a short steep bank up to the
+            //surface at the edge: the wet width stays the hydraulic width.
+            var u = (rM / halfM - bedFlatK) / (1 - bedFlatK);
             u = u < 0 ? 0 : u;
             var b = levelC[i] - depthN * (1 - u * u * (3 - 2 * u));
             if(b < bed[j]) bed[j] = b;
@@ -2971,7 +3207,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           if(body[j] >= 0) continue;
           if(rPM <= poolM){
             if(capP > cutCap[j]) cutCap[j] = capP;
-            var uP = (rPM / poolM - 0.6) / 0.4;
+            var uP = (rPM / poolM - bedFlatK) / (1 - bedFlatK);
             uP = uP < 0 ? 0 : uP;
             var bP = lvlP - depP * (1 - uP * uP * (3 - 2 * uP));
             if(bP < bed[j]) bed[j] = bP;
@@ -3057,6 +3293,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
       }
     }
+    //1f. NO DAM BEHIND A CREEK. The carve leaves standing water alone, so a creek cut a metre down at
+    //the edge of the pond it leaves kept a strip of the pond's uncut floor between the two. The
+    //re-solve stood the pond behind that strip and started the creek on top of it: two pieces of
+    //water with dry ground between (the spring on checkerboard-islands' west island, 2026-12-17).
+    //The creek's bed now runs on up the flow path into the pond until the floor is that low. Ponds
+    //the solve found itself only: an authored lake keeps its rim (below).
+    if(P.carvePondLeadM > 0 && S.bodies) stats.pondLeadCells = _cutPondExits(g, delta, S, isR, down, Q, widthOf, FS, w, h, spacing, vScale, P);
+    //AN AUTHORED LAKE KEEPS ITS RIM. A creek leaving a lake is trenched from the lake's edge on,
+    //so the carve lowered the very crest the lake pours over: on checkerboard-islands (2026-12-16)
+    //the 7 m crater's crest went 6.00 -> 5.24 m and its outlet 1.7 -> 2.9 m³/s; unscaled, the
+    //trench reached below the crater floor and the re-solve drained the lake to one cell. Within
+    //carveLakeRimM of an authored lake's water, the carve never cuts below that lake's crest (the
+    //lowest ground round its edge). The channel starts past the rim instead.
+    stats.lakeRimCells = P.carveLakeRimM > 0 ? _keepLakeRims(g, delta, S, w, h, Math.max(1, Math.round(P.carveLakeRimM / spacing))) : 0;
     for(j = 0; j < n; j++){
       var dM2 = delta[j] * vScale;
       if(dM2 < 0){ stats.carvedCells++; if(-dM2 > stats.maxCutM) stats.maxCutM = -dM2; }
@@ -3064,6 +3314,88 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     }
     return { delta: delta, stats: stats, channelMask: channelMask, fallSites: FS ? FS.sites : [], spillForks: S.spillForks || [] };
   }
+  //carveChannels 1f: cut each creek's bed back into the auto pond it leaves. Works on `delta`, after
+  //every stamp, so it starts from the bed the creek really got (a fall site's approach included).
+  //Returns the cells lowered.
+  function _cutPondExits(g, delta, S, isR, down, Q, widthOf, FS, w, h, spacing, vScale, P){
+    var n = w * h, body = S.body, bodies = S.bodies, cut = 0, i, k;
+    var slopeN = P.carveMinSlope / vScale, maxCutN = (P.carveMaxCutM + P.carveIncisionMaxM) / vScale;
+    var isAuto = function(c){ return body[c] >= 0 && bodies[body[c]] && bodies[body[c]].auto; };
+    //The pond cells that pour into a river cell, and each pond cell's strongest inflow.
+    var exits = [], inn = new Int32Array(n).fill(-1);
+    for(i = 0; i < n; i++){
+      var d = down[i];
+      if(d < 0 || !isAuto(i) || Q[i] < P.minRiverDischarge) continue;
+      if(body[d] === body[i]){ if(inn[d] < 0 || Q[i] > Q[inn[d]]) inn[d] = i; }
+      else if(isR[d]) exits.push(i);
+    }
+    for(var e = 0; e < exits.length; e++){
+      var o = down[exits[e]], bedN = g[o] + delta[o], c = exits[e], len = _stepLen(c, o, w, spacing), path = [], ok = true;
+      while(c >= 0 && g[c] + delta[c] > bedN + slopeN * len){
+        if(len > P.carvePondLeadM || g[c] - bedN > maxCutN){ ok = false; break; }
+        path.push([c, bedN + slopeN * len]);
+        var u = inn[c];
+        if(u >= 0) len += _stepLen(u, c, w, spacing);
+        c = u;
+      }
+      if(!ok || !path.length) continue;
+      //As wide as the creek it feeds (a site's approach starts as a funnel: its narrow end).
+      var half = 0.5 * widthOf[o] * (FS && FS.own[o] ? P.carveApproachTaperK : 1);
+      half = Math.max(half, 0.5 * P.minRiverWidthM, spacing);
+      var bankM = Math.max(2 * spacing, 0.5 * half), rC = Math.ceil((half + bankM) / spacing), id = body[exits[e]];
+      for(k = 0; k < path.length; k++){
+        var cx = path[k][0] % w, cy = (path[k][0] - cx) / w;
+        for(var y = Math.max(0, cy - rC); y <= Math.min(h - 1, cy + rC); y++){
+          for(var x = Math.max(0, cx - rC); x <= Math.min(w - 1, cx + rC); x++){
+            var r = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) * spacing, j = y * w + x;
+            if(r > half + bankM || (body[j] !== id && body[j] >= 0)) continue;
+            var t = r <= half ? 0 : (r - half) / bankM, at = g[j] + delta[j];
+            if(!(at > path[k][1])) continue;
+            t = t * t * (3 - 2 * t);
+            var to = path[k][1] * (1 - t) + at * t;
+            if(to < at){ delta[j] = to - g[j]; cut++; }
+          }
+        }
+      }
+    }
+    return cut;
+  }
+
+  //carveChannels' rim guard (see its call). `S` is the run() result the carve was made from: its
+  //body field and bodies say which cells are an authored lake's (kind 'lake', not auto). Returns
+  //how many cells it held up.
+  function _keepLakeRims(g, delta, S, w, h, rC){
+    var bodies = S.bodies || [], body = S.body, n = w * h, held = 0;
+    if(!body) return 0;
+    for(var b = 0; b < bodies.length; b++){
+      if(bodies[b].kind !== 'lake' || bodies[b].auto) continue;
+      //Its cells, and its crest: the lowest ground 8-adjacent to them.
+      var dist = new Int16Array(n).fill(-1), q = [], crest = Infinity, i, k;
+      for(i = 0; i < n; i++) if(body[i] === b){ dist[i] = 0; q.push(i); }
+      if(!q.length) continue;
+      for(var qi = 0; qi < q.length; qi++){
+        var c = q[qi], cx = c % w, cy = (c - cx) / w, dc = dist[c];
+        if(dc >= rC) continue;
+        for(k = 0; k < 8; k++){
+          var nx = cx + _NB[k][0], ny = cy + _NB[k][1];
+          if(nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          var j = ny * w + nx;
+          if(dist[j] >= 0) continue;
+          dist[j] = dc + 1; q.push(j);
+          if(dc === 0 && g[j] < crest) crest = g[j];
+        }
+      }
+      if(!(crest < Infinity)) continue;
+      for(qi = 0; qi < q.length; qi++){
+        var r = q[qi];
+        if(dist[r] <= 0) continue;
+        var floor = g[r] < crest ? g[r] : crest;
+        if(g[r] + delta[r] < floor){ delta[r] = floor - g[r]; held++; }
+      }
+    }
+    return held;
+  }
+
   //_carveFallSites(C) — stage 1c of carveChannels: THE RIVER OWNS ITS FALLS (Dante, 2026-09-23).
   //Every hiccup of a-water's waterfall skirt came from the ground at a fall, not from the fall: a
   //sill behind the lip, a rock notch in it, a dry rib down the face, jagged treads, a one-texel

@@ -1160,7 +1160,12 @@
                     : Object.assign({}, OPTIMIZE_DEFAULTS, B.distOptimize || {}, opts.optimize || {});
 
     //Sidecars name the assets to copy; navmesh.json carries its own tile index.
-    return _bakePrelude(director, opts).then(function(rep){
+    //A Solve Water still running finishes (and files its Channels carve) BEFORE anything is
+    //saved or baked: see B.awaitWaterSolve.
+    if(B._waterSolvePromise && opts.onProgress) opts.onProgress(0, 0, 'waiting for the water solve…');
+    return (B.awaitWaterSolve ? B.awaitWaterSolve() : Promise.resolve()).then(function(){
+      return _bakePrelude(director, opts);
+    }).then(function(rep){
       bakeReport = rep;
       //AFTER the prelude, not before: the bake has quiesced the fold, so the audit reads the
       //ground the tiles were just written from rather than one mid-recompute.

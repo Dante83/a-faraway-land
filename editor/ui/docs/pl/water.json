@@ -12,7 +12,7 @@
     { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [
       ["{{Lake}}**Jezioro**", "Kliknij, aby postawić jezioro. **Gdzie** klikniesz, wybiera nieckę, którą wypełni; **Poziom wody** ustawia, jak wysoko stoi woda, jako wysokość w metrach na tej samej skali co poziom morza. Przeciągnij suwak, a woda wzniesie się lub opadnie na żywo. Poziom zawsze wygrywa: jeśli niecka nie zmieści wody, nadmiar przelewa się przez niskie krawędzie jako rzeki. Znacznik jest **niebieski**, gdy jezioro się mieści, i **bursztynowy**, gdy się przelewa. Kliknij znacznik, aby go dostroić, przeciągnij, aby go przesunąć, [[Shift]] + kliknięcie, aby go usunąć. Lista **Ustawienia** (Spokojne oczko, Mętny staw, Czyste jezioro) nie jest jeszcze podłączona: wybór czegoś niczego nie zmienia, więc możesz to zignorować."],
       ["{{Brush}}**Malowanie jeziora**", "Maluj kształt jeziora ręcznie, gdy sam poziom nie daje ci kształtu, jakiego chcesz. Woda nie może wyjść poza namalowany obszar. Jedno namalowane jezioro na warstwę wody: najpierw je namaluj, potem wstaw znacznik **Jezioro** w jego środku, by ustawić poziom. Tam, gdzie namalowana krawędź opada poniżej tego poziomu, wylewają się rzeki. [[Shift]] + przeciągnięcie (albo tryb **Wymaż**) ściera je."],
-      ["{{Spring}}**Źródło wody**", "Źródło albo dopływ, płynący bez końca. **Objętość przepływu** to główne pokrętło (około 20% to strumyk, 50% potok, 100% rzeka o przepływie 100 m³/s). Solver puszcza wodę w dół, zbiera ją w rozlewiska i zaznacza progi oraz bystrza. Dalej: Kierunek, Szerokość, Wysokość, Głębokość, Czas życia cząstek, Rozbryzg."],
+      ["{{Spring}}**Źródło wody**", "Źródło albo dopływ, płynący bez końca. **Objętość przepływu** to główne pokrętło (około 20% to strumyk, 50% potok, 100% rzeka o przepływie 100 m³/s). Na świecie mniejszym niż 1 km to samo pokrętło daje mniejsze rzeki, więc mieszczą się na małych wyspach, a suwak pokazuje przepływ w m³/s. Solver puszcza wodę w dół, zbiera ją w rozlewiska i zaznacza progi oraz bystrza. Dalej: Kierunek, Szerokość, Wysokość, Głębokość, Czas życia cząstek, Rozbryzg."],
       ["{{Eraser}}**Strefa sucha**", "Maluj miejsca, gdzie stojąca woda nie ma prawa stać: zarówno ocean, jak i jeziora. Użyj jej, by ukryć morze w dolinach leżących poniżej poziomu morza (patrz niżej) albo by osuszyć zatokę pasem w poprzek jej ujścia. Rzeki nadal przez nią płyną. **Ukryj wodę** maluje, **Przywróć** (albo [[Shift]] + przeciągnięcie) przywraca wodę. **Rozwiąż wodę** ją stosuje, a morze aktualizuje się na żywo."]
     ] },
     {"t": "tip", "text": "Nie ma narzędzia do rzek i nie jest ci potrzebne. Rzeki biorą się ze **Źródeł wody** i z **jezior**, które się przelewają. Rozwiąż wodę puszcza je w dół samo z siebie."},
@@ -32,14 +32,14 @@
     {"t": "h", "text": "Rozwiąż wodę"},
     {"t": "p", "text": "W panelu Właściwości warstwy wody **Rozwiąż wodę** uruchamia hydrologię. Przycisk ⚙ otwiera jej ustawienia:"},
     { "t": "list", "items": [
-      "**Rozdzielczość rozwiązania**: jak drobno solver patrzy. Wyżej to wolniej, ale ostrzej.",
+      "**Rozdzielczość rozwiązania**: jak drobno solver patrzy. Wyżej to wolniej, ale ostrzej. Nigdy nie schodzi poniżej 0.25 m na komórkę, więc na małym świecie używa mniej, niż oferuje menu.",
       "**Szerokość rzeki**: jak szeroka staje się rzeka przy danym przepływie. Szerokość to czynnik razy pierwiastek kwadratowy z przepływu.",
       "**Meander**: pozwala korytom odchodzić od prostej, najbardziej stromej drogi w dół, dzięki czemu równoległe strumienie mogą się łączyć.",
       "**Spływ deszczowy (opady)**: deszcz pada na każdy kilometr kwadratowy i zasila rzeki, nawet bez postawionych źródeł. Ustaw 0, jeśli chcesz wodę tylko z postawionych elementów.",
       "**Wchłanianie rzek**: jak szybko rzeki wsiąkają w grunt na swojej długości.",
       "**Auto-jeziora w zagłębieniach**: pozwala zagłębieniom w gruncie napełnić się samoistnie."
     ] },
-    {"t": "tip", "text": "Kompilacja terenu przelicza wodę w rozdzielczości twojego ostatniego rozwiązania, więc ustaw ustawienia, zanim skompilujesz."},
+    {"t": "tip", "text": "Kompilacja terenu przelicza wodę w rozdzielczości twojego ostatniego rozwiązania, więc ustaw ustawienia, zanim skompilujesz. Jeśli rozwiązanie jeszcze trwa, kompilacja terenu poczeka, aż się skończy."},
     {"t": "h", "text": "Rzeczy, które pływają"},
     {"t": "p", "text": "Łodzie, boje i bardzo odważne kaczki są omówione w rozdziale Wyporność, zaraz po tym."},
     {"t": "story", "title": "Oda do poziomu morza", "paras": [

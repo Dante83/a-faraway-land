@@ -1914,7 +1914,8 @@ function ToolOptions({ toolId, state, setState }) {
       case "dryMode":   return <Seg key={f} label="Mode" options={["Hide water", "Restore"]} value={v.dryMode ?? "Hide water"} onChange={(x) => set("dryMode", x)} />;
       case "lakeMode":  return <Seg key={f} label="Mode" options={["Paint lake", "Erase"]} value={v.lakeMode ?? "Paint lake"} onChange={(x) => set("lakeMode", x)} />;
       case "spray":     return <Slider key={f} label="Spray" value={v.spray ?? 60} onChange={(x) => set("spray", x)} unit="%" />;
-      case "flowVolume":return <Slider key={f} label="Flow Volume" value={v.flowVolume ?? 50} onChange={(x) => set("flowVolume", x)} unit="%" />;
+      case "flowVolume":return <Slider key={f} label="Flow Volume" value={v.flowVolume ?? 50} onChange={(x) => set("flowVolume", x)} unit="%"
+                                          fmt={(x) => { const W = window.ALandEditor; return W && W.sourceDischarge ? `${Math.round(x)}% · ${+W.sourceDischarge(x).toPrecision(2)} m³/s` : `${Math.round(x)}%`; }} />;
       case "absorbRate":return <Slider key={f} label="Absorb Rate" value={v.absorbRate ?? 50} onChange={(x) => set("absorbRate", x)} unit="%" />;
       case "ttl":       return <Slider key={f} label="Particle Life" value={v.ttl ?? 4} min={0.2} max={30} onChange={(x) => set("ttl", x)} unit="s" />;
       case "direction": return <Slider key={f} label="Direction" value={v.direction ?? 90} min={0} max={359} onChange={(x) => set("direction", x)} unit="°" />;
@@ -2599,6 +2600,7 @@ function WaterInspector() {
       )}
       {srcs.length > 0 && (
         <Slider label="Flow Volume" value={srcs[0].flowVolume != null ? srcs[0].flowVolume : 50} unit="%"
+                fmt={(v) => B.sourceDischarge ? `${Math.round(v)}% · ${+B.sourceDischarge(v).toPrecision(2)} m³/s` : `${Math.round(v)}%`}
                 onCommit={(x) => B.patchWaterItems(itemsOf(srcs), (c) => { c.flowVolume = x; })} />
       )}
       {sinks.length > 0 && (

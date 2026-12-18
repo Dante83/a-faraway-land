@@ -12,7 +12,7 @@
     { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [
       ["{{Lake}}**Lago**", "Haz clic para colocar un lago. **Dónde** haces clic elige la cuenca que llena; **Nivel de agua** define lo alto que está el agua, como una altura en metros en la misma escala que el nivel del mar. Arrastra el deslizador y el agua sube y baja en vivo. El nivel siempre gana: si la cuenca no puede contenerlo, el desbordamiento cae por los bordes bajos como ríos. El marcador es **azul** cuando el lago está contenido y **ámbar** cuando desborda. Haz clic en un marcador para reajustarlo, arrástralo para moverlo y [[Mayús]] + clic para borrarlo. El desplegable **Ajustes** (Laguna tranquila, Estanque turbio, Lago cristalino) aún no está conectado: si eliges uno no cambia nada, así que puedes ignorarlo."],
       ["{{Brush}}**Pintar lago**", "Pinta la forma de un lago a mano, para cuando un nivel por sí solo no da la forma que quieres. El agua no puede salir de la zona pintada. Un lago pintado por capa de agua: píntalo primero y luego coloca un marcador de **Lago** dentro para definir el nivel. Donde el borde pintado baja por debajo de ese nivel, los ríos salen en cascada. [[Mayús]] + arrastre (o el modo **Borrar**) lo borra."],
-      ["{{Spring}}**Fuente de agua**", "Un manantial o una entrada de agua, que fluye para siempre. **Volumen de caudal** es el mando principal (alrededor del 20 % es un arroyo, 50 % un riachuelo, 100 % un río de 100 m³/s). El solucionador la hace bajar cuesta abajo, la acumula en charcos y marca caídas y rápidos. También: Dirección, Ancho, Altura, Profundidad, Vida de partículas y Pulverizar."],
+      ["{{Spring}}**Fuente de agua**", "Un manantial o una entrada de agua, que fluye para siempre. **Volumen de caudal** es el mando principal (alrededor del 20 % es un arroyo, 50 % un riachuelo, 100 % un río de 100 m³/s). En un mundo de menos de 1 km, el mismo mando crea ríos más pequeños, así que las islas pequeñas pueden contenerlos, y el control deslizante muestra el caudal en m³/s. El solucionador la hace bajar cuesta abajo, la acumula en charcos y marca caídas y rápidos. También: Dirección, Ancho, Altura, Profundidad, Vida de partículas y Pulverizar."],
       ["{{Eraser}}**Zona seca**", "Pinta donde el agua quieta no puede quedarse: el océano y los lagos por igual. Úsala para ocultar el mar en los valles que caen por debajo del nivel del mar (ver abajo), o para drenar una bahía con una franja en su boca. Los ríos siguen fluyendo a través de ella. **Ocultar agua** pinta, **Restaurar** (o [[Mayús]] + arrastre) devuelve el agua. **Calcular agua** la aplica, y el mar se actualiza en vivo."]
     ] },
     {"t": "tip", "text": "No hay herramienta de río, y no la necesitas. Los ríos vienen de las **Fuentes de agua** y de los **Lagos** que desbordan. Calcular agua los hace bajar cuesta abajo por sí solo."},
@@ -32,14 +32,14 @@
     {"t": "h", "text": "Calcular agua"},
     {"t": "p", "text": "En el panel de Propiedades de una capa de agua, **Calcular agua** ejecuta la hidrología. El botón ⚙ abre sus ajustes:"},
     { "t": "list", "items": [
-      "**Resolución de cálculo**: lo fino que mira el solucionador. Más alta es más lenta y más nítida.",
+      "**Resolución de cálculo**: lo fino que mira el solucionador. Más alta es más lenta y más nítida. Nunca se afina más de 0,25 m por celda, así que un mundo pequeño usa menos de lo que ofrece el menú.",
       "**Ancho del río**: lo ancho que se vuelve un río para un caudal dado. El ancho es el factor multiplicado por la raíz cuadrada del caudal.",
       "**Meandro**: permite que los canales se aparten de la trayectoria recta de máxima pendiente para que los arroyos paralelos puedan unirse.",
       "**Escorrentía ambiental (lluvia)**: la lluvia cae sobre cada kilómetro cuadrado y alimenta los ríos aunque no haya fuentes colocadas. Ponla en 0 para tener solo agua creada por ti.",
       "**Absorción del río**: lo rápido que los ríos se filtran al suelo a lo largo de su recorrido.",
       "**Lagos automáticos en depresiones**: deja que las hondonadas del terreno se llenen por sí solas."
     ] },
-    {"t": "tip", "text": "Compilar terreno vuelve a calcular con la resolución de tu último cálculo, así que ajusta tus ajustes antes de compilar."},
+    {"t": "tip", "text": "Compilar terreno vuelve a calcular con la resolución de tu último cálculo, así que ajusta tus ajustes antes de compilar. Si un cálculo sigue en marcha, Compilar terreno espera a que termine primero."},
     {"t": "h", "text": "Cosas que flotan"},
     {"t": "p", "text": "Barcos, boyas y patos muy valientes están cubiertos en el capítulo Flotación, justo después de este."},
     {"t": "story", "title": "Oda a la línea cero", "paras": [

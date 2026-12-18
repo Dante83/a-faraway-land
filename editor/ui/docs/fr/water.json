@@ -12,7 +12,7 @@
     { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [
       ["{{Lake}}**Lac**", "Cliquez pour placer un lac. **Où** vous cliquez choisit le bassin qu'il remplit ; **Niveau d'eau** règle la hauteur de l'eau, en mètres, sur la même échelle que le niveau de la mer. Faites glisser le curseur et l'eau monte et descend en direct. Le niveau l'emporte toujours : si le bassin ne peut pas le contenir, le trop-plein se déverse par les bords bas en rivières. Le repère est **bleu** quand le lac est contenu et **ambre** quand il déborde. Cliquez sur un repère pour le recaler, faites-le glisser pour le déplacer, [[Shift]]-clic pour le supprimer. La liste **Réglages** (Tarn calme, Mare trouble, Lac limpide) n'est pas encore branchée : en choisir une ne change rien, vous pouvez l'ignorer."],
       ["{{Brush}}**Peinture de lac**", "Peignez la forme d'un lac à la main, pour les cas où un niveau seul ne donne pas la forme voulue. L'eau ne peut pas sortir de la zone peinte. Un lac peint par calque d'eau : peignez-le d'abord, puis déposez un repère **Lac** à l'intérieur pour fixer le niveau. Là où le bord peint descend sous ce niveau, des rivières s'écoulent. [[Shift]]-glisser (ou le mode **Gomme**) l'efface."],
-      ["{{Spring}}**Source d'eau**", "Une source ou un apport, qui coule à jamais. **Volume d'écoulement** est le réglage principal (environ 20 % un ruisseau, 50 % un petit cours d'eau, 100 % une rivière de 100 m³/s). Le solveur la fait descendre la pente, la fait stagner et marque les chutes et les rapides. Également : Direction, Largeur, Hauteur, Profondeur, Durée de vie des particules, Jet."],
+      ["{{Spring}}**Source d'eau**", "Une source ou un apport, qui coule à jamais. **Volume d'écoulement** est le réglage principal (environ 20 % un ruisseau, 50 % un petit cours d'eau, 100 % une rivière de 100 m³/s). Sur un monde de moins de 1 km, le même réglage produit des rivières plus petites, que les petites îles peuvent donc contenir, et le curseur affiche le débit en m³/s. Le solveur la fait descendre la pente, la fait stagner et marque les chutes et les rapides. Également : Direction, Largeur, Hauteur, Profondeur, Durée de vie des particules, Jet."],
       ["{{Eraser}}**Zone sèche**", "Peignez les endroits où l'eau stagnante n'a pas le droit de rester : l'océan comme les lacs. Servez-vous-en pour cacher la mer dans les vallées qui descendent sous le niveau de la mer (voir plus bas), ou pour assécher une baie avec une bande en travers de son embouchure. **Masquer l'eau** peint, **Restaurer** (ou [[Shift]]-glisser) rend l'eau. **Calculer l'eau** l'applique, et la mer se met à jour en direct."]
     ] },
     {"t": "tip", "text": "Il n'y a pas d'outil rivière, et vous n'en avez pas besoin. Les rivières viennent des **Sources d'eau** et des **Lacs** qui débordent. Calculer l'eau les fait descendre la pente toute seule."},
@@ -32,14 +32,14 @@
     {"t": "h", "text": "Calculer l'eau"},
     {"t": "p", "text": "Dans le panneau Propriétés d'un calque d'eau, **Calculer l'eau** lance l'hydrologie. Le bouton ⚙ ouvre ses réglages :"},
     { "t": "list", "items": [
-      "**Résolution du calcul** : à quel point finement le solveur regarde. Plus haut, c'est plus lent et plus net.",
+      "**Résolution du calcul** : à quel point finement le solveur regarde. Plus haut, c'est plus lent et plus net. Elle ne descend jamais en dessous de 0,25 m par cellule, donc un petit monde utilise moins que ce que propose le menu.",
       "**Largeur de la rivière** : la largeur d'une rivière pour un débit donné. La largeur est le facteur multiplié par la racine carrée du débit.",
       "**Méandre** : laisse les chenaux s'écarter du chemin droit de la descente la plus raide, pour que des cours parallèles puissent se rejoindre.",
       "**Ruissellement ambiant (pluie)** : la pluie tombe sur chaque kilomètre carré et alimente les rivières même sans source placée. Mettez-le à 0 pour une eau uniquement placée à la main.",
       "**Absorption de la rivière** : la vitesse à laquelle les rivières s'infiltrent dans le sol le long de leur cours.",
       "**Lacs automatiques dans les dépressions** : laisse les creux du sol se remplir d'eux-mêmes."
     ] },
-    {"t": "tip", "text": "Compiler le terrain recalcule à la résolution de votre dernier calcul, donc réglez vos paramètres avant de compiler."},
+    {"t": "tip", "text": "Compiler le terrain recalcule à la résolution de votre dernier calcul, donc réglez vos paramètres avant de compiler. Si un calcul est encore en cours, Compiler le terrain attend d'abord qu'il se termine."},
     {"t": "h", "text": "Ce qui flotte"},
     {"t": "p", "text": "Bateaux, bouées et canards très courageux sont traités dans le chapitre Flottabilité, juste après celui-ci."},
     {"t": "story", "title": "Ode au niveau de la mer", "paras": [

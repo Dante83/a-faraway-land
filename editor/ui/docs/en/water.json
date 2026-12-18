@@ -12,7 +12,7 @@
     { "t": "table", "head": ["Tool", "What it does"], "rows": [
       ["{{Lake}}**Lake**", "Click to place a lake. **Where** you click picks the basin it fills; **Water Level** sets how high the water stands, as a height in metres on the same scale as sea level. Drag the slider and the water rises and falls live. The level always wins: if the basin cannot hold it, the overflow pours off the low edges as rivers. The marker is **blue** when the lake is contained and **amber** when it overflows. Click a marker to retune it, drag it to move it, [[Shift]]-click to delete it. The **Settings** dropdown (Calm tarn, Murky pond, Clear lake) is not wired up yet: picking one changes nothing, so you can ignore it."],
       ["{{Brush}}**Lake Paint**", "Paint the shape of a lake by hand, for when a level alone does not give you the shape you want. The water cannot leave the painted area. One painted lake per water layer: paint it first, then drop a **Lake** marker inside it to set the level. Where the painted edge dips below that level, rivers pour out. [[Shift]]-drag (or the **Erase** mode) rubs it out."],
-      ["{{Spring}}**Water Source**", "A spring or inflow, flowing forever. **Flow Volume** is the main dial (about 20% is a brook, 50% a creek, 100% a river of 100 m³/s). The solver runs it downhill, pools it, and marks falls and whitewater. Also: Direction, Width, Height, Depth, Particle Life, Spray."],
+      ["{{Spring}}**Water Source**", "A spring or inflow, flowing forever. **Flow Volume** is the main dial (about 20% is a brook, 50% a creek, 100% a river of 100 m³/s). On a world smaller than 1 km the same dial makes smaller rivers, so small islands can hold them, and the slider shows the flow in m³/s. The solver runs it downhill, pools it, and marks falls and whitewater. Also: Direction, Width, Height, Depth, Particle Life, Spray."],
       ["{{Eraser}}**Dry Zone**", "Paint where still water is not allowed to stand: the ocean and lakes alike. Use it to hide the sea in valleys that dip below sea level (see below), or to drain a bay with a strip across its mouth. Rivers still flow across it. **Hide water** paints, **Restore** (or [[Shift]]-drag) puts the water back. **Solve Water** applies it, and the sea updates live."]
     ] },
     {"t": "tip", "text": "There is no river tool, and you do not need one. Rivers come from **Water Sources** and from **Lakes** that overflow. Solve Water runs them downhill on its own."},
@@ -32,14 +32,14 @@
     {"t": "h", "text": "Solve Water"},
     {"t": "p", "text": "In the Properties pane of a water layer, **Solve Water** runs the hydrology. The ⚙ button opens its settings:"},
     { "t": "list", "items": [
-      "**Solve resolution**: how finely the solver looks. Higher is slower and sharper.",
+      "**Solve resolution**: how finely the solver looks. Higher is slower and sharper. It never goes finer than 0.25 m a cell, so a small world uses less than the menu offers.",
       "**River width**: how wide a river gets for a given flow. Width is the factor times the square root of the flow.",
       "**Meander**: lets channels wander off the straight steepest-downhill path so parallel streams can merge.",
       "**Ambient runoff (rain)**: rain falls on every square kilometre and feeds rivers even with no sources placed. Set it to 0 for authored-only water.",
       "**River absorb**: how fast rivers soak into the ground along their length.",
       "**Auto-lakes in depressions**: let dips in the ground fill by themselves."
     ] },
-    {"t": "tip", "text": "Compile Land re-solves at the resolution of your last solve, so settle your settings before you compile."},
+    {"t": "tip", "text": "Compile Land re-solves at the resolution of your last solve, so settle your settings before you compile. If a solve is still running, Compile Land waits for it to finish first."},
     {"t": "h", "text": "Things that float"},
     {"t": "p", "text": "Boats, buoys and very brave ducks are covered in the Buoyancy chapter, right after this one."},
     {"t": "story", "title": "Ode to sea level", "paras": [

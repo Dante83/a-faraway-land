@@ -299,7 +299,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var Solve = T.WaterSolve;
     var w = o.w, h = o.h, n = w * h, G0 = o.grid, geom = o.geom;
     var vScale = geom.vScale || 1;
-    var P = Solve._mergeParams(o.params);
+    var P = Solve._mergeParams(o.params, geom);
     var log = o.log || function(){};
     var sources = (o.intents && o.intents.sources) || [];
     var reaches = [], wallT = new Float32Array(n).fill(-Infinity), keepCells = null;

@@ -12,7 +12,7 @@
     { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [
       ["{{Lake}}**See**", "Klicken, um einen See zu setzen. **Wo** du klickst, bestimmt das Becken, das sich füllt. Der **Wasserstand** legt fest, wie hoch das Wasser steht, als Höhe in Metern auf derselben Skala wie der Meeresspiegel. Ziehe am Regler, und das Wasser steigt und fällt live. Der Pegel gewinnt immer: Passt das Wasser nicht ins Becken, läuft der Überschuss über die niedrigen Ränder als Flüsse ab. Die Markierung ist **blau**, wenn der See eingeschlossen ist, und **bernsteinfarben**, wenn er überläuft. Klicke auf eine Markierung, um sie neu einzustellen, ziehe sie, um sie zu verschieben, und [[Shift]]-Klick löscht sie. Das Dropdown **Einstellungen** (Ruhiger Tümpel, Trüber Teich, Klarer See) ist noch nicht angeschlossen: Wenn du eine Option wählst, ändert sich nichts, du kannst es also ignorieren."],
       ["{{Brush}}**See malen**", "Male die Form eines Sees von Hand, für den Fall, dass ein Pegel allein dir nicht die gewünschte Form gibt. Das Wasser kann den gemalten Bereich nicht verlassen. Ein gemalter See pro Wasserebene: Male ihn zuerst, dann setze eine **See**-Markierung hinein, um den Pegel festzulegen. Wo die gemalte Kante unter diesen Pegel sinkt, fließen Flüsse ab. [[Shift]]-Ziehen (oder der Modus **Radieren**) radiert ihn wieder weg."],
-      ["{{Spring}}**Wasserquelle**", "Eine Quelle oder ein Zufluss, der ewig fließt. **Durchflussvolumen** ist der wichtigste Regler (etwa 20 % ist ein Bach, 50 % ein Creek, 100 % ein Fluss mit 100 m³/s). Der Löser lässt es bergab laufen, staut es zu Becken und markiert Fälle und Stromschnellen. Außerdem: Richtung, Breite, Höhe, Tiefe, Partikelleben, Sprühen."],
+      ["{{Spring}}**Wasserquelle**", "Eine Quelle oder ein Zufluss, der ewig fließt. **Durchflussvolumen** ist der wichtigste Regler (etwa 20 % ist ein Bach, 50 % ein Creek, 100 % ein Fluss mit 100 m³/s). Auf einer Welt kleiner als 1 km macht derselbe Regler kleinere Flüsse, sodass kleine Inseln sie halten können, und der Schieberegler zeigt den Durchfluss in m³/s. Der Löser lässt es bergab laufen, staut es zu Becken und markiert Fälle und Stromschnellen. Außerdem: Richtung, Breite, Höhe, Tiefe, Partikelleben, Sprühen."],
       ["{{Eraser}}**Trockenzone**", "Male Stellen, an denen stehendes Wasser nicht stehen darf: für das Meer und Seen gleichermaßen. Verwende sie, um das Meer in Tälern zu verbergen, die unter den Meeresspiegel fallen (siehe unten), oder um eine Bucht zu entwässern, indem du einen Streifen über ihre Einfahrt legst. Fließende Flüsse queren sie weiterhin. **Wasser ausblenden** malt, **Wiederherstellen** (oder [[Shift]]-Ziehen) bringt das Wasser zurück. **Wasser berechnen** wendet sie an, und das Meer aktualisiert sich live."]
     ] },
     {"t": "tip", "text": "Es gibt kein Flusswerkzeug, und du brauchst keines. Flüsse entstehen aus **Wasserquellen** und aus **Seen**, die überlaufen. Wasser berechnen lässt sie von selbst bergab laufen."},
@@ -32,14 +32,14 @@
     {"t": "h", "text": "Wasser berechnen"},
     {"t": "p", "text": "Im Eigenschaftenfenster einer Wasserebene führt **Wasser berechnen** die Hydrologie aus. Die Schaltfläche ⚙ öffnet ihre Einstellungen:"},
     { "t": "list", "items": [
-      "**Berechnungsauflösung**: wie fein der Löser hinschaut. Höher ist langsamer und schärfer.",
+      "**Berechnungsauflösung**: wie fein der Löser hinschaut. Höher ist langsamer und schärfer. Sie wird nie feiner als 0,25 m pro Zelle, daher nutzt eine kleine Welt weniger, als das Menü anbietet.",
       "**Flussbreite**: wie breit ein Fluss für einen gegebenen Durchfluss wird. Die Breite ist der Faktor mal die Quadratwurzel des Durchflusses.",
       "**Mäander**: lässt Rinnen von der geraden, steilsten Abwärtslinie abweichen, damit parallele Bäche zusammenfließen können.",
       "**Umgebungsabfluss (Regen)**: Regen fällt auf jeden Quadratkilometer und speist Flüsse, selbst wenn keine Quellen platziert sind. Stelle ihn auf 0, wenn nur gesetztes Wasser gewünscht ist.",
       "**Flussversickerung**: wie schnell Flüsse entlang ihrer Länge in den Boden einsickern.",
       "**Automatische Seen in Senken**: lässt Vertiefungen im Boden von selbst volllaufen."
     ] },
-    {"t": "tip", "text": "Land kompilieren berechnet mit der Auflösung deiner letzten Berechnung neu, also stelle deine Einstellungen fest, bevor du kompilierst."},
+    {"t": "tip", "text": "Land kompilieren berechnet mit der Auflösung deiner letzten Berechnung neu, also stelle deine Einstellungen fest, bevor du kompilierst. Läuft noch eine Berechnung, wartet Land kompilieren zuerst, bis sie fertig ist."},
     {"t": "h", "text": "Dinge, die schwimmen"},
     {"t": "p", "text": "Boote, Bojen und sehr mutige Enten werden im Kapitel Auftrieb behandelt, gleich nach diesem."},
     {"t": "story", "title": "Ode an den Meeresspiegel", "paras": [

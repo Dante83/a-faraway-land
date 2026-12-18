@@ -1991,5 +1991,11 @@
   "Builds primitives from the model. Box: one box round it. Hull: one shape hugging it. Pieces: several shapes that follow its hollows (V-HACD). Deck curve: a bridge's walking surface, added to the list. Branches: short hulls hugging a tree's trunk and limbs.": "モデルからプリミティブを作成します。ボックス: 全体を囲む箱 1 つ。ハル: 全体を包む形 1 つ。パーツ: くぼみに沿う複数の形 (V-HACD)。デッキカーブ: 橋の歩道面。リストに追加されます。枝: 幹と枝にぴったり沿う短いハル。",
   "Builds primitives from the model. Box: one box round it. Hull: one shape hugging it. Pieces: several shapes that follow its hollows (V-HACD). Deck curve: a bridge's walking surface, added to the list. Branches: a tree's own bark, trunk and limbs, simplified into one mesh.": "モデルからプリミティブを作成します。ボックス: 全体を囲む箱 1 つ。ハル: 全体を包む形 1 つ。パーツ: くぼみに沿う複数の形 (V-HACD)。デッキカーブ: 橋の歩道面。リストに追加されます。枝: 木自体の樹皮、幹、枝を簡略化して 1 つのメッシュにします。",
   "Compile Land stores every model and object texture in the build encrypted, so a file saved out of the build on its own can't be opened. The world decrypts them as it loads, with keys it carries. This keeps assets from being lifted out of a build casually; it is not copy protection, since anyone with the browser's developer tools can still get at them. The download stays about the same size and stays cached between compiles. An encrypted build must be served over https:// or from localhost.": "ランドを Compile すると、ビルド内のすべてのモデルとオブジェクトのテクスチャが暗号化されて保存されるため、ビルドから単体で取り出したファイルは開けません。ワールドは読み込み時に、保持しているキーを使って復号します。これによりアセットがビルドから安易に持ち出されるのを防げますが、コピー防止ではありません。ブラウザの開発者ツールを使えば、誰でも内容にアクセスできるためです。ダウンロードサイズはほぼ同じで、Compile の間でキャッシュされます。暗号化されたビルドは https:// または localhost から配信する必要があります。",
-  "Encrypt object files": "オブジェクトファイルを暗号化"
+  "Encrypt object files": "オブジェクトファイルを暗号化",
+  "Hides the repeat by showing the texture at a different random offset in each small patch. Leave it on for natural ground (grass, dirt, rock). Turn it off for patterns that must line up — floor tiles, bricks, paving, a prototype grid — which it would chop apart. Off is also a little cheaper to draw.": "各小さな領域でテクスチャを異なるランダムなオフセットで表示し、繰り返しを目立たなくします。草、土、岩などの自然な地面ではオンのままにしてください。床タイル、レンガ、舗装、プロトタイプのグリッドなど、揃っている必要があるパターンはオフにしてください（オンにすると分断されてしまいます）。オフにすると描画も少し軽くなります。",
+  "Solve Water again so the rivers fit the new ground.": "新しい地形に川を合わせるため、「水をソルブ」をもう一度実行してください。",
+  "Stochastic tiling": "確率的タイリング",
+  "Terrain changed while solving water": "水の計算中に地形が変更されました",
+  "This world is small: the solve never runs finer than {cell} m a cell, so {res} is the most it uses.": "このワールドは小さいため、計算は1セル {cell} m より細かくは行われません。そのため、使用される最大解像度は {res} です。",
+  "Water solved": "水の計算が完了"
 }

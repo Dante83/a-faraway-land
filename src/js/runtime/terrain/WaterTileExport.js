@@ -85,7 +85,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var x1 = Math.min(w - 1, Math.ceil((wx + halfX) / cellX - 0.5));
       var z0 = Math.max(0, Math.floor((wz - halfZ) / cellZ - 0.5));
       var z1 = Math.min(h - 1, Math.ceil((wz + halfZ) / cellZ - 0.5));
-      var count = 0, wetCount = 0, levelSum = 0, bestDepth = 0;
+      var count = 0, wetCount = 0, levelSum = 0, bestDepth = 0, wetDepthSum = 0;
       for(var zz = z0; zz <= z1; zz++){
         for(var xx = x0; xx <= x1; xx++){
           var i = zz * w + xx;
@@ -93,7 +93,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var d = fields.depth[i];
           out.depth += d; out.vx += fields.velX[i]; out.vz += fields.velZ[i]; out.energy += fields.energy[i];
           if(d > 0){
-            wetCount++; levelSum += fields.level[i];
+            wetCount++; levelSum += fields.level[i]; wetDepthSum += d;
             if(d > bestDepth){ bestDepth = d; out.type = fields.type[i]; if(B) out.body = B[i]; }
           }
         }
@@ -101,6 +101,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(!count) return out;
       out.depth /= count; out.vx /= count; out.vz /= count; out.energy /= count;
       out.wetFraction = wetCount / count;
+      out.wetDepth = wetCount ? wetDepthSum / wetCount : 0;
       if(wetCount) out.level = levelSum / wetCount; else out.depth = 0;
       return out;
     }
@@ -126,6 +127,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
     }
     out.wetFraction = wetW;
+    out.wetDepth = wetW > 0 ? out.depth / wetW : 0;
     if(wetW > 0) out.level /= wetW; else out.depth = 0;
     return out;
   }
@@ -155,6 +157,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //lets water narrower than half a texel drop out of the coarse levels, where it is sub-pixel.
     //Lod-0 texels keep MIN_WET_DEPTH alone (opts.lod; without it, footprints under 3 cells).
     MIN_WET_FRACTION: 0.5,
+    //A lod-0 creek texel at least this wet ships its wet cells' depth (see buildTile).
+    WET_DEPTH_MIN_FRACTION: 0.25,
 
     //Build one tile's three RGBA payloads, or null when its footprint is fully dry.
     //  fields — WaterSolve.run() output ({level, depth, velX, velZ, energy, type, body?, w, h}).
@@ -221,6 +225,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             var floorL = _bedAt(fields, wx, wz, worldX, worldZ) + s.depth / fields.vScale;
             if(s.level < floorL) s.level = floorL;
           }
+          //A creek's BANK TEXEL carries the depth of the water in it, not that depth averaged with the
+          //dry bank: a texel half over a 30 cm creek shipped 15 cm, inside a-water's 3-10 cm thin-water
+          //fade, so every creek lost a texel down each side and read as a smear with no edge
+          //(checkerboard-islands, 2026-12-17). Its level is already the wet cells' level, and the
+          //terrain's depth test draws the waterline, as a game river's bank does. Lod 0, moving water
+          //at least WET_DEPTH_MIN_FRACTION wet; the floor above keeps the footprint mean.
+          if(s.body < 0 && !majority && s.wetFraction >= this.WET_DEPTH_MIN_FRACTION && s.wetDepth > s.depth) s.depth = s.wetDepth;
           var V = Math.round(Math.min(1, Math.max(0, s.level)) * 16777215);
           level[o]     = (V >> 16) & 255;
           level[o + 1] = (V >> 8) & 255;

@@ -1770,10 +1770,40 @@ window.ALandEditor = window.ALandEditor || {};
   //`simulation` block. Dry tiles are omitted (contract: missing tile = all-dry); the
   //simulation block carries a wetTiles index so consumers (and future saves) can tell
   //a never-written tile from a stale leftover. Returns Promise<tileCount>.
+  //THE WATER MUST STAND ON THE GROUND THAT SHIPS. Compares the bed the solve ran on with the
+  //terrain as it is now, over moving water (lakes and the sea keep their own levels). Rivers
+  //1.5-2.5 m under the ground were how checkerboard-islands showed a solve whose carve never
+  //reached the tiles (2026-12-16): water in patches, swirling where it surfaced. Loud, not
+  //fatal: getHeightAt answers from the finest RESIDENT lod, which on a big world can be coarse.
+  function _checkWaterBed(S, director){
+    if(!S.bed || !S.depth || !director.getHeightAt) return;
+    var w = S.w, h = S.h, n = w * h, cand = [], i;
+    for(i = 0; i < n; i++) if(S.depth[i] > 0 && (!S.body || S.body[i] < 0) && (S.velX[i] || S.velZ[i])) cand.push(i);
+    if(cand.length < 20) return;
+    var step = Math.max(1, Math.floor(cand.length / 2000)), diffs = [];
+    var vr0 = S.vr[0], cx = S.worldX / w, cz = S.worldZ / h;
+    for(i = 0; i < cand.length; i += step){
+      var c = cand[i], x = c % w, y = (c - x) / w;
+      var g = director.getHeightAt((x + 0.5) * cx, (y + 0.5) * cz);
+      if(g === g) diffs.push(vr0 + S.bed[c] * S.vScale - g);
+    }
+    if(diffs.length < 20) return;
+    diffs.sort(function(a, b){ return a - b; });
+    var med = diffs[diffs.length >> 1];
+    if(Math.abs(med) > 0.3){
+      console.error('[a-faraway-land editor] water export: the rivers\' bed sits ' + med.toFixed(2) + ' m ' +
+                    (med < 0 ? 'under' : 'over') + ' the terrain (median of ' + diffs.length + ' samples): the water was solved on ' +
+                    'other ground. Solve Water, then Compile again.');
+    }
+  }
+
   window.ALandEditor.exportWaterTiles = function(director){
     var B = window.ALandEditor, S = B._waterSolve;
     var X = window.ALand && ALand.runtime.terrain && ALand.runtime.terrain.WaterTileExport;
     if(!S || !X || !director || !director.heightSource) return Promise.resolve(0);
+    //Water solved on ground that changed under it never ships (generateWaterSolve stamps it).
+    if(S.groundGen === -1) return Promise.reject(new Error('the water was solved on terrain that changed during the solve — Solve Water again'));
+    _checkWaterBed(S, director);
     var tileSize = director.heightSource.tileSize;
     var maxLod = director.heightSource.maxLod;
     var texels = tileSize;                             //height-tile convention: texels == tileSize
@@ -2374,7 +2404,12 @@ window.ALandEditor = window.ALandEditor || {};
     //Insolation is a DERIVED field (function of the terrain), so any sculpt/erosion since it
     //was last baked leaves it stale. Refresh + re-fold it BEFORE we snapshot the modified
     //tiles, so the exported splat can never ship a stale sun. No-op when insolation isn't used.
-    var pre = window.ALandEditor.refreshInsolationForBake ? window.ALandEditor.refreshInsolationForBake() : Promise.resolve(false);
+    //A running Solve Water lands its Channels carve first (B.awaitWaterSolve): baked after it,
+    //the tiles hold the carve the solve's water stands in.
+    var B0 = window.ALandEditor;
+    var pre = (B0.awaitWaterSolve ? B0.awaitWaterSolve() : Promise.resolve()).then(function(){
+      return B0.refreshInsolationForBake ? B0.refreshInsolationForBake() : false;
+    });
     return Promise.resolve(pre)
       //Materials first. Bake is a whole second entry point into "write this project to disk"
       //and it never persisted them, so importing or editing a material and then reaching for

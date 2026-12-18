@@ -6,6 +6,9 @@
 import { tn } from "./i18n.js";
 
 export const ENGINE_STRINGS = [
+  // layer-bridge/water.js — the snackbar after a long Solve Water (ALandNotify, tr)
+  tn("Water solved"), tn("Terrain changed while solving water"), tn("Solve Water again so the rivers fit the new ground."),
+
   // layer-bridge/boot.js — the loading screen's steps
   tn("Reading project (map.json)"), tn("Reading project file (.aland)"), tn("Loading grid assets"),
   tn("Loading layers (layers.json)"), tn("Loading objects / sounds / cookies"), tn("Recomputing terrain"),

@@ -125,7 +125,10 @@ function loopCase(label, shape){
   const n = 96, N = n * n;
   const g0 = tiltedPlane(n, 0.45, 0.40);
   const intents = { seaLevel: null, sources: [{ cx: 48, cy: 4, discharge: 12.5 }], lakes: [], sinks: [] };
-  const params = { routeWander: 0, lbm: true };
+  //(carveIncisionK 0: an incised channel already sits under the land, so the wall at its water
+  //level raises nothing and the faked spill below, keyed to a raised bank, never stops; this
+  //guards the loop's walling of an at-grade channel)
+  const params = { routeWander: 0, lbm: true, carveIncisionK: 0 };
   const spillRows = [40, 44], spillX = [51, 80];
   let calls = 0;
   const out = [];

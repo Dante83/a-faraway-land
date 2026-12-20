@@ -257,10 +257,25 @@ window.ALandEditor = window.ALandEditor || {};
     importFiles: function(fileList, opts){ return this._get().importFiles(fileList, opts); },
     //Config edits (gain/range/loop) can change how already-placed emitters export/play, so
     //re-sync the emitter renderer if it's wired.
-    setConfig:   function(id, patch){ var r = this._get().setConfig(id, patch); if(B._refreshSounds) B._refreshSounds(); return r; },
+    setConfig:   function(id, patch){
+      var lib = this._get(), r = lib.setConfig(id, patch), c = (lib.getAsset(id) || {}).config;
+      if(B._refreshSounds) B._refreshSounds();
+      //Saved before the clip was measured: its gain follows as soon as the measurement lands.
+      if(c && c.targetLufs != null && !c.levels) this.measureLevels(id);
+      return r;
+    },
+    //Loudness + peak of a clip, for its target level (see SoundLibrary.measureLevels).
+    measureLevels: function(id, cb){
+      this._get().measureLevels(id, function(levels){
+        var a = B.sounds.getAsset(id);
+        if(levels && a && a.config && a.config.targetLufs != null && B._refreshSounds) B._refreshSounds();
+        if(cb) cb(levels);
+      });
+    },
     setFolder:   function(id, folderId){ return this._get().setFolder(id, folderId); },
-    //Audition: play a clip once through a plain <audio> element (stops any prior preview).
-    preview:     function(id, onEnd){ return this._get().preview(id, onEnd); },
+    //Audition: play a clip once at its own loudness, or at `gain` (stops any prior preview).
+    preview:     function(id, onEnd, gain){ return this._get().preview(id, onEnd, gain); },
+    setPreviewGain: function(gain){ return this._get().setPreviewGain(gain); },
     stopPreview: function(){ return this._get().stopPreview(); },
     //Add a live stream (internet radio / any open-ended URL) as a clip. Point, line and
     //listener emitters can all reference it — the stream-ness lives on the ASSET.

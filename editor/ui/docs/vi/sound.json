@@ -17,6 +17,7 @@
       "Cả hai đều có **Đoạn**, **Âm lượng** (0 đến 200%), **Kích hoạt** và **Điều kiện** (giờ trong ngày, vùng nước, hoặc gió tính bằng km/h)."
     ] },
     { "t": "tip", "text": "Độ to và phạm vi thuộc về **clip** trong Thư viện âm thanh, không thuộc về nguồn phát. Nếu một âm thanh quá nhỏ hoặc truyền đi quá xa, hãy sửa nó ở clip." },
+    { "t": "p", "text": "Các bản ghi hiếm khi có cùng độ to. Trong trang **Cấu hình** của clip, đặt **Mức** thành **Khớp với mức mục tiêu**, trình chỉnh sửa sẽ đo clip và tự tính mức thay đổi. Khoảng **-30 LUFS** phù hợp với âm môi trường, còn khoảng **-24 LUFS** phù hợp với nhạc; số càng lớn thì càng to. Phần tăng âm dừng lại trước khi clip bị méo. Nó cũng làm to tiếng rít trong bản ghi, nên clip quá nhỏ có thể nên thay thế. **Âm lượng** của nguồn phát và của track vẫn hoạt động bình thường phía trên mức này." },
     { "t": "h", "text": "Lớp nền âm thanh môi trường (chế độ Âm thanh môi trường)" },
     { "t": "p", "text": "Một **lớp nền** là một lớp âm thanh nền hoặc nhạc được phát từ một **danh sách phát** dùng lại được. Các công cụ Âm thanh môi trường vẽ nơi nó nghe được:" },
     { "t": "table", "head": ["Công cụ", "Nó làm gì"], "rows": [

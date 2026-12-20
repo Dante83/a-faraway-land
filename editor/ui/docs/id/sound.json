@@ -17,6 +17,7 @@
       "Keduanya memakai **Klip**, **Volume** (0 sampai 200%), **Pemicu**, dan **Kondisi** (waktu dalam sehari, zona air, atau angin dalam km/jam)."
     ] },
     { "t": "tip", "text": "Kekerasan dan jangkauan melekat pada **klip** di Pustaka Suara, bukan pada pemancar. Jika suara terlalu pelan atau terdengar terlalu jauh, perbaiki pada klipnya." },
+    { "t": "p", "text": "Rekaman jarang memiliki kekerasan yang sama. Di halaman **Konfigurasi** klip, atur **Level kenyaringan** ke **Samakan dengan level target**, lalu editor akan mengukur klip dan menghitung perubahannya untuk Anda. Sekitar **-30 LUFS** cocok untuk ambience dan sekitar **-24 LUFS** cocok untuk musik; angka yang lebih tinggi berarti lebih keras. Penguatan berhenti sebelum klip akan terdistorsi. Penguatan juga memperkeras desis pada rekaman, jadi klip yang sangat pelan mungkin lebih baik diganti. **Volume** emitter dan track tetap berlaku di atasnya." },
     { "t": "h", "text": "Bed ambience (mode Ambience)" },
     { "t": "p", "text": "**Bed** adalah lapisan suara latar atau musik yang diputar dari **daftar putar** yang bisa dipakai ulang. Alat Ambience melukis tempat ia terdengar:" },
     { "t": "table", "head": ["Alat", "Fungsinya"], "rows": [

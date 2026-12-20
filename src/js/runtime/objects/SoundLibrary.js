@@ -50,6 +50,113 @@ ALand.runtime.SoundLibrary.audibleRadius = function(config, volumeTrim){
   return Math.min(d, max);
 };
 
+//--- target level --------------------------------------------------------------------------
+//Recordings arrive at wildly different levels (a quiet field recording can sit 35 dB under a
+//mastered song). A clip with config.targetLufs set has its gain WORKED OUT from its measured
+//loudness instead of typed in. config.gain stays the one number everything downstream reads,
+//so export and echo need to know nothing about targets.
+//  config.levels     { lufs, peakDb } — measured once, then saved with the clip
+//  config.targetLufs number | null    — null/absent = gain is set by hand
+ALand.runtime.SoundLibrary.DEFAULT_TARGET_LUFS = -30;
+//A boost stops where the clip's loudest sample would reach this: past 0 dBFS it clips.
+ALand.runtime.SoundLibrary.PEAK_CEILING_DB = -1;
+
+//Integrated loudness (ITU-R BS.1770-4: K-weighting, 400 ms blocks, two gates) and sample peak.
+//`channels` = array of Float32Array. lufs is null for silence.
+ALand.runtime.SoundLibrary.measureChannels = function(channels, sampleRate){
+  var n = channels.length ? channels[0].length : 0, peak = 0;
+  var K = Math.tan(Math.PI * 1681.974450955533 / sampleRate), Q = 0.7071752369554196;
+  var Vh = Math.pow(10, 3.999843853973347 / 20), Vb = Math.pow(Vh, 0.4996667741545416);
+  var a0 = 1 + K / Q + K * K;
+  var sb0 = (Vh + Vb * K / Q + K * K) / a0, sb1 = 2 * (K * K - Vh) / a0, sb2 = (Vh - Vb * K / Q + K * K) / a0;
+  var sa1 = 2 * (K * K - 1) / a0, sa2 = (1 - K / Q + K * K) / a0;
+  K = Math.tan(Math.PI * 38.13547087602444 / sampleRate); Q = 0.5003270373238773;
+  a0 = 1 + K / Q + K * K;
+  var ha1 = 2 * (K * K - 1) / a0, ha2 = (1 - K / Q + K * K) / a0;
+
+  //Energy per 100 ms hop, summed over channels; a block is four hops (75% overlap).
+  var hop = Math.max(1, Math.round(sampleRate * 0.1));
+  var hops = new Float64Array(Math.max(1, Math.floor(n / hop)));
+  for(var c = 0; c < channels.length; c++){
+    var d = channels[c], x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0;
+    for(var i = 0; i < n; i++){
+      var x = d[i], m = x < 0 ? -x : x;
+      if(m > peak) peak = m;
+      var y = sb0 * x + sb1 * x1 + sb2 * x2 - sa1 * y1 - sa2 * y2;
+      var z = y - 2 * y1 + y2 - ha1 * z1 - ha2 * z2;
+      x2 = x1; x1 = x; y2 = y1; y1 = y; z2 = z1; z1 = z;
+      var h = (i / hop) | 0;
+      if(h < hops.length) hops[h] += z * z;
+    }
+  }
+  var blocks = [], span = Math.min(4, hops.length), len = Math.min(n, span * hop) || 1;
+  for(var b = 0; b + span <= hops.length; b++){
+    var e = 0;
+    for(var k = 0; k < span; k++) e += hops[b + k];
+    blocks.push(e / len);
+  }
+  function lufs(p){ return -0.691 + 10 * Math.log(p) / Math.LN10; }
+  function gatedMean(gate){
+    var s = 0, count = 0;
+    for(var j = 0; j < blocks.length; j++) if(blocks[j] > 0 && lufs(blocks[j]) > gate){ s += blocks[j]; count++; }
+    return count ? s / count : 0;
+  }
+  var mean = gatedMean(-70);
+  if(mean > 0) mean = gatedMean(lufs(mean) - 10);
+  return {
+    lufs: mean > 0 ? Math.round(lufs(mean) * 10) / 10 : null,
+    peakDb: peak > 0 ? Math.round(200 * Math.log(peak) / Math.LN10) / 10 : null
+  };
+};
+
+//The linear gain that brings a measured clip to `target`, or as near as its peaks allow.
+//{ gain, db, limited }, or null when the clip has no measurable loudness.
+ALand.runtime.SoundLibrary.gainForTarget = function(levels, target){
+  if(!levels || levels.lufs == null || levels.peakDb == null || target == null) return null;
+  var want = target - levels.lufs;
+  var room = Math.max(0, ALand.runtime.SoundLibrary.PEAK_CEILING_DB - levels.peakDb);
+  var db = Math.min(want, room);
+  return { gain: Math.round(Math.pow(10, db / 20) * 10000) / 10000, db: db, limited: want > room };
+};
+
+//Re-derive gain from the target, when there is one and the clip has been measured.
+ALand.runtime.SoundLibrary.applyTarget = function(config){
+  var r = ALand.runtime.SoundLibrary.gainForTarget(config.levels, config.targetLufs);
+  if(r) config.gain = r.gain;
+  return config;
+};
+
+//Measure a clip (once; the result is kept in its config). cb(levels | null).
+ALand.runtime.SoundLibrary.prototype.measureLevels = function(id, cb){
+  var self = this, asset = this.getAsset(id);
+  function done(v){ if(cb) cb(v); }
+  if(!asset || !asset.url || asset.kind === 'Stream' || (asset.config && asset.config.stream)){ done(null); return; }
+  if(asset.config && asset.config.levels){ done(asset.config.levels); return; }
+  if(asset._measuring){ asset._measuring.push(done); return; }
+  var actx = this._ensureAudioCtx();
+  if(!actx || typeof fetch === 'undefined'){ done(null); return; }
+  var waiting = asset._measuring = [done];
+  function settle(levels){
+    asset._measuring = null;
+    if(levels){
+      var c = asset.config || (asset.config = ALand.runtime.SoundLibrary.defaultConfig());
+      c.levels = levels;
+      ALand.runtime.SoundLibrary.applyTarget(c);
+      self._changed();
+    }
+    waiting.forEach(function(fn){ fn(levels); });
+  }
+  fetch(asset.url)
+    .then(function(r){ return r.arrayBuffer(); })
+    .then(function(ab){ return new Promise(function(res, rej){ actx.decodeAudioData(ab, res, rej); }); })
+    .then(function(buf){
+      var chans = [];
+      for(var i = 0; i < buf.numberOfChannels; i++) chans.push(buf.getChannelData(i));
+      return ALand.runtime.SoundLibrary.measureChannels(chans, buf.sampleRate);
+    })
+    .then(settle, function(){ settle(null); });
+};
+
 ALand.runtime.SoundLibrary.prototype._changed = function(){
   if(this.onAssetsChanged) this.onAssetsChanged();
 };
@@ -67,6 +174,7 @@ ALand.runtime.SoundLibrary.prototype.setConfig = function(id, patch){
     if(this.assets[i].id === id){
       var c = this.assets[i].config || (this.assets[i].config = ALand.runtime.SoundLibrary.defaultConfig());
       for(var k in patch){ if(patch.hasOwnProperty(k)) c[k] = patch[k]; }
+      ALand.runtime.SoundLibrary.applyTarget(c);
       this._changed();
       return;
     }
@@ -287,10 +395,12 @@ ALand.runtime.SoundLibrary.prototype.importBuffer = function(buffer, meta, cb){
   } else { self._changed(); if(cb) cb(!!asset.url); }
 };
 
-//Audition a clip through a plain <audio> element (streams the blob URL — no decode needed).
+//Audition a clip through an <audio> element (streams the blob URL — no decode needed), at the
+//clip's own loudness or at `gain` when given (Configure passes its unsaved draft). An element's
+//volume stops at 1, so any other level goes through a gain node.
 //One preview at a time: starting a new one stops the last. onEnd fires when playback finishes
 //or is stopped, so UI play-buttons can reset. Returns true if playback started.
-ALand.runtime.SoundLibrary.prototype.preview = function(id, onEnd){
+ALand.runtime.SoundLibrary.prototype.preview = function(id, onEnd, gain){
   this.stopPreview();
   var asset = this.getAsset(id);
   if(!asset || !asset.url || typeof Audio === 'undefined') return false;
@@ -298,15 +408,34 @@ ALand.runtime.SoundLibrary.prototype.preview = function(id, onEnd){
   this._previewEl = el;
   this._previewEnd = onEnd || null;
   var self = this;
+  var g = gain != null ? gain : (asset.config && asset.config.gain != null ? asset.config.gain : 1);
+  //A live stream is cross-origin: routed through Web Audio it would be silent.
+  var actx = asset.kind === 'Stream' ? null : this._ensureAudioCtx();
+  if(actx){
+    try {
+      var node = actx.createGain();
+      node.gain.value = g;
+      actx.createMediaElementSource(el).connect(node);
+      node.connect(actx.destination);
+      if(actx.state === 'suspended' && actx.resume) actx.resume();
+      this._previewGain = node;
+    } catch(e){}
+  } else el.volume = Math.max(0, Math.min(1, g));
   el.onended = function(){ if(self._previewEl === el) self.stopPreview(); };
   try { el.play(); } catch(e){ this.stopPreview(); return false; }
   return true;
+};
+
+//Change the level of the clip being auditioned, if any.
+ALand.runtime.SoundLibrary.prototype.setPreviewGain = function(gain){
+  if(this._previewGain && gain >= 0) this._previewGain.gain.value = gain;
 };
 
 ALand.runtime.SoundLibrary.prototype.stopPreview = function(){
   var el = this._previewEl, end = this._previewEnd;
   this._previewEl = null; this._previewEnd = null;
   if(el){ try { el.pause(); } catch(e){} }
+  if(this._previewGain){ try { this._previewGain.disconnect(); } catch(e){} this._previewGain = null; }
   if(end){ try { end(); } catch(e){} }
 };
 

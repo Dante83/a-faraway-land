@@ -334,6 +334,7 @@
     manifestReady.then(function(){ if(B.applyStartCamera) B.applyStartCamera(); },
                        function(){ if(B.applyStartCamera) B.applyStartCamera(); });
     manifestReady.then(function(){ if(B.applyBakeSettings) B.applyBakeSettings(); }, function(){});
+    manifestReady.then(function(){ if(B.applyDisplayWater) B.applyDisplayWater(); }, function(){});
     manifestReady.then(function(){ if(d.pinCoarseHeight) d.pinCoarseHeight(); },
                        function(){ if(d.pinCoarseHeight) d.pinCoarseHeight(); });
     manifestReady
@@ -401,6 +402,7 @@
       })
       .then(function(){
         _bootStep('layers', 'done');
+        if(B.applyDisplayWater) B.applyDisplayWater();   //again: painted Dry Zones cut the sea sheet
         //The stack is now the project's own (or confirmed absent). Release any texture fold
         //that has been waiting, and force a full one so the tiles that streamed in during
         //the chain are authored from the real stack.

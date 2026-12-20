@@ -1997,5 +1997,13 @@
   "Stochastic tiling": "Lát kết cấu ngẫu nhiên",
   "Terrain changed while solving water": "Địa hình đã thay đổi trong khi tính toán nước",
   "This world is small: the solve never runs finer than {cell} m a cell, so {res} is the most it uses.": "Thế giới này nhỏ: việc tính toán không bao giờ chi tiết hơn {cell} m mỗi ô, nên {res} là mức cao nhất được dùng.",
-  "Water solved": "Đã tính toán nước xong"
+  "Water solved": "Đã tính toán nước xong",
+  "Match a target level": "Khớp với mức mục tiêu",
+  "Measuring…": "Đang đo…",
+  "Recorded at {lufs} LUFS, changed by {db} dB.": "Ghi ở {lufs} LUFS, đã đổi {db} dB.",
+  "Recorded at {lufs} LUFS, changed by {db} dB. Any louder and its peaks would distort.": "Ghi ở {lufs} LUFS, đã đổi {db} dB. Nếu to hơn nữa, các đỉnh âm sẽ bị méo.",
+  "Set by hand": "Đặt thủ công",
+  "Target level · {n} LUFS": "Mức mục tiêu · {n} LUFS",
+  "This clip could not be measured, so its level is unchanged.": "Không thể đo clip này nên mức của nó không thay đổi.",
+  "Loudness level": "Mức"
 }

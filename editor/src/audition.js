@@ -377,6 +377,13 @@
   //
   //Ports resolve against the SAME decode cache the placed emitters use (_bufferFor), so a
   //track auditions through the identical path it will ship on.
+  //A clip's own loudness, for the voices that never pass through _pushEmitters' assetVolume
+  //fold: songs, scattered one-shots and the Ambience panel's preview.
+  function _clipGain(assetId){
+    var a = B.sounds.getAsset(assetId), g = a && a.config && a.config.gain;
+    return g != null ? g : 1;
+  }
+
   function _syncPlaylists(){
     var entries = (A._manifest && A._manifest.playlists) || null;
     if(!entries || !entries.length || !A._engine.setPlaylists){
@@ -398,6 +405,7 @@
       play:      function(id, buf, o){ if(A._engine.spawn) A._engine.spawn(id, buf, o); },
       release:   function(id, fade){ if(A._engine.free) A._engine.free(id, fade); },
       resolve:   function(assetId){ return _bufferFor(assetId) || null; },
+      gainOf:    _clipGain,
       prefetch:  function(assetId){ _bufferFor(assetId); },
       coverageAt: function(maskId){
         var set = A._maskSet;
@@ -426,6 +434,7 @@
     var ECO = Echo.core.ecotope;
     var eng = new ECO.EcotopeEngine({ maxConcurrent: 8 });
     for(var i = 0; i < pools.length; i++) eng.addPool(pools[i]);
+    A._engine.assetGain = _clipGain;
     if(A._engine.setEcotope) A._engine.setEcotope(eng);
     A._ecoActive = true;
     A._ecoT = 0; A._ecoN = 0;
@@ -802,7 +811,7 @@
       entry.tracks.forEach(function(t, i){
         _pvBuffer(t.assetId, function(buf){
           if(_pv && _pv.entry === entry && _pv.playing) _pvPlay('t' + i, buf, {
-            loop: true, volume: t.volume, playbackRate: _pvRate(t)
+            loop: true, volume: (t.volume != null ? t.volume : 1) * _clipGain(t.assetId), playbackRate: _pvRate(t)
           });
         });
       });
@@ -823,6 +832,7 @@
         play: function(id, buf, o){ _pvPlay(id, buf, o); },
         release: function(id, fade){ _pvRelease(id, fade); },
         resolve: function(assetId){ return _pvBuffer(assetId) || null; },
+        gainOf: _clipGain,
         prefetch: function(assetId){ _pvBuffer(assetId); },
         //Auditioning means "I am standing in the region" — the panel is not a map.
         coverageAt: function(){ return 1; },

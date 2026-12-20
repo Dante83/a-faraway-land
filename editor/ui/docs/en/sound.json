@@ -17,6 +17,7 @@
       "Both take a **Clip**, a **Volume** (0 to 200%), a **Trigger** and a **Condition** (time of day, water zone, or wind in km/h)."
     ] },
     { "t": "tip", "text": "Loudness and range belong to the **clip** in the Sound Library, not the emitter. If a sound is too quiet or carries too far, fix it on the clip." },
+    { "t": "p", "text": "Recordings rarely arrive at the same loudness. In a clip's **Configure** page, set **Loudness level** to **Match a target level** and the editor measures the clip and works out the change for you. Around **-30 LUFS** suits ambience and around **-24 LUFS** suits music; a higher number is louder. A boost stops before the clip would distort. It also raises any hiss in the recording, so a very quiet clip may be better replaced. Emitter and track **Volume** still work on top." },
     { "t": "h", "text": "Ambience beds (Ambience mode)" },
     { "t": "p", "text": "A **bed** is a layer of background sound or music played from a reusable **playlist**. The Ambience tools paint where it is audible:" },
     { "t": "table", "head": ["Tool", "What it does"], "rows": [

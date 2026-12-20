@@ -1997,5 +1997,13 @@
   "Stochastic tiling": "Ladrilhamento estocástico",
   "Terrain changed while solving water": "O terreno mudou durante o cálculo da água",
   "This world is small: the solve never runs finer than {cell} m a cell, so {res} is the most it uses.": "Este mundo é pequeno: o cálculo nunca roda com resolução mais fina que {cell} m por célula, então {res} é o máximo utilizado.",
-  "Water solved": "Água calculada"
+  "Water solved": "Água calculada",
+  "Match a target level": "Ajustar a um nível-alvo",
+  "Measuring…": "Medindo…",
+  "Recorded at {lufs} LUFS, changed by {db} dB.": "Gravado em {lufs} LUFS, alterado em {db} dB.",
+  "Recorded at {lufs} LUFS, changed by {db} dB. Any louder and its peaks would distort.": "Gravado em {lufs} LUFS, alterado em {db} dB. Mais alto que isso e os picos distorceriam.",
+  "Set by hand": "Definido manualmente",
+  "Target level · {n} LUFS": "Nível-alvo · {n} LUFS",
+  "This clip could not be measured, so its level is unchanged.": "Não foi possível medir este clipe, então o nível permanece inalterado.",
+  "Loudness level": "Nível de volume"
 }

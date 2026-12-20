@@ -17,6 +17,7 @@
       "Beide nehmen einen **Clip**, eine **Lautstärke** (0 bis 200 %), einen **Auslöser** und eine **Bedingung** (Tageszeit, Wasserzone oder Wind in km/h)."
     ] },
     { "t": "tip", "text": "Lautstärke und Reichweite gehören zum **Clip** in der Klangbibliothek, nicht zum Emitter. Wenn ein Klang zu leise ist oder zu weit trägt, korrigiere ihn am Clip." },
+    { "t": "p", "text": "Aufnahmen haben selten die gleiche Lautstärke. Stelle auf der Seite **Konfigurieren** eines Clips den **Pegel** auf **Auf Zielpegel angleichen** ein; der Editor misst den Clip und berechnet die Änderung für dich. Etwa **-30 LUFS** passt für Umgebungsgeräusche, etwa **-24 LUFS** für Musik; eine höhere Zahl bedeutet lauter. Eine Anhebung stoppt, bevor der Clip verzerren würde. Sie verstärkt außerdem das Rauschen der Aufnahme, daher ist ein sehr leiser Clip manchmal besser zu ersetzen. Die **Lautstärke** von Emitter und Spur wirkt weiterhin zusätzlich." },
     { "t": "h", "text": "Atmosphärenbetten (Atmosphäre-Modus)" },
     { "t": "p", "text": "Ein **Bett** ist eine Ebene mit Hintergrundklang oder -musik, die aus einer wiederverwendbaren **Playlist** abgespielt wird. Die Atmosphärenwerkzeuge malen, wo es zu hören ist:" },
     { "t": "table", "head": ["Werkzeug", "Was es tut"], "rows": [

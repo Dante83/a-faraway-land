@@ -1997,5 +1997,13 @@
   "Stochastic tiling": "এলোমেলো টাইলিং",
   "Terrain changed while solving water": "জল সমাধানের সময় ভূমি বদলে গেছে",
   "This world is small: the solve never runs finer than {cell} m a cell, so {res} is the most it uses.": "এই বিশ্ব ছোট: সমাধান প্রতি ঘরে {cell} মিটারের চেয়ে সূক্ষ্ম চলে না, তাই {res} সর্বোচ্চ ব্যবহৃত হয়।",
-  "Water solved": "জল সমাধান সম্পন্ন"
+  "Water solved": "জল সমাধান সম্পন্ন",
+  "Match a target level": "লক্ষ্য স্তরের সাথে মেলাও",
+  "Measuring…": "মাপা হচ্ছে…",
+  "Recorded at {lufs} LUFS, changed by {db} dB.": "{lufs} LUFS-এ রেকর্ড করা, {db} dB পরিবর্তিত।",
+  "Recorded at {lufs} LUFS, changed by {db} dB. Any louder and its peaks would distort.": "{lufs} LUFS-এ রেকর্ড করা, {db} dB পরিবর্তিত। এর চেয়ে বেশি জোরে হলে এর শিখর বিকৃত হয়ে যাবে।",
+  "Set by hand": "হাতে ঠিক করা",
+  "Target level · {n} LUFS": "লক্ষ্য স্তর · {n} LUFS",
+  "This clip could not be measured, so its level is unchanged.": "এই ক্লিপটি মাপা যায়নি, তাই এর স্তর অপরিবর্তিত আছে।",
+  "Loudness level": "স্তর"
 }

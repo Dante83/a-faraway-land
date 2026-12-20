@@ -1997,5 +1997,13 @@
   "Stochastic tiling": "بے ترتیب ٹائلنگ",
   "Terrain changed while solving water": "پانی کا حساب لگاتے وقت زمین تبدیل ہو گئی",
   "This world is small: the solve never runs finer than {cell} m a cell, so {res} is the most it uses.": "یہ دنیا چھوٹی ہے: حساب {cell} میٹر فی خانہ سے باریک تر نہیں چلتا، اس لیے {res} سب سے زیادہ استعمال ہونے والی سطح ہے۔",
-  "Water solved": "پانی کا حساب مکمل ہو گیا"
+  "Water solved": "پانی کا حساب مکمل ہو گیا",
+  "Match a target level": "ہدف کی سطح سے ملائیں",
+  "Measuring…": "پیمائش ہو رہی ہے…",
+  "Recorded at {lufs} LUFS, changed by {db} dB.": "{lufs} LUFS پر ریکارڈ، {db} dB تبدیل کی گئی۔",
+  "Recorded at {lufs} LUFS, changed by {db} dB. Any louder and its peaks would distort.": "{lufs} LUFS پر ریکارڈ، {db} dB تبدیل کی گئی۔ اس سے زیادہ بلند ہونے پر اس کی چوٹیں بگڑ جائیں گی۔",
+  "Set by hand": "ہاتھ سے مقرر",
+  "Target level · {n} LUFS": "ہدف کی سطح · {n} LUFS",
+  "This clip could not be measured, so its level is unchanged.": "اس کلپ کی پیمائش نہیں ہو سکی، اس لیے اس کی سطح نہیں بدلی گئی۔",
+  "Loudness level": "سطح"
 }

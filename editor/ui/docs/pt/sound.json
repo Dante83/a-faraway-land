@@ -17,6 +17,7 @@
       "Ambos aceitam um **Clipe**, um **Volume** (0 a 200%), um **Gatilho** e uma **Condição** (hora do dia, zona de água ou vento em km/h)."
     ] },
     { "t": "tip", "text": "Volume e alcance pertencem ao **clipe** na Biblioteca de sons, não ao emissor. Se um som estiver baixo demais ou alcançar longe demais, corrija no clipe." },
+    { "t": "p", "text": "As gravações raramente chegam com o mesmo volume. Na página **Configurar** de um clipe, defina **Nível de volume** como **Ajustar a um nível-alvo** e o editor mede o clipe e calcula a alteração para você. Em torno de **-30 LUFS** serve para ambientes e em torno de **-24 LUFS** serve para música; quanto maior o número, mais alto o som. O aumento para antes de o clipe distorcer. Ele também realça qualquer chiado da gravação, então um clipe muito baixo pode ser melhor substituído. O **Volume** do emissor e da trilha continua valendo por cima." },
     { "t": "h", "text": "Bases de ambiência (modo Ambiência)" },
     { "t": "p", "text": "Uma **base** é uma camada de som de fundo ou música tocada a partir de uma **playlist** reutilizável. As ferramentas de Ambiência pintam onde ela é audível:" },
     { "t": "table", "head": ["Ferramenta", "O que faz"], "rows": [

@@ -1997,5 +1997,13 @@
   "Stochastic tiling": "Stochastische Kachelung",
   "Terrain changed while solving water": "Gelände während der Wasserberechnung geändert",
   "This world is small: the solve never runs finer than {cell} m a cell, so {res} is the most it uses.": "Diese Welt ist klein: Die Berechnung wird nie feiner als {cell} m pro Zelle ausgeführt, daher ist {res} das Maximum, das verwendet wird.",
-  "Water solved": "Wasser berechnet"
+  "Water solved": "Wasser berechnet",
+  "Match a target level": "Auf Zielpegel angleichen",
+  "Measuring…": "Wird gemessen…",
+  "Recorded at {lufs} LUFS, changed by {db} dB.": "Aufgenommen mit {lufs} LUFS, um {db} dB geändert.",
+  "Recorded at {lufs} LUFS, changed by {db} dB. Any louder and its peaks would distort.": "Aufgenommen mit {lufs} LUFS, um {db} dB geändert. Lauter, und die Spitzen würden verzerren.",
+  "Set by hand": "Manuell eingestellt",
+  "Target level · {n} LUFS": "Zielpegel · {n} LUFS",
+  "This clip could not be measured, so its level is unchanged.": "Dieser Clip konnte nicht gemessen werden, daher bleibt sein Pegel unverändert.",
+  "Loudness level": "Pegel"
 }

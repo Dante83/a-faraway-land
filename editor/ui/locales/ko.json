@@ -1997,5 +1997,13 @@
   "Stochastic tiling": "확률적 타일링",
   "Terrain changed while solving water": "물 계산 중 지형이 변경되었습니다",
   "This world is small: the solve never runs finer than {cell} m a cell, so {res} is the most it uses.": "이 월드는 작아서 계산은 셀당 {cell} m보다 세밀하게 실행되지 않습니다. 따라서 최대 {res}까지만 사용합니다.",
-  "Water solved": "물 계산 완료"
+  "Water solved": "물 계산 완료",
+  "Match a target level": "목표 레벨에 맞추기",
+  "Measuring…": "측정 중…",
+  "Recorded at {lufs} LUFS, changed by {db} dB.": "{lufs} LUFS로 녹음됨, {db} dB 변경됨.",
+  "Recorded at {lufs} LUFS, changed by {db} dB. Any louder and its peaks would distort.": "{lufs} LUFS로 녹음됨, {db} dB 변경됨. 이보다 더 키우면 피크가 왜곡됩니다.",
+  "Set by hand": "직접 설정",
+  "Target level · {n} LUFS": "목표 레벨 · {n} LUFS",
+  "This clip could not be measured, so its level is unchanged.": "이 클립은 측정할 수 없어서 레벨이 변경되지 않았습니다.",
+  "Loudness level": "음량 레벨"
 }

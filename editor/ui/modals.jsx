@@ -1453,7 +1453,29 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
     if (kind !== "sound" || !sel || !lib.preview) return;
     if (auditioning) { lib.stopPreview(); return; }          // stop fires onEnd → resets state
     setAuditioning(true);
-    if (!lib.preview(sel.id, () => setAuditioning(false))) setAuditioning(false);
+    // Configure auditions its unsaved draft level; browsing uses the clip's saved one.
+    const level = view === "browse" ? undefined : draftCfg.gain;
+    if (!lib.preview(sel.id, () => setAuditioning(false), level)) setAuditioning(false);
+  };
+  useEffect(() => { if (kind === "sound" && auditioning && view !== "browse" && lib.setPreviewGain) lib.setPreviewGain(draftCfg.gain != null ? +draftCfg.gain : 1); }, [draftCfg.gain]); // eslint-disable-line
+
+  // Target level (sounds): the clip's gain follows from its measured loudness.
+  const [measuring, setMeasuring] = useState(null);   // id of the clip being measured
+  const [measureFailed, setMeasureFailed] = useState(null);
+  const draftIdRef = useRef(null);
+  draftIdRef.current = activeId;
+  const setTargetLevel = (target) => {
+    const SL = ALand.runtime.SoundLibrary, id = sel.id;
+    // Back to manual keeps the level, up to what the manual slider can show.
+    if (target == null) { setDraftCfg(p => ({ ...p, targetLufs: null, gain: Math.min(2, p.gain != null ? +p.gain : 1) })); return; }
+    setDraftCfg(p => SL.applyTarget({ ...p, targetLufs: target }));
+    if (draftCfg.levels || measuring === id) return;
+    setMeasuring(id); setMeasureFailed(null);
+    lib.measureLevels(id, (levels) => {
+      setMeasuring(m => (m === id ? null : m));
+      if (!levels || levels.lufs == null) setMeasureFailed(id);
+      if (levels && draftIdRef.current === id) setDraftCfg(p => SL.applyTarget({ ...p, levels }));
+    });
   };
   useEffect(() => { if (auditioning && lib.stopPreview) lib.stopPreview(); }, [activeId, view]); // eslint-disable-line
   useEffect(() => () => { if (kind === "sound" && lib && lib.stopPreview) lib.stopPreview(); }, []);
@@ -2969,6 +2991,14 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
     const ref = draftCfg.refDistance != null ? +draftCfg.refDistance : 1;
     const max = draftCfg.maxDistance != null ? +draftCfg.maxDistance : 60;
     const model = draftCfg.distanceModel || "inverse";
+    const target = draftCfg.targetLufs != null ? +draftCfg.targetLufs : null;
+    const fit = SL && target != null ? SL.gainForTarget(draftCfg.levels, target) : null;
+    const levelNote = fit
+      ? (fit.limited
+          ? t("Recorded at {lufs} LUFS, changed by {db} dB. Any louder and its peaks would distort.", { lufs: draftCfg.levels.lufs, db: (fit.db > 0 ? "+" : "") + fit.db.toFixed(1) })
+          : t("Recorded at {lufs} LUFS, changed by {db} dB.", { lufs: draftCfg.levels.lufs, db: (fit.db > 0 ? "+" : "") + fit.db.toFixed(1) }))
+      : measuring === a.id ? t("Measuring…")
+      : measureFailed === a.id || draftCfg.levels ? t("This clip could not be measured, so its level is unchanged.") : "";
     const radius = SL ? SL.audibleRadius({ gain, refDistance: ref, maxDistance: max, distanceModel: model }) : 0;
     const num = (label, val, min, max_, step, key, unit) => aField(`${label}${unit ? ` — ${unit}` : ""}`, (
       <input type="number" min={min} max={max_} step={step} value={val} style={selStyle}
@@ -2998,9 +3028,22 @@ function AssetBrowseModal({ kind, onClose, onSelect, onPickLinkedSet }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>{t("Loudness & range — defaults for every emitter using this clip")}</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
-              {aField(t("Loudness · {pct}%", { pct: (gain * 100).toFixed(0) }), (
+              {!draftCfg.stream && aField(t("Loudness level"), (
+                <select className="dd" value={target == null ? "manual" : "target"}
+                        onChange={(e) => setTargetLevel(e.target.value === "target" ? SL.DEFAULT_TARGET_LUFS : null)}>
+                  <option value="manual">{t("Set by hand")}</option>
+                  <option value="target">{t("Match a target level")}</option>
+                </select>
+              ))}
+              {target == null ? aField(t("Loudness · {pct}%", { pct: (gain * 100).toFixed(0) }), (
                 <input type="range" min={0} max={200} step={1} value={Math.min(200, Math.max(0, gain * 100))}
                        onChange={(e) => setCfg("gain", +e.target.value / 100)} />
+              )) : aField(t("Target level · {n} LUFS", { n: target }), (
+                <>
+                  <input type="range" min={-45} max={-14} step={1} value={target}
+                         onChange={(e) => setTargetLevel(+e.target.value)} />
+                  <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{levelNote}</div>
+                </>
               ))}
               {aField(t("Distance model"), (
                 <select className="dd" value={model} onChange={(e) => setCfg("distanceModel", e.target.value)}>

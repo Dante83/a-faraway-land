@@ -17,6 +17,7 @@
       "Les deux prennent un **Extrait**, un **Volume** (0 à 200 %), un **Déclencheur** et une **Condition** (heure du jour, zone d'eau, ou vent en km/h)."
     ] },
     { "t": "tip", "text": "La force sonore et la portée appartiennent au **clip** dans la Bibliothèque sonore, pas à l'émetteur. Si un son est trop faible ou porte trop loin, corrigez-le sur le clip." },
+    { "t": "p", "text": "Les enregistrements ont rarement le même volume sonore. Sur la page **Configurer** d'un clip, réglez le **Niveau** sur **Aligner sur un niveau cible** : l'éditeur mesure le clip et calcule le changement à votre place. Environ **-30 LUFS** convient aux ambiances et environ **-24 LUFS** à la musique ; plus le nombre est élevé, plus le son est fort. Une augmentation s'arrête avant que le clip ne se déforme. Elle amplifie aussi le souffle de l'enregistrement, donc un clip très faible vaut parfois mieux être remplacé. Le **Volume** de l'émetteur et de la piste s'applique toujours par-dessus." },
     { "t": "h", "text": "Nappes d'ambiance (mode Ambiance)" },
     { "t": "p", "text": "Une **nappe** est un calque de son d'ambiance ou de musique, joué depuis une **liste de lecture** réutilisable. Les outils Ambiance peignent l'endroit où elle est audible :" },
     { "t": "table", "head": ["Outil", "Ce qu'il fait"], "rows": [

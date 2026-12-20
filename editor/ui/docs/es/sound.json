@@ -17,6 +17,7 @@
       "Ambos tienen un **Clip**, un **Volumen** (de 0 a 200 %), un **Disparador** y una **Condición** (hora del día, zona de agua o viento en km/h)."
     ] },
     { "t": "tip", "text": "El volumen y el alcance pertenecen al **clip** de la Biblioteca de sonidos, no al emisor. Si un sonido es demasiado bajo o llega demasiado lejos, arréglalo en el clip." },
+    { "t": "p", "text": "Las grabaciones rara vez llegan con el mismo volumen. En la página **Configurar** de un clip, pon el **Nivel** en **Igualar a un nivel objetivo** y el editor mide el clip y calcula el cambio por ti. Alrededor de **-30 LUFS** va bien para ambientes y alrededor de **-24 LUFS** para música; un número mayor significa más volumen. Un aumento se detiene antes de que el clip se distorsione. También sube cualquier siseo de la grabación, así que un clip muy bajo quizá sea mejor reemplazarlo. El **Volumen** del emisor y de la pista sigue funcionando por encima." },
     { "t": "h", "text": "Camas de ambiente (modo Ambiente)" },
     { "t": "p", "text": "Una **cama** es una capa de sonido de fondo o de música que suena desde una **lista de reproducción** reutilizable. Las herramientas de Ambiente pintan dónde se oye:" },
     { "t": "table", "head": ["Herramienta", "Qué hace"], "rows": [

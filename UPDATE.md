@@ -29,7 +29,7 @@
 * Added a **loading screen** with real boot-step progress (map, grid, layers, manifests,
   recompute) and a clear "Project failed to load" state.
 * Made **sea level a project setting**, applied live, and added a viewport **Display water**
-  toggle.
+  toggle, remembered per project.
 * Split the vertical range in two: `bounds.heightEncoding` is the immutable decode envelope
   and `bounds.verticalRange` is only an authoring clamp, so changing the range never
   amplifies existing terrain.
@@ -135,6 +135,9 @@
 * Fixed per-layer tiling overriding the material's own Tiling, and fixed blurry textures, lost
   edits and binary blending.
 * Added **editor view modes**: Wire, Solid (red clay), Texture (unlit albedo) and Preview.
+* Added a **Stochastic tiling** switch per material. On (the default) hides the repeat on natural
+  ground; off tiles the texture plainly, for patterns that must line up, such as bricks, paving
+  and floor tiles.
 
 **Layers, folders and blend modes**
 
@@ -353,6 +356,15 @@
   applied the tab's maps, ORM routing or overrides, so it showed the bare GLB (white base colour,
   or an ORM's blue read as metalness: chrome-black). Compile Land now ships them and the runtime
   applies them through the same code as the editor.
+* Added **KTX2 and meshopt import**: GLBs with compressed textures or meshes load in the editor
+  as they are.
+* Added **animated objects**: a placed model plays its own GLB or FBX clip. The asset sets what
+  plays in the world, and each copy can pick another clip, its speed, or none.
+* Added **Link and Unlink**: several objects become one that picks, moves, turns and scales
+  together, and is saved to the object library as a single item to place again.
+* Added more **collision shapes**: a **Deck curve** for bowed and arched bridge decks, **branches**
+  generated from a tree's own skeleton or bark, and the **exact mesh** for shapes like canyons that
+  no simple hull can follow. Parts can be rotated as well as sized in the preview.
 
 **Paths, roads and bridges**
 
@@ -382,6 +394,15 @@
 * Fixed routes solved against ground missing its sculpted hills: the route ground cache now
   follows the height journal, so a railway is no longer buried in every rise (17 m low in
   one spot) or reported stale when it was right. Scaled kit pieces are measured at their scale.
+* Added **trails that follow their path**: a painted trail's texture runs along the trail and
+  turns with its bends, **Tex Rotate** turns it in quarter steps, and the ground's relief is
+  flattened under it so it looks worn in.
+* Added **any library material on a road** (it was the project's first ten), **Blend** in 0.1 m
+  steps, and **Texture As** Paint or Strip for roads that use both a kit and a texture.
+* Added a **Sink** slider per node on kit roads, and a **Trough** choice (Auto, On, Off): Auto digs
+  one only under solid pieces, so paving stones with gaps lie on the ground.
+* Added **footsteps that know the road**: roads and bridge decks sound like what they are built of,
+  and a cobbled path tells a stone from the gap beside it.
 
 **Navmesh and movement**
 
@@ -488,6 +509,13 @@
 * Added analytic **ground bounce** and **sky Fresnel**.
 * Added Draft and Ultra lighting quality (a few seconds against about five minutes).
 * Fixed shadow maps that were never switched on.
+* Added **baked sky light for objects**: each placed object's share of the sky is blocked by the
+  terrain and by every other object (never by itself), so things under a canopy, a roof or a cliff
+  sit in its shade.
+* Added **Attach** for lights: select lights, click an object, and they ride along like a lantern
+  on a post, and are copied and deleted with it. **Detach from object** frees them.
+* Added `ensurePhotometry({ caustics: true })`, which gives a visitor's own materials the water's
+  caustics.
 
 **Sun shadows and a-starry-sky integration**
 
@@ -550,6 +578,10 @@
   milliseconds a frame, from the director's tick.
 * Added **`api.raycast(origin, dir, maxDist)`**: the first thing a ray meets, the ground or a
   placed object's collision shape (`ObjectPhysics.raycast`).
+* Added **live shadows for moving objects**: animated, floating and wind-blown objects near the
+  camera each get their own shadow tile, redrawn as they move, without redrawing the sun cascades.
+  When there are more movers than tiles, whole kinds drop out together (wind-blown plants first,
+  then floating objects, animated ones last), never part of a herd.
 
 **Wind and weather**
 
@@ -609,6 +641,9 @@
 * Made playlist and stream names an always-visible, labelled text box.
 * Situations opens by itself when a playlist uses any, and a bed's subtitle names its time
   limit.
+* Added a **target level** per sound clip: the editor measures a recording's loudness
+  (ITU-R BS.1770) and works out the gain that brings it to the chosen LUFS, stopping before its
+  peaks would distort. Quiet field recordings and mastered music can now sit in one mix.
 
 **Compile Land and the shipped runtime**
 
@@ -642,6 +677,20 @@
   ran black with no light, and died on arrival because a runtime file was missing from the
   list. `check-compile` now resolves the shipped file list against itself.
 * Fixed the compile pool dropping files from every phase while reporting `missing: 0`.
+* Added **texture compression** (KTX2) for terrain materials and placed models: **Off**, **Small**,
+  **Balanced** (the default) or **Best quality**, per project and per object. Compressed textures
+  take about a quarter of the graphics memory, for roughly 1, 1.5 or 5 times the download. It needs
+  a KTX2 encoder (`basisu`, `toktx` or `ktx`) on the computer that compiles; without one, builds
+  ship the original images.
+* Added **object LODs and streaming** to compiled worlds: a model starts at its coarsest level, far
+  ones wait until the camera comes within reach, and finer levels are fetched nearest first, looking
+  ahead along the direction of travel. Levels nobody needs are freed once loaded models pass about
+  1 GB. `ALand.runtime.ObjectScene.stats()` shows what is loaded.
+* Added **Encrypt object files** (Project Properties > General): models and object textures ship
+  encrypted and are decrypted in memory as the world loads, for licensed assets that ask for
+  protection. It is a deterrent, not copy protection: the key ships with the page.
+* Added **content versioning**: every shipped file is versioned by its own bytes, so after a
+  recompile a returning visitor downloads only what changed.
 
 **Page-level API**
 

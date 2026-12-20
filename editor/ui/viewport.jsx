@@ -422,12 +422,18 @@ function ViewportToolStrip({ state, setState }) {
   // Camera changes go straight to the bridge (never via load-time React state) so the
   // project's default fov is only ever touched when the user picks a focal/projection.
   const setCam = (p) => { const B = window.ALandEditor; if (B && B.setCameraProjection) B.setCameraProjection(p); };
-  // Viewer preference held by the bridge (localStorage); mirrored here so the check redraws.
-  const [displayWater, setDisplayWater] = useState(() => !!window.ALandEditor?.ui?.displayWater);
+  // Held by the bridge, which restores it from the project file after this mounts; it says when
+  // it changes, so the check always shows what is drawn.
+  const [displayWater, setDisplayWater] = useState(false);
+  useEffect(() => {
+    const read = () => setDisplayWater(!!window.ALandEditor?.ui?.displayWater);
+    read();
+    window.addEventListener("aland:display-water", read);
+    return () => window.removeEventListener("aland:display-water", read);
+  }, []);
   const toggleWater = () => {
-    const B = window.ALandEditor, on = !displayWater;
-    setDisplayWater(on);
-    if (B && B.setDisplayWater) B.setDisplayWater(on);
+    const B = window.ALandEditor;
+    if (B && B.setDisplayWater) B.setDisplayWater(!B.ui.displayWater);
   };
   const [displayMasks, setDisplayMasks] = useState(() => !!window.ALandEditor?.ui?.displayMasks);
   const toggleMasks = () => {

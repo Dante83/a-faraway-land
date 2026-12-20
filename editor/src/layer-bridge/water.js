@@ -675,16 +675,31 @@
   //against). Everywhere else it is the viewport's "Display water" toggle (View popover),
   //which shows both — so you can sculpt or place objects and see what ends up above or
   //below the waterline. Off by default: a world-sized sheet is noise when you don't want it.
-  //It's a viewer preference, not project data, so it lives in localStorage.
+  //Each project keeps its own (session.displayWater in the .aland, written by Save like the
+  //camera). It used to be one localStorage key for every world; that key is now only read, as
+  //the starting value for a project that has never stored one.
   var DISPLAY_WATER_KEY = 'aland.view.displayWater';
-  try { B.ui.displayWater = window.localStorage.getItem(DISPLAY_WATER_KEY) === '1'; }
-  catch(e){ B.ui.displayWater = false; }
-  B.setDisplayWater = function(on){
+  B.ui.displayWater = false;
+  function _showDisplayWater(on){
     B.ui.displayWater = !!on;
-    try { window.localStorage.setItem(DISPLAY_WATER_KEY, on ? '1' : '0'); } catch(e){}
     if(B._syncWaterPreviewVisible) B._syncWaterPreviewVisible();
     B._updateSeaPreview();
+    window.dispatchEvent(new CustomEvent('aland:display-water'));   //the View menu's tick
     if(B.onChange) B.onChange();
+  }
+  B.setDisplayWater = function(on){
+    B.projectSession().displayWater = !!on;
+    _showDisplayWater(on);
+  };
+  //Boot calls this once the project file is in, and again once the layers are. Nothing drew the
+  //water on load before, so a restored tick sat over a dry world until it was clicked off and on.
+  B.applyDisplayWater = function(){
+    var on = B.projectSession('displayWater');
+    if(typeof on !== 'boolean'){
+      on = false;
+      try { on = window.localStorage.getItem(DISPLAY_WATER_KEY) === '1'; } catch(e){}
+    }
+    _showDisplayWater(on);
   };
   function _inWaterMode(){ return !!(B.ui && B.ui.mode === 'water'); }
 

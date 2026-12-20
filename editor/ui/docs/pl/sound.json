@@ -17,6 +17,7 @@
       "Oba biorą **Klip**, **Głośność** (od 0 do 200%), **Wyzwalacz** i **Warunek** (pora dnia, strefa wody albo wiatr w km/h)."
     ] },
     { "t": "tip", "text": "Głośność i zasięg należą do **klipu** w Bibliotece dźwięków, a nie do emitera. Jeśli dźwięk jest za cichy albo za daleko niesie, popraw go na klipie." },
+    { "t": "p", "text": "Nagrania rzadko mają taką samą głośność. Na stronie **Konfiguruj** klipu ustaw **Poziom głośności** na **Dopasuj do poziomu docelowego**, a edytor zmierzy klip i sam obliczy potrzebną zmianę. Około **-30 LUFS** pasuje do ambientu, a około **-24 LUFS** do muzyki; im wyższa liczba, tym głośniej. Podbicie zatrzymuje się, zanim klip zacznie się zniekształcać. Podbija ono także szum w nagraniu, więc bardzo cichy klip może lepiej nadawać się do wymiany. **Głośność** emitera i ścieżki nadal działa na wierzchu." },
     { "t": "h", "text": "Podkłady otoczenia (tryb Otoczenie)" },
     { "t": "p", "text": "**Podkład** to warstwa tła dźwiękowego albo muzyki, odtwarzana z wielokrotnie używanej **playlisty**. Narzędzia Otoczenia malują, gdzie jest słyszalny:" },
     { "t": "table", "head": ["Narzędzie", "Co robi"], "rows": [

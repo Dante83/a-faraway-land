@@ -17,6 +17,7 @@
       "Entrambi prendono una **Clip**, un **Volume** (da 0 a 200%), un **Innesco** e una **Condizione** (ora del giorno, zona d'acqua o vento in km/h)."
     ] },
     { "t": "tip", "text": "Volume e portata appartengono alla **clip** nella Libreria suoni, non all'emettitore. Se un suono è troppo piano o arriva troppo lontano, sistemalo sulla clip." },
+    { "t": "p", "text": "Le registrazioni raramente arrivano tutte allo stesso volume. Nella pagina **Configura** di una clip, imposta **Livello sonoro** su **Adegua a un livello obiettivo**: l'editor misura la clip e calcola la modifica al posto tuo. Circa **-30 LUFS** va bene per l'ambiente e circa **-24 LUFS** per la musica; un numero più alto significa più forte. L'aumento si ferma prima che la clip distorca. Alza anche l'eventuale fruscio della registrazione, quindi una clip molto debole può essere meglio sostituirla. Il **Volume** dell'emettitore e della traccia continua ad agire in aggiunta." },
     { "t": "h", "text": "Fondi ambiente (modalità Ambiente)" },
     { "t": "p", "text": "Un **fondo** è un livello di suono o musica di sottofondo riprodotto da una **playlist** riutilizzabile. Gli strumenti Ambiente dipingono dove è udibile:" },
     { "t": "table", "head": ["Strumento", "Cosa fa"], "rows": [

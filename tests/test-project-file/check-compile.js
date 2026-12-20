@@ -394,6 +394,17 @@ function syntheticMap(){
   assert(c[1].authors[0] === 'Stony' && c[1].url === undefined, 'a non-http link is dropped, the author kept');
   assert(c[2].items[0] === 'Moss' && c[2].license === 'cc0', 'terrain materials are credited too');
 
+  //What the sheet pictures and plays: models by id, materials by name, cookies and sounds by file.
+  const pv = B.creditsFor({
+    objects: {assets: [{id: 'obj-1', name: 'Oak', config: {credit: {author: 'L'}}}]},
+    sounds:  {assets: [{id: 's1', name: 'Birds', file: 'birds.wav', config: {credit: {author: 'L'}}}]},
+    cookies: {assets: [{id: 'c1', name: 'Leaves', file: 'leaves.png', config: {credit: {author: 'L'}}}]}
+  }, {materials: [{name: 'Moss', credit: {author: 'L'}}]})[0].previews;
+  assert(JSON.stringify(pv) === JSON.stringify([
+    {kind: 'objects', name: 'Oak', id: 'obj-1'}, {kind: 'sounds', name: 'Birds', url: 'sounds/birds.wav'},
+    {kind: 'cookies', name: 'Leaves', url: 'cookies/leaves.png'}, {kind: 'materials', name: 'Moss'}]),
+    'a credit line carries a preview per asset (got ' + JSON.stringify(pv) + ')');
+
   const saved = B.legal;
   B.legal = () => ({terms: 'Be kind.\n\nDo not rip.', agree: true, credits: true});
   let d = B.distMapJson(syntheticMap(), 'b1', c);
@@ -416,7 +427,8 @@ function syntheticMap(){
 
   B.legal = () => ({terms: '', agree: true, credits: false, extra: [{what: 'Music', author: 'Sam'}]});
   d = B.distMapJson(syntheticMap(), 'b1', c);
-  assert(!('agree' in d.presentation) && !('terms' in d.presentation) && !('credits' in d.presentation),
+  assert(!('agree' in d.presentation) && !('terms' in d.presentation) && !('credits' in d.presentation) &&
+    !('builtWith' in d.presentation),
     'no terms → no agree gate; credits off → no credits');
   B.legal = saved;
 
@@ -436,6 +448,12 @@ function syntheticMap(){
   assert(/^supports a-loveable-avatar v\d+\.\d+\.\d+$/.test(d.presentation.avatarBadge) && mount.avatarBadge === d.presentation.avatarBadge,
     'badge on → "supports a-loveable-avatar vX.Y.Z" on the curtain and in presentation');
   assert(ALand.core.validateMap(d).errors.length === 0, 'the map still validates with the badge');
+  B.legal = () => ({terms: '', agree: false, credits: true, extra: []});
+  const built = () => B.distMapJson(syntheticMap(), 'b1', []).presentation.builtWith.map(b => b.name).join();
+  assert(built() === 'a-faraway-land,a-water,echo-engine,A-Starry-Sky,a-loveable-avatar', 'credits link each project, the avatar with its badge on');
+  B.visitors = () => ({badge: false});
+  assert(built() === 'a-faraway-land,a-water,echo-engine,A-Starry-Sky', '...and without it, not the avatar');
+  B.legal = saved;
   B.visitors = savedV;
 }
 

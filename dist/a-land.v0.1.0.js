@@ -49,6 +49,18 @@ window.ALand = {
 //holding the SHA-256 of the terms text (nothing else: no id, no time), so a revisit or another
 //page of the same site does not ask again, and changing the terms asks everyone once more. Where
 //there is no crypto.subtle (a page opened from file://) it simply asks every visit. `credits` = [{items[], authors[]? | author?, url?, license?}] opens a credits sheet.
+//
+//A credit's `previews` = [{kind, name, id | url}] become small pictures (models, materials, light
+//cookies) and play buttons (sounds) under its names. Pictures are made when the sheet is opened,
+//from what the world has loaded (runtime/objects/AssetIcons.js); one that is still on its way
+//shows a blank tile and fills in. Paths are relative to map.json. `builtWith` = [{name, url}] is
+//the one line of project links at the end of the sheet.
+//
+//
+//THE WORLD IS SILENT UNTIL ENTER. Any click or key on the curtain (a Credits preview, the "I agree"
+//tick, the page itself) is also the gesture that lets the page's audio start, and the world's music
+//would then play under the reading. So while the curtain is up echo-engine's master gain is held at
+//zero, and Enter fades it in. Other page audio can follow `aland-quiet` on window ({detail: {quiet}}).
 
 window.ALand = window.ALand || {};
 
@@ -118,7 +130,7 @@ window.ALand = window.ALand || {};
     '  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 12px 40px rgba(0,0,0,.5);}',
     '.aland-loader .al-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;',
     '  padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.1);font-size:15px;letter-spacing:.02em;}',
-    '.aland-loader .al-card-body{padding:14px 18px 18px;overflow-y:auto;font-size:13px;line-height:1.6;color:#cfd5dd;text-align:left;}',
+    '.aland-loader .al-card-body{color-scheme:dark;padding:14px 18px 18px;overflow-y:auto;font-size:13px;line-height:1.6;color:#cfd5dd;text-align:left;}',
     '.aland-loader .al-card-body p{margin:0 0 .8em;white-space:pre-wrap;overflow-wrap:anywhere;}',
     '.aland-loader .al-card-body ul{list-style:none;margin:0;padding:0;}',
     '.aland-loader .al-card-body li{padding:9px 0;border-top:1px solid rgba(255,255,255,.08);overflow-wrap:anywhere;}',
@@ -126,6 +138,23 @@ window.ALand = window.ALand || {};
     '.aland-loader .al-card-body .al-what{color:#e8ecf1;}',
     '.aland-loader .al-card-body .al-who{font-size:12px;opacity:.8;}',
     '.aland-loader .al-card-body a{color:#a9c7ea;}',
+    '.aland-loader .al-prev{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}',
+    '.aland-loader .al-tile{width:64px;height:64px;box-sizing:border-box;border-radius:12px;overflow:hidden;',
+    '  border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);}',
+    '.aland-loader .al-tile canvas,.aland-loader .al-tile img{display:block;width:100%;height:100%;object-fit:cover;}',
+    '.aland-loader button.al-tile{padding:0;color:inherit;font:inherit;font-size:13px;cursor:pointer;}',
+    '.aland-loader button.al-tile:hover,.aland-loader button.al-tile:focus-visible{background:rgba(255,255,255,.14);outline:none;}',
+    '.aland-loader .al-snd{display:inline-flex;align-items:center;gap:8px;max-width:100%;height:30px;padding:0 12px 0 10px;',
+    '  border:1px solid rgba(255,255,255,.18);border-radius:15px;background:rgba(255,255,255,.06);color:inherit;',
+    '  font:inherit;font-size:12px;cursor:pointer;}',
+    '.aland-loader .al-snd:hover,.aland-loader .al-snd:focus-visible{background:rgba(255,255,255,.14);outline:none;}',
+    '.aland-loader .al-snd:disabled{opacity:.45;cursor:default;}',
+    '.aland-loader .al-snd span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+    //Drawn, not a character: some phones turn the play character into an emoji.
+    '.aland-loader .al-snd i{flex:none;width:10px;height:10px;background:currentColor;clip-path:polygon(10% 0,100% 50%,10% 100%);}',
+    '.aland-loader .al-snd.playing i{clip-path:polygon(0 0,35% 0,35% 100%,65% 100%,65% 0,100% 0,100% 100%,0 100%);}',
+    '.aland-loader .al-built{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;}',
+    '.aland-loader ul + .al-built{margin-top:6px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);}',
     '.aland-loader .al-x{padding:4px 10px;border:1px solid rgba(255,255,255,.25);border-radius:14px;background:none;',
     '  color:inherit;font:inherit;font-size:12px;cursor:pointer;}',
     '.aland-loader .al-x:hover,.aland-loader .al-x:focus-visible{background:rgba(255,255,255,.12);outline:none;}'
@@ -214,10 +243,12 @@ window.ALand = window.ALand || {};
     close.addEventListener('click', _closeSheet);
     //A click on the dim backdrop (not the card) closes it too.
     sheet.addEventListener('click', function(e){ if(e.target === sheet) _closeSheet(); });
-    if(_opts.terms || _opts.credits) _setLegal(_opts);
+    if(_opts.terms || _opts.credits || _opts.builtWith) _setLegal(_opts);
 
     go.addEventListener('click', enter);
     window.addEventListener('keydown', _onKey, true);
+    //Capture phase: ahead of echo-engine's own resume-on-gesture, and of a link that stops the click.
+    GESTURES.forEach(function(ev){ window.addEventListener(ev, _onGesture, true); });
     _setImage(_opts.image);
 
     _state = 'loading';
@@ -225,6 +256,9 @@ window.ALand = window.ALand || {};
     requestAnimationFrame(_poll);
     return api;
   }
+
+  var GESTURES = ['pointerdown', 'click', 'touchstart', 'keydown'];
+  function _onGesture(){ if(_state !== 'entered' && _state !== 'idle') _quietWorld(true); }
 
   //Keys never reach the world while the curtain is up — wasd and the avatar listen on window,
   //and walking blind for ten seconds is not a start. Only KEYDOWN is swallowed: a keyup that
@@ -273,6 +307,9 @@ window.ALand = window.ALand || {};
     var credits = Array.isArray(o.credits) ? o.credits.filter(function(c){
       return c && (c.author || (c.authors && c.authors.length) || c.url || (c.items && c.items.length));
     }) : [];
+    var built = Array.isArray(o.builtWith) ? o.builtWith.filter(function(b){
+      return b && b.name && /^https?:\/\//i.test(b.url || '');
+    }) : [];
     _legal = { terms: terms, agree: !!(terms && o.agree), credits: credits };
     var box = _els.legal;
     box.textContent = '';
@@ -302,7 +339,12 @@ window.ALand = window.ALand || {};
         line.appendChild(termsLink);
       }
     }
-    if(credits.length) box.appendChild(_link('Credits', function(){ _openSheet('Credits', _creditsBody(credits)); }));
+    if(credits.length || built.length) box.appendChild(_link('Credits', function(){
+      //Emptied by opening, so an older sheet's pictures stop being asked for.
+      _icons = [];
+      _openSheet('Credits', _creditsBody(credits, built));
+      _pumpIcons();
+    }));
     _syncGo();
   }
 
@@ -327,8 +369,10 @@ window.ALand = window.ALand || {};
     return frag;
   }
 
-  function _creditsBody(credits){
+  function _creditsBody(credits, built){
+    var frag = document.createDocumentFragment();
     var ul = document.createElement('ul');
+    if(credits.length) frag.appendChild(ul);
     credits.forEach(function(c){
       var li = _el('li', '', ul);
       var items = (c.items || []);
@@ -353,8 +397,156 @@ window.ALand = window.ALand || {};
         a.rel = 'noopener noreferrer';
         a.textContent = 'source';
       }
+      if(Array.isArray(c.previews) && c.previews.length) _previews(li, c.previews);
     });
-    return ul;
+    if(built.length){
+      var row = _el('div', 'al-built', frag);
+      built.forEach(function(b){
+        var a = _el('a', '', row);
+        a.href = b.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = b.name;
+      });
+    }
+    return frag;
+  }
+
+  //--- previews ----------------------------------------------------------------------------
+  var PREVIEW_CAP = 12;     //a pack of forty trees shows a dozen and a "+28" that opens the rest
+  var _icons = [];          //pictures still to make: {el, kind, name, id}
+  var _iconTimer = 0;
+  var _audio = null, _audioBtn = null;
+
+  //A shipped file's URL: relative to the map, which need not sit beside the page.
+  function _mapUrl(rel){
+    var src = _terrainComp && _terrainComp.data && _terrainComp.data.src;
+    if(!src){
+      var el = document.querySelector('a-land-terrain');
+      src = el && el.getAttribute('src');
+    }
+    return (typeof src === 'string' ? src.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : '') + rel;
+  }
+
+  function _previews(li, list){
+    var box = _el('div', 'al-prev', li);
+    //One over the cap would be a "+1" tile in the space of the thing itself.
+    var n = list.length > PREVIEW_CAP + 1 ? PREVIEW_CAP : list.length;
+    list.slice(0, n).forEach(function(p){ _preview(box, p); });
+    if(n === list.length) return;
+    var more = _el('button', 'al-tile', box);
+    more.type = 'button';
+    more.textContent = '+' + (list.length - n);
+    more.setAttribute('aria-label', 'Show ' + (list.length - n) + ' more');
+    more.addEventListener('click', function(){
+      box.removeChild(more);
+      list.slice(n).forEach(function(p){ _preview(box, p); });
+      _pumpIcons();
+    });
+  }
+
+  function _preview(box, p){
+    if(!p) return;
+    if(p.kind === 'sounds'){ if(p.url) _soundButton(box, p); return; }
+    var tile = _el('div', 'al-tile', box);
+    tile.title = p.name || '';
+    tile.setAttribute('role', 'img');
+    tile.setAttribute('aria-label', p.name || '');
+    if(p.kind === 'cookies'){
+      if(!p.url) return;
+      var img = _el('img', '', tile);
+      img.alt = '';
+      img.onerror = function(){ if(img.parentNode) tile.removeChild(img); };
+      img.src = _mapUrl(p.url);
+      return;
+    }
+    _icons.push({ el: tile, kind: p.kind, name: p.name, id: p.id });
+  }
+
+  //One picture per turn, and only tiles scrolled into view, so a long list never holds up the
+  //loading it is sharing the page with. The rest go round again for as long as the sheet is open.
+  function _pumpIcons(){
+    clearTimeout(_iconTimer);
+    var AI = window.ALand.runtime && window.ALand.runtime.AssetIcons;
+    if(!AI || !_icons.length || !_els.sheet.classList.contains('open')) return;
+    var director = _terrainComp && _terrainComp.director, made = false;
+    var view = _els.sheetBody.getBoundingClientRect();
+    for(var i = 0; i < _icons.length && !made; i++){
+      var it = _icons[i], pic = null, at = it.el.getBoundingClientRect();
+      if(at.bottom < view.top - 80 || at.top > view.bottom + 80) continue;
+      try { pic = it.kind === 'materials' ? AI.material(director, it.name) : AI.object(director, it.id); }
+      catch(e){ pic = false; console.warn('[a-land loader] no picture for ' + (it.name || it.id) + ': ' + (e && e.message || e)); }
+      if(pic === null) continue;
+      if(pic) it.el.appendChild(pic);
+      _icons.splice(i, 1);
+      made = true;
+    }
+    _iconTimer = setTimeout(_pumpIcons, made ? 30 : 250);
+  }
+
+  //One sound at a time; pressing it again stops it, and closing the sheet stops it.
+  function _soundButton(box, p){
+    var b = _el('button', 'al-snd', box);
+    b.type = 'button';
+    _el('i', '', b);
+    var name = p.name || 'Sound';
+    _el('span', '', b).textContent = name;
+    b.title = name;
+    b.setAttribute('aria-label', 'Play ' + name);
+    b.addEventListener('click', function(){
+      if(_audioBtn === b){ _stopSound(); return; }
+      _stopSound();
+      var a = _audio = new Audio(_mapUrl(p.url));
+      _audioBtn = b;
+      b.classList.add('playing');
+      b.setAttribute('aria-label', 'Stop ' + name);
+      a.volume = 0.8;
+      a.onended = function(){ if(_audio === a) _stopSound(); };
+      a.onerror = function(){ if(_audio === a) _stopSound(); b.disabled = true; };
+      var pr = a.play();
+      if(pr && pr['catch']) pr['catch'](function(){ if(_audio === a) _stopSound(); });
+    });
+  }
+
+  //Hold the world's sound at zero (true) or fade it back to where it was (false). Called every
+  //frame while loading and on every gesture, because echo-engine mounts after the curtain does.
+  var FADE_OUT_S = 0.6, FADE_IN_S = 0.8;
+  var _quiet = false, _quietEng = null;
+  function _quietWorld(on){
+    var E = null;
+    try { E = window.Echo && Echo.runtime && Echo.runtime.adapters && Echo.runtime.adapters._active; } catch(e){}
+    var eng = (E && E.engine && E.engine.master && E.engine.ctx) ? E.engine : null;
+    if(_quiet === on && _quietEng === eng) return;
+    if(_quiet !== on){
+      try { window.dispatchEvent(new CustomEvent('aland-quiet', {detail: {quiet: on}})); } catch(e){}
+    }
+    _quiet = on;
+    _quietEng = eng;
+    if(!eng) return;
+    try {
+      var ctx = eng.ctx, g = eng.master.gain, t = ctx.currentTime;
+      var full = (E.data && typeof E.data.masterGain === 'number') ? E.data.masterGain : 1;
+      g.cancelScheduledValues(t);
+      //A context that has not started yet is silenced outright: a ramp scheduled on its frozen
+      //clock would play out, audibly, the moment a click starts it.
+      if(on && ctx.state !== 'running'){ g.setValueAtTime(0, t); return; }
+      g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(on ? 0 : full, t + (on ? FADE_OUT_S : FADE_IN_S));
+    } catch(e){}
+  }
+
+  function _stopSound(){
+    if(_audio){
+      _audio.onended = _audio.onerror = null;
+      _audio.pause();
+      _audio.removeAttribute('src');    //drops the download too
+      _audio = null;
+    }
+    if(_audioBtn){
+      _audioBtn.classList.remove('playing');
+      _audioBtn.setAttribute('aria-label', 'Play ' + _audioBtn.title);
+      _audioBtn = null;
+    }
   }
 
   //"Ana", "Ana & Ben", "Ana, Ben & Cy".
@@ -376,6 +568,13 @@ window.ALand = window.ALand || {};
   function _closeSheet(){
     if(!_els.sheet.classList.contains('open')) return;
     _els.sheet.classList.remove('open');
+    _stopSound();
+    //Nothing made for the sheet outlives it: pictures, the buffer they were drawn in, the timer.
+    _icons = [];
+    clearTimeout(_iconTimer);
+    _els.sheetBody.textContent = '';
+    var AI = window.ALand.runtime && window.ALand.runtime.AssetIcons;
+    if(AI && AI.release) AI.release();
     var back = (_legal && _legal.agree && !_agreed && _els.agree) ? _els.agree : _els.go;
     try { back.focus({ preventScroll: true }); } catch(e){}
   }
@@ -420,7 +619,7 @@ window.ALand = window.ALand || {};
     if(!p) return;
     //The authored name wins over whatever the page guessed (a folder name, say).
     if(p.name) _els.title.textContent = p.name;
-    if(!_legal && (p.terms || p.credits)) _setLegal(p);
+    if(!_legal && (p.terms || p.credits || p.builtWith)) _setLegal(p);
     if(p.avatarBadge && !_opts.avatarBadge) _els.badge.textContent = String(p.avatarBadge);
     if(p.loadingImage && !_opts.image){
       var base = String(src || '').replace(/[^\/]*(\?.*)?$/, '');
@@ -433,6 +632,7 @@ window.ALand = window.ALand || {};
   function _poll(){
     if(_settled || _state === 'entered' || _state === 'failed' || _state === 'idle') return;
     requestAnimationFrame(_poll);
+    _quietWorld(true);
     var items = _items();
     var pending = items.filter(function(it){ return !it.done; });
     var now = performance.now() - _t0;
@@ -476,6 +676,7 @@ window.ALand = window.ALand || {};
 
   function _ready(note){
     _state = 'ready';
+    _quietWorld(true);
     _syncGo();
     _els.status.textContent = note || '';
     var first = _canEnter() ? _els.go : (_els.agree || _els.go);
@@ -485,8 +686,11 @@ window.ALand = window.ALand || {};
 
   function enter(){
     if(_state !== 'ready' || !_canEnter()) return;
+    _closeSheet();
     _state = 'entered';
     window.removeEventListener('keydown', _onKey, true);
+    GESTURES.forEach(function(ev){ window.removeEventListener(ev, _onGesture, true); });
+    _quietWorld(false);
     if(_terrainComp && _terrainComp.setCurtain) _terrainComp.setCurtain(false);
     _root.classList.add('gone');
     setTimeout(function(){ if(_root && _root.parentNode) _root.parentNode.removeChild(_root); }, 800);
@@ -664,8 +868,9 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //coarse grid, so a build can hear what the wind blows over without decoding its splat.
   //
   //`presentation` — what a page shows while the world loads, written by Compile into the
-  //SHIPPED map.json only: { name, loadingImage?, terms?, agree?, credits?, avatarBadge? } (image path
-  //relative to map.json; credits = [{items[], kinds[], authors[]?|author?, url?, license?}]). Read by
+  //SHIPPED map.json only: { name, loadingImage?, terms?, agree?, credits?, builtWith?, avatarBadge? } (image path
+  //relative to map.json; credits = [{items[], kinds[], authors[]?|author?, url?, license?,
+  //previews[]? ({kind, name, id|url})}]; builtWith = [{name, url}]). Read by
   //runtime/components/aland-loader.js when the host page did not pass its own.
   //
   //`materialArrays` — the terrain's albedo/normal/ORM as baked KTX2 (Basis) 2D arrays, written by
@@ -40935,6 +41140,43 @@ ALand.runtime = ALand.runtime || {};
       director._objectStream = {
         stream: stream, deferred: deferred, config: S,
         tick: tick,
+        //Borrow a model that is still waiting for the camera: load its coarsest file, hand the scene
+        //to `use(scene)`, and free it again (use(null) when it cannot load). It stays `deferred` and
+        //never counts against the budget: opening Credits must not load the far side of the world.
+        configOf: function(id){ return (table[id] && table[id].config) || null; },
+        peek: function(id, use){
+          var a = table[id], lods = (a && a.lods) || [], k = 0;
+          if(!a || !a.url){ use(null); return; }
+          for(var i = lods.length; i > 0 && !k; i--) if(lods[i - 1] && lods[i - 1].url) k = i;
+          var src = k ? lods[k - 1] : a;
+          _loadGltf(_siblingOf(mapUrl, src.url), director, src.fallback ? _siblingOf(mapUrl, src.fallback) : null, keyOf(id))
+            .then(function(gltf){
+              if(!gltf) return null;
+              var OLp = ALand.runtime.ObjectLibrary;
+              var rec = {id: id, name: a.name || id, scene: gltf.scene, config: a.config || {}, size: a.size || null};
+              if(!OLp) return gltf.scene;
+              var mapped = OLp.hasMaterialConfig && OLp.hasMaterialConfig(rec.config);
+              var texOpts = {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url, keyFor: texKeyOf};
+              //Finished the way loadLevel finishes it, so the picture wears its Materials-tab maps.
+              return new Promise(function(res){
+                var done = function(){ res(gltf.scene); };
+                if(k && OLp.finishStreamedLevel){
+                  var finish = function(cache){
+                    OLp.finishStreamedLevel(rec, gltf.scene, a.levelMaterials ? a.levelMaterials[k] : null, cache);
+                    done();
+                  };
+                  if(mapped && OLp.loadMaterialTextures) OLp.loadMaterialTextures(OLp.materialTextureNames(rec.config), texUrl, texOpts, finish);
+                  else finish(null);
+                  return;
+                }
+                if(OLp.prepareLoadedScene) OLp.prepareLoadedScene(rec, true);
+                if(mapped && OLp.applyMaterialConfigFrom) OLp.applyMaterialConfigFrom(rec, texUrl, done, texOpts);
+                else done();
+              });
+            }).then(function(scene){
+              try { use(scene || null); } finally { if(scene) _disposeScene(scene, null); }
+            })['catch'](function(err){ console.warn('[a-land objects] peek ' + id, err); use(null); });
+        },
         stats: function(){
           var out = {assets: 0, levelsLoaded: 0, bytes: 0, deferred: Object.keys(deferred).length, inflight: inflight, streaming: streaming};
           Object.keys(stream).forEach(function(id){
@@ -40985,6 +41227,220 @@ ALand.runtime = ALand.runtime || {};
       });
     }
   };
+})();
+
+;
+//AssetIcons — a little picture of a model or a terrain material, for the loading screen's Credits.
+//
+//MADE FROM WHAT THE PAGE ALREADY HOLDS. The world behind the curtain is loading these very assets,
+//so an icon is one small draw of the model or texture that is already in memory: nothing extra is
+//baked into a build. One exception is fetched for its picture: a model the streamer has put off
+//because it stands far from the camera is loaded, drawn and freed again, one at a time
+//(ObjectScene's `peek`), so opening Credits never fills memory with the whole world. It also means an
+//encrypted build's models never need a second, plain copy just to have a picture.
+//
+//Drawn with the PAGE'S renderer into a small target. A second WebGL context would have to upload
+//every texture again (see ObjectLibrary._renderThumbnail's note on what that costs). The shader is
+//our own rather than the asset's material: those are patched for wind, sky light and shadows, none
+//of which belongs in an icon, and the world's sun may not have risen when someone opens Credits.
+//
+//  material(director, name) → canvas, or null while it is not ready
+//  object(director, id)     → canvas, null while it is not ready, or false: it never will be
+//  release()                → let go of everything held between draws (the sheet has closed)
+//
+//Classic ES5, THREE from the A-Frame global.
+
+window.ALand = window.ALand || {};
+ALand.runtime = ALand.runtime || {};
+
+(function(){
+  var OUT = 128;      //icon pixels: 64 CSS px, sharp on a 2x screen
+  var DRAW = 256;     //drawn at twice that and scaled down, which is the antialiasing
+
+  var ENCODE = 'vec3 enc(vec3 c){ c = clamp(c, 0.0, 1.0);' +
+    ' return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }\n';
+
+  var _rt = null;
+  //Null while the GPU context is lost too: a draw then "succeeds" and reads back a blank picture.
+  function _renderer(director){
+    var r = (director && director.sceneEl && director.sceneEl.renderer) || null;
+    return r && r.getContext().isContextLost() ? null : r;
+  }
+
+  //Draw `scene` into a canvas, leaving the page's renderer as it was found.
+  function _draw(renderer, scene, camera){
+    if(!_rt) _rt = new THREE.WebGLRenderTarget(DRAW, DRAW, {depthBuffer: true});
+    var px = new Uint8Array(DRAW * DRAW * 4);
+    var oldRt = renderer.getRenderTarget(), oldAuto = renderer.autoClear;
+    var oldXr = renderer.xr ? renderer.xr.enabled : false;
+    var oldCol = renderer.getClearColor(new THREE.Color()), oldA = renderer.getClearAlpha();
+    try {
+      if(renderer.xr) renderer.xr.enabled = false;
+      renderer.autoClear = true;
+      renderer.setClearColor(0x000000, 0);
+      renderer.setRenderTarget(_rt);
+      renderer.render(scene, camera);
+      renderer.readRenderTargetPixels(_rt, 0, 0, DRAW, DRAW, px);
+    } finally {
+      renderer.setRenderTarget(oldRt);
+      renderer.setClearColor(oldCol, oldA);
+      renderer.autoClear = oldAuto;
+      if(renderer.xr) renderer.xr.enabled = oldXr;
+    }
+    var big = document.createElement('canvas'); big.width = big.height = DRAW;
+    var g = big.getContext('2d'), im = g.createImageData(DRAW, DRAW), row = DRAW * 4;
+    for(var y = 0; y < DRAW; y++) im.data.set(px.subarray((DRAW - 1 - y) * row, (DRAW - y) * row), y * row);
+    g.putImageData(im, 0, 0);
+    return _shrink(big);
+  }
+
+  //The middle square of an image or canvas, at icon size.
+  function _shrink(img){
+    var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, s = Math.min(w, h);
+    if(!s) return null;
+    var c = document.createElement('canvas'); c.width = c.height = OUT;
+    var g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, (w - s) / 2, (h - s) / 2, s, s, 0, 0, OUT, OUT);
+    return c;
+  }
+
+  //--- terrain materials: one layer of the albedo array -------------------------------------------
+  function material(director, name){
+    var lib = director && director.materialLibrary, renderer = _renderer(director);
+    if(!lib || !lib.ready || !renderer) return null;
+    var k = lib.getIndex(name), m = lib.materials[k];
+    if(!m) return false;
+    //The PNG path keeps the source image; the KTX2 path has only the GPU array.
+    if(m._sources && m._sources.albedo) return _shrink(m._sources.albedo) || false;
+    if(!lib.albedoArray) return false;
+    var mat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
+      uniforms: {tex: {value: lib.albedoArray}, layer: {value: k}},
+      vertexShader: 'out vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'precision highp sampler2DArray; uniform sampler2DArray tex; uniform float layer;\n' +
+        'in vec2 vUv; out vec4 o;\n' + ENCODE +
+        'void main(){ o = vec4(enc(texture(tex, vec3(vUv, layer)).rgb), 1.0); }'
+    });
+    var geo = new THREE.PlaneGeometry(2, 2), quad = new THREE.Mesh(geo, mat), scene = new THREE.Scene();
+    quad.frustumCulled = false;
+    scene.add(quad);
+    try { return _draw(renderer, scene, new THREE.Camera()); }
+    finally { geo.dispose(); mat.dispose(); }
+  }
+
+  //--- placed models --------------------------------------------------------------------------------
+  var OBJ_VERT = 'uniform mat3 uvm; varying vec2 vUv; varying vec3 vN;\n' +
+    'void main(){ vUv = (uvm * vec3(uv, 1.0)).xy; vN = mat3(modelMatrix) * normal;\n' +
+    '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+  var OBJ_FRAG = 'uniform sampler2D map; uniform bool hasMap; uniform vec3 tint; uniform float cut;\n' +
+    'varying vec2 vUv; varying vec3 vN;\n' + ENCODE +
+    'void main(){ vec4 c = vec4(tint, 1.0); if(hasMap) c *= texture2D(map, vUv);\n' +
+    '  if(c.a < cut) discard;\n' +
+    '  vec3 n = normalize(vN + vec3(0.0, 1e-5, 0.0)); if(!gl_FrontFacing) n = -n;\n' +
+    '  float l = 0.62 + 0.28 * n.y + 0.75 * max(dot(n, normalize(vec3(0.75, 0.9, 0.55))), 0.0);\n' +
+    '  gl_FragColor = vec4(enc(c.rgb * l), 1.0); }';
+
+  function _iconMaterial(src){
+    src = (Array.isArray(src) ? src[0] : src) || {};
+    var map = src.map || null;
+    if(map && map.matrixAutoUpdate && map.updateMatrix) map.updateMatrix();
+    return new THREE.ShaderMaterial({
+      side: src.side !== undefined ? src.side : THREE.FrontSide,
+      uniforms: {
+        map: {value: map}, hasMap: {value: !!map},
+        uvm: {value: map ? map.matrix : new THREE.Matrix3()},
+        tint: {value: src.color ? src.color.clone() : new THREE.Color(0.8, 0.8, 0.8)},
+        //Leaves and fences: cut where the asset cuts; a blended (glass, card) material at a half.
+        cut: {value: src.alphaTest > 0 ? src.alphaTest : (src.transparent && map ? 0.5 : 0)}
+      },
+      vertexShader: OBJ_VERT, fragmentShader: OBJ_FRAG
+    });
+  }
+
+  //[{geometry, material, cl}] of the finest level loaded. The instancer's own list when the model
+  //is placed (up axis corrected, water-mask nodes left out); a road's kit pieces have none.
+  function _partsOf(director, id, st){
+    var e = director._objectInstancer && director._objectInstancer._byAsset && director._objectInstancer._byAsset[id];
+    var i;
+    if(e) for(i = 0; i < e.levels.length; i++) if(e.levels[i].protos.length) return e.levels[i].protos;
+    for(i = 0; i < st.scenes.length; i++) if(st.scenes[i]) return _partsIn(st.scenes[i], st.a && st.a.config);
+    return [];
+  }
+
+  function _partsIn(scene, config){
+    var fix = new THREE.Matrix4(), parts = [];
+    if(config && config.upAxis === 'z') fix.makeRotationX(-Math.PI / 2);
+    scene.updateMatrixWorld(true);
+    scene.traverse(function(o){
+      if(o.isMesh && o.geometry && o.geometry.attributes.position){
+        parts.push({geometry: o.geometry, material: o.material, cl: fix.clone().multiply(o.matrixWorld)});
+      }
+    });
+    return parts;
+  }
+
+  var _peeking = false, _peeked = {};     //id → canvas, or false when it could not be drawn
+  var _visit = 0;                         //bumped by release(): a model landing later is not drawn
+
+  function release(){
+    _visit++;
+    _peeked = {};
+    if(_rt){ _rt.dispose(); _rt = null; }
+  }
+
+  function object(director, id){
+    var renderer = _renderer(director), os = director && director._objectStream;
+    if(!os || !renderer) return null;
+    if(_peeked[id] !== undefined) return _peeked[id];
+    var st = os.stream[id];
+    if(!st){
+      if(!os.deferred[id] || _peeking) return null;
+      _peeking = true;
+      var visit = _visit;
+      os.peek(id, function(scene){
+        _peeking = false;
+        if(visit !== _visit) return;
+        _peeked[id] = false;
+        var r = _renderer(director);
+        if(!scene) return;
+        if(!r){ delete _peeked[id]; return; }
+        _peeked[id] = _drawParts(r, _partsIn(scene, os.configOf(id)));
+      });
+      return null;
+    }
+    if(st.state.indexOf('loaded') < 0){
+      return st.state.indexOf('loading') < 0 && st.state.indexOf('idle') < 0 ? false : null;
+    }
+    return _drawParts(renderer, _partsOf(director, id, st));
+  }
+
+  function _drawParts(renderer, parts){
+    if(!parts.length) return false;
+    var scene = new THREE.Scene(), box = new THREE.Box3(), mats = [];
+    parts.forEach(function(p){
+      if(!p.geometry.boundingBox) p.geometry.computeBoundingBox();
+      box.union(p.geometry.boundingBox.clone().applyMatrix4(p.cl));
+      var mat = _iconMaterial(p.material), mesh = new THREE.Mesh(p.geometry, mat);
+      mats.push(mat);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(p.cl);
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+    });
+    if(box.isEmpty()) return false;
+    var c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2 || 1;
+    var cam = new THREE.PerspectiveCamera(30, 1, r * 0.1, r * 12);
+    //Far enough that the bounding sphere nearly fills the frame, from the editor thumbnail's angle.
+    cam.position.set(0.75, 0.5, 0.95).normalize().multiplyScalar(r * 4).add(c);
+    cam.lookAt(c);
+    cam.updateMatrixWorld(true);
+    //The geometry and maps belong to the world; only the icon's own materials are freed.
+    try { return _draw(renderer, scene, cam); }
+    finally { mats.forEach(function(m){ m.dispose(); }); }
+  }
+
+  ALand.runtime.AssetIcons = {material: material, object: object, release: release};
 })();
 
 ;

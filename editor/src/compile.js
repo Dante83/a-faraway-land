@@ -116,6 +116,8 @@
     'runtime/objects/ObjectFloat.js',
     //Must follow both: it constructs the instancer and reads the library's asset shape.
     'runtime/objects/ObjectScene.js',
+    //The Credits sheet's little pictures, drawn from the models and textures already loaded.
+    'runtime/objects/AssetIcons.js',
     //WIND YOU CAN HEAR. land-terrain's _windSources answered an empty list in every build,
     //because the three files it needs were never shipped: the scan (instancer + painted
     //ground + gorge walls → candidates), the voice ladder (near / cluster / ground), and the
@@ -194,9 +196,13 @@
   //Grouped by WHO and WHERE, not by asset: one asset pack split into forty trees is one line
   //naming forty trees, not forty lines. An asset with neither an author nor a source has
   //nothing to credit and is left out ("my own work" with no name, typically).
+  //
+  //`previews` is what the loader draws beside the names: [{kind, name, id | url}]. Models go by id
+  //and materials by name (the loader pictures them from the loaded world); a cookie or sound is its
+  //shipped file, relative to map.json, which applyVersions re-points once the copies are done.
   B.creditsFor = function(sidecars, mapJson){
     var groups = [], byKey = {};
-    function add(kind, name, c){
+    function add(kind, name, c, ref){
       if(!c || typeof c !== 'object') return;
       var authors = (Array.isArray(c.authors) ? c.authors : [c.author])
         .map(function(a){ return String(a || '').trim(); }).filter(Boolean);
@@ -206,21 +212,25 @@
       var license = String(c.license || '').trim();
       var key = authors.join('\u0001') + '\u0000' + url + '\u0000' + license;
       var g = byKey[key];
-      if(!g){ g = byKey[key] = {authors: authors, url: url, license: license, kinds: [], items: []}; groups.push(g); }
+      if(!g){ g = byKey[key] = {authors: authors, url: url, license: license, kinds: [], items: [], previews: []}; groups.push(g); }
       if(g.kinds.indexOf(kind) < 0) g.kinds.push(kind);
       if(name && g.items.indexOf(name) < 0) g.items.push(name);
+      if(ref) g.previews.push(Object.assign({kind: kind, name: name || ''}, ref));
     }
     ['objects', 'sounds', 'cookies'].forEach(function(k){
       ((sidecars && sidecars[k] && sidecars[k].assets) || []).forEach(function(a){
-        if(a) add(k, a.name, a.config && a.config.credit);
+        if(!a) return;
+        var ref = k === 'objects' ? (a.id ? {id: a.id} : null) : (a.file ? {url: k + '/' + a.file} : null);
+        add(k, a.name, a.config && a.config.credit, ref);
       });
     });
-    ((mapJson && mapJson.materials) || []).forEach(function(m){ if(m) add('materials', m.name, m.credit); });
+    ((mapJson && mapJson.materials) || []).forEach(function(m){ if(m) add('materials', m.name, m.credit, m.name ? {} : null); });
     return groups.map(function(g){
       var out = {items: g.items, kinds: g.kinds};
       if(g.authors.length) out.authors = g.authors;
       if(g.url) out.url = g.url;
       if(g.license) out.license = g.license;
+      if(g.previews.length) out.previews = g.previews;
       return out;
     });
   };
@@ -229,7 +239,18 @@
   //against, for the loading screen's optional badge. Bump it with the contract.
   var AVATAR_SUPPORT = 'supports a-loveable-avatar v0.1.0';
 
-  //What the loading screen says besides the name and image: { terms?, agree?, credits?, avatarBadge? }.
+  //The projects a world is made with: a name and where its source lives, nothing more (each repo
+  //carries its own licence and contributors). a-loveable-avatar joins when the badge is on.
+  var BUILT_WITH = [
+    {name: 'a-faraway-land', url: 'https://github.com/Dante83/a-faraway-land'},
+    {name: 'a-water', url: 'https://github.com/Dante83/a-water'},
+    {name: 'echo-engine', url: 'https://github.com/Dante83/echo-engine'},
+    {name: 'A-Starry-Sky', url: 'https://github.com/Dante83/A-Starry-Sky'}
+  ];
+  var BUILT_WITH_AVATAR = {name: 'a-loveable-avatar', url: 'https://github.com/Dante83/a-loveable-avatar'};
+
+  //What the loading screen says besides the name and image:
+  //{ terms?, agree?, credits?, builtWith?, avatarBadge? }.
   function legalPresentation(credits){
     var L = B.legal ? B.legal() : {};
     var p = {};
@@ -245,6 +266,7 @@
       }).filter(function(l){ return l.items.length || l.author; });
       var all = (credits || []).concat(extra);
       if(all.length) p.credits = all;
+      p.builtWith = BUILT_WITH.concat(p.avatarBadge ? [BUILT_WITH_AVATAR] : []);
     }
     return p;
   }
@@ -1517,6 +1539,14 @@
           if(mf[k] && mf[k].sha && typeof ma[k] === 'string'){ ma[k] = ma[k].replace(/\?b=[^&]*$/, '') + '?b=' + mf[k].sha; counted++; }
         });
       }
+      //The credits' previews name files: follow a .wav that became .ogg, then version them. These
+      //lines are the same objects in distMap.presentation and in the index.html written below.
+      var sndPh = phases.filter(function(p){ return p.name === 'sounds'; })[0];
+      (credits || []).forEach(function(c){
+        (c.previews || []).forEach(function(v){
+          if(v.url) v.url = withVer((v.kind === 'sounds' && sndPh && sndPh.remap && sndPh.remap[v.url]) || v.url);
+        });
+      });
       var writes = [B._postFile(distPath('map.json'), B._jsonToBase64(distMap))];
       if(objectScene){
         (objectScene.assets || []).forEach(function(a){

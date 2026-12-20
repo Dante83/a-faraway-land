@@ -655,6 +655,43 @@ ALand.runtime = ALand.runtime || {};
       director._objectStream = {
         stream: stream, deferred: deferred, config: S,
         tick: tick,
+        //Borrow a model that is still waiting for the camera: load its coarsest file, hand the scene
+        //to `use(scene)`, and free it again (use(null) when it cannot load). It stays `deferred` and
+        //never counts against the budget: opening Credits must not load the far side of the world.
+        configOf: function(id){ return (table[id] && table[id].config) || null; },
+        peek: function(id, use){
+          var a = table[id], lods = (a && a.lods) || [], k = 0;
+          if(!a || !a.url){ use(null); return; }
+          for(var i = lods.length; i > 0 && !k; i--) if(lods[i - 1] && lods[i - 1].url) k = i;
+          var src = k ? lods[k - 1] : a;
+          _loadGltf(_siblingOf(mapUrl, src.url), director, src.fallback ? _siblingOf(mapUrl, src.fallback) : null, keyOf(id))
+            .then(function(gltf){
+              if(!gltf) return null;
+              var OLp = ALand.runtime.ObjectLibrary;
+              var rec = {id: id, name: a.name || id, scene: gltf.scene, config: a.config || {}, size: a.size || null};
+              if(!OLp) return gltf.scene;
+              var mapped = OLp.hasMaterialConfig && OLp.hasMaterialConfig(rec.config);
+              var texOpts = {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url, keyFor: texKeyOf};
+              //Finished the way loadLevel finishes it, so the picture wears its Materials-tab maps.
+              return new Promise(function(res){
+                var done = function(){ res(gltf.scene); };
+                if(k && OLp.finishStreamedLevel){
+                  var finish = function(cache){
+                    OLp.finishStreamedLevel(rec, gltf.scene, a.levelMaterials ? a.levelMaterials[k] : null, cache);
+                    done();
+                  };
+                  if(mapped && OLp.loadMaterialTextures) OLp.loadMaterialTextures(OLp.materialTextureNames(rec.config), texUrl, texOpts, finish);
+                  else finish(null);
+                  return;
+                }
+                if(OLp.prepareLoadedScene) OLp.prepareLoadedScene(rec, true);
+                if(mapped && OLp.applyMaterialConfigFrom) OLp.applyMaterialConfigFrom(rec, texUrl, done, texOpts);
+                else done();
+              });
+            }).then(function(scene){
+              try { use(scene || null); } finally { if(scene) _disposeScene(scene, null); }
+            })['catch'](function(err){ console.warn('[a-land objects] peek ' + id, err); use(null); });
+        },
         stats: function(){
           var out = {assets: 0, levelsLoaded: 0, bytes: 0, deferred: Object.keys(deferred).length, inflight: inflight, streaming: streaming};
           Object.keys(stream).forEach(function(id){

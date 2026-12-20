@@ -37,6 +37,18 @@
 //holding the SHA-256 of the terms text (nothing else: no id, no time), so a revisit or another
 //page of the same site does not ask again, and changing the terms asks everyone once more. Where
 //there is no crypto.subtle (a page opened from file://) it simply asks every visit. `credits` = [{items[], authors[]? | author?, url?, license?}] opens a credits sheet.
+//
+//A credit's `previews` = [{kind, name, id | url}] become small pictures (models, materials, light
+//cookies) and play buttons (sounds) under its names. Pictures are made when the sheet is opened,
+//from what the world has loaded (runtime/objects/AssetIcons.js); one that is still on its way
+//shows a blank tile and fills in. Paths are relative to map.json. `builtWith` = [{name, url}] is
+//the one line of project links at the end of the sheet.
+//
+//
+//THE WORLD IS SILENT UNTIL ENTER. Any click or key on the curtain (a Credits preview, the "I agree"
+//tick, the page itself) is also the gesture that lets the page's audio start, and the world's music
+//would then play under the reading. So while the curtain is up echo-engine's master gain is held at
+//zero, and Enter fades it in. Other page audio can follow `aland-quiet` on window ({detail: {quiet}}).
 
 window.ALand = window.ALand || {};
 
@@ -106,7 +118,7 @@ window.ALand = window.ALand || {};
     '  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 12px 40px rgba(0,0,0,.5);}',
     '.aland-loader .al-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;',
     '  padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.1);font-size:15px;letter-spacing:.02em;}',
-    '.aland-loader .al-card-body{padding:14px 18px 18px;overflow-y:auto;font-size:13px;line-height:1.6;color:#cfd5dd;text-align:left;}',
+    '.aland-loader .al-card-body{color-scheme:dark;padding:14px 18px 18px;overflow-y:auto;font-size:13px;line-height:1.6;color:#cfd5dd;text-align:left;}',
     '.aland-loader .al-card-body p{margin:0 0 .8em;white-space:pre-wrap;overflow-wrap:anywhere;}',
     '.aland-loader .al-card-body ul{list-style:none;margin:0;padding:0;}',
     '.aland-loader .al-card-body li{padding:9px 0;border-top:1px solid rgba(255,255,255,.08);overflow-wrap:anywhere;}',
@@ -114,6 +126,23 @@ window.ALand = window.ALand || {};
     '.aland-loader .al-card-body .al-what{color:#e8ecf1;}',
     '.aland-loader .al-card-body .al-who{font-size:12px;opacity:.8;}',
     '.aland-loader .al-card-body a{color:#a9c7ea;}',
+    '.aland-loader .al-prev{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}',
+    '.aland-loader .al-tile{width:64px;height:64px;box-sizing:border-box;border-radius:12px;overflow:hidden;',
+    '  border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);}',
+    '.aland-loader .al-tile canvas,.aland-loader .al-tile img{display:block;width:100%;height:100%;object-fit:cover;}',
+    '.aland-loader button.al-tile{padding:0;color:inherit;font:inherit;font-size:13px;cursor:pointer;}',
+    '.aland-loader button.al-tile:hover,.aland-loader button.al-tile:focus-visible{background:rgba(255,255,255,.14);outline:none;}',
+    '.aland-loader .al-snd{display:inline-flex;align-items:center;gap:8px;max-width:100%;height:30px;padding:0 12px 0 10px;',
+    '  border:1px solid rgba(255,255,255,.18);border-radius:15px;background:rgba(255,255,255,.06);color:inherit;',
+    '  font:inherit;font-size:12px;cursor:pointer;}',
+    '.aland-loader .al-snd:hover,.aland-loader .al-snd:focus-visible{background:rgba(255,255,255,.14);outline:none;}',
+    '.aland-loader .al-snd:disabled{opacity:.45;cursor:default;}',
+    '.aland-loader .al-snd span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+    //Drawn, not a character: some phones turn the play character into an emoji.
+    '.aland-loader .al-snd i{flex:none;width:10px;height:10px;background:currentColor;clip-path:polygon(10% 0,100% 50%,10% 100%);}',
+    '.aland-loader .al-snd.playing i{clip-path:polygon(0 0,35% 0,35% 100%,65% 100%,65% 0,100% 0,100% 100%,0 100%);}',
+    '.aland-loader .al-built{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;}',
+    '.aland-loader ul + .al-built{margin-top:6px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);}',
     '.aland-loader .al-x{padding:4px 10px;border:1px solid rgba(255,255,255,.25);border-radius:14px;background:none;',
     '  color:inherit;font:inherit;font-size:12px;cursor:pointer;}',
     '.aland-loader .al-x:hover,.aland-loader .al-x:focus-visible{background:rgba(255,255,255,.12);outline:none;}'
@@ -202,10 +231,12 @@ window.ALand = window.ALand || {};
     close.addEventListener('click', _closeSheet);
     //A click on the dim backdrop (not the card) closes it too.
     sheet.addEventListener('click', function(e){ if(e.target === sheet) _closeSheet(); });
-    if(_opts.terms || _opts.credits) _setLegal(_opts);
+    if(_opts.terms || _opts.credits || _opts.builtWith) _setLegal(_opts);
 
     go.addEventListener('click', enter);
     window.addEventListener('keydown', _onKey, true);
+    //Capture phase: ahead of echo-engine's own resume-on-gesture, and of a link that stops the click.
+    GESTURES.forEach(function(ev){ window.addEventListener(ev, _onGesture, true); });
     _setImage(_opts.image);
 
     _state = 'loading';
@@ -213,6 +244,9 @@ window.ALand = window.ALand || {};
     requestAnimationFrame(_poll);
     return api;
   }
+
+  var GESTURES = ['pointerdown', 'click', 'touchstart', 'keydown'];
+  function _onGesture(){ if(_state !== 'entered' && _state !== 'idle') _quietWorld(true); }
 
   //Keys never reach the world while the curtain is up — wasd and the avatar listen on window,
   //and walking blind for ten seconds is not a start. Only KEYDOWN is swallowed: a keyup that
@@ -261,6 +295,9 @@ window.ALand = window.ALand || {};
     var credits = Array.isArray(o.credits) ? o.credits.filter(function(c){
       return c && (c.author || (c.authors && c.authors.length) || c.url || (c.items && c.items.length));
     }) : [];
+    var built = Array.isArray(o.builtWith) ? o.builtWith.filter(function(b){
+      return b && b.name && /^https?:\/\//i.test(b.url || '');
+    }) : [];
     _legal = { terms: terms, agree: !!(terms && o.agree), credits: credits };
     var box = _els.legal;
     box.textContent = '';
@@ -290,7 +327,12 @@ window.ALand = window.ALand || {};
         line.appendChild(termsLink);
       }
     }
-    if(credits.length) box.appendChild(_link('Credits', function(){ _openSheet('Credits', _creditsBody(credits)); }));
+    if(credits.length || built.length) box.appendChild(_link('Credits', function(){
+      //Emptied by opening, so an older sheet's pictures stop being asked for.
+      _icons = [];
+      _openSheet('Credits', _creditsBody(credits, built));
+      _pumpIcons();
+    }));
     _syncGo();
   }
 
@@ -315,8 +357,10 @@ window.ALand = window.ALand || {};
     return frag;
   }
 
-  function _creditsBody(credits){
+  function _creditsBody(credits, built){
+    var frag = document.createDocumentFragment();
     var ul = document.createElement('ul');
+    if(credits.length) frag.appendChild(ul);
     credits.forEach(function(c){
       var li = _el('li', '', ul);
       var items = (c.items || []);
@@ -341,8 +385,156 @@ window.ALand = window.ALand || {};
         a.rel = 'noopener noreferrer';
         a.textContent = 'source';
       }
+      if(Array.isArray(c.previews) && c.previews.length) _previews(li, c.previews);
     });
-    return ul;
+    if(built.length){
+      var row = _el('div', 'al-built', frag);
+      built.forEach(function(b){
+        var a = _el('a', '', row);
+        a.href = b.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = b.name;
+      });
+    }
+    return frag;
+  }
+
+  //--- previews ----------------------------------------------------------------------------
+  var PREVIEW_CAP = 12;     //a pack of forty trees shows a dozen and a "+28" that opens the rest
+  var _icons = [];          //pictures still to make: {el, kind, name, id}
+  var _iconTimer = 0;
+  var _audio = null, _audioBtn = null;
+
+  //A shipped file's URL: relative to the map, which need not sit beside the page.
+  function _mapUrl(rel){
+    var src = _terrainComp && _terrainComp.data && _terrainComp.data.src;
+    if(!src){
+      var el = document.querySelector('a-land-terrain');
+      src = el && el.getAttribute('src');
+    }
+    return (typeof src === 'string' ? src.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : '') + rel;
+  }
+
+  function _previews(li, list){
+    var box = _el('div', 'al-prev', li);
+    //One over the cap would be a "+1" tile in the space of the thing itself.
+    var n = list.length > PREVIEW_CAP + 1 ? PREVIEW_CAP : list.length;
+    list.slice(0, n).forEach(function(p){ _preview(box, p); });
+    if(n === list.length) return;
+    var more = _el('button', 'al-tile', box);
+    more.type = 'button';
+    more.textContent = '+' + (list.length - n);
+    more.setAttribute('aria-label', 'Show ' + (list.length - n) + ' more');
+    more.addEventListener('click', function(){
+      box.removeChild(more);
+      list.slice(n).forEach(function(p){ _preview(box, p); });
+      _pumpIcons();
+    });
+  }
+
+  function _preview(box, p){
+    if(!p) return;
+    if(p.kind === 'sounds'){ if(p.url) _soundButton(box, p); return; }
+    var tile = _el('div', 'al-tile', box);
+    tile.title = p.name || '';
+    tile.setAttribute('role', 'img');
+    tile.setAttribute('aria-label', p.name || '');
+    if(p.kind === 'cookies'){
+      if(!p.url) return;
+      var img = _el('img', '', tile);
+      img.alt = '';
+      img.onerror = function(){ if(img.parentNode) tile.removeChild(img); };
+      img.src = _mapUrl(p.url);
+      return;
+    }
+    _icons.push({ el: tile, kind: p.kind, name: p.name, id: p.id });
+  }
+
+  //One picture per turn, and only tiles scrolled into view, so a long list never holds up the
+  //loading it is sharing the page with. The rest go round again for as long as the sheet is open.
+  function _pumpIcons(){
+    clearTimeout(_iconTimer);
+    var AI = window.ALand.runtime && window.ALand.runtime.AssetIcons;
+    if(!AI || !_icons.length || !_els.sheet.classList.contains('open')) return;
+    var director = _terrainComp && _terrainComp.director, made = false;
+    var view = _els.sheetBody.getBoundingClientRect();
+    for(var i = 0; i < _icons.length && !made; i++){
+      var it = _icons[i], pic = null, at = it.el.getBoundingClientRect();
+      if(at.bottom < view.top - 80 || at.top > view.bottom + 80) continue;
+      try { pic = it.kind === 'materials' ? AI.material(director, it.name) : AI.object(director, it.id); }
+      catch(e){ pic = false; console.warn('[a-land loader] no picture for ' + (it.name || it.id) + ': ' + (e && e.message || e)); }
+      if(pic === null) continue;
+      if(pic) it.el.appendChild(pic);
+      _icons.splice(i, 1);
+      made = true;
+    }
+    _iconTimer = setTimeout(_pumpIcons, made ? 30 : 250);
+  }
+
+  //One sound at a time; pressing it again stops it, and closing the sheet stops it.
+  function _soundButton(box, p){
+    var b = _el('button', 'al-snd', box);
+    b.type = 'button';
+    _el('i', '', b);
+    var name = p.name || 'Sound';
+    _el('span', '', b).textContent = name;
+    b.title = name;
+    b.setAttribute('aria-label', 'Play ' + name);
+    b.addEventListener('click', function(){
+      if(_audioBtn === b){ _stopSound(); return; }
+      _stopSound();
+      var a = _audio = new Audio(_mapUrl(p.url));
+      _audioBtn = b;
+      b.classList.add('playing');
+      b.setAttribute('aria-label', 'Stop ' + name);
+      a.volume = 0.8;
+      a.onended = function(){ if(_audio === a) _stopSound(); };
+      a.onerror = function(){ if(_audio === a) _stopSound(); b.disabled = true; };
+      var pr = a.play();
+      if(pr && pr['catch']) pr['catch'](function(){ if(_audio === a) _stopSound(); });
+    });
+  }
+
+  //Hold the world's sound at zero (true) or fade it back to where it was (false). Called every
+  //frame while loading and on every gesture, because echo-engine mounts after the curtain does.
+  var FADE_OUT_S = 0.6, FADE_IN_S = 0.8;
+  var _quiet = false, _quietEng = null;
+  function _quietWorld(on){
+    var E = null;
+    try { E = window.Echo && Echo.runtime && Echo.runtime.adapters && Echo.runtime.adapters._active; } catch(e){}
+    var eng = (E && E.engine && E.engine.master && E.engine.ctx) ? E.engine : null;
+    if(_quiet === on && _quietEng === eng) return;
+    if(_quiet !== on){
+      try { window.dispatchEvent(new CustomEvent('aland-quiet', {detail: {quiet: on}})); } catch(e){}
+    }
+    _quiet = on;
+    _quietEng = eng;
+    if(!eng) return;
+    try {
+      var ctx = eng.ctx, g = eng.master.gain, t = ctx.currentTime;
+      var full = (E.data && typeof E.data.masterGain === 'number') ? E.data.masterGain : 1;
+      g.cancelScheduledValues(t);
+      //A context that has not started yet is silenced outright: a ramp scheduled on its frozen
+      //clock would play out, audibly, the moment a click starts it.
+      if(on && ctx.state !== 'running'){ g.setValueAtTime(0, t); return; }
+      g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(on ? 0 : full, t + (on ? FADE_OUT_S : FADE_IN_S));
+    } catch(e){}
+  }
+
+  function _stopSound(){
+    if(_audio){
+      _audio.onended = _audio.onerror = null;
+      _audio.pause();
+      _audio.removeAttribute('src');    //drops the download too
+      _audio = null;
+    }
+    if(_audioBtn){
+      _audioBtn.classList.remove('playing');
+      _audioBtn.setAttribute('aria-label', 'Play ' + _audioBtn.title);
+      _audioBtn = null;
+    }
   }
 
   //"Ana", "Ana & Ben", "Ana, Ben & Cy".
@@ -364,6 +556,13 @@ window.ALand = window.ALand || {};
   function _closeSheet(){
     if(!_els.sheet.classList.contains('open')) return;
     _els.sheet.classList.remove('open');
+    _stopSound();
+    //Nothing made for the sheet outlives it: pictures, the buffer they were drawn in, the timer.
+    _icons = [];
+    clearTimeout(_iconTimer);
+    _els.sheetBody.textContent = '';
+    var AI = window.ALand.runtime && window.ALand.runtime.AssetIcons;
+    if(AI && AI.release) AI.release();
     var back = (_legal && _legal.agree && !_agreed && _els.agree) ? _els.agree : _els.go;
     try { back.focus({ preventScroll: true }); } catch(e){}
   }
@@ -408,7 +607,7 @@ window.ALand = window.ALand || {};
     if(!p) return;
     //The authored name wins over whatever the page guessed (a folder name, say).
     if(p.name) _els.title.textContent = p.name;
-    if(!_legal && (p.terms || p.credits)) _setLegal(p);
+    if(!_legal && (p.terms || p.credits || p.builtWith)) _setLegal(p);
     if(p.avatarBadge && !_opts.avatarBadge) _els.badge.textContent = String(p.avatarBadge);
     if(p.loadingImage && !_opts.image){
       var base = String(src || '').replace(/[^\/]*(\?.*)?$/, '');
@@ -421,6 +620,7 @@ window.ALand = window.ALand || {};
   function _poll(){
     if(_settled || _state === 'entered' || _state === 'failed' || _state === 'idle') return;
     requestAnimationFrame(_poll);
+    _quietWorld(true);
     var items = _items();
     var pending = items.filter(function(it){ return !it.done; });
     var now = performance.now() - _t0;
@@ -464,6 +664,7 @@ window.ALand = window.ALand || {};
 
   function _ready(note){
     _state = 'ready';
+    _quietWorld(true);
     _syncGo();
     _els.status.textContent = note || '';
     var first = _canEnter() ? _els.go : (_els.agree || _els.go);
@@ -473,8 +674,11 @@ window.ALand = window.ALand || {};
 
   function enter(){
     if(_state !== 'ready' || !_canEnter()) return;
+    _closeSheet();
     _state = 'entered';
     window.removeEventListener('keydown', _onKey, true);
+    GESTURES.forEach(function(ev){ window.removeEventListener(ev, _onGesture, true); });
+    _quietWorld(false);
     if(_terrainComp && _terrainComp.setCurtain) _terrainComp.setCurtain(false);
     _root.classList.add('gone');
     setTimeout(function(){ if(_root && _root.parentNode) _root.parentNode.removeChild(_root); }, 800);

@@ -115,8 +115,9 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //coarse grid, so a build can hear what the wind blows over without decoding its splat.
   //
   //`presentation` — what a page shows while the world loads, written by Compile into the
-  //SHIPPED map.json only: { name, loadingImage?, terms?, agree?, credits?, avatarBadge? } (image path
-  //relative to map.json; credits = [{items[], kinds[], authors[]?|author?, url?, license?}]). Read by
+  //SHIPPED map.json only: { name, loadingImage?, terms?, agree?, credits?, builtWith?, avatarBadge? } (image path
+  //relative to map.json; credits = [{items[], kinds[], authors[]?|author?, url?, license?,
+  //previews[]? ({kind, name, id|url})}]; builtWith = [{name, url}]). Read by
   //runtime/components/aland-loader.js when the host page did not pass its own.
   //
   //`materialArrays` — the terrain's albedo/normal/ORM as baked KTX2 (Basis) 2D arrays, written by

@@ -21,6 +21,11 @@
   holding the SHA-256 of the terms, so a revisit or another page isn't asked again until the
   terms change), and a **Show credits** toggle with hand-written lines (For, Name, Link) for people
   no library knows about. Saved as `settings.legal` in the `.aland`.
+* Added **previews to the credits**: a small picture of every credited model, terrain material
+  and light cookie, and a play button for every credited sound. Pictures are drawn in the page
+  from what the world has already loaded, so a build carries no extra files for them.
+* Added **project links** at the end of the credits (a-faraway-land, a-water, echo-engine,
+  A-Starry-Sky, and a-loveable-avatar when its badge is on).
 * Added **project display names**: the `.aland` name is shown in the title bar and the tab
   title, while the folder and file keep their slug.
 * Added a **start camera**: the scene opens over the centre of the world, and the `.aland`

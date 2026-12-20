@@ -1080,6 +1080,12 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
       //core/csm.DEFAULTS.terrainCaster. Handing over the array itself (not a copy) is
       //deliberate: it is read once per cascade render and the director mutates it constantly.
       patchProvider: function(){ return self.patches; },
+      //What moves by itself (animated, floating, wind-blown) and so shadows from a tile of its
+      //own instead of the cascades — see TerrainSunCSM._renderMovers.
+      moverProvider: function(camPos, cfg, windTiled){
+        var oi = self._objectInstancer;
+        return (oi && oi.collectMovers) ? oi.collectMovers(camPos, cfg, windTiled) : null;
+      },
       casterProvider: function(){
         var out = [], i, inst = self._objectInstancer;
         if(inst && inst._byAsset){
@@ -1094,8 +1100,6 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
               for(i = 0; i < meshes.length; i++) out.push(meshes[i]);
             }
           }
-          //Animated instances are drawn as their own skinned clones, not as level meshes.
-          if(inst.animCasters) inst.animCasters(out);
         }
         //THE INSTANCER IS NOT THE ONLY THING THAT PUTS GEOMETRY IN THE WORLD. Routes lay bent
         //kit pieces — a bridge deck, a railing, a fence run — and those were casting nothing.
@@ -1258,8 +1262,8 @@ ALand.runtime.director.TerrainDirector.prototype.invalidateTerrainShadows = func
 //THE CULLED SET CHANGED: the instancer re-binned for a camera move and some counts differ. Same
 //objects, so no caster rebuild — round-robin content staleness, see SunCSM.invalidateObjects.
 //Three's own shadow map is still flagged: it draws the same instanced meshes, whose counts moved.
-//`sunOnly`: the SUN's cascades only, leaving three's light shadow maps alone. For an animated
-//object's periodic refresh (ObjectInstancer _animTick, 12 Hz): every point light re-renders all
+//`sunOnly`: the SUN's cascades only, leaving three's light shadow maps alone. For anything that
+//refreshes on a timer: every point light re-renders all
 //six faces of the WHOLE object scene when those maps are flagged, so one waving flag in a world
 //of 20 shadowed lanterns cost ~1400 scene draws a second and hung Firefox outright (2026-12-01).
 ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowObjects = function(sunOnly){
@@ -1292,6 +1296,18 @@ ALand.runtime.director.TerrainDirector.prototype._applyCsmUniforms = function(ma
   if(!u || !u.u_csmOn) return;                 //pre-regen shader: no cascade uniforms yet
   if(!this.sunCSM){ u.u_csmOn.value = 0; return; }
   var s = this.sunCSM.uniforms();
+  //Before the early return: a world can have a moving object and no cascade caster at all. All
+  //of it BY REFERENCE — the CSM edits these in place every frame, so no patch is touched again.
+  if(s.movers && u.u_moverInfo){
+    u.u_moverArray.value = s.movers.map;
+    u.u_moverInfo.value = s.movers.info;
+    u.u_moverRight.value = s.movers.right;
+    u.u_moverUp.value = s.movers.up;
+    u.u_moverFwd.value = s.movers.fwd;
+    u.u_moverBox.value = s.movers.box;
+    u.u_moverAux.value = s.movers.aux;
+    u.u_csmParams.value.set(s.params[0], s.params[1], s.params[2], s.params[3]);
+  }
   u.u_csmOn.value = s.on;
   if(!s.on) return;
   u.u_csmArray.value = s.map;

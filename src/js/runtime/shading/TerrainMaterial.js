@@ -252,6 +252,14 @@ var CASTER_FRAG_GLSL3 = [
   '}'
 ].join('\n');
 
+//Eight vec4s for the mover tiles' uniform arrays (core/csm.DEFAULTS.movers.tiles). x is 1 so an
+//unused slab, and z so an unused half width, can never be a division by zero.
+function _moverVecs(z){
+  var a = [];
+  for(var i = 0; i < 8; i++) a.push(new THREE.Vector4(1, 0, z, 0));
+  return a;
+}
+
 ALand.runtime.TerrainMaterial = function(opts){
   opts = opts || {};
 
@@ -430,6 +438,15 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_csmSlab:            {value: new THREE.Vector3(0, 0, 0)},
       u_csmTexel:           {value: new THREE.Vector3(0, 0, 0)},
       u_csmSoften:          {value: new THREE.Vector2(0.0093, 6.0)},
+      //Mover tiles (core/csm.DEFAULTS.movers): one array layer per moving object. The director
+      //points these at the CSM's own live vectors once the first mover exists.
+      u_moverArray:         {value: null},
+      u_moverInfo:          {value: new THREE.Vector4(0, 0, 0, 0)},
+      u_moverRight:         {value: new THREE.Vector3(1, 0, 0)},
+      u_moverUp:            {value: new THREE.Vector3(0, 1, 0)},
+      u_moverFwd:           {value: new THREE.Vector3(0, 0, 1)},
+      u_moverBox:           {value: _moverVecs(1)},
+      u_moverAux:           {value: _moverVecs(0)},
 
       //Splat WEIGHT tiles (set by director once loaded). Eight normalized weights
       //per texel: slots 0-3 in layer .x of u_splatArray, slots 4-7 in layer .y.

@@ -606,6 +606,22 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //    tile = unlit. A light is in EXACTLY ONE world — see core/lights.bakeRole(), which is
   //    the ONE place that rule is decided (static point/spot are the deliberate 'both': live
   //    direct + baked bounce, disjoint halves, nothing counted twice).
+  //  objectSky: { file: 'lighting-objects.json', count, heights: [0.15, 0.5, 0.9], rays } | null
+  //    — every placed object's OWN sky (LightBake's object sky pass, 2026-12-06): how much of the
+  //    dome it sees at three heights up its box, occluded by the terrain and every OTHER object
+  //    (solids stop rays, foliage thins them) and never by itself — one rule for trees, shrubs,
+  //    rocks, houses and bridges alike. The file is {version, heights, rays, fields, byId: {<inst
+  //    id>: [skyBottom, skyMid, skyTop, bottomY, height]}}. Objects' sky light (diffuse and
+  //    reflection) is scaled by it (ObjectMaterial alandSkyVisAt); an instance missing from it, or
+  //    a bake without it, takes the terrain skyline alone.
+  //  skyVolume: { file: 'lighting-sky.bin', nx, nz, heights: [m above ground…], rays, extent: [x, z],
+  //               groundRange: [lo, hi], layout } | null
+  //    — the SAME sky as objectSky, for receivers that MOVE (an avatar, a character): sampled on a
+  //    terrain-following grid (columns at cell centres over `extent`, samples `heights` metres
+  //    above each column's ground). Bytes, layer-major (layer, z, x): heights.length visibility
+  //    layers, then the column ground as two layers (16 bits, hi then lo, over groundRange).
+  //    ObjectMaterial.setSkyVolume uploads it as one R8 array texture; ensurePhotometry's sunShadow
+  //    path reads it (alandSkyVolAt). Absent → those receivers take the terrain skyline.
   //  `wrote` is ONE index shared by both pyramids — LightTileExport.buildTile emits both
   //    payloads or neither, so a tile listed there has exactly two files. It is not an
   //    optimisation: a dist build is served from static hosting with no directory listing,
@@ -831,8 +847,11 @@ ALand.core.validateMap = function(mapJson){
       if(typeof m.name !== 'string')   errors.push(label + '.name required (string)');
       else                              materialNames[m.name] = i;
       if(typeof m.albedo !== 'string') errors.push(label + '.albedo required (string)');
-      if(typeof m.normal !== 'string') errors.push(label + '.normal required (string)');
-      if(typeof m.orm    !== 'string') errors.push(label + '.orm required (string)');
+      //normal/orm are optional like height: an albedo-only material (e.g. a prototype
+      //texture pack) saves only albedo.png, and MaterialLibrary._rasterizeLayer fills the
+      //neutral defaults (flat 128,128,255 normal; 255,230,0 ORM) for whatever is absent.
+      if(m.normal !== undefined && typeof m.normal !== 'string') errors.push(label + '.normal must be a string path');
+      if(m.orm    !== undefined && typeof m.orm    !== 'string') errors.push(label + '.orm must be a string path');
       if(m.height      !== undefined && typeof m.height      !== 'string') errors.push(label + '.height must be a string path');
       if(m.emissive    !== undefined && typeof m.emissive    !== 'string') errors.push(label + '.emissive must be a string path');
       if(m.tiling      !== undefined && typeof m.tiling      !== 'number') errors.push(label + '.tiling must be a number');
@@ -2265,11 +2284,13 @@ ALand.core = ALand.core || {};
 
 ALand.core.lights = {
 
-  //Authoring presets: intensity in candela + colour temperature. Feeds the leftrail
-  //preset dropdown; picking one seeds the intensity/temperature tool fields.
+  //Authoring presets: intensity in candela + colour temperature (+ a flicker style for
+  //flames; absent = 'off'). Feeds the leftrail preset dropdown; picking one seeds the
+  //intensity/temperature/flicker tool fields.
   PRESETS: [
-    {id: 'candle',     label: 'Candle',      cd: 1,    K: 1850},
-    {id: 'torch',      label: 'Torch',       cd: 12,   K: 2100},
+    {id: 'candle',     label: 'Candle',      cd: 1,    K: 1850, flicker: 'candle'},
+    {id: 'torch',      label: 'Torch',       cd: 12,   K: 2100, flicker: 'torch'},
+    {id: 'campfire',   label: 'Campfire',    cd: 60,   K: 1900, flicker: 'campfire'},
     {id: 'bulb',       label: 'Bulb',        cd: 100,  K: 2700},
     {id: 'lantern',    label: 'Lantern',     cd: 250,  K: 3200},
     {id: 'streetlamp', label: 'Street lamp', cd: 800,  K: 4000},
@@ -2283,6 +2304,30 @@ ALand.core.lights = {
     low:  {mapSize: 512,  bias: -0.0005, normalBias: 0.05},
     med:  {mapSize: 1024, bias: -0.0003, normalBias: 0.03},
     high: {mapSize: 2048, bias: -0.0002, normalBias: 0.02}
+  },
+
+  //Flame flicker styles — a DIMMING model (see flickerAt). Frequencies follow the
+  //buoyant-flame puffing law f ≈ 1.5/√D Hz (D = fire base width, m): small flames pulse
+  //fast, big fires slow. Per style:
+  //  slow  — air-current drift: {hz, depth}
+  //  fast  — the flame's own puffing: {hz, depth}
+  //  dip   — sporadic gutters/gusts: one CHANCE per `every` seconds (prob p) of a dip
+  //          `depth` deep lasting `dur` s (fast attack, slower recovery)
+  //  coolK — kelvin the flame cools by at its deepest dim (colour follows brightness)
+  //Depths are starting points to tune by eye, not measurements. Nothing here exceeds
+  //~12 Hz: at 60 fps higher bands alias into a beat, and 8–15 Hz is where eyes are most
+  //flicker-sensitive, so the fast band stays shallow on small flames.
+  FLICKER_STYLES: {
+    candle:   {label: 'Candle',   slow: {hz: 0.5,  depth: 0.08}, fast: {hz: 10,  depth: 0.025},
+               dip: {every: 12, p: 0.6, depth: 0.40, dur: 0.6}, coolK: 120},
+    lantern:  {label: 'Lantern',  slow: {hz: 0.25, depth: 0.04}, fast: {hz: 6,   depth: 0.01},
+               dip: {every: 40, p: 0.4, depth: 0.15, dur: 0.8}, coolK: 60},
+    torch:    {label: 'Torch',    slow: {hz: 0.7,  depth: 0.10}, fast: {hz: 5.5, depth: 0.20},
+               dip: {every: 8,  p: 0.5, depth: 0.30, dur: 0.4}, coolK: 180},
+    campfire: {label: 'Campfire', slow: {hz: 0.35, depth: 0.15}, fast: {hz: 2.5, depth: 0.25},
+               dip: {every: 10, p: 0.5, depth: 0.40, dur: 1.2}, coolK: 200},
+    bonfire:  {label: 'Bonfire',  slow: {hz: 0.2,  depth: 0.15}, fast: {hz: 1.2, depth: 0.35},
+               dip: {every: 15, p: 0.5, depth: 0.35, dur: 2.0}, coolK: 200}
   },
 
   //Default runtime budget. Every change in the VISIBLE light count recompiles every
@@ -2322,6 +2367,13 @@ ALand.core.lights = {
     if(n.temperature === undefined) n.temperature = 5200;
     if(n.temperature != null){ n.temperature = Math.min(20000, Math.max(1000, +n.temperature || 5200)); }
     n.tint = (typeof n.tint === 'string' && n.tint) ? n.tint : '#ffffff';
+    //Flame flicker (live point/spot only; the bake uses the MEAN, which flickerAt pins to
+    //`intensity`). style 'off' | a FLICKER_STYLES key; amount scales every depth (1 =
+    //the style as tuned, 0..2); speed scales time (1 = as tuned, 0.25..4).
+    var fl = n.flicker = (n.flicker && typeof n.flicker === 'object') ? n.flicker : {};
+    fl.style = this.FLICKER_STYLES[fl.style] ? fl.style : 'off';
+    fl.amount = fl.amount == null ? 1 : Math.min(2, Math.max(0, +fl.amount || 0));
+    fl.speed = fl.speed == null ? 1 : Math.min(4, Math.max(0.25, +fl.speed || 1));
     //Metres; 0 = unbounded (THREE `distance` semantics).
     if(n.range == null) n.range = 40;
     n.range = Math.max(0, +n.range || 0);
@@ -2361,8 +2413,9 @@ ALand.core.lights = {
     //GI multiplier recorded for the bake (1 = physical energy conservation).
     if(n.bounce == null) n.bounce = 1;
     n.bounce = Math.max(0, +n.bounce || 0);
-    //attach: {layerId, instanceId} parents the light to a placed object instance
-    //(resolved at render/bake time through the objects fold). condition rides verbatim.
+    //attach: {layerId, instanceId, px, py, pz, prot, ly, y0} parents the light to a placed
+    //object instance (resolved at render/bake time through the objects fold — see
+    //resolveAttached). condition rides verbatim.
     if(n.attach === undefined) n.attach = null;
     if(n.lightKind === 'gi'){
       n.gi = n.gi || {};
@@ -2433,8 +2486,10 @@ ALand.core.lights = {
     return r === 'baked' || r === 'both';
   },
 
-  //Colour temperature → linear-ish RGB in [0,1] (Tanner-Helland fit, good 1000–20000K).
-  kelvinToRGB: function(k){
+  //Colour temperature → the Tanner-Helland fit, as the fit itself is defined: sRGB
+  //DISPLAY values in [0,1], brightest channel = 1 (good 1000–20000K). Display only —
+  //never hand this to a THREE light (see kelvinToRGB).
+  kelvinToSRGB: function(k){
     k = Math.min(20000, Math.max(1000, +k || 6500)) / 100;
     var r, g, b;
     if(k <= 66){ r = 255; }
@@ -2447,13 +2502,80 @@ ALand.core.lights = {
     return [_alLightsClamp01(r / 255), _alLightsClamp01(g / 255), _alLightsClamp01(b / 255)];
   },
 
-  //Resolved instance colour = temperature curve × tint (or plain tint when
-  //temperature is null). Returns [r,g,b] in [0,1].
+  //Colour temperature → LINEAR Rec.709 RGB normalised to LUMINANCE 1 (Y = 1). This is
+  //what makes `intensity` honest: THREE emits intensity × colour, so with Y = 1 a 100 cd
+  //light is 100 cd at 2000K just as at 6600K. Before this, colour was sRGB-encoded with
+  //max channel = 1, so a 2000K light emitted ~60% of its candela (and was desaturated
+  //because three read the sRGB numbers as linear). Channels may exceed 1 for warm
+  //temperatures (r ≈ 2.6 at 2000K) — fine for light colour and for the bake.
+  kelvinToRGB: function(k){
+    var c = this.kelvinToSRGB(k);
+    var r = _alLightsSrgbToLinear(c[0]), g = _alLightsSrgbToLinear(c[1]), b = _alLightsSrgbToLinear(c[2]);
+    var Y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return Y > 0 ? [r / Y, g / Y, b / Y] : [1, 1, 1];
+  },
+
+  //'#rrggbb' (sRGB, as every colour picker speaks) → LINEAR [r,g,b] in [0,1].
+  hexToLinearRGB: function(hex){
+    var c = _alLightsHexToRGB(hex);
+    return [_alLightsSrgbToLinear(c[0]), _alLightsSrgbToLinear(c[1]), _alLightsSrgbToLinear(c[2])];
+  },
+
+  //Resolved instance colour, LINEAR, for THREE lights and the bake = temperature curve
+  //(Y = 1) × tint. The tint is a GEL: a filter absorbs, so a coloured tint dims the light
+  //by its own luminance (white tint = no change). temperature null → the plain tint.
   resolveColor: function(inst){
-    var tint = _alLightsHexToRGB((inst && inst.tint) || '#ffffff');
+    var tint = this.hexToLinearRGB((inst && inst.tint) || '#ffffff');
     if(!inst || inst.temperature == null) return tint;
     var kt = this.kelvinToRGB(inst.temperature);
     return [kt[0] * tint[0], kt[1] * tint[1], kt[2] * tint[2]];
+  },
+
+  //Same hue as resolveColor, but max channel = 1 — for markers/swatches, which want the
+  //light's colour, not its HDR energy. Still LINEAR (THREE.Color(r,g,b) takes linear).
+  resolveDisplayColor: function(inst){
+    var c = this.resolveColor(inst), m = Math.max(c[0], c[1], c[2]);
+    return m > 0 ? [c[0] / m, c[1] / m, c[2] / m] : [0, 0, 0];
+  },
+
+  //--- flame flicker ---------------------------------------------------------------
+  //
+  //flickerAt(inst, tSec) → {gain, dK}: multiply the light's intensity by `gain` and
+  //shift its temperature by `dK` (≤ 0) at time tSec. Returns null when it doesn't flicker.
+  //
+  //It is DIMMING, not pulsing: each band is smooth noise n ∈ [0,1] that dims by
+  //depth·n², so the flame sits near full most of the time and dips now and then (plain
+  //symmetric noise reads as a throb, not a flame). Bands multiply. Then the whole thing is
+  //divided by its own long-run mean, so the AVERAGE output is exactly `intensity` — the
+  //number the author set and the number the bake used. Peaks therefore run slightly over.
+  //
+  //Pure and stateless: the same (id, t) gives the same value on every client and every
+  //frame, and lights are de-synced by hashing their id into a time offset + noise seed,
+  //so a row of torches never pulses in step.
+  flickerAt: function(inst, t){
+    var fl = inst && inst.flicker, S = fl && this.FLICKER_STYLES[fl.style];
+    if(!S || !(fl.amount > 0)) return null;
+    var seed = _alLightsHashStr(inst.id || '');
+    var raw = _alLightsFlickerRaw(S, fl.amount, seed, (+t || 0) * (fl.speed || 1));
+    var mean = this._flickerMean(fl.style, fl.amount);
+    var span = 1 - this._flickerFloor(S, fl.amount);   //deepest possible dim
+    return {gain: raw / mean, dK: span > 0 ? -S.coolK * Math.min(1, fl.amount) * (1 - raw) / span : 0};
+  },
+
+  //Long-run mean of the raw flicker for a style × amount, measured once (memoised) over
+  //an hour of fixed-seed samples. Speed doesn't change it (it only rescales time).
+  _flickerMeans: {},
+  _flickerMean: function(style, amount){
+    var key = style + '|' + amount.toFixed(3), m = this._flickerMeans[key];
+    if(m) return m;
+    var S = this.FLICKER_STYLES[style], sum = 0, N = 0;
+    for(var k = 0; k < 4; k++){                       //4 seeds × 900 s @ 20 Hz
+      for(var t = 0; t < 900; t += 0.05){ sum += _alLightsFlickerRaw(S, amount, 0x9e3779b9 * (k + 1), t); N++; }
+    }
+    return (this._flickerMeans[key] = Math.max(0.05, sum / N));
+  },
+  _flickerFloor: function(S, a){
+    return Math.max(0, 1 - a * S.slow.depth) * Math.max(0, 1 - a * S.fast.depth) * Math.max(0, 1 - a * S.dip.depth);
   },
 
   //Spot/area aim direction from the shared transform fields: rotationY is the yaw
@@ -2465,6 +2587,48 @@ ALand.core.lights = {
     var yaw = (inst && inst.rotationY) || 0, pitch = (inst && inst.aimPitch) || 0;
     var cp = Math.cos(pitch);
     return [Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp];
+  },
+
+  //--- attach: a light riding a placed object ----------------------------------------
+  //THE contract for where an attached light is. Every reader (LightInstancer, LightGizmos,
+  //the editor's bake gather and pick) goes through resolveAttached, so the marker you see,
+  //the light that shines and the light that bakes are one light.
+  //
+  //attach = {layerId, instanceId, px, py, pz, prot, ly, y0}: the PARENT's pose when the
+  //light was attached (px/py/pz world, prot = its rotationY), the light's height above the
+  //parent's anchor then (ly), and the light's own height field then (y0 — yOffset, or yAbs
+  //for an absolute light). The light keeps its own x/z/rotationY in that attach-time frame,
+  //so attaching never moves it, and the parent's motion since is applied on top: translate,
+  //turn about the parent's anchor (three.js yaw sense, the same as aimDir), lift. A vertical
+  //drag of the light (yOffset/yAbs changing) still lifts it, via the y0 difference.
+  //An attach without px (saved before 2026-11-30) keeps the old meaning: the light sits on
+  //the parent's anchor, lifted by its own yOffset.
+  _yField: function(inst){
+    return (inst && inst.yMode === 'absolute') ? (+inst.yAbs || 0) : (+inst.yOffset || 0);
+  },
+  //parent = {x, y, z, rotY} (world, live); lightY = the light's world Y right now.
+  attachRecord: function(layerId, instanceId, parent, inst, lightY){
+    return { layerId: layerId, instanceId: instanceId,
+             px: +parent.x || 0, py: +parent.y || 0, pz: +parent.z || 0, prot: +parent.rotY || 0,
+             ly: (+lightY || 0) - (+parent.y || 0), y0: this._yField(inst) };
+  },
+  //→ {x, y, z, dYaw} for an attached light given its parent's LIVE pose, or null when the
+  //light is not attached or the parent is gone (callers fall back to the light's own spot).
+  resolveAttached: function(inst, parent){
+    var a = inst && inst.attach;
+    if(!a || !parent) return null;
+    if(a.px == null){
+      return { x: parent.x, y: (parent.y || 0) + (+inst.yOffset || 0), z: parent.z, dYaw: 0 };
+    }
+    var lx = (+inst.x || 0) - a.px, lz = (+inst.z || 0) - a.pz;
+    var dYaw = (+parent.rotY || 0) - (a.prot || 0);
+    var c = Math.cos(dYaw), s = Math.sin(dYaw);
+    return {
+      x: parent.x + lx * c + lz * s,
+      z: parent.z - lx * s + lz * c,
+      y: (parent.y || 0) + (a.ly || 0) + (this._yField(inst) - (a.y0 || 0)),
+      dYaw: dYaw
+    };
   },
 
   //Orthonormal basis for a PANEL light (area / GI rect / GI disc): `fwd` is the
@@ -2877,6 +3041,8 @@ ALand.core.lights = {
 
 function _alLightsClamp01(v){ v = +v; if(!(v >= 0)) return 0; return v > 1 ? 1 : v; }
 
+function _alLightsSrgbToLinear(v){ return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+
 //'#rgb' or '#rrggbb' → [r,g,b] in [0,1]; anything unparsable → white.
 function _alLightsHexToRGB(hex){
   if(typeof hex !== 'string') return [1, 1, 1];
@@ -2884,6 +3050,49 @@ function _alLightsHexToRGB(hex){
   if(h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
   if(h.length !== 6 || /[^0-9a-fA-F]/.test(h)) return [1, 1, 1];
   return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
+}
+
+//--- flicker noise (deterministic, allocation-free) ---------------------------------
+function _alLightsHashStr(str){
+  var h = 2166136261;
+  for(var i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+//Integer lattice hash → [0,1).
+function _alLightsHash01(i, seed){
+  var h = Math.imul((i | 0) ^ seed, 0x27d4eb2d);
+  h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+//Smooth 1-D value noise in [0,1] (smoothstep between hashed lattice values).
+function _alLightsVNoise(x, seed){
+  var i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  var a = _alLightsHash01(i, seed), b = _alLightsHash01(i + 1, seed);
+  return a + (b - a) * u;
+}
+//Two octaves (detail at 2.1×, half weight) — a little ragged, still smooth.
+function _alLightsFbm(x, seed){
+  return (_alLightsVNoise(x, seed) * 2 + _alLightsVNoise(x * 2.1 + 17.3, seed ^ 0x5bd1e995)) / 3;
+}
+//Raw (un-normalised) flicker level in (0,1]: product of the three dimming bands.
+function _alLightsFlickerRaw(S, a, seed, t){
+  t += (seed % 100000) * 0.0137;                     //per-light phase offset
+  var n1 = _alLightsFbm(t * S.slow.hz, seed ^ 0x1111);
+  var n2 = _alLightsFbm(t * S.fast.hz, seed ^ 0x2222);
+  var g = Math.max(0, 1 - a * S.slow.depth * n1 * n1) * Math.max(0, 1 - a * S.fast.depth * n2 * n2);
+  //Sporadic dip: cell c of length `every` gets one with probability p, starting at a
+  //hashed offset; envelope = quick attack (first 20%), slow recovery.
+  var D = S.dip, c = Math.floor(t / D.every);
+  for(var k = c - 1; k <= c; k++){                   //a dip may spill over from the previous cell
+    if(_alLightsHash01(k, seed ^ 0x3333) >= D.p) continue;
+    var start = k * D.every + _alLightsHash01(k, seed ^ 0x4444) * D.every;
+    var u = (t - start) / D.dur;
+    if(u <= 0 || u >= 1) continue;
+    var env = u < 0.2 ? u / 0.2 : 0.5 + 0.5 * Math.cos(Math.PI * (u - 0.2) / 0.8);
+    var depth = D.depth * (0.5 + 0.5 * _alLightsHash01(k, seed ^ 0x5555));   //not every dip equal
+    g *= Math.max(0, 1 - a * depth * env);
+  }
+  return g;
 }
 
 ;
@@ -3377,6 +3586,24 @@ ALand.core = ALand.core || {};
       //character) is well past his own thickness along the light at any sun angle, and the cost
       //is that an occluder he is practically touching stops shadowing him.
       selfBiasScale: 0.5
+    },
+
+    //--- MOVER TILES: one small map per moving object (2026-12-19) -----------------------
+    //The cascades are affordable because they are idle. An object that never stops moving (a
+    //boat on the swell, an animated animal) either keeps a 4096² cascade re-rendering for ever
+    //or is drawn at this frame's pose against an older one — and then wears its own old shadow.
+    //So movers are not IN the cascades: each gets a tile holding nothing but itself, redrawn
+    //every frame. See C.pickMoverClasses for who gets one.
+    movers: {
+      tiles: 8,             //⚠ the receivers declare arrays of this size; change both
+      mapSize: 1024,
+      rangeM: 64,           //camera to the mover's SURFACE, so a big ship counts from its hull
+      rangeFade: 0.15,      //the last 15% of the range dissolves the shadow
+      fadeS: 0.4,           //a class dropped or admitted fades over this long
+      holdS: 1.0,           //a dropped class must fit for this long before it returns
+      fitScale: 1.1,        //box half-width over the cull sphere: an animated limb outside it
+      pad: 0.1,             //metres, so the blur kernel is never clipped
+      extentStep: 0.25
     }
   };
 
@@ -3746,6 +3973,54 @@ ALand.core = ALand.core || {};
       extent: extent,
       texel: texel
     };
+  };
+
+  //--- mover tiles ------------------------------------------------------------------------
+  //WHO GETS A TILE: WHOLE CLASSES, ALL OR NOTHING. Half a herd with shadows reads as a bug, so
+  //when the movers in range outnumber the tiles whole classes are dropped, in this order:
+  //wind-blown plants first (the cascades still hold them), then floating objects, and animated
+  //objects last. It is strict: a class is only served when every class before it here is too.
+  C.MOVER_CLASSES = ['anim', 'float', 'wind'];
+
+  //`counts` {anim, float, wind} in range; `state` is kept by the caller between frames; `now`
+  //in seconds. Returns state: {<class>: {on, weight}}. `weight` is the fade; wind has none,
+  //because a plant without a tile is in the cascades and a fade would leave it in neither.
+  C.pickMoverClasses = function(counts, state, now, cfg){
+    var m = cfg || C.DEFAULTS.movers, first = !state;
+    var st = state || {t: now};
+    var dt = Math.max(0, Math.min(0.25, now - st.t));
+    st.t = now;
+    var total = 0, open = true;
+    for(var i = 0; i < C.MOVER_CLASSES.length; i++){
+      var k = C.MOVER_CLASSES[i];
+      var c = st[k] || (st[k] = {on: false, weight: 0, missAt: -Infinity});
+      total += counts[k] || 0;
+      var fits = open && total <= m.tiles;
+      open = fits;
+      if(!fits) c.missAt = now;
+      //Off at once, back only after it has fitted for a while: a mover pacing the edge of the
+      //range must not blink the whole class.
+      c.on = fits && (c.on || first || now - c.missAt >= m.holdS);
+      if(k === 'wind' || first) c.weight = c.on ? 1 : 0;
+      else c.weight = c.on ? Math.min(1, c.weight + dt / m.fadeS) : Math.max(0, c.weight - dt / m.fadeS);
+    }
+    return st;
+  };
+
+  //How strongly a mover's shadow shows at `dist` metres: 1 inside, 0 at the range.
+  C.moverStrength = function(dist, cfg){
+    var m = cfg || C.DEFAULTS.movers;
+    var s = (m.rangeM - dist) / (m.rangeM * m.rangeFade);
+    return s < 0 ? 0 : (s > 1 ? 1 : s);
+  };
+
+  //One mover's box. Centred on it and NOT snapped, for the reason fitHero gives: the grid rides
+  //with the object, so moving does not change its sub-texel phase.
+  C.fitMover = function(radius, cfg){
+    var m = cfg || C.DEFAULTS.movers;
+    var r = radius > 0 ? radius : 0.5;
+    var extent = Math.ceil((2 * (r * m.fitScale + m.pad)) / m.extentStep) * m.extentStep;
+    return {extent: extent, half: extent * 0.5, slab: extent, texel: extent / m.mapSize};
   };
 
   //--- what a cascade covers ON THE GROUND ----------------------------------------------
@@ -5735,13 +6010,14 @@ ALand.core = ALand.core || {};
       var cc = comps[i];
       cc.cx /= cc.n; cc.cy /= cc.n; cc.cz /= cc.n;
       //A ring's radius stands in for the branch's thickness — a stiffness term for free.
-      cc.radius = 0;
+      cc.radius = 0; cc.rMean = 0;
     }
     for(i = 0; i < n; i++){
       var c2 = comps[compOf[i]];
       var dx = g.x[i] - c2.cx, dy = g.y[i] - c2.cy, dz = g.z[i] - c2.cz;
       var rr = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if(rr > c2.radius) c2.radius = rr;
+      c2.rMean += rr / c2.n;               //the typical girth (withBranches); one stray vertex moves .radius
     }
 
     //Link each component to the LOWEST-binned component it touches. Requiring exactly bin-1 is
@@ -5776,7 +6052,9 @@ ALand.core = ALand.core || {};
   //does not have that problem — a trunk is thicker than anything growing out of it, all the way
   //up — and it is also the physical quantity, since a thicker limb is the stiffer one.
   //Reach breaks the tie when two children are equally thick, which is a real fork.
-  function _branches(comps, roots, minLen){
+  //`girth` (opt-in, the collision centrelines) names the thickness measure and turns on a straightness
+  //tie-break: the wind keeps .radius and reach exactly as they were.
+  function _branches(comps, roots, minLen, girth){
     var i, k;
     //Longest geodesic reachable through each component, computed leaves-inward.
     var orderList = [], stack = roots.slice();
@@ -5787,9 +6065,11 @@ ALand.core = ALand.core || {};
     }
     for(i = orderList.length - 1; i >= 0; i--){
       var ci = orderList[i], cc = comps[ci];
-      cc.tip = cc.dMax;
-      for(k = 0; k < cc.children.length; k++)
+      cc.tip = cc.dMax; cc.mass = cc.n;
+      for(k = 0; k < cc.children.length; k++){
         if(comps[cc.children[k]].tip > cc.tip) cc.tip = comps[cc.children[k]].tip;
+        cc.mass += comps[cc.children[k]].mass;     //everything this ring holds up (withBranches' walk)
+      }
     }
 
     var branches = [];
@@ -5810,6 +6090,21 @@ ALand.core = ALand.core || {};
       var pi = queue[qi++], pc = comps[pi];
       var kids = pc.children;
       var best = -1, bestR = -Infinity, bestTip = -Infinity;
+      if(girth && kids.length > 1){
+        //THE TRUNK GOES ON where MOST OF THE PLANT IS CARRIED (the pipe model: a limb's girth follows
+        //what it holds up). One ring's girth is not enough: right at a split the way on can be a
+        //sliver (agarwood: radius 0 at the fork) and a side limb wins. Straightness breaks near-ties:
+        //score = mass × (0.75 + 0.25·cos(turn)).
+        var gp = pc.parent >= 0 ? comps[pc.parent] : null, dx0 = 0, dy0 = 1, dz0 = 0;
+        if(gp){ dx0 = pc.cx - gp.cx; dy0 = pc.cy - gp.cy; dz0 = pc.cz - gp.cz; }
+        var l0 = Math.sqrt(dx0 * dx0 + dy0 * dy0 + dz0 * dz0) || 1;
+        for(k = 0; k < kids.length; k++){
+          var kc0 = comps[kids[k]], ex = kc0.cx - pc.cx, ey = kc0.cy - pc.cy, ez = kc0.cz - pc.cz;
+          var el = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1, cosA = (ex * dx0 + ey * dy0 + ez * dz0) / (el * l0);
+          var sc = kc0.mass * (0.75 + 0.25 * Math.max(0, cosA));
+          if(sc > bestR + 1e-9 || (Math.abs(sc - bestR) <= 1e-9 && kc0.tip > bestTip)){ bestR = sc; bestTip = kc0.tip; best = kids[k]; }
+        }
+      } else
       for(k = 0; k < kids.length; k++){
         var kr = comps[kids[k]].radius, kt = comps[kids[k]].tip;
         if(kr > bestR + 1e-9 || (Math.abs(kr - bestR) <= 1e-9 && kt > bestTip)){
@@ -5929,8 +6224,36 @@ ALand.core = ALand.core || {};
       //order 0 leaves both at zero — the trunk, handled by the plant-wide bend.
     }
 
-    return { seg0: seg0, seg1: seg1, branches: branches.length, welded: g.count,
-             maxOrder: maxOrder, span: span, pieces: g.pieces || 1 };
+    var res = { seg0: seg0, seg1: seg1, branches: branches.length, welded: g.count,
+                maxOrder: maxOrder, span: span, pieces: g.pieces || 1 };
+    //BRANCH CENTRELINES, opt-in (the Collision tab's Generate → Branches; the wind never asks, so its
+    //output and memory are unchanged). Each branch's level-set rings in bin order: their centroids
+    //trace its centreline and their radii its girth. Where a bin holds more than one ring of the same
+    //branch (a spur absorbed by MIN_BRANCH_REL), the biggest ring speaks for the bin.
+    if(opts.withBranches){
+      //Re-walked for the centrelines with the typical girth and the straightness rule (the wind's
+      //arrays above are already written, so this changes nothing of theirs).
+      branches = _branches(cs.comps, croots, diag * MIN_BRANCH_REL, 'rMean');
+      var per = branches.map(function(b){ return { order: b.order, parent: b.parent, bins: {} }; });
+      for(i = 0; i < cs.comps.length; i++){
+        var cp = cs.comps[i], pb = per[cp.branch];
+        if(!pb) continue;
+        var cur = pb.bins[cp.bin];
+        if(!cur || cp.n > cur.n) pb.bins[cp.bin] = cp;
+      }
+      //...and which branch / level-set bin every ORIGINAL vertex fell in (the hull fit gathers a
+      //branch's own bark by these, so it follows the mesh, not a centreline).
+      var vBranch = new Int32Array(n), vBin = new Int32Array(n);
+      for(i = 0; i < n; i++){ var vc = cs.comps[cs.compOf[g.map[i]]]; vBranch[i] = vc.branch; vBin[i] = vc.bin; }
+      res.vBranch = vBranch; res.vBin = vBin;
+      res.branchList = per.map(function(pb){
+        var keys = Object.keys(pb.bins).map(Number).sort(function(a, b){ return a - b; });
+        return { order: pb.order, parent: pb.parent,
+                 pts: keys.map(function(k){ var c = pb.bins[k]; return [c.cx, c.cy, c.cz]; }),
+                 r: keys.map(function(k){ return pb.bins[k].rMean; }) };
+      });
+    }
+    return res;
   }
 
   ALand.core.PlantSkeleton = {
@@ -6402,6 +6725,25 @@ ALand.runtime.shaders.terrainVert = [
       'return 1.0 - w * nearWater * inCascade;',
     '}',
 
+    '// KIT ROADS FLATTEN THE MATERIAL RELIEF TOO. A road\'s kit pieces (paving stones, cobbles,',
+    '// sleepers) sit on the smooth carved bed, which is the heightfield; the per-material displacement',
+    '// above then moved the drawn ground by up to half a material\'s relief around them, so thin stones',
+    '// drowned in the bumps and hovered over the dips. RouteMeshBuilder\'s road relief field marks',
+    '// where pieces lie (R8, 1 = under a piece, feathered at the sides), centred on the camera like',
+    '// the water cascade, and the relief fades out under it. TerrainDirector.getDisplacementAt reads',
+    '// the same bytes so feet plant on what is drawn. u_roadFlatOn = 0 whenever no field is bound.',
+    'uniform sampler2D u_roadFlatTex;',
+    'uniform vec2  u_roadFlatCenter;',
+    'uniform float u_roadFlatHalfWidth;',
+    'uniform float u_roadFlatOn;',
+    '// 1 = keep the full material relief, 0 = flat heightfield (under a kit piece).',
+    'float alandRoadDispKeep(vec2 worldXZ) {',
+      'if (u_roadFlatOn < 0.5) return 1.0;',
+      'vec2 rel = worldXZ - u_roadFlatCenter;',
+      'if (max(abs(rel.x), abs(rel.y)) >= u_roadFlatHalfWidth) return 1.0;',
+      'return 1.0 - textureLod(u_roadFlatTex, rel / (2.0 * u_roadFlatHalfWidth) + 0.5, 0.0).r;',
+    '}',
+
     'out vec3 v_worldPos;',
     'out vec2 v_worldXZ;',
     'out float v_morphT;',
@@ -6437,6 +6779,10 @@ ALand.runtime.shaders.terrainVert = [
 
     'vec4 matParams(int id) {',
       'return texelFetch(u_matParams, ivec2(id, 0), 0);',
+    '}',
+    '// Row 3 r: stochastic tiling on (1, the default) or off (0). See terrain.frag matStochastic.',
+    'bool matStochastic(int id) {',
+      'return texelFetch(u_matParams, ivec2(id, 3), 0).r > 0.5;',
     '}',
 
     '// ---- Splat resolve — vertex-stage mirror of terrain.frag ---------------------',
@@ -6553,6 +6899,9 @@ ALand.runtime.shaders.terrainVert = [
     '// No screen-space derivatives in the vertex stage, so the caller passes an',
     '// explicit mip level chosen from the vertex grid\'s spacing (see main).',
     'float sampleHexHeight(vec2 uv, int layer, float mip) {',
+      '// Plain tiling: one tap, no offsets. TerrainDirector.getDisplacementAt mirrors this branch',
+      '// (MaterialLibrary.stochasticOf), or feet would plant on a surface the eye does not see.',
+      'if (!matStochastic(layer)) return textureLod(u_heightArray, vec3(uv, float(layer)), mip).r;',
       'float w1, w2, w3; vec2 v1, v2, v3;',
       'hexGrid(uv, w1, w2, w3, v1, v2, v3);',
       'float s1 = textureLod(u_heightArray, vec3(uv + hexHash22(v1), float(layer)), mip).r;',
@@ -6670,7 +7019,7 @@ ALand.runtime.shaders.terrainVert = [
             'vec4 mp = matParams(slotId[i]);   // r = 1/tiling, b = relief depth (metres)',
             'hDisp += dispChannel(slotId[i], slotW[i], mp.r, worldXZ, vertexSpacing, heightTexSize) * mp.b;',
           '}',
-          'worldY += hDisp * dispScale * alandWaterDispKeep(worldXZ);',
+          'worldY += hDisp * dispScale * alandWaterDispKeep(worldXZ) * alandRoadDispKeep(worldXZ);',
         '}',
       '}',
 
@@ -7270,7 +7619,42 @@ ALand.runtime.shaders.terrainFrag = [
       'return clamp(d / (u_csmParams.w * (0.5 - margin)), 0.0, 1.0);',
     '}',
 
-    'float sunObjectShadow(vec3 worldPos) {',
+    '// MOVER TILES: objects that never stop moving are in no cascade. Each has a layer of its own',
+    '// here, redrawn every frame (TerrainSunCSM._renderMovers). All layers share one light basis, so',
+    '// the position is projected once and compared with a centre per tile.',
+    '//   u_moverInfo    (tile count, uv margin)    u_moverRight/Up/Fwd  the light basis',
+    '//   u_moverBox[i]  (centre along right, along up, half width, near depth), metres',
+    '//   u_moverAux[i]  (slab depth in metres, strength)',
+    '// A receiver past the far plane clamps to it, so ground well below a mover is still shadowed and',
+    '// the slab stays shallow. MIN across tiles, not a product: two tiles can hold the same overlap.',
+    '// alandMoverShadow in ObjectMaterial is the same function; sun-csm.test.js compares them.',
+    'uniform sampler2DArray u_moverArray;',
+    'uniform vec4 u_moverInfo;',
+    'uniform vec3 u_moverRight;',
+    'uniform vec3 u_moverUp;',
+    'uniform vec3 u_moverFwd;',
+    'uniform vec4 u_moverBox[8];',
+    'uniform vec4 u_moverAux[8];',
+
+    'float moverShadow(vec3 wpos) {',
+      'int n = int(u_moverInfo.x + 0.5);',
+      'if (n == 0) return 1.0;',
+      'vec3 lp = vec3(dot(wpos, u_moverRight), dot(wpos, u_moverUp), dot(wpos, u_moverFwd));',
+      'float lo = u_moverInfo.y;',
+      'float vis = 1.0;',
+      'for (int i = 0; i < 8; i++) {',
+        'if (i >= n) break;',
+        'vec4 b = u_moverBox[i];',
+        'vec2 uv = (lp.xy - b.xy) / (2.0 * b.z) + 0.5;',
+        'float z = (lp.z - b.w) / u_moverAux[i].x;',
+        'if (z < 0.0 || min(uv.x, uv.y) < lo || max(uv.x, uv.y) > 1.0 - lo) continue;',
+        'vec4 m = textureLod(u_moverArray, vec3(uv, float(i)), 0.0);',
+        'vis = min(vis, mix(1.0, csmFromMoments(m, vec3(uv, min(z, 1.0))), u_moverAux[i].y));',
+      '}',
+      'return vis;',
+    '}',
+
+    'float sunCascadeShadow(vec3 worldPos) {',
       'if (u_csmOn < 0.5) return 1.0;',
 
       'vec3 sc0 = (u_csmMat0 * vec4(worldPos, 1.0)).xyz;',
@@ -7303,6 +7687,10 @@ ALand.runtime.shaders.terrainFrag = [
         'return mix(1.0, s2, csmFade(sc2, m2));',
       '}',
       'return 1.0;',
+    '}',
+
+    'float sunObjectShadow(vec3 worldPos) {',
+      'return sunCascadeShadow(worldPos) * moverShadow(worldPos);',
     '}',
 
     '// The bake\'s sky visibility is a SINGLE-BOUNCE integral: it counts every ray that',
@@ -7799,6 +8187,10 @@ ALand.runtime.shaders.terrainFrag = [
     'vec4 matParams3(int id) {',
       'return texelFetch(u_matParams, ivec2(id, 2), 0);',
     '}',
+    '//   row 3: r = stochastic tiling, 1 = on (default), 0 = plain periodic tiling (MaterialLibrary.stochasticOf)',
+    'bool matStochastic(int id) {',
+      'return texelFetch(u_matParams, ivec2(id, 3), 0).r > 0.5;',
+    '}',
 
     '// ---- Wet ground beside a sibling\'s water (a-water WATER-TYPES Phase 9a) ----------------------',
     '// Ground wets where the water field says water is: under it, and up the bank by capillary',
@@ -7836,6 +8228,11 @@ ALand.runtime.shaders.terrainFrag = [
     'uniform vec4  u_swashFarFrame;  // (centre x, centre z, half-width m, 1 = bound)',
     '// Debug view 14: (territory, memory wetness, the far map\'s share).',
     'vec3 g_dbgSwash = vec3(0.0);',
+    '// Debug views 15 and 16 (the sun\'s shadow, term by term; David, 2026-11-27: shadows from',
+    '// nothing, the sun plainly in view): x the land (horizon map), y the objects (sun cascades),',
+    '// z the clouds (a-starry-sky), w three\'s own shadow map. 1 = lit. Written by light 0, the',
+    '// light the cascades are fitted to.',
+    'vec4 g_dbgSun = vec4(1.0);',
 
     '// How much one surf map owns this point: 1 inside, fading to 0 over its outer tenth, 0 outside',
     '// or unbound. uv = where to sample it.',
@@ -8089,6 +8486,84 @@ ALand.runtime.shaders.terrainFrag = [
       'return w / (w.x + w.y + w.z + 0.0001);',
     '}',
 
+    '// ----- painted trails follow their path ------------------------------------',
+    '//',
+    '// A route\'s paint lands in the splat as a plain material weight, and every material here is',
+    '// sampled in WORLD X/Z — so a painted trail\'s texture ran north-south whichever way the trail',
+    '// went, and Tex Rotate meant nothing to it. RouteMeshBuilder\'s road paint UV field gives the',
+    '// trail\'s own material PATH coordinates: per texel (u, v) = (across, along) the nearest route,',
+    '// turned by the route\'s uvRot, the angle of the u axis, and ±(material index + 1) (sign: the',
+    '// frame is mirrored, as uvRot 90/270 swap the strip\'s axes too; 0 = no trail here). RGBA32F,',
+    '// unfilterable on some GPUs, so the bilinear is done here over four texelFetches.',
+    '//',
+    '// alandRoadUVSetup runs ONCE in main() (it reads derivatives\' inputs, not derivatives — those',
+    '// stay main()\'s dWdx/dWdy) and fills the g_ru* globals. From then on every ground-facing',
+    '// sampler maps its coordinates through alandMatUV / alandMatD by LAYER: only the trail\'s own',
+    '// material changes; every other one keeps world X/Z exactly as before. The map is the frame\'s',
+    '// linearisation around this fragment, so POM\'s marched points and the height blend read the',
+    '// same texture position the albedo does.',
+    'uniform sampler2D u_roadUVTex;',
+    'uniform vec2  u_roadUVCenter;',
+    'uniform float u_roadUVHalfWidth;',
+    'uniform float u_roadUVOn;',
+    'bool g_ruOn = false;',
+    'int  g_ruMat = -1;',
+    'vec2 g_ruUV0 = vec2(0.0);',
+    'vec2 g_ruXZ0 = vec2(0.0);',
+    'vec2 g_ruU = vec2(1.0, 0.0);',
+    'vec2 g_ruV = vec2(0.0, 1.0);',
+    '// How much of the trail\'s material follows the path here (1) versus keeping world tiling (0):',
+    '// RouteMeshBuilder fades it out where the path frame stretches or squeezes the texture on a tight',
+    '// bend. Packed into .b beside the angle as angle + 8·round(100·w).',
+    'float g_ruW = 0.0;',
+    'float alandRuWeight(float b) { return floor((b + 4.0) / 8.0) * 0.01; }',
+    'void alandRoadUVSetup(vec2 xz) {',
+      'g_ruOn = false;',
+      'if (u_roadUVOn < 0.5) return;',
+      'vec2 rel = xz - u_roadUVCenter;',
+      'float hw = u_roadUVHalfWidth;',
+      'if (max(abs(rel.x), abs(rel.y)) >= hw * 0.99) return;',
+      'ivec2 size = textureSize(u_roadUVTex, 0);',
+      'vec2 p = (rel / (2.0 * hw) + 0.5) * vec2(size) - 0.5;',
+      'vec2 i = floor(p);',
+      'vec2 f = p - i;',
+      'ivec2 lo = clamp(ivec2(i), ivec2(0), size - 1);',
+      'ivec2 hi = clamp(ivec2(i) + 1, ivec2(0), size - 1);',
+      'vec4 t00 = texelFetch(u_roadUVTex, lo, 0);',
+      'vec4 t10 = texelFetch(u_roadUVTex, ivec2(hi.x, lo.y), 0);',
+      'vec4 t01 = texelFetch(u_roadUVTex, ivec2(lo.x, hi.y), 0);',
+      'vec4 t11 = texelFetch(u_roadUVTex, hi, 0);',
+      '// All four must be the same trail: same material + mirror code, and coordinates that agree',
+      '// (two routes meeting, or a loop\'s seam, put unrelated (u, v) side by side — interpolating',
+      '// those would smear the texture, so the fragment keeps world coordinates instead).',
+      'if (t00.a == 0.0 || t10.a != t00.a || t01.a != t00.a || t11.a != t00.a) return;',
+      'vec2 c00 = t00.rg, c10 = t10.rg, c01 = t01.rg, c11 = t11.rg;',
+      'vec2 span = max(max(abs(c10 - c00), abs(c01 - c00)), abs(c11 - c00));',
+      'if (max(span.x, span.y) > 4.0) return;',
+      'g_ruW = mix(mix(alandRuWeight(t00.b), alandRuWeight(t10.b), f.x),',
+                  'mix(alandRuWeight(t01.b), alandRuWeight(t11.b), f.x), f.y);',
+      'if (g_ruW <= 0.001) return;      // fully faded: this fragment keeps world tiling',
+      'g_ruUV0 = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);',
+      'g_ruXZ0 = xz;',
+      'float th = t00.b - 8.0 * floor((t00.b + 4.0) / 8.0);',
+      'g_ruU = vec2(cos(th), sin(th));',
+      'vec2 perp = vec2(-g_ruU.y, g_ruU.x);',
+      'g_ruV = t00.a < 0.0 ? -perp : perp;',
+      'g_ruMat = int(abs(t00.a) + 0.5) - 1;',
+      'g_ruOn = true;',
+    '}',
+    '// The coordinates a ground-facing sampler should use for `layer` at world `xz` (and the same map',
+    '// for a derivative): the trail\'s path frame for the trail\'s own material, world X/Z otherwise.',
+    'vec2 alandMatUV(int layer, vec2 xz) {',
+      'if (!g_ruOn || layer != g_ruMat) return xz;',
+      'vec2 d = xz - g_ruXZ0;',
+      'return g_ruUV0 + vec2(dot(d, g_ruU), dot(d, g_ruV));',
+    '}',
+    'vec2 alandMatD(int layer, vec2 d) {',
+      'if (!g_ruOn || layer != g_ruMat) return d;',
+      'return vec2(dot(d, g_ruU), dot(d, g_ruV));',
+    '}',
+
     '// ----- hex stochastic tiling ---------------------------------------------',
     '//',
     '// Anti-repeat for the ground-facing (Y) projection. The texture plane is',
@@ -8138,6 +8613,9 @@ ALand.runtime.shaders.terrainFrag = [
     '}',
     'const float HEX_MIN_WEIGHT = 0.05;',
     'vec3 sampleHexArray(sampler2DArray smp, vec2 uv, int layer, vec2 duvdx, vec2 duvdy) {',
+      '// A material whose pattern is MEANT to line up (tiles, bricks, a grid) opts out: one plain',
+      '// tap, no offsets. Materials come in large patches, so whole warps take the same branch.',
+      'if (!matStochastic(layer)) return textureGrad(smp, vec3(uv, float(layer)), duvdx, duvdy).rgb;',
       'float w1, w2, w3; vec2 v1, v2, v3;',
       'hexGrid(uv, w1, w2, w3, v1, v2, v3);',
       '// Sharpen the barycentric weights so most of each triangle shows a single',
@@ -8160,6 +8638,7 @@ ALand.runtime.shaders.terrainFrag = [
     '// sampler to spare for a fifth array. Same hex grid + hash as every other map, so the glow',
     '// sits exactly on the texel it was painted on. Bytes are sRGB, decoded after filtering.',
     'vec3 sampleHexEmissive(vec2 uv, int layer, vec2 duvdx, vec2 duvdy) {',
+      'if (!matStochastic(layer)) return textureGrad(u_heightArray, vec3(uv, float(layer)), duvdx, duvdy).gba;',
       'float w1, w2, w3; vec2 v1, v2, v3;',
       'hexGrid(uv, w1, w2, w3, v1, v2, v3);',
       'vec3 s1 = textureGrad(u_heightArray, vec3(uv + hexHash22(v1), float(layer)), duvdx, duvdy).gba;',
@@ -8188,7 +8667,7 @@ ALand.runtime.shaders.terrainFrag = [
     '// here to become UV-space derivatives.',
     'vec3 triplanarAlbedo(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {',
       'vec3 sX = w.x > 0.0 ? sampleHexArray(u_albedoArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) : vec3(0.0);',
-      'vec3 sY = w.y > 0.0 ? sampleHexArray(u_albedoArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) : vec3(0.0);',
+      'vec3 sY = w.y > 0.0 ? sampleHexArray(u_albedoArray, alandMatUV(layer, yProjXZ) * uvScale, layer, alandMatD(layer, dWdx) * uvScale, alandMatD(layer, dWdy) * uvScale) : vec3(0.0);',
       'vec3 sZ = w.z > 0.0 ? sampleHexArray(u_albedoArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) : vec3(0.0);',
       'return sX * w.x + sY * w.y + sZ * w.z;',
     '}',
@@ -8196,7 +8675,7 @@ ALand.runtime.shaders.terrainFrag = [
     '// ORM convention: R = ambient occlusion, G = roughness, B = metalness.',
     'vec3 triplanarORM(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {',
       'vec3 sX = w.x > 0.0 ? sampleHexArray(u_ormArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) : vec3(0.0);',
-      'vec3 sY = w.y > 0.0 ? sampleHexArray(u_ormArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) : vec3(0.0);',
+      'vec3 sY = w.y > 0.0 ? sampleHexArray(u_ormArray, alandMatUV(layer, yProjXZ) * uvScale, layer, alandMatD(layer, dWdx) * uvScale, alandMatD(layer, dWdy) * uvScale) : vec3(0.0);',
       'vec3 sZ = w.z > 0.0 ? sampleHexArray(u_ormArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) : vec3(0.0);',
       'return sX * w.x + sY * w.y + sZ * w.z;',
     '}',
@@ -8216,10 +8695,12 @@ ALand.runtime.shaders.terrainFrag = [
     '// valid because the offsets don\'t rotate the tangent frame.',
     'vec3 triplanarNormalWorld(int layer, vec3 worldPos, vec2 yProjXZ, vec3 macroN, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {',
       'vec3 nX = w.x > 0.0 ? sampleHexArray(u_normalArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);',
-      'vec3 nY = w.y > 0.0 ? sampleHexArray(u_normalArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);',
+      'vec3 nY = w.y > 0.0 ? sampleHexArray(u_normalArray, alandMatUV(layer, yProjXZ) * uvScale, layer, alandMatD(layer, dWdx) * uvScale, alandMatD(layer, dWdy) * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);',
       'vec3 nZ = w.z > 0.0 ? sampleHexArray(u_normalArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);',
       'vec3 wX = vec3(abs(nX.z) * macroN.x, nX.x + macroN.y, nX.y + macroN.z);',
-      'vec3 wY = vec3(nY.x + macroN.x, abs(nY.z) * macroN.y, nY.y + macroN.z);',
+      '// On a trail\'s own material the tangent frame is the path\'s: nY.x runs along u, nY.y along v.',
+      'vec2 pY = (g_ruOn && layer == g_ruMat) ? nY.x * g_ruU + nY.y * g_ruV : nY.xy;',
+      'vec3 wY = vec3(pY.x + macroN.x, abs(nY.z) * macroN.y, pY.y + macroN.z);',
       'vec3 wZ = vec3(nZ.x + macroN.x, nZ.y + macroN.y, abs(nZ.z) * macroN.z);',
       'return wX * w.x + wY * w.y + wZ * w.z;',
     '}',
@@ -8388,7 +8869,7 @@ ALand.runtime.shaders.terrainFrag = [
     '// displacement would tile on its own lattice and visibly disagree with the',
     '// surface drawn over it. 3 taps per active channel per POM step.',
     'float triplanarHeight(int layer, vec2 yProjXZ, float uvScale, vec2 dWdx, vec2 dWdy) {',
-      'return sampleHexArray(u_heightArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale).r;',
+      'return sampleHexArray(u_heightArray, alandMatUV(layer, yProjXZ) * uvScale, layer, alandMatD(layer, dWdx) * uvScale, alandMatD(layer, dWdy) * uvScale).r;',
     '}',
 
     '// One slot\'s height-blend term: the material\'s own sampled height NORMALIZED to its',
@@ -8703,7 +9184,7 @@ ALand.runtime.shaders.terrainFrag = [
     '// Triplanar emissive, LINEAR colour (0..1 per channel; the caller scales it to nits).',
     'vec3 triplanarEmissive(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {',
       'vec3 sX = sampleHexEmissive(worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale);',
-      'vec3 sY = sampleHexEmissive(yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale);',
+      'vec3 sY = sampleHexEmissive(alandMatUV(layer, yProjXZ) * uvScale, layer, alandMatD(layer, dWdx) * uvScale, alandMatD(layer, dWdy) * uvScale);',
       'vec3 sZ = sampleHexEmissive(worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale);',
       'vec3 c = sX * w.x + sY * w.y + sZ * w.z;',
       'return pow(max(c, vec3(0.0)), vec3(2.2));',
@@ -8721,10 +9202,13 @@ ALand.runtime.shaders.terrainFrag = [
       'vec3 macroN, vec3 tpW, vec3 worldPos, vec2 yProjXZ,',
       'inout vec3 albedo, inout vec3 worldN, inout vec3 orm, inout vec3 avgAlbedo',
     '){',
-      'albedo += triplanarAlbedo(layer, worldPos, yProjXZ, tpW, uvScale, dWdx, dWdy, dPdx, dPdy) * weight;',
+      'vec3 a = triplanarAlbedo(layer, worldPos, yProjXZ, tpW, uvScale, dWdx, dWdy, dPdx, dPdy);',
+      'albedo += a * weight;',
       '// Layer average colour (top mip ≈ the whole texture box-filtered to one',
-      '// texel; UV is irrelevant there). Used by the distance repeat fade.',
-      'avgAlbedo += textureLod(u_albedoArray, vec3(0.5, 0.5, float(layer)), 16.0).rgb * weight;',
+      '// texel; UV is irrelevant there). Used by the distance repeat fade. A material',
+      '// with stochastic tiling off is a pattern meant to be SEEN repeating, so it',
+      '// fades to itself (no fade): the mips already average it out at range.',
+      'avgAlbedo += (matStochastic(layer) ? textureLod(u_albedoArray, vec3(0.5, 0.5, float(layer)), 16.0).rgb : a) * weight;',
       'worldN += triplanarNormalWorld(layer, worldPos, yProjXZ, macroN, tpW, uvScale, dWdx, dWdy, dPdx, dPdy) * weight;',
       'orm    += triplanarORM(layer, worldPos, yProjXZ, tpW, uvScale, dWdx, dWdy, dPdx, dPdy) * weight;',
     '}',
@@ -8816,6 +9300,9 @@ ALand.runtime.shaders.terrainFrag = [
       '// unaffected.',
       'vec3 dPdx = dFdx(v_worldPos);',
       'vec3 dPdy = dFdy(v_worldPos);',
+      '// A painted trail\'s own material samples in its path frame from here on (alandMatUV) —',
+      '// set up before the height blend and POM, which sample material heights too.',
+      'alandRoadUVSetup(v_worldXZ);',
 
       '// ---- Height-aware splat transitions --------------------------------------',
       '// A material that ships a height map fades by MATERIAL HEIGHT instead of a plain',
@@ -8897,10 +9384,19 @@ ALand.runtime.shaders.terrainFrag = [
       '// emissive map (matParams3.a > 0) pay for the extra taps.',
       'vec3 emissive = vec3(0.0);',
       'bool any = false;',
+      'float ruRestW = 0.0, ruRestScale = 0.0;   // a fading trail\'s world-tiled remainder (see below)',
       'for (int i = 0; i < SPLAT_SLOTS; i++) {',
         'if (slotW[i] <= 0.001) continue;',
         'float uvScaleI = matParams(slotId[i]).r;',
-        'blendChannel(slotId[i], slotW[i], uvScaleI, dWdx, dWdy, dPdx, dPdy,',
+        '// ⚠ ONE blendChannel PER SLOT, AND IT MUST STAY ONE. blendChannel inlines nine-tap triplanar',
+        '// samplers for three maps, and this loop is unrolled by most compilers (D3D\'s always, via',
+        '// ANGLE) — so every extra call here costs eight copies of all that. Calling it twice or three',
+        '// times in the loop for the trail fade made the program several times larger, and Firefox\'s',
+        '// GPU process died compiling it. A painted trail fading back to world tiling takes its',
+        '// path-aligned share HERE and its world-aligned remainder in ONE call after the loop.',
+        'float wHere = slotW[i];',
+        'if (g_ruOn && slotId[i] == g_ruMat && g_ruW < 0.999) { ruRestW += wHere * (1.0 - g_ruW); ruRestScale = uvScaleI; wHere *= g_ruW; }',
+        'blendChannel(slotId[i], wHere, uvScaleI, dWdx, dWdy, dPdx, dPdy,',
                      'macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);',
         'vec4 ep = matParams3(slotId[i]);',
         'if (ep.a > 0.0) {',
@@ -8908,6 +9404,14 @@ ALand.runtime.shaders.terrainFrag = [
                       '* ep.rgb * ep.a * slotW[i];',
         '}',
         'any = true;',
+      '}',
+      'if (ruRestW > 0.001) {',
+        '// The world-tiled part of a painted trail that is fading out on a tight bend: the same',
+        '// material, sampled the usual way (path frame off for this one call).',
+        'g_ruOn = false;',
+        'blendChannel(g_ruMat, ruRestW, ruRestScale, dWdx, dWdy, dPdx, dPdy,',
+                     'macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);',
+        'g_ruOn = true;',
       '}',
       'if (!any) {',
         '// No splat weights yet — fallback colour, no perturbation, dielectric.',
@@ -8940,6 +9444,8 @@ ALand.runtime.shaders.terrainFrag = [
       '// Nothing is counted twice: the water\'s absorption belongs to the water column, this to the',
       '// grains. Roughness and F0 are lit-path only and follow below.',
       'float wetDamp;',
+      'float printSealDark = 0.0;   // a wet print on SEALED ground: darkens it too (below)',
+      'float printDarkK = 0.0;      // a wet print\'s own darkening, on top of the wet look (below)',
       'vec4 wetS = alandWetState(v_worldPos, slotId, slotW, wetDamp);',
       '// FOOTPRINTS (ImpressionField: .r dent m, .g water a wet sole left, .b rim m). The print\'s',
       '// own slope bends the shading normal at the window\'s texel (1 cm near), so a sole\'s shape',
@@ -8966,8 +9472,16 @@ ALand.runtime.shaders.terrainFrag = [
           'if (imp.y > 0.003) {',
             'float printWet = clamp(imp.y, 0.0, 1.0);',
             'if (u_wetOn < 0.5) wetS.y = alandPorosity(slotId, slotW);',
-            'wetS.x = max(wetS.x, printWet);',
+            '// A print is water soaked INTO the grain more than a film on it: it darkens far more than it',
+            '// shines (David, 2026-11-27: "they have more reflection than a darkening effect"). A third of',
+            '// a puddle\'s gloss, and its own darkening below.',
+            'wetS.x = max(wetS.x, 0.35 * printWet);',
+            'printDarkK = printWet;',
             'wetDamp = max(wetDamp, printWet);',
+            '// A wet sole darkens stone and wood too, not only gloss it (David, 2026-11-27: dark',
+            '// footprints on rock). Ground the wet look calls sealed (porosity 0) took the water',
+            '// only as gloss; real rock drinks a little and goes visibly darker where a foot was.',
+            'printSealDark = printWet * (1.0 - wetS.y);',
           '}',
         '}',
       '}',
@@ -8978,6 +9492,8 @@ ALand.runtime.shaders.terrainFrag = [
         'albedo = max(mix(vec3(wLum), albedo, 1.0 + u_wetLook.y * wp), 0.0);',
         'N = normalize(mix(N, macroN, wetS.z * u_wetLook.w));',
       '}',
+      'if (printSealDark > 0.0) albedo *= mix(1.0, u_wetLook.x, 0.85 * printSealDark);',
+      'if (printDarkK > 0.0) albedo *= mix(1.0, 0.8, printDarkK);',
 
       '// SURFACE CAPTURE returns HERE — the first point at which both albedo and N',
       '// are final, and before a single line of the PBR shading, the CSM lookups, the',
@@ -9187,6 +9703,9 @@ ALand.runtime.shaders.terrainFrag = [
           '// the horizon carries the land itself (which never rasterizes into a',
           '// cascade). Applied to every directional light, not just index 0 — a moon',
           '// is occluded by a ridge exactly like a sun is.',
+          '#if UNROLLED_LOOP_INDEX == 0',
+            'if (u_debugView == 15 || u_debugView == 16) g_dbgSun = vec4(horizonShadow(v_worldXZ, dirL), sunObjectShadow(v_worldPos), 1.0, dirShadow);',
+          '#endif',
           'dirShadow *= horizonShadow(v_worldXZ, dirL);',
           '// Objects\' sun shadow, from the EVSM cascades. Index 0 ONLY: the cascades were fitted',
           '// to ONE light direction (the sun\'s), so applying them to a second directional light —',
@@ -9202,6 +9721,7 @@ ALand.runtime.shaders.terrainFrag = [
           '// too, so the shimmer and the ground bounce below lose the light with it.',
           '#ifdef ALAND_STARRY_CLOUD_SHADOW',
             'if (dot(dirL, starryLightDirectionWorld) > 0.9999) dlColor *= starryCloud.x;',
+            'if (dot(dirL, starryLightDirectionWorld) > 0.9999) g_dbgSun.z = starryCloud.x;',
           '#endif',
           'lit += ggxBRDF(N, V, dirL, albedo, roughness, metalness) * dlColor * dirShadow;',
           '#if UNROLLED_LOOP_INDEX == 0',
@@ -9663,6 +10183,17 @@ ALand.runtime.shaders.terrainFrag = [
           '// over dim ground. Black ground = no surf map here at all (the still-level band).',
           'dbg = mix(vec3(0.12) + 0.2 * max(dot(macroN, vec3(0.3, 0.9, 0.3)), 0.0),',
                     'g_dbgSwash, step(0.001, g_dbgSwash.x + g_dbgSwash.y + g_dbgSwash.z));',
+        '}',
+        'if (u_debugView == 15) {',
+          '// The sun\'s shadow, term by term, as SHADOW (1 - lit): red = the land (horizon map),',
+          '// green = the objects (sun cascades), blue = the clouds (a-starry-sky), over dim ground.',
+          '// A shadow on screen that shows no colour here is none of the three (try view 16).',
+          'vec3 shT = vec3(1.0) - clamp(g_dbgSun.xyz, 0.0, 1.0);',
+          'dbg = mix(vec3(0.12) + 0.2 * max(dot(macroN, vec3(0.3, 0.9, 0.3)), 0.0), shT, step(0.02, max(shT.x, max(shT.y, shT.z))));',
+        '} else if (u_debugView == 16) {',
+          '// three\'s own shadow map on that light (one with castShadow): white = shadowed.',
+          'float shM = 1.0 - clamp(g_dbgSun.w, 0.0, 1.0);',
+          'dbg = mix(vec3(0.12) + 0.2 * max(dot(macroN, vec3(0.3, 0.9, 0.3)), 0.0), vec3(shM), step(0.02, shM));',
         '}',
         'fragColor = vec4(dbg, 1.0);',
       '}',
@@ -10935,6 +11466,22 @@ var _causticUniforms = {
 //than breaks.
 var _bedOverlayEnabled = false;
 
+//THE ROAD RELIEF FIELD (RouteMeshBuilder): where kit road pieces lie, so the vertex stage drops
+//the material relief there (terrain.vert alandRoadDispKeep). Shared by reference like the water
+//field — one setRoadReliefField write reaches every patch.
+var _roadReliefUniforms = {
+  u_roadFlatTex:       {value: null},
+  u_roadFlatCenter:    {value: null},   //THREE.Vector2, world XZ
+  u_roadFlatHalfWidth: {value: 1.0},
+  u_roadFlatOn:        {value: 0.0},
+  //THE ROAD PAINT UV FIELD (RouteMeshBuilder): path coordinates for a painted trail's own
+  //material, so its texture follows the trail (terrain.frag alandMatUV). Same sharing.
+  u_roadUVTex:         {value: null},
+  u_roadUVCenter:      {value: null},   //THREE.Vector2, world XZ
+  u_roadUVHalfWidth:   {value: 1.0},
+  u_roadUVOn:          {value: 0.0}
+};
+
 var _waterFieldUniforms = {
   u_waterFieldCascade0:  {value: null},
   u_waterFieldCascade1:  {value: null},
@@ -10995,6 +11542,14 @@ var CASTER_FRAG_GLSL3 = [
   '  alandCasterOut = vec4(pos, pos * pos, neg, neg * neg);',
   '}'
 ].join('\n');
+
+//Eight vec4s for the mover tiles' uniform arrays (core/csm.DEFAULTS.movers.tiles). x is 1 so an
+//unused slab, and z so an unused half width, can never be a division by zero.
+function _moverVecs(z){
+  var a = [];
+  for(var i = 0; i < 8; i++) a.push(new THREE.Vector4(1, 0, z, 0));
+  return a;
+}
 
 ALand.runtime.TerrainMaterial = function(opts){
   opts = opts || {};
@@ -11174,6 +11729,15 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_csmSlab:            {value: new THREE.Vector3(0, 0, 0)},
       u_csmTexel:           {value: new THREE.Vector3(0, 0, 0)},
       u_csmSoften:          {value: new THREE.Vector2(0.0093, 6.0)},
+      //Mover tiles (core/csm.DEFAULTS.movers): one array layer per moving object. The director
+      //points these at the CSM's own live vectors once the first mover exists.
+      u_moverArray:         {value: null},
+      u_moverInfo:          {value: new THREE.Vector4(0, 0, 0, 0)},
+      u_moverRight:         {value: new THREE.Vector3(1, 0, 0)},
+      u_moverUp:            {value: new THREE.Vector3(0, 1, 0)},
+      u_moverFwd:           {value: new THREE.Vector3(0, 0, 1)},
+      u_moverBox:           {value: _moverVecs(1)},
+      u_moverAux:           {value: _moverVecs(0)},
 
       //Splat WEIGHT tiles (set by director once loaded). Eight normalized weights
       //per texel: slots 0-3 in layer .x of u_splatArray, slots 4-7 in layer .y.
@@ -11194,12 +11758,14 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_ormArray:           {value: null},
       u_heightArray:        {value: null},
 
-      //Per-material parameter table (MaterialLibrary.paramsTex), N x 2 RGBA32F, read as
+      //Per-material parameter table (MaterialLibrary.paramsTex), N x 4 RGBA32F, read as
       //texelFetch(u_matParams, ivec2(id, row), 0):
       //  row 0: r = 1/tiling  g = heightBlend strength  b = displacementScale (m)  a = hasHeight
       //  row 1: r = heightLo  g = height gain 1/(hi-lo)  — the measured span of this
       //         material's height map, which the height blend normalizes by so a narrow
       //         map competes on the same scale as a full-range one.
+      //  row 2: rgb = emissive tint  a = emissive strength (nits)
+      //  row 3: r = stochastic tiling, 1 on / 0 plain (MaterialLibrary.stochasticOf)
       //A texture rather than uniform arrays because the library grows at runtime and a
       //statically-sized array would force a shader recompile on every material import.
       u_matParams:          {value: null},
@@ -11335,6 +11901,10 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_waterClipOn         = _waterFieldUniforms.u_waterClipOn;
   this.uniforms.u_waterFieldOn        = _waterFieldUniforms.u_waterFieldOn;
   this.uniforms.u_waterDispFlattenBandM = _waterFieldUniforms.u_waterDispFlattenBandM;
+  //...and the road relief field. See _roadReliefUniforms.
+  if(!_roadReliefUniforms.u_roadFlatCenter.value) _roadReliefUniforms.u_roadFlatCenter.value = new THREE.Vector2();
+  if(!_roadReliefUniforms.u_roadUVCenter.value) _roadReliefUniforms.u_roadUVCenter.value = new THREE.Vector2();
+  for(var rk in _roadReliefUniforms) this.uniforms[rk] = _roadReliefUniforms[rk];
   if(!_waterFieldUniforms.u_wetBand.value) _waterFieldUniforms.u_wetBand.value = new THREE.Vector4(1, 0, 1, 0.05);
   //The wet LOOK is the world's settings from the start, not a neutral stand-in: a wet sole's footprint
   //(ImpressionField .g) wets the ground with it before, or without, any sibling's water field binds.
@@ -11762,6 +12332,38 @@ ALand.runtime.TerrainMaterial.setBedOverlayEnabled = function(on){
   _bedOverlayEnabled = !!on;
 };
 
+//Bind (or clear, with null) the road relief field for every terrain material at once.
+//  params: { texture, center: {x, z}, halfWidth }   (RouteMeshBuilder.reliefTick)
+ALand.runtime.TerrainMaterial.setRoadReliefField = function(params){
+  if(!params || !params.texture){
+    _roadReliefUniforms.u_roadFlatTex.value = null;
+    _roadReliefUniforms.u_roadFlatOn.value = 0.0;
+    return false;
+  }
+  if(!_roadReliefUniforms.u_roadFlatCenter.value) _roadReliefUniforms.u_roadFlatCenter.value = new THREE.Vector2();
+  _roadReliefUniforms.u_roadFlatTex.value = params.texture;
+  _roadReliefUniforms.u_roadFlatCenter.value.set(params.center.x, params.center.z);
+  _roadReliefUniforms.u_roadFlatHalfWidth.value = params.halfWidth;
+  _roadReliefUniforms.u_roadFlatOn.value = 1.0;
+  return true;
+};
+
+//Bind (or clear, with null) the road paint UV field for every terrain material at once.
+//  params: { texture, center: {x, z}, halfWidth }   (RouteMeshBuilder, beside the relief field)
+ALand.runtime.TerrainMaterial.setRoadUVField = function(params){
+  if(!params || !params.texture){
+    _roadReliefUniforms.u_roadUVTex.value = null;
+    _roadReliefUniforms.u_roadUVOn.value = 0.0;
+    return false;
+  }
+  if(!_roadReliefUniforms.u_roadUVCenter.value) _roadReliefUniforms.u_roadUVCenter.value = new THREE.Vector2();
+  _roadReliefUniforms.u_roadUVTex.value = params.texture;
+  _roadReliefUniforms.u_roadUVCenter.value.set(params.center.x, params.center.z);
+  _roadReliefUniforms.u_roadUVHalfWidth.value = params.halfWidth;
+  _roadReliefUniforms.u_roadUVOn.value = 1.0;
+  return true;
+};
+
 ALand.runtime.TerrainMaterial.setWaterField = function(params){
   if(!params || !params.cascades){
     _waterFieldUniforms.u_waterFieldCascade0.value = null;
@@ -12156,6 +12758,17 @@ ALand.runtime.MaterialLibrary.entrySnapshot = function(entry){
 //editor, and saving that form silently changed the material.
 ALand.runtime.MaterialLibrary._TILING_DEFAULT = 8.0;
 
+//Stochastic tiling (terrain.frag/.vert sampleHex*): every hex cell shows the texture at its own
+//random offset, so a repeat never lines up. Right for grass, dirt, rock: nearly every material,
+//hence ON unless map.json says `"stochasticTiling": false`. Wrong for a pattern MEANT to line up
+//(floor tiles, bricks, paving, a prototype grid), which it chops into offset fragments. Off, the
+//material also skips the 3-tap blend (one fetch per projection instead of up to three) and the
+//distance fade toward its average colour. The ONE reader of the flag: paramsTex row 3 and
+//TerrainDirector.getDisplacementAt (the CPU twin of the displaced ground) both ask here.
+ALand.runtime.MaterialLibrary.stochasticOf = function(mat){
+  return !(mat && mat.stochasticTiling === false);
+};
+
 ALand.runtime.MaterialLibrary._HB_DEFAULT = 0.3;
 ALand.runtime.MaterialLibrary._resolveHeightBlend = function(mat, hasHeight){
   //No height map, no height blending — the shader would sample the flat 128 fill and get a
@@ -12210,13 +12823,16 @@ ALand.runtime.MaterialLibrary._resolveWetness = function(mat){
 //  ROW 2 (y=2):
 //    rgb = emissive tint (white for now)   a = emissive strength in NITS, 0 = no emissive map.
 //        The emissive colour itself rides in the height array's G/B/A (see _rasterizeLayer).
+//  ROW 3 (y=3):
+//    r = stochastic tiling, 1 = on (the default), 0 = plain periodic tiling. See stochasticOf.
+//    gba = reserved (0).
 //Row 1 is what lets the shader normalize each material's height map to a full 0..1 before
 //comparing materials (see _heightRange). It is a second ROW rather than more channels
 //because row 0's channel order is pinned by the shader and by tests/test-splat-index.
 //Nearest, no mips, no color space: this is data.
 ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
   var n = Math.max(this.materials.length, 1);   //a 0-material library still needs a bound sampler
-  var data = new Float32Array(n * 3 * 4);
+  var data = new Float32Array(n * 4 * 4);
   for(var i = 0; i < this.materials.length; i++){
     var t = this.tiling[i];
     data[i*4]     = (t > 0) ? 1 / t : 1/16;     //fallback matches the old unbound-channel scale
@@ -12238,15 +12854,17 @@ ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
     data[(2*n + i)*4 + 1] = 1;
     data[(2*n + i)*4 + 2] = 1;
     data[(2*n + i)*4 + 3] = ALand.runtime.MaterialLibrary.emissiveNitsOf(this.materials[i]);
+    //Row 3 starts at texel 3n.
+    data[(3*n + i)*4]     = ALand.runtime.MaterialLibrary.stochasticOf(this.materials[i]) ? 1 : 0;
   }
   if(this.paramsTex && this.paramsTex.image && this.paramsTex.image.width === n &&
-     this.paramsTex.image.height === 3){
+     this.paramsTex.image.height === 4){
     this.paramsTex.image.data.set(data);
     this.paramsTex.needsUpdate = true;
     return this.paramsTex;
   }
   if(this.paramsTex) this.paramsTex.dispose();
-  var tex = new THREE.DataTexture(data, n, 3, THREE.RGBAFormat, THREE.FloatType);
+  var tex = new THREE.DataTexture(data, n, 4, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -12757,6 +13375,8 @@ ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth, channe
   tex.wrapT = THREE.RepeatWrapping;
   tex.generateMipmaps = true;
   tex.needsUpdate = true;
+  //Marks the first real GPU upload, after which updateMaterial may re-upload one layer.
+  tex.onUpdate = function(){ tex._alandUploaded = true; };
   return tex;
 };
 
@@ -12853,7 +13473,13 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
   var bytesPerLayer = w * h * 4;
   var canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
-  var ctx = canvas.getContext('2d');
+  //⚠ A SOFTWARE CANVAS, AND IT IS FREED BEFORE THIS RETURNS. Every caller reads the pixels
+  //straight back (getImageData), which is exactly what willReadFrequently is for: without it a
+  //browser may put the canvas on the GPU, read each layer back across the bus, and keep a
+  //layer-sized GPU surface alive per call until the garbage collector gets to it. Compile Land
+  //calls this once per material at the array size (4096² is 64 MB a surface), one material after
+  //another — Firefox's GPU process ran out and took the browser down with it (2026-11-29).
+  var ctx = canvas.getContext('2d', { willReadFrequently: true });
 
   function solid(r, g, b, a){
     var arr = new Uint8Array(bytesPerLayer);
@@ -12884,6 +13510,12 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
   var aData = opts.heightOnly ? null : rasterize(images.albedo, function(){ return solid(128, 128, 128, 255); });
   var nData = opts.heightOnly ? null : rasterize(images.normal, function(){ return solid(128, 128, 255, 255); });
   var oData = opts.heightOnly ? null : rasterize(images.orm,    function(){ return solid(255, 230, 0,   255); });
+  //opts.colorOnly: the compile's KTX2 pass, which ships albedo/normal/ORM only. Skip the height
+  //and emissive layers it would throw away (one or two more layer-sized buffers per material).
+  if(opts.colorOnly){
+    _alFreeCanvas(canvas);
+    return _alSwizzle({ aData: aData, nData: nData, oData: oData }, images, opts);
+  }
   var hasHeight = !!images.height;
   //Mid-grey 128 = "neutral surface" in the POM convention (1.0 = at the surface, 0.0 =
   //deepest valley), so a material with no height map costs a constant offset you can't see.
@@ -12914,29 +13546,40 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
     hData[ei + 3] = eData ? eData[ei + 2] : 0;
   }
 
-  //DX→GL normal: flip green. (No-op on the flat fallback, which is symmetric in G.)
+  _alFreeCanvas(canvas);
+  var out = _alSwizzle({ aData: aData, nData: nData, oData: oData }, images, opts);
+  out.hData = hData; out.hasHeight = hasHeight; out.hasEmissive = hasEmissive;
+  out.heightLo = hRange ? hRange.lo : 0; out.heightHi = hRange ? hRange.hi : 1;
+  return out;
+};
+//Release a canvas's backing store NOW rather than whenever the collector runs (a 0×0 canvas holds
+//nothing). The layer bytes already read out of it are plain arrays and stay valid.
+function _alFreeCanvas(canvas){ try { canvas.width = 0; canvas.height = 0; } catch(e){} }
+//The colour layers' fix-ups, shared by the full and the colour-only rasterization:
+//DX→GL normal (flip green; a no-op on the flat fallback, which is symmetric in G), and a combined
+//ORM swizzled into canonical R=AO, G=Rough, B=Metal when the source order differs — in place, one
+//texel at a time (the old copy of the whole layer to swizzle from was one more layer-sized buffer).
+function _alSwizzle(out, images, opts){
+  var nData = out.nData, oData = out.oData;
   if(opts.normalFlipY && images.normal && nData){
     for(var ni = 0; ni < nData.length; ni += 4) nData[ni+1] = 255 - nData[ni+1];
   }
-  //Swizzle a combined ORM into canonical R=AO,G=Rough,B=Metal when the source order differs.
   if(images.orm && opts.ormRouting && oData){
     var CH = { r:0, g:1, b:2 }, rt = opts.ormRouting;
     var ao = CH[rt.ao] != null ? CH[rt.ao] : 0,
         rg = CH[rt.rough] != null ? CH[rt.rough] : 1,
         mt = CH[rt.metal] != null ? CH[rt.metal] : 2;
     if(ao !== 0 || rg !== 1 || mt !== 2){
-      var src = oData.slice();
       for(var oi = 0; oi < oData.length; oi += 4){
-        oData[oi]   = src[oi + ao];
-        oData[oi+1] = src[oi + rg];
-        oData[oi+2] = src[oi + mt];
+        var c0 = oData[oi], c1 = oData[oi + 1], c2 = oData[oi + 2];
+        oData[oi]     = ao === 0 ? c0 : (ao === 1 ? c1 : c2);
+        oData[oi + 1] = rg === 0 ? c0 : (rg === 1 ? c1 : c2);
+        oData[oi + 2] = mt === 0 ? c0 : (mt === 1 ? c1 : c2);
       }
     }
   }
-  return { aData: aData, nData: nData, oData: oData, hData: hData, hasHeight: hasHeight,
-           hasEmissive: hasEmissive,
-           heightLo: hRange ? hRange.lo : 0, heightHi: hRange ? hRange.hi : 1 };
-};
+  return out;
+}
 
 //Grow (or shrink) the atlas to (newW,newH), re-rasterizing EVERY existing layer from its
 //retained `_sources` at the new size. The four DataArrayTextures have an immutable size, so
@@ -13123,6 +13766,8 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   //row, acoustic {low,mid,high} overrides it outright. Consumed by the sound probe bake +
   //soundscape export (acoustics.resolve falls back to 'default' when both are unset).
   if(spec.surfaceType) mat.surfaceType = spec.surfaceType;
+  //Written only when OFF, the same way map.json carries it (see stochasticOf).
+  if(spec.stochasticTiling === false) mat.stochasticTiling = false;
   if(spec.porosity != null) mat.porosity = spec.porosity;
   if(spec.capillaryRiseM != null) mat.capillaryRiseM = spec.capillaryRiseM;
   if(spec.acoustic) mat.acoustic = spec.acoustic;
@@ -13203,7 +13848,9 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   //The target is fitted to the budget like everywhere else, and may also SHRINK: replacing the
   //library's only 4K map with a 1K one hands the other layers their memory back.
   var target = this._targetAtlas({ index: index, set: merged });
+  var resized = false;
   if(target && (target.w !== w || target.h !== h)){
+    resized = true;
     this._resizeAtlas(target.w, target.h);
     w = this._w; h = this._h; bytesPerLayer = w * h * 4;
     ALand.runtime.MaterialLibrary._reportFit(target);
@@ -13217,10 +13864,17 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   this._ormData.set(   lay.oData, off);
   this._heightData.set(ALand.runtime.MaterialLibrary._packHeight(lay.hData, hs), index * w * h * hs);
   //The arrays share these backing buffers (see _makeArrayTex) → flag for GPU re-upload.
-  if(this.albedoArray) this.albedoArray.needsUpdate = true;
-  if(this.normalArray) this.normalArray.needsUpdate = true;
-  if(this.ormArray)    this.ormArray.needsUpdate = true;
-  if(this.heightArray) this.heightArray.needsUpdate = true;
+  //ONLY THIS LAYER when the atlas kept its size: a whole-array upload of four multi-GB
+  //arrays for one material edit was a crash-hunt suspect (2026-11-29). addLayerUpdate is
+  //safe only on an array that has already been uploaded once — on a fresh one three.js
+  //would upload just the listed layers and leave the rest undefined — so a resized atlas
+  //(new arrays) and a never-uploaded array take the full path.
+  [this.albedoArray, this.normalArray, this.ormArray, this.heightArray].forEach(function(arr){
+    if(!arr) return;
+    //`_alandUploaded` is stamped by onUpdate (see _makeArrayTex) after the first real upload.
+    if(!resized && arr._alandUploaded && typeof arr.addLayerUpdate === 'function') arr.addLayerUpdate(index);
+    arr.needsUpdate = true;
+  });
 
   //Update metadata + retained state. Name is deliberately left alone.
   if(spec.tiling != null){ mat.tiling = spec.tiling; if(this.tiling) this.tiling[index] = spec.tiling; }
@@ -13232,6 +13886,11 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
     else { mat.heightBlend = spec.heightBlend; mat._hbExplicit = true; }
   }
   if(spec.displacementScale != null){ mat.displacementScale = spec.displacementScale; if(this.dispScale) this.dispScale[index] = spec.displacementScale; }
+  //undefined = leave alone; false = plain tiling; anything else = back to the default (on),
+  //which map.json spells by leaving the field out. paramsTex row 3 is republished below.
+  if(spec.stochasticTiling !== undefined){
+    if(spec.stochasticTiling === false) mat.stochasticTiling = false; else delete mat.stochasticTiling;
+  }
   if(spec.folder !== undefined) mat.folder = spec.folder;
   //Acoustic profile: undefined = leave alone; null = clear back to the type default.
   if(spec.surfaceType !== undefined){ if(spec.surfaceType) mat.surfaceType = spec.surfaceType; else delete mat.surfaceType; }
@@ -13435,6 +14094,7 @@ ALand.runtime.MaterialLibrary.renderPreview = function(images, opts){
   if(!P){
     var SIZE = 256;
     var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    if (typeof window !== 'undefined' && window.ALandMemWatch) window.ALandMemWatch.label(renderer, 'material thumbnails');
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));   //sharper readback
     renderer.setSize(SIZE, SIZE);
     renderer.setClearColor(0x000000, 0);
@@ -13817,6 +14477,8 @@ ALand.runtime = ALand.runtime || {};
   //sizes the uniform from what it is handed, and a short array leaves the tail at whatever the
   //driver happened to have.
   var _v2a = function(n){ var a = []; for(var i = 0; i < n; i++) a.push(_v2()); return a; };
+  //`z` keeps an unused tile's box from being a division by zero; x does the same for its slab.
+  var _v4a = function(n, z){ var a = []; for(var i = 0; i < n; i++) a.push(_v4(1, 0, z, 0)); return a; };
   var _bus = {
     u_alandTime:      {value: 0},
     //Baked probe volume (u_alandShOn = 0 until a bake lands → the fetch early-outs).
@@ -13846,6 +14508,15 @@ ALand.runtime = ALand.runtime || {};
     u_alandCsmTexel:  {value: new THREE.Vector3(0, 0, 0)},
     u_alandCsmSoften: {value: new THREE.Vector2(0.0093, 6.0)},
     u_alandCsmOn:     {value: 0},
+    //Mover tiles: one array layer per moving object. Held BY REFERENCE (setSunShadow), because
+    //the CSM edits them in place every frame.
+    u_alandMoverArray: {value: null},
+    u_alandMoverInfo:  {value: _v4(0, 0, 0, 0)},
+    u_alandMoverRight: {value: _v3()},
+    u_alandMoverUp:    {value: _v3()},
+    u_alandMoverFwd:   {value: _v3()},
+    u_alandMoverBox:   {value: _v4a(8, 1)},
+    u_alandMoverAux:   {value: _v4a(8, 0)},
 
     //THE WIND'S RESPONSE, baked by runtime/shading/WindBendField.js — a 2x2 atlas of drag
     //vectors, one band per plant height, remade around the camera each frame. Everything here
@@ -13921,7 +14592,29 @@ ALand.runtime = ALand.runtime || {};
     //a per-object ground tint would need its own streamed albedo map, which is a bigger
     //change than this term is worth. Seeded from LightBake.DEFAULT_ALBEDO.
     u_alandGndAlbedo: {value: _v3()},
-    u_alandGndOn:     {value: 0}
+    u_alandGndOn:     {value: 0},
+
+    //THE SKY VOLUME (setSkyVolume, LightBake's sky volume): the sky a MOVING receiver sees, on a
+    //terrain-following grid. One R8 array texture: heights.length visibility layers, then the
+    //column ground as hi/lo layers. Frame = (originX, originZ, 1/extentX, 1/extentZ); ground =
+    //(lo, span); H = the sample heights above ground (up to 6); N = how many there are.
+    u_alandSkyVol:       {value: null},
+    u_alandSkyVolOn:     {value: 0},
+    u_alandSkyVolFrame:  {value: _v4(0, 0, 1, 1)},
+    u_alandSkyVolGround: {value: _v2(0, 1)},
+    u_alandSkyVolH:      {value: [0.5, 1.5, 3, 6, 12, 24]},
+    u_alandSkyVolN:      {value: 6},
+
+    //WET FOOTPRINTS ON OBJECTS: ImpressionField's windows (the same textures the terrain
+    //reads), whose A channel holds the water a wet sole left on a placed object or a deck
+    //(a rock's shoulder, a bridge's planks). Handed over by the director while a field lives
+    //(setPrintWindows); 0 = off. The NEAR window only (5 mm, ~10 m round the visitor): one
+    //texture unit on every object, where texture units are already counted (see GLSL3 below),
+    //and near is where a wet print on a plank is looked at.
+    u_alandPrintTex:       {value: null},
+    u_alandPrintOrigin:    {value: _v2()},
+    u_alandPrintExtent:    {value: _v2(1, 1)},
+    u_alandPrintOn:        {value: 0}
   };
 
   //The ground colour the bounce assumes before anyone says otherwise. Same mid-grey the
@@ -13974,6 +14667,7 @@ ALand.runtime = ALand.runtime || {};
   //looked exactly like the by-reference bus having been broken. A diagnostic that cries wolf is
   //worse than no diagnostic: keep the handle and ask the real table.
   var _photometryShader = new WeakMap();
+  var _skyVolTex = null;      //setSkyVolume's upload (owned here)
   var _probesLoaded = false;   //a bake's SH atlas is uploaded (so the Preview toggle has something to show)
 
   //Bumped whenever the injected GLSL changes (a sibling registers a new chunk). Rides in
@@ -14219,6 +14913,124 @@ ALand.runtime = ALand.runtime || {};
     '}'
   ].join('\n');
 
+  //HOW MUCH OF THE SKY AN OBJECT'S POINT CAN SEE — the occlusion of its sky light (the
+  //environment's diffuse AND its reflection). David, 2026-12-06: a bridge in a gorge under the
+  //Kapoks glowed while the shaded ground beside it was dark. Its sun WAS shadowed; the light was
+  //the sky, which objects took at full strength everywhere while the terrain occludes its own.
+  //
+  //ONE RULE FOR EVERY OBJECT — tree, shrub, rock, house, bridge: its sky is occluded by the
+  //terrain and by every OTHER object, never by itself (LightBake's object sky pass, three samples
+  //up the instance's box, shipped as lighting-objects.json). It rides per instance in
+  //aAlandFadeCut.yzw (no extra vertex attribute — programs already use 13–15 of 16):
+  //  .y = 1 + bottom·65536 + mid·256 + top (bytes; 0 = no data), exact in a float (< 2^24)
+  //  .z = the box's bottom Y, .w = its height (world metres)
+  //Decoded once per vertex; per fragment the value is interpolated by height between the
+  //samples at OBJ_SKY_HEIGHTS (LightBake: 0.15 / 0.5 / 0.9 — check-export pins the match).
+  //An instance with no data (an unbaked world, a moved object, a non-instanced mesh) takes the
+  //terrain skyline alone (alandHorizonSkyVis, SUN_GLSL).
+  var SKY_VARYINGS = 'varying vec4 vAlandSky;\nvarying vec2 vAlandSkyH;';
+  var SKY_VERTEX = [
+    '#ifdef USE_INSTANCING',
+    '  {',
+    '    float alandP = floor(aAlandFadeCut.y + 0.5);',
+    '    vAlandSkyH = aAlandFadeCut.zw;',
+    '    if (alandP > 0.5) {',
+    '      alandP -= 1.0;',
+    '      float alandT = mod(alandP, 256.0); alandP = floor(alandP / 256.0);',
+    '      float alandM = mod(alandP, 256.0); float alandB = floor(alandP / 256.0);',
+    '      vAlandSky = vec4(alandB / 255.0, alandM / 255.0, alandT / 255.0, 1.0);',
+    '    } else { vAlandSky = vec4(0.0); }',
+    '  }',
+    '#else',
+    '  vAlandSky = vec4(0.0); vAlandSkyH = vec2(0.0);',
+    '#endif'
+  ].join('\n');
+  //terrain.frag's skyMultiBounce, verbatim (Jimenez, GTAO 2016): visibility is a single-bounce
+  //integral, and taken literally a pocket goes black — the walls' own bounce comes back in
+  //proportion to albedo. The terrain applies it to its sky term; objects and characters beside
+  //it must too. Guarded: both sky lookups below carry it, and a program must define it once.
+  var MB_GLSL = [
+    '#ifndef ALAND_SKY_MB',
+    '#define ALAND_SKY_MB',
+    'vec3 alandSkyMultiBounce(float vis, vec3 alb) {',
+    '  vec3 a =  2.0404 * alb - 0.3324;',
+    '  vec3 b = -4.7951 * alb + 0.6417;',
+    '  vec3 c =  2.7552 * alb + 0.6903;',
+    '  return max(vec3(vis), ((vis * a + b) * vis + c) * vis);',
+    '}',
+    '#endif'
+  ].join('\n');
+  var SKYVIS_GLSL = [
+    MB_GLSL,
+    'float alandSkyVisAt(vec3 wpos) {',
+    '  if (vAlandSky.w > 0.5 && vAlandSkyH.y > 1e-3) {',
+    '    float t = clamp((wpos.y - vAlandSkyH.x) / vAlandSkyH.y, 0.0, 1.0);',
+    '    return t < 0.5 ? mix(vAlandSky.x, vAlandSky.y, clamp((t - 0.15) / 0.35, 0.0, 1.0))',
+    '                   : mix(vAlandSky.y, vAlandSky.z, clamp((t - 0.5) / 0.4, 0.0, 1.0));',
+    '  }',
+    '  return alandHorizonSkyVis(wpos.xz);',
+    '}'
+  ].join('\n');
+
+  //THE SKY A MOVING RECEIVER SEES — a character, an avatar: what SKYVIS_GLSL is for a placed
+  //object, read live from the sky volume (LightBake; the same rules — terrain and every object,
+  //solids opaque, foliage scattering — on a terrain-following grid, since a walker has no baked
+  //instance). The point's height above its column's ground picks the two layers around it.
+  //Above the top layer: the top layer. Off the grid, or with no volume: the terrain skyline.
+  //Needs SUN_GLSL (alandHorizonSkyVis) before it.
+  var SKYVOL_GLSL = [
+    MB_GLSL,
+    'uniform sampler2DArray u_alandSkyVol;',
+    'uniform float u_alandSkyVolOn;',
+    'uniform vec4 u_alandSkyVolFrame;',
+    'uniform vec2 u_alandSkyVolGround;',
+    'uniform float u_alandSkyVolH[6];',
+    'uniform float u_alandSkyVolN;',
+    'float alandSkyVolAt(vec3 wpos) {',
+    '  vec2 uv = (wpos.xz - u_alandSkyVolFrame.xy) * u_alandSkyVolFrame.zw;',
+    '  if (u_alandSkyVolOn < 0.5 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))',
+    '    return alandHorizonSkyVis(wpos.xz);',
+    '  float n = u_alandSkyVolN;',
+    //hi/lo survive the linear filter exactly (LightBake.encodeSkyVolume): 255·256·hi + 255·lo
+    '  float gh = texture(u_alandSkyVol, vec3(uv, n)).r, gl = texture(u_alandSkyVol, vec3(uv, n + 1.0)).r;',
+    '  float h = wpos.y - (u_alandSkyVolGround.x + (gh * 65280.0 + gl * 255.0) / 65535.0 * u_alandSkyVolGround.y);',
+    '  float lo = 0.0, t = 0.0;',
+    '  if (h > u_alandSkyVolH[0]) {',
+    '    lo = n - 1.0;',
+    '    for (int i = 0; i < 5; i++) {',
+    '      if (float(i) + 1.0 >= n) break;',
+    '      if (h < u_alandSkyVolH[i + 1]) { lo = float(i); t = (h - u_alandSkyVolH[i]) / (u_alandSkyVolH[i + 1] - u_alandSkyVolH[i]); break; }',
+    '    }',
+    '  }',
+    '  float a = texture(u_alandSkyVol, vec3(uv, lo)).r;',
+    '  float b = texture(u_alandSkyVol, vec3(uv, min(lo + 1.0, n - 1.0))).r;',
+    '  return mix(a, b, clamp(t, 0.0, 1.0));',
+    '}'
+  ].join('\n');
+
+  //WET FOOTPRINTS ON AN OBJECT'S TOP (David, 2026-11-27: "when running on rock or wood and our
+  //feet are wet, we should leave dark footprints behind that fade with time"). The water a sole
+  //left is ImpressionField's A channel (prints whose footing was an object or a deck; they dry
+  //on its own clock), read at the fragment's world XZ on surfaces that face up: planks and a
+  //rock's shoulder take it, a wall or a deck's underside never does. Wet wood and stone darken
+  //(water fills the grain) and gloss a little.
+  var PRINT_GLSL = [
+    'uniform sampler2D u_alandPrintTex;',
+    'uniform vec2 u_alandPrintOrigin;',
+    'uniform vec2 u_alandPrintExtent;',
+    'uniform float u_alandPrintOn;',
+    '',
+    'float alandObjectPrintWet(vec3 wpos, vec3 wn) {',
+    '  if (u_alandPrintOn < 0.5 || wn.y < 0.6) return 0.0;',
+    '  vec2 un = (wpos.xz - u_alandPrintOrigin) / u_alandPrintExtent;',
+    '  if (any(lessThan(un, vec2(0.0))) || any(greaterThan(un, vec2(1.0)))) return 0.0;',
+    '  // faded out over the window\'s last 10 %: no hard edge where it recentres',
+    '  vec2 e = min(un, 1.0 - un);',
+    '  float edge = smoothstep(0.0, 0.1, min(e.x, e.y));',
+    '  return smoothstep(0.6, 0.85, wn.y) * edge * clamp(textureLod(u_alandPrintTex, un, 0.0).a, 0.0, 1.0);',
+    '}'
+  ].join('\n');
+
   //THE SUN'S SHADOW ON AN OBJECT. Two independent occluders, multiplied:
   //
   //  1. the OBJECTS, via TerrainSunCSM's EVSM cascades — a house shadows the shed next to
@@ -14425,9 +15237,37 @@ ALand.runtime = ALand.runtime || {};
     //shadow this fragment", the cascades answer "does anything else". That is only sound because
     //alandCsmCascades lifts his own body out of the cascade term first — read the note there
     //before changing either half, because the naive version of this silently keeps the acne.
+    //MOVER TILES, the twin of terrain.frag's moverShadow (which explains it). Keep them identical.
+    'uniform sampler2DArray u_alandMoverArray;',
+    'uniform vec4 u_alandMoverInfo;',
+    'uniform vec3 u_alandMoverRight;',
+    'uniform vec3 u_alandMoverUp;',
+    'uniform vec3 u_alandMoverFwd;',
+    'uniform vec4 u_alandMoverBox[8];',
+    'uniform vec4 u_alandMoverAux[8];',
+    '',
+    'float alandMoverShadow(vec3 wpos) {',
+    '  int n = int(u_alandMoverInfo.x + 0.5);',
+    '  if (n == 0) return 1.0;',
+    '  vec3 lp = vec3(dot(wpos, u_alandMoverRight), dot(wpos, u_alandMoverUp), dot(wpos, u_alandMoverFwd));',
+    '  float lo = u_alandMoverInfo.y;',
+    '  float vis = 1.0;',
+    '  for (int i = 0; i < 8; i++) {',
+    '    if (i >= n) break;',
+    '    vec4 b = u_alandMoverBox[i];',
+    '    vec2 uv = (lp.xy - b.xy) / (2.0 * b.z) + 0.5;',
+    '    float z = (lp.z - b.w) / u_alandMoverAux[i].x;',
+    '    if (z < 0.0 || min(uv.x, uv.y) < lo || max(uv.x, uv.y) > 1.0 - lo) continue;',
+    '    vec4 m = textureLod(u_alandMoverArray, vec3(uv, float(i)), 0.0);',
+    '    vis = min(vis, mix(1.0, alandCsmFromMoments(m, vec3(uv, min(z, 1.0))), u_alandMoverAux[i].y));',
+    '  }',
+    '  return vis;',
+    '}',
+    '',
     'float alandObjectSunShadow(vec3 wpos) {',
-    '  if (u_alandCsmOn < 0.5) return 1.0;',
-    '  float world = alandCsmCascades(wpos);',
+    '  float mover = alandMoverShadow(wpos);',
+    '  if (u_alandCsmOn < 0.5) return mover;',
+    '  float world = alandCsmCascades(wpos) * mover;',
     '#ifdef ALAND_HERO',
     '  if (u_alandHeroOn > 0.5) {',
     '    vec3 sh = (u_alandHeroMat * vec4(wpos, 1.0)).xyz;',
@@ -14812,6 +15652,44 @@ ALand.runtime = ALand.runtime || {};
       .replace('#include <project_vertex>', [WIND_APPLY, '#include <project_vertex>'].join('\n'));
   }
 
+  //--- keeping a COMPRESSED cutout alive at distance -----------------------------------------
+  //prepareCutoutTexture rebuilds a cutout's mip chain on the CPU so coverage survives distance.
+  //It cannot for a KTX2/Basis texture: the levels arrive pre-averaged, in a GPU block format, and
+  //there is no image to read. Averaged alpha falls under the cut a few levels down, so leaf cards
+  //on a far LOD vanish and the branches stay — exactly the "leafless distant trees" report.
+  //
+  //The shader-side answer (Ben Golus, "Anti-aliased Alpha Test"): scale alpha by the mip level the
+  //sampler is about to use, so a texel averaged to 0.3 on level 3 reads back above the cut. The
+  //level is estimated from the UV derivatives in texels. With anisotropic filtering the hardware
+  //samples near the MINOR axis' level (up to the aniso cap), so estimate from that, floored by
+  //major − log2(16) — the major axis alone over-thickens oblique cards.
+  //Only for compressed alpha sources (a stable texture property, so the program key is stable):
+  //an uncompressed cutout already has coverage-preserving mips, and boosting those would fatten it.
+  var MIP_ALPHA_K = '0.25';
+  var MIP_ALPHA_FRAGMENT = [
+    '#ifdef USE_ALPHATEST',
+    '{',
+    '#if defined( USE_ALPHAMAP )',
+    '  vec2 alandMaUv = vAlphaMapUv * vec2( textureSize( alphaMap, 0 ) );',
+    '#elif defined( USE_MAP )',
+    '  vec2 alandMaUv = vMapUv * vec2( textureSize( map, 0 ) );',
+    '#else',
+    '  vec2 alandMaUv = vec2( 0.0 );',
+    '#endif',
+    '  vec2 alandMaDx = dFdx( alandMaUv ), alandMaDy = dFdy( alandMaUv );',
+    '  float alandMaA = dot( alandMaDx, alandMaDx ), alandMaB = dot( alandMaDy, alandMaDy );',
+    '  float alandMaLod = max( 0.5 * log2( max( min( alandMaA, alandMaB ), 1e-8 ) ),',
+    '                          0.5 * log2( max( max( alandMaA, alandMaB ), 1e-8 ) ) - 4.0 );',
+    '  diffuseColor.a *= 1.0 + max( alandMaLod, 0.0 ) * ' + MIP_ALPHA_K + ';',
+    '}',
+    '#endif'
+  ].join('\n');
+  function _mipAlphaWanted(m){
+    if(!m || !(m.alphaTest > 0)) return false;
+    var t = m.alphaMap || m.map;
+    return !!(t && t.isCompressedTexture);
+  }
+
   //--- LOD / draw-distance fade --------------------------------------------------------------
   //SCREEN-DOOR FADE, so nothing ever pops. One float per instance says how much of this object to
   //throw away, and a per-pixel dither decides which parts — so an object leaving the draw distance
@@ -14838,13 +15716,15 @@ ALand.runtime = ALand.runtime || {};
   var FADE_DECL = [
     FADE_VARYING,
     '#ifdef USE_INSTANCING',
-    '  attribute float aAlandFadeCut;',
+    //vec4, not float: .x is the cut; .yzw carry the instance's OWN SKY for adopted objects
+    //(SKYVIS_GLSL — packed samples, bottom Y, height). A program that only wants the cut reads .x.
+    '  attribute vec4 aAlandFadeCut;',
     '#endif'
   ].join('\n');
 
   var FADE_VERTEX = [
     '#ifdef USE_INSTANCING',
-    '  vAlandFadeCut = aAlandFadeCut;',
+    '  vAlandFadeCut = aAlandFadeCut.x;',
     '#else',
     '  vAlandFadeCut = 0.0;',
     '#endif'
@@ -15252,54 +16132,81 @@ ALand.runtime = ALand.runtime || {};
     //  opaque  — ignore the alpha channel entirely. The junk-4th-channel case, stated by hand.
     autoCutoutScene: function(scene, report, policy){
       if(!scene) return false;
-      var mode = (policy && policy.mode) || 'auto';
-      var at = (policy && policy.alphaTest > 0) ? policy.alphaTest : 0.5;
-      //Absent means coverage — same default as ObjectLibrary.alphaOf, restated here because this
-      //function is also called with a hand-built policy from the tests.
-      var a2c = !(policy && policy.alphaEdge === 'hard');
       var hits = 0, self = this;
       scene.traverse(function(o){
         if(!o.isMesh || !o.material) return;
         var mats = Array.isArray(o.material) ? o.material : [o.material];
         for(var i = 0; i < mats.length; i++){
-          var m = mats[i];
-          if(!m) continue;
-          if(mode === 'blend' || mode === 'opaque'){
-            //Only walk back a cut WE made. A material the asset author shipped with an alphaTest
-            //is their decision, not the heuristic's, and this setting is not aimed at it.
-            if(m.userData && m.userData._alandCutout){ self.clearCutout(m, mode === 'blend'); hits++; }
-            continue;
-          }
-          //An alphaTest the ASSET AUTHOR shipped is their decision and is left alone. One WE set
-          //is ours to move when the inspector's slider moves — otherwise the cutoff would be
-          //write-once and the control would appear dead after the first import.
-          var ours = !!(m.userData && m.userData._alandCutout);
-          if(m.alphaTest > 0 && !ours) continue;
-          //Already exactly this; nothing to report. THE EDGE IS PART OF "EXACTLY THIS" — compare
-          //it too, or flipping Antialiased/Hard on its own would land on a material whose
-          //alphaTest hasn't moved and get skipped, and the control would look dead.
-          if(ours && m.alphaTest === at && !!m.alphaToCoverage === a2c) continue;
-          if(mode === 'cutout'){
-            if(!m.alphaMap && !m.map) continue;
-            self.applyCutout(m, at, a2c);
-            hits++;
-            if(report) report.push('"' + (m.name || 'material ' + i) + '" (forced by the asset setting)');
-            continue;
-          }
-          var hist = self._alphaHistogram(m.alphaMap || m.map);
-          if(!hist || !self.alphaIsCutout(hist)) continue;
-          self.applyCutout(m, at, a2c);
-          hits++;
-          if(report){
-            var t = hist.total;
-            report.push('"' + (m.name || 'material ' + i) + '" (' +
-              Math.round(hist.opaque / t * 100) + '% opaque / ' +
-              Math.round(hist.clear / t * 100) + '% clear / ' +
-              Math.round(hist.mid / t * 100) + '% soft)');
-          }
+          if(mats[i] && self.autoCutoutMaterial(mats[i], policy, report, mats[i].name || 'material ' + i)) hits++;
         }
       });
       return hits > 0;
+    },
+
+    //One material's half of autoCutoutScene. Also called by ObjectInstancer._foliageCutout at
+    //placement, for a compressed texture whose import-time read had no renderer to ask yet.
+    //True if it changed anything; `report`, if given, collects a line naming `label`.
+    autoCutoutMaterial: function(m, policy, report, label){
+      if(!m) return false;
+      label = label || m.name || 'material';
+      var mode = (policy && policy.mode) || 'auto';
+      var at = (policy && policy.alphaTest > 0) ? policy.alphaTest : 0.5;
+      //Absent means coverage — same default as ObjectLibrary.alphaOf, restated here because this
+      //function is also called with a hand-built policy from the tests.
+      var a2c = !(policy && policy.alphaEdge === 'hard');
+      if(mode === 'blend' || mode === 'opaque'){
+        //Only walk back a cut WE made. A material the asset author shipped with an alphaTest
+        //is their decision, not the heuristic's, and this setting is not aimed at it.
+        if(m.userData && m.userData._alandCutout){ this.clearCutout(m, mode === 'blend'); return true; }
+        //…and walk back an auto-opaque, so Blend really does hand the loader's BLEND back.
+        if(mode === 'blend' && m.userData && m.userData._alandAutoOpaque){
+          m.transparent = true; m.depthWrite = false; m.userData._alandAutoOpaque = false;
+          m.needsUpdate = true;
+          return true;
+        }
+        return false;
+      }
+      //An alphaTest the ASSET AUTHOR shipped is their decision and is left alone. One WE set
+      //is ours to move when the inspector's slider moves — otherwise the cutoff would be
+      //write-once and the control would appear dead after the first import.
+      var ours = !!(m.userData && m.userData._alandCutout);
+      if(m.alphaTest > 0 && !ours) return false;
+      //Already exactly this; nothing to report. THE EDGE IS PART OF "EXACTLY THIS" — compare
+      //it too, or flipping Antialiased/Hard on its own would land on a material whose
+      //alphaTest hasn't moved and get skipped, and the control would look dead.
+      if(ours && m.alphaTest === at && !!m.alphaToCoverage === a2c) return false;
+      if(mode === 'cutout'){
+        if(!m.alphaMap && !m.map) return false;
+        this.applyCutout(m, at, a2c);
+        if(report) report.push('"' + label + '" (forced by the asset setting)');
+        return true;
+      }
+      var hist = this._alphaHistogram(m.alphaMap || m.map);
+      //BLEND IN NAME ONLY. Exporters (the Fab/extractor trees) mark the BARK `alphaMode:
+      //BLEND` too, though its alpha is solid. three hands that the transparent pass with no
+      //depth write, unsorted inside its InstancedMesh — so a trunk and its own leaves trade
+      //places by view angle and whole parts of a tree drop out. Solid alpha + full opacity
+      //means it is opaque; say so. Only ever a material that came in transparent, never one
+      //the user chose Blend for (that mode returned above).
+      if(hist && m.transparent && !(m.opacity < 1) && this.alphaIsSolid(hist)){
+        m.transparent = false;
+        m.depthWrite = true;
+        m.userData = m.userData || {};
+        m.userData._alandAutoOpaque = true;
+        m.needsUpdate = true;
+        if(report) report.push('"' + label + '" (marked BLEND but its alpha is solid — drawn opaque)');
+        return true;
+      }
+      if(!hist || !this.alphaIsCutout(hist)) return false;
+      this.applyCutout(m, at, a2c);
+      if(report){
+        var t = hist.total;
+        report.push('"' + label + '" (' +
+          Math.round(hist.opaque / t * 100) + '% opaque / ' +
+          Math.round(hist.clear / t * 100) + '% clear / ' +
+          Math.round(hist.mid / t * 100) + '% soft)');
+      }
+      return true;
     },
 
     //PUT A MATERIAL INTO CUTOUT STATE. One definition, because there are two independent entry
@@ -15424,6 +16331,13 @@ ALand.runtime = ALand.runtime || {};
       var img = tex && tex.image;
       if(!img || !img.width || !img.height) return null;
       if(typeof document === 'undefined') return null;
+      //A KTX2/Basis texture has no drawable image — `image` is a bare {width, height} and the
+      //texels are GPU-format blocks in `mipmaps`. drawImage throws on it, the catch below
+      //returned null, and AUTO QUIETLY DID NOTHING: every glTF BLEND leaf in an extractor GLB
+      //stayed transparent:true / depthWrite:false, unsorted inside its InstancedMesh, so far
+      //canopies painted over near ones and sub-meshes hid each other by view angle. Ask the GPU,
+      //which can decode whatever format the transcoder picked.
+      if(tex.isCompressedTexture) return this._alphaHistogramGPU(tex);
       try {
         var N = 128;
         var cv = document.createElement('canvas');
@@ -15433,6 +16347,67 @@ ALand.runtime = ALand.runtime || {};
         ctx.drawImage(img, 0, 0, N, N);
         var d = ctx.getImageData(0, 0, N, N).data;
         var opaque = 0, clear = 0, mid = 0;
+        for(var i = 3; i < d.length; i += 4){
+          var a = d[i];
+          if(a >= 250) opaque++;
+          else if(a <= 8) clear++;
+          else mid++;
+        }
+        return { opaque: opaque, clear: clear, mid: mid, total: N * N };
+      } catch(e){
+        return null;
+      }
+    },
+
+    //The same point-sampled 128² histogram, for a texture only the GPU can decode. texelFetch at
+    //level 0 is a true SUBSAMPLE, exactly like the canvas path with smoothing off — sampling
+    //through the mips would hand back the averaged smear the canvas path documents above.
+    //Renders into a private 128² RGBA8 target with NoBlending (alpha written as sampled) and
+    //restores the renderer's target. Null when there is no renderer yet; the placement path
+    //(_foliageCutout) asks again later.
+    _alphaHistogramGPU: function(tex){
+      var A = typeof AFRAME !== 'undefined' && AFRAME.scenes && AFRAME.scenes[0];
+      var r = (A && A.renderer) || null;
+      if(!r || !r.capabilities || !r.capabilities.isWebGL2) return null;
+      var N = 128;
+      try {
+        var g = this._histGPU;
+        if(!g){
+          g = this._histGPU = {
+            rt: new THREE.WebGLRenderTarget(N, N, { depthBuffer: false, type: THREE.UnsignedByteType }),
+            cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1),
+            mat: new THREE.ShaderMaterial({
+              glslVersion: THREE.GLSL3,
+              uniforms: { u_tex: { value: null } },
+              vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+              fragmentShader: [
+                'uniform sampler2D u_tex;',
+                'out vec4 o;',
+                'void main(){',
+                '  ivec2 s = textureSize(u_tex, 0);',
+                '  ivec2 p = ivec2(floor(gl_FragCoord.xy * vec2(s) / ' + N + '.0));',
+                '  o = vec4(0.0, 0.0, 0.0, texelFetch(u_tex, min(p, s - 1), 0).a);',
+                '}'
+              ].join('\n'),
+              blending: THREE.NoBlending, depthTest: false, depthWrite: false
+            }),
+            px: new Uint8Array(N * N * 4)
+          };
+          g.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), g.mat);
+          g.mesh.frustumCulled = false;
+          g.scene = new THREE.Scene();
+          g.scene.add(g.mesh);
+        }
+        g.mat.uniforms.u_tex.value = tex;
+        var prevRT = r.getRenderTarget(), prevXr = r.xr && r.xr.enabled;
+        if(r.xr) r.xr.enabled = false;
+        r.setRenderTarget(g.rt);
+        r.render(g.scene, g.cam);
+        r.readRenderTargetPixels(g.rt, 0, 0, N, N, g.px);
+        r.setRenderTarget(prevRT);
+        if(r.xr) r.xr.enabled = prevXr;
+        g.mat.uniforms.u_tex.value = null;
+        var d = g.px, opaque = 0, clear = 0, mid = 0;
         for(var i = 3; i < d.length; i += 4){
           var a = d[i];
           if(a >= 250) opaque++;
@@ -15462,6 +16437,12 @@ ALand.runtime = ALand.runtime || {};
     //  mid    < 35% — it is a MASK, not a gradient. A soft falloff is translucency — glass, a
     //                 smoke card, a fading decal — and cutting that at 0.5 destroys it. This test
     //                 only means anything because the histogram point-samples; see above.
+    //Solid: under 1% of samples are anything but fully opaque. Pure, like alphaIsCutout.
+    alphaIsSolid: function(hist){
+      if(!hist || !(hist.total > 0)) return false;
+      return (hist.clear + hist.mid) / hist.total < 0.01;
+    },
+
     alphaIsCutout: function(hist){
       if(!hist || !(hist.total > 0)) return false;
       var t = hist.total;
@@ -15852,6 +16833,17 @@ ALand.runtime = ALand.runtime || {};
       //decoded image.
       if(ud._alandCoverageMips && Math.abs((ud._alandCoverageCutoff || 0.5) - want) < 0.02 &&
          (ud._alandCoverageEdge || 'hard') === wantEdge) return true;
+      //COMPRESSED (KTX2/Basis): no image to rebuild a chain from — the shader compensates instead
+      //(MIP_ALPHA_FRAGMENT). Anisotropy is still ours to give, and it is half the same bug.
+      if(tex.isCompressedTexture){
+        if(!ud._alandAnisoSet){
+          var MLc = ALand.runtime.MaterialLibrary;
+          tex.anisotropy = Math.max(tex.anisotropy || 1, (MLc && MLc._maxAnisotropy) || 8);
+          tex.needsUpdate = true;
+          ud._alandAnisoSet = true;
+        }
+        return false;
+      }
       var img = tex.image;
       if(!img || !img.width || !img.height) return false;
       if(typeof document === 'undefined' || typeof ImageData === 'undefined') return false;
@@ -16023,6 +17015,15 @@ ALand.runtime = ALand.runtime || {};
       } catch(e){ return false; }
     },
 
+    //The AO / roughness / metalness maps a material arrived with from its file, recorded on first
+    //sight (userData._alandOrmShipped) so a config that later clears a channel can restore it.
+    shippedOrm: function(m){
+      if(!m) return { ao: null, rough: null, metal: null };
+      var ud = m.userData || (m.userData = {});
+      if(!ud._alandOrmShipped) ud._alandOrmShipped = { ao: m.aoMap || null, rough: m.roughnessMap || null, metal: m.metalnessMap || null };
+      return ud._alandOrmShipped;
+    },
+
     //The channel routing a freshly-assigned surface map should default to.
     defaultOrmChannels: function(tex){
       return this.textureIsGreyscale(tex)
@@ -16049,17 +17050,31 @@ ALand.runtime = ALand.runtime || {};
       var slots = this.materialSlots(scene), touched = 0;
       //One decode per file. A file used at two colour spaces (an albedo doubling as an ORM)
       //clones the first texture rather than decoding twice — clone() shares `image`.
+      //
+      //NO WORK WHEN NOTHING CHANGED. This runs on every slider tick in the Materials tab. It
+      //used to make a fresh clone (a new GPU upload, the old one never freed) and set
+      //needsUpdate on every texture each call — dragging metalness re-uploaded all of an
+      //asset's full-size maps many times a second (the 2026-11-29 crash hunt). The clone is
+      //now kept per source texture and colour space, and a texture is re-uploaded only when
+      //its colour space actually moves.
+      var clones = this._csClones || (this._csClones = new WeakMap());
       var byName = {}, byNameCS = {};
       function tex(name, srgb){
         if(name == null || !resolve) return null;
         var cs = srgb ? SRGB : LIN, ck = name + '|' + cs;
         if(byNameCS[ck]) return byNameCS[ck];
         var base = byName[name];
-        var t = base ? base.clone() : resolve(name);
-        if(!t) return null;
-        if(!base) byName[name] = t;
-        t.colorSpace = cs;
-        t.needsUpdate = true;
+        var t;
+        if(base){
+          var per = clones.get(base);
+          if(!per){ per = {}; clones.set(base, per); }
+          t = per[cs] || (per[cs] = base.clone());
+        } else {
+          t = resolve(name);
+          if(!t) return null;
+          byName[name] = t;
+        }
+        if(t.colorSpace !== cs){ t.colorSpace = cs; t.needsUpdate = true; }
         byNameCS[ck] = t;
         return t;
       }
@@ -16075,6 +17090,9 @@ ALand.runtime = ALand.runtime || {};
       for(var i = 0; i < slots.length; i++){
         var s = slots[i], c = matCfg[s.key], m = s.material;
         if(!c) continue;
+        //The surface maps THE FILE shipped with, captured once before any config touches them —
+        //so the channel switches below can take a shipped map's channel away AND give it back.
+        var shipped = this.shippedOrm(m);
         if(c.hasOwnProperty('albedo')) put(m, ['map'], c.albedo, true);
         if(c.hasOwnProperty('normal')) put(m, ['normalMap'], c.normal, false);
         //THE SURFACE MAP, routed per channel. Only the channels this map actually supplies get
@@ -16087,6 +17105,15 @@ ALand.runtime = ALand.runtime || {};
             m.roughnessMap = (ormT && c.ormRough !== false) ? ormT : null;
             m.metalnessMap = (ormT && c.ormMetal !== false) ? ormT : null;
           }
+        } else if(c.hasOwnProperty('ormAo') || c.hasOwnProperty('ormRough') || c.hasOwnProperty('ormMetal')){
+          //⚠ A MAP THE FILE SHIPPED WITH OBEYS THE CHANNEL SWITCHES TOO (David, 2026-11-29: "the
+          //slider for metalness doesn't seem to work when I disable that tag"). These switches used
+          //to be read only when the surface map was assigned in the editor (`c.orm`). A GLB's own
+          //ORM map showed the chips, took the click, and stayed bound: metalness stayed pinned to
+          //1 by the factor rule below, and the slider that appeared could not move it.
+          m.aoMap        = c.ormAo    === false ? null : shipped.ao;
+          m.roughnessMap = c.ormRough === false ? null : shipped.rough;
+          m.metalnessMap = c.ormMetal === false ? null : shipped.metal;
         }
         if(c.hasOwnProperty('emissive')){
           put(m, ['emissiveMap'], c.emissive, true);
@@ -16234,6 +17261,10 @@ ALand.runtime = ALand.runtime || {};
           shader.uniforms.u_waterFieldOn        = W.field.u_waterFieldOn;
         }
         m.userData._alandShader = shader;
+        if(_mipAlphaWanted(m)){
+          shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>',
+            MIP_ALPHA_FRAGMENT + '\n#include <alphatest_fragment>');
+        }
 
         //--- the GLSL3 output shim -------------------------------------------------
         //⚠⚠ THREE DOES NOT SUPPLY pc_fragColor WHEN glslVersion IS SET EXPLICITLY. Its GLSL3
@@ -16264,6 +17295,7 @@ ALand.runtime = ALand.runtime || {};
             '#include <common>',
             'varying vec3 vAlandWorldPos;',
             'varying vec3 vAlandWorldNormal;',
+            SKY_VARYINGS,
             'uniform float u_alandTime;',
             //Terrain conform is a-land's own, so it goes in ahead of the sibling chunks — and
             //ahead of the objectVertex hook, so a sibling's wind sway sways the conformed base.
@@ -16294,7 +17326,8 @@ ALand.runtime = ALand.runtime || {};
             '#else',
             '  vAlandWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
             '  vAlandWorldNormal = normalize(mat3(modelMatrix) * objectNormal);',
-            '#endif'
+            '#endif',
+            SKY_VERTEX
           ].join('\n'));
 
         //REPAIR a-starry-sky's FOG POSITION FOR INSTANCED MESHES.
@@ -16337,13 +17370,30 @@ ALand.runtime = ALand.runtime || {};
             '#include <common>',
             'varying vec3 vAlandWorldPos;',
             'varying vec3 vAlandWorldNormal;',
+            SKY_VARYINGS,
             'uniform float u_alandTime;',
             PROBE_GLSL,
             GROUND_GLSL,
+            PRINT_GLSL,
             SUN_GLSL,
+            SKYVIS_GLSL,
             causticsOn ? _causticSpan() : '',
             causticsOn ? OBJ_CAUSTIC_LOOKUPS : '',
             _chunks(ext, 'objectPrelude')
+          ].join('\n'));
+
+        //Wet footprints (PRINT_GLSL): after the roughness map, so the gloss lands on the final
+        //roughness; diffuseColor is assembled by then.
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <roughnessmap_fragment>', [
+            '#include <roughnessmap_fragment>',
+            '{',
+            '  float alandPw = alandObjectPrintWet(vAlandWorldPos, normalize(vAlandWorldNormal));',
+            '  if (alandPw > 0.003) {',
+            '    diffuseColor.rgb *= mix(1.0, 0.45, alandPw);',                                     //soaked in: dark...
+            '    roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.35), 0.3 * alandPw);',  //...more than glossy
+            '  }',
+            '}'
           ].join('\n'));
 
         //Surface hook: after three has assembled diffuseColor from map/vertex colours.
@@ -16469,11 +17519,25 @@ ALand.runtime = ALand.runtime || {};
             .replace('#include <lights_fragment_maps>', [
               '#include <lights_fragment_maps>',
               '{',
+              //THE SKY THIS POINT CAN SEE (SKYVIS_GLSL): on both halves, so a dark-and-shiny
+              //surface in deep shade does not mirror an open sky either. The diffuse half is
+              //multi-bounce compensated with the surface's own albedo, as the terrain's is.
+              '  float alandSkyV = alandSkyVisAt(vAlandWorldPos);',
+              //ONLY THE SKY HALF IS OCCLUDED. The baked visibility is the UPPER hemisphere's; the
+              //environment's lower half is the sunlit GROUND (SkyEnvironment._equirect), the
+              //bounce that lights an underside or a wall. Scaling all of it removed that too, and a
+              //tree in shade went near black (David, 2026-12-06: "no ground reflections"). Diffuse:
+              //(1 + n.y)/2 of a cosine lobe faces the sky. Reflection: occluded only when the
+              //mirrored ray points up at it.
+              '  vec3 alandNw = inverseTransformDirection(normal, viewMatrix);',
+              '  float alandVd = mix(1.0, alandSkyV, clamp(0.5 + 0.5 * alandNw.y, 0.0, 1.0));',
+              '  vec3 alandRw = reflect(normalize(vAlandWorldPos - cameraPosition), alandNw);',
+              '  float alandVs = mix(1.0, alandSkyV, smoothstep(-0.1, 0.2, alandRw.y));',
               '  #if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )',
-              '  iblIrradiance *= u_alandEnvScale;',
+              '  iblIrradiance *= u_alandEnvScale * alandSkyMultiBounce(alandVd, diffuseColor.rgb);',
               '  #endif',
               '  #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )',
-              '  radiance *= u_alandEnvScale;',
+              '  radiance *= u_alandEnvScale * alandVs;',
               '  #endif',
               '}'
             ].join('\n'));
@@ -16529,7 +17593,7 @@ ALand.runtime = ALand.runtime || {};
         //names all three cases and is the single source of truth for both halves.
         var TM = ALand.runtime.TerrainMaterial;
         var fog = TM && TM.starryFogVariant ? TM.starryFogVariant() : 'aland-std-fog';
-        return 'aland-object-' + _generation + '-' + fog;
+        return 'aland-object-' + _generation + '-' + fog + (_mipAlphaWanted(m) ? '-mipa' : '');
       };
       _hookOffscreenTone(m);
       m.needsUpdate = true;
@@ -16633,6 +17697,37 @@ ALand.runtime = ALand.runtime || {};
     //
     //Cheap to call — the bus is shared BY REFERENCE with every adopted material, so this
     //is one write for the whole scene rather than a walk over it.
+    //THE SKY VOLUME (LightBake.encodeSkyVolume's {bytes, manifest}; lighting-sky.bin in a build):
+    //what a MOVING receiver's sky is occluded by. One R8 array texture, uploaded here and bound by
+    //reference on the bus, so every sunShadow material sees it at once. null switches it off.
+    //Owned here: a new volume disposes the old one.
+    setSkyVolume: function(manifest, bytes){
+      var u = _bus;
+      if(_skyVolTex){ _skyVolTex.dispose(); _skyVolTex = null; }
+      var M = manifest, L = M && M.heights ? Math.min(6, M.heights.length) : 0;
+      if(!M || !bytes || !L || !(M.nx > 1) || !(M.nz > 1) || bytes.length < M.nx * M.nz * (L + 2)){
+        u.u_alandSkyVol.value = null; u.u_alandSkyVolOn.value = 0;
+        return false;
+      }
+      var t = new THREE.DataArrayTexture(bytes, M.nx, M.nz, L + 2);
+      t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType;
+      t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
+      t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+      t.generateMipmaps = false; t.unpackAlignment = 1;      //R8 rows are not 4-byte aligned in general
+      t.colorSpace = THREE.NoColorSpace;
+      t.needsUpdate = true;
+      _skyVolTex = t;
+      var ex = M.extent || [1, 1];
+      u.u_alandSkyVol.value = t;
+      u.u_alandSkyVolFrame.value.set(0, 0, 1 / Math.max(1e-6, ex[0]), 1 / Math.max(1e-6, ex[1]));
+      u.u_alandSkyVolGround.value.set(M.groundRange[0], Math.max(1e-6, M.groundRange[1] - M.groundRange[0]));
+      var H = u.u_alandSkyVolH.value;
+      for(var i = 0; i < 6; i++) H[i] = i < L ? +M.heights[i] : (i ? H[i - 1] + 1 : 1);
+      u.u_alandSkyVolN.value = L;
+      u.u_alandSkyVolOn.value = 1;
+      return true;
+    },
+
     setGroundLight: function(s){
       var u = _bus;
       if(!s || !s.tex){ u.u_alandGndTex.value = null; u.u_alandGndOn.value = 0; return; }
@@ -16641,6 +17736,18 @@ ALand.runtime = ALand.runtime || {};
       u.u_alandGndOrigin.value.set(o[0], o[1]);
       u.u_alandGndExtent.value.set(Math.max(1e-6, e[0]), Math.max(1e-6, e[1]));
       u.u_alandGndOn.value = 1;
+    },
+
+    //The footprint windows (ImpressionField.ensureTextures' { near, far }: objects read the
+    //near one) and the field for its placement, or null: off. The director calls it every
+    //frame a field lives.
+    setPrintWindows: function(tex, f){
+      var u = _bus;
+      if(!tex || !tex.near || !f){ u.u_alandPrintOn.value = 0; u.u_alandPrintTex.value = null; return; }
+      u.u_alandPrintTex.value = tex.near;
+      u.u_alandPrintOrigin.value.set(f.originX, f.originZ);
+      u.u_alandPrintExtent.value.set(f.extentM, f.extentM);
+      u.u_alandPrintOn.value = 1;
     },
 
     //What the ground bounces, linear RGB 0..1. The bake's albedo grid is a bake INPUT and
@@ -16695,7 +17802,11 @@ ALand.runtime = ALand.runtime || {};
         //SAY SO WHEN IT DECLINES. The material is in _photometrySet either way, so an audit
         //would report it as handled while the substitution never landed — a black object and a
         //clean bill of health at once. That combination cost a debugging round.
-        if(self.applyPhotometry(shader, opts)){
+        //A material that carries its own LOCAL reflection (userData.alandLocalReflection — e.g. an
+        //avatar's reflection probe) keeps it un-occluded; read at compile, keyed below.
+        var o2 = opts;
+        if(this.userData && this.userData.alandLocalReflection) o2 = Object.assign({}, opts || {}, {localReflection: true});
+        if(self.applyPhotometry(shader, o2)){
           _photometryLanded.add(m);
           _photometrySrc.set(m, shader.fragmentShader);
           _photometryShader.set(m, shader);
@@ -16716,7 +17827,8 @@ ALand.runtime = ALand.runtime || {};
       var wantsCaustics = !!(opts && opts.sunShadow && opts.caustics);
       if(wantsCaustics) _photometryCaustics.push(m);
       m.customProgramCacheKey = function(){
-        return (prevKey ? prevKey.call(this) : 'stock') + keyTag + (wantsCaustics && _causticsArmed ? '-caustics' : '');
+        return (prevKey ? prevKey.call(this) : 'stock') + keyTag + (wantsCaustics && _causticsArmed ? '-caustics' : '') +
+               (this.userData && this.userData.alandLocalReflection ? '-lrefl' : '');
       };
       _hookOffscreenTone(m);
       _photometrySet.add(m);
@@ -17021,7 +18133,7 @@ ALand.runtime = ALand.runtime || {};
       //The caustics: the very span adopt() splices (cut from terrain.frag) and its lookups, after SUN_GLSL.
       var caustics = wantSun && !!(opts && opts.caustics) && _causticsArmed && !!_causticSpan();
 
-      shader.fragmentShader = heroDef + (wantSun ? SUN_GLSL : [
+      shader.fragmentShader = heroDef + (wantSun ? SUN_GLSL + '\n' + SKYVOL_GLSL : [
         'uniform vec3 u_alandSunLuxRGB;',
         'uniform float u_alandSunLuxOn;',
         'uniform vec3 u_alandEnvScale;'
@@ -17100,19 +18212,34 @@ ALand.runtime = ALand.runtime || {};
       //remaining light, so an object taking the full hemisphere stays bright in a place the
       //ground beside it has gone dark. alandHorizonSkyVis reads the sky fraction back out of
       //the atlas already bound for the shadow.
-      var vis = wantSun ? ' * alandHorizonSkyVis(' + wpos + '.xz)' : '';
+      //(2026-12-06) The sky it can see is read from the SKY VOLUME (alandSkyVolAt: the canopy and
+      //every object over it, live as it walks), and — as for placed objects — only the SKY HALF
+      //is occluded: the environment's lower half is the sunlit ground's bounce, which an underside
+      //keeps. The diffuse half is multi-bounce compensated; the reflection is occluded only where
+      //it mirrors the sky, and not at all for a material that carries its own LOCAL reflection
+      //(opts.localReflection — a probe that already sees the trees and walls around it, which the
+      //sky volume would darken a second time).
       if(hasMaps){
+        var skyLines = wantSun ? [
+          '  float alandSkyV = alandSkyVolAt(' + wpos + ');',
+          '  vec3 alandNw = inverseTransformDirection(normal, viewMatrix);',
+          '  float alandVd = mix(1.0, alandSkyV, clamp(0.5 + 0.5 * alandNw.y, 0.0, 1.0));',
+          (opts && opts.localReflection) ? '  float alandVs = 1.0;' :
+          '  float alandVs = mix(1.0, alandSkyV, smoothstep(-0.1, 0.2, reflect(normalize(' + wpos + ' - cameraPosition), alandNw).y));'
+        ] : [];
         shader.fragmentShader = shader.fragmentShader.replace(MAPS, [
           MAPS,
-          '{',
+          '{'
+        ].concat(skyLines, [
           '  #if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )',
-          '  iblIrradiance *= u_alandEnvScale' + vis + ';',
+          wantSun ? '  iblIrradiance *= u_alandEnvScale * alandSkyMultiBounce(alandVd, diffuseColor.rgb);'
+                  : '  iblIrradiance *= u_alandEnvScale;',
           '  #endif',
           '  #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )',
-          '  radiance *= u_alandEnvScale' + vis + ';',
+          wantSun ? '  radiance *= u_alandEnvScale * alandVs;' : '  radiance *= u_alandEnvScale;',
           '  #endif',
           '}'
-        ].join('\n'));
+        ]).join('\n'));
       }
       //The lux is only half the substitution; the other half is paying it back where three
       //does not (see _spliceOffscreenTone). ensurePhotometry installs the per-draw hook.
@@ -17142,6 +18269,16 @@ ALand.runtime = ALand.runtime || {};
 
     setSunShadow: function(s){
       var u = _bus;
+      if(s && s.movers){
+        u.u_alandMoverArray.value = s.movers.map;
+        u.u_alandMoverInfo.value = s.movers.info;
+        u.u_alandMoverRight.value = s.movers.right;
+        u.u_alandMoverUp.value = s.movers.up;
+        u.u_alandMoverFwd.value = s.movers.fwd;
+        u.u_alandMoverBox.value = s.movers.box;
+        u.u_alandMoverAux.value = s.movers.aux;
+        u.u_alandCsmParams.value.set(s.params[0], s.params[1], s.params[2], s.params[3]);
+      }
       if(!s || !s.on){ u.u_alandCsmOn.value = 0; return; }
       u.u_alandCsmArray.value = s.map;
       u.u_alandCsmMat0.value.copy(s.matrices[0]);
@@ -18995,7 +20132,8 @@ ALand.runtime = ALand.runtime || {};
 //
 //WHY IT IS ALMOST ALWAYS IDLE — the part that differs from a-water, and the reason three
 //cascades at 2048² is affordable. a-water re-renders every cascade every frame because its
-//casters are waves and waves never stop moving. NOTHING in an a-land scene moves: the
+//casters are waves and waves never stop moving. NOTHING in an a-land CASCADE moves (what
+//does move — animated, floating — is kept out and shadows from _renderMovers' tiles): the
 //objects are placed, the terrain is static, and the only thing that changes is the sun (a
 //slider) and the camera. So a cascade is re-rendered only when
 //
@@ -19324,6 +20462,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //`.mesh` and `.material` (the bare ShaderMaterial, whose userData carries the caster twin).
     //Absent, the terrain casts nothing and the baselines below stand as they were.
     this.patchProvider = opts.patchProvider || null;
+    //fn(camPos, cfg, tiledWind) -> the objects moving on their own, in range (ObjectInstancer
+    //.collectMovers). They are NOT cascade casters; see _renderMovers.
+    this.moverProvider = opts.moverProvider || null;
 
     this.cfg = {};
     var d = C.DEFAULTS, k;
@@ -19347,6 +20488,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Off until a character is registered — see setHero.
     this.hero = null;
     this._heroPublish = false;
+    var _mv = this.cfg.movers || C.DEFAULTS.movers, _mk, _mc = {};
+    for(_mk in C.DEFAULTS.movers) _mc[_mk] = (_mv[_mk] != null) ? _mv[_mk] : C.DEFAULTS.movers[_mk];
+    this.cfg.movers = _mc;
+    this._movers = null;          //built when the world first has one (_moverSetup)
     this.cfg.casterBias = {k: this.cfg.casterBias.k,
                            slopeClamp: this.cfg.casterBias.slopeClamp,
                            constant: this.cfg.casterBias.constant};
@@ -19617,6 +20762,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       this._casters[i].mat.dispose();
     }
     this._casters.length = 0;
+    this._dropMoverMaterials();      //an asset's materials may have changed too; rebuilt on use
 
     var meshes = this.casterProvider() || [];
     for(i = 0; i < meshes.length; i++){
@@ -19835,10 +20981,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //plane, which here would put the character wholly in shadow.
     var prevTarget = renderer.getRenderTarget();
     var prevBg = this.scene.background;
+    var prevFog = this.scene.fog;
     var prevAutoClear = renderer.autoClear;
     var prevAuto = renderer.shadowMap.autoUpdate;
     var prevNeeds = renderer.shadowMap.needsUpdate;
     this.scene.background = null;
+    this.scene.fog = null;   //see _renderCascades: fog is part of every program's key
     renderer.autoClear = false;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = false;
@@ -19885,6 +21033,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     h.passes++;
 
     this.scene.background = prevBg;
+    this.scene.fog = prevFog;
     renderer.autoClear = prevAutoClear;
     renderer.shadowMap.autoUpdate = prevAuto;
     renderer.shadowMap.needsUpdate = prevNeeds;
@@ -19892,6 +21041,187 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Nothing is bound to it now — mipping a texture attached to the bound FBO is undefined.
     this._buildMips(renderer, h.target.texture);
     return true;
+  };
+
+  //--- MOVER TILES -----------------------------------------------------------------------
+  //One layer per moving object, holding only that object, redrawn every frame. See
+  //core/csm.DEFAULTS.movers for why they are not in the cascades and C.pickMoverClasses for who
+  //gets one. Against the hero: no self-bias is needed, because a mover is in no cascade, and no
+  //matrix per tile, because all tiles share one light basis — a receiver projects once and then
+  //compares against a centre per tile.
+  //
+  //HALF FLOAT, NO MIPS. expC 5 is inside half's range (the ceiling is 5.54), and a tile's slab
+  //is a few metres rather than a cascade's hundred, so the lost precision is spread over far
+  //less depth. Nothing samples a wider mip: these are the sharp shadows.
+  SunCSM.prototype._moverSetup = function(){
+    if(this._movers) return this._movers;
+    var m = this.cfg.movers, sz = m.mapSize, i;
+    var type = (this.cfg.expC <= 5.5) ? THREE.HalfFloatType : THREE.FloatType;
+    var rt = new THREE.WebGLArrayRenderTarget(sz, sz, m.tiles, {depthBuffer: true, stencilBuffer: false});
+    //⚠ ON THE TEXTURE, AFTER CONSTRUCTION: the constructor discards texture options.
+    var t = rt.texture;
+    t.format = THREE.RGBAFormat;
+    t.type = type;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.colorSpace = THREE.NoColorSpace;
+    t.generateMipmaps = false;
+    var cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 100);
+    cam.matrixAutoUpdate = false;
+    cam.layers.enableAll();
+    var box = [], aux = [];
+    for(i = 0; i < m.tiles; i++){ box.push(new THREE.Vector4(0, 0, 1, 0)); aux.push(new THREE.Vector4(1, 0, 0, 0)); }
+    //A PRIVATE SCENE, so a tile does not walk the world. Objects are lent to it by writing
+    //`children` directly: add() would reparent them, and a rig taken out of its group loses the
+    //transform it is drawn with. Their own matrices are brought up to date by hand below.
+    var scene = new THREE.Scene();
+    scene.matrixWorldAutoUpdate = false;
+    this._movers = {
+      target: rt, camera: cam, scene: scene,
+      scratch: new THREE.WebGLRenderTarget(sz, sz, {
+        format: THREE.RGBAFormat, type: type, minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false}),
+      mats: new Map(),            //source material -> caster material
+      state: null, held: {},      //class state, and who had a tile last frame (for fading out)
+      sun: null, passes: 0, counts: null,
+      //HANDED OUT BY REFERENCE and edited in place every frame, so neither the object bus nor
+      //any terrain patch has to be written to as movers move.
+      info: new THREE.Vector4(0, 0, 0, 0),         //tile count, uv margin
+      right: new THREE.Vector3(1, 0, 0), up: new THREE.Vector3(0, 1, 0), fwd: new THREE.Vector3(0, 0, 1),
+      box: box,                                    //centre along right, up; half width; near depth
+      aux: aux                                     //slab metres, strength
+    };
+    return this._movers;
+  };
+
+  SunCSM.prototype._dropMoverMaterials = function(){
+    var M = this._movers;
+    if(!M) return;
+    M.mats.forEach(function(mat){ mat.dispose(); });
+    M.mats.clear();
+  };
+
+  //Returns true when a receiver must be re-published (the map now exists). `live` false (sun
+  //down, disabled) just switches the tiles off.
+  SunCSM.prototype._renderMovers = function(renderer, camPos, live){
+    var C = ALand.core.csm, cfg = this.cfg.movers, M = this._movers;
+    if(!live || !this.moverProvider){ if(M) M.info.x = 0; return false; }
+    var got = this.moverProvider(camPos, cfg, !!(M && M.state && M.state.wind && M.state.wind.on));
+    var list = got ? got.list : [];
+    if(!list.length && !M) return false;
+    var fresh = !M;
+    M = this._moverSetup();
+
+    var now = ((typeof performance !== 'undefined') ? performance.now() : Date.now()) / 1000;
+    M.counts = got.counts;
+    var st = M.state = C.pickMoverClasses(got.counts, M.state, now, cfg);
+    if(got.setWindTiled) got.setWindTiled(st.wind.on);
+
+    //Everyone in a served class; from a class fading out, only those that already had a tile.
+    var pick = [], held = {}, i, j, k;
+    for(i = 0; i < C.MOVER_CLASSES.length; i++){
+      var cls = C.MOVER_CLASSES[i], cs = st[cls];
+      if(!(cs.weight > 0)) continue;
+      for(j = 0; j < list.length && pick.length < cfg.tiles; j++){
+        var mv = list[j];
+        if(mv.cls !== cls || (!cs.on && !M.held[mv.key])) continue;
+        held[mv.key] = 1;
+        //A plant past the range is back in the cascades, so it swaps rather than dissolves.
+        mv.strength = cs.weight * (cls === 'wind' ? 1 : C.moverStrength(mv.dist, cfg));
+        if(mv.visible && mv.strength > 0) pick.push(mv);
+      }
+    }
+    M.held = held;
+    M.info.x = 0;
+    if(!pick.length) return fresh;
+
+    //Hold the sun, as the hero does: a basis turning every frame re-quantizes every tile.
+    if(!M.sun || C.sunMoved(M.sun, this._sunDir, this.cfg.sunEpsDeg)){
+      M.sun = {x: this._sunDir.x, y: this._sunDir.y, z: this._sunDir.z};
+    }
+    var cam = M.camera, s = M.sun;
+    cam.position.set(s.x, s.y, s.z);
+    //⚠ lookAt aims from matrixWorld, not from `position`, and matrixAutoUpdate is off: without
+    //this it aims from wherever the last tile left the camera, and the whole basis is wrong.
+    cam.updateMatrix();
+    cam.updateMatrixWorld(true);
+    cam.lookAt(0, 0, 0);
+    cam.updateMatrix();
+    var ce = cam.matrix.elements;
+    M.right.set(ce[0], ce[1], ce[2]);
+    M.up.set(ce[4], ce[5], ce[6]);
+    M.fwd.set(-ce[8], -ce[9], -ce[10]);
+    var stride = C.blurStrides(M.right, M.up, s, this.cfg.blurStride, this.cfg.blurMinFrac);
+
+    //The same guards _renderCascades takes, for the same reasons.
+    var prevTarget = renderer.getRenderTarget(), prevAutoClear = renderer.autoClear;
+    var prevAuto = renderer.shadowMap.autoUpdate, prevNeeds = renderer.shadowMap.needsUpdate;
+    renderer.autoClear = false;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
+    var fill = this._fillMat.uniforms.u_fillOn, prevFill = fill.value;
+    fill.value = 0;
+    var arr = this._blurMatArr.uniforms, prevSrc = arr.sourceArray.value;
+
+    var n = 0;
+    for(i = 0; i < pick.length; i++){
+      var p = pick[i], draw = p.draw();
+      if(!draw || !draw.meshes.length) continue;
+      var fit = C.fitMover(p.r, cfg), back = fit.slab * 0.5 + 10;
+      cam.left = cam.bottom = -fit.half;
+      cam.right = cam.top = fit.half;
+      cam.near = 10;
+      cam.far = 10 + fit.slab;
+      cam.position.set(p.x - M.fwd.x * back, p.y - M.fwd.y * back, p.z - M.fwd.z * back);
+      cam.updateMatrix();
+      cam.updateMatrixWorld(true);
+      cam.updateProjectionMatrix();
+
+      var prevMats = [];
+      for(k = 0; k < draw.meshes.length; k++){
+        var me = draw.meshes[k], src = draw.sources ? draw.sources[k]
+          : ((me.userData && me.userData._alandShadowSourceMat) || me.material);
+        prevMats.push(me.material);
+        var mat = M.mats.get(src);
+        if(!mat){ mat = this._casterMaterial(src); M.mats.set(src, mat); }
+        mat.uniforms.u_expC.value = this.cfg.expC;
+        me.material = mat;
+      }
+      M.scene.children = draw.roots;
+      renderer.setRenderTarget(M.target, n);
+      renderer.clear(false, true, false);
+      renderer.render(this._fillScene, this._blurCam);
+      renderer.render(M.scene, cam);
+      for(k = 0; k < draw.meshes.length; k++) draw.meshes[k].material = prevMats[k];
+
+      arr.sourceArray.value = M.target.texture;
+      arr.u_layer.value = n;
+      arr.blurDirection.value.set(stride.x / cfg.mapSize, 0);
+      renderer.setRenderTarget(M.scratch);
+      renderer.render(this._blurSceneArr, this._blurCam);
+      this._blurMat.uniforms.sourceTexture.value = M.scratch.texture;
+      this._blurMat.uniforms.blurDirection.value.set(0, stride.y / cfg.mapSize);
+      renderer.setRenderTarget(M.target, n);
+      renderer.render(this._blurScene, this._blurCam);
+
+      M.box[n].set(p.x * M.right.x + p.y * M.right.y + p.z * M.right.z,
+                   p.x * M.up.x + p.y * M.up.y + p.z * M.up.z, fit.half,
+                   p.x * M.fwd.x + p.y * M.fwd.y + p.z * M.fwd.z - fit.slab * 0.5);
+      M.aux[n].set(fit.slab, p.strength, 0, 0);
+      n++;
+      M.passes++;
+    }
+    M.scene.children = [];
+    M.info.x = n;
+    M.info.y = this.cfg.blurTexels / cfg.mapSize;
+
+    arr.sourceArray.value = prevSrc;
+    fill.value = prevFill;
+    renderer.autoClear = prevAutoClear;
+    renderer.shadowMap.autoUpdate = prevAuto;
+    renderer.shadowMap.needsUpdate = prevNeeds;
+    renderer.setRenderTarget(prevTarget);
+    return fresh;
   };
 
   SunCSM.prototype._casterMaterial = function(src){
@@ -20337,6 +21667,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return c.cfg.extent <= cap;
   };
 
+  //How many of an InstancedMesh's slots belong in the cascades. The instancer packs movers LAST
+  //and records where they start; a mesh it did not build draws everything.
+  function _castCount(m){
+    var n = m.userData && m.userData._alandCastCount;
+    return (n == null) ? m.count : Math.min(n, m.count);
+  }
+
   var C_GROUND_MAX_EXTENT = 32;   //cascade 0 (16 m) yes; 96 m and 1024 m keep the far plane
 
   SunCSM.prototype._padFor = function(extent){
@@ -20371,7 +21708,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //does not run for that.
       var m = c.mesh;
       if(m.visible === false) continue;
-      if(m.isInstancedMesh && !(m.count > 0)) continue;
+      if(m.isInstancedMesh && !(_castCount(m) > 0)) continue;
       var b = c.bounds;
       if(b && (b.maxX < minX || b.minX > maxX || b.maxZ < minZ || b.minZ > maxZ)) continue;
       if(c.height > pad) pad = c.height;
@@ -20408,11 +21745,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //has a depth slab the length of the world.
     var live = this.enabled && !!renderer && !!camera && !!this.scene && sunDir && sunDir.y > 0.02;
     if(live && this._castersDirty) this._rebuildCasters();
+    //Movers do not need a cascade caster to exist, so this comes before the test below. From the
+    //director's tick only: they were posed earlier in it, and a refresh call is someone else's.
+    var moverPub = false;
+    if(!this._refreshPending){
+      if(live) this._sunDir.set(sunDir.x, sunDir.y, sunDir.z).normalize();
+      if(camera) camera.getWorldPosition(this._tmpCam);
+      moverPub = this._renderMovers(renderer, this._tmpCam, live);
+    }
     if(live && !this._casters.length) live = false;   //nothing to cast: the map is a no-op
 
     if(!live){
       this._on = false;
-      return wasOn;   //changed only if we were on a moment ago
+      return wasOn || moverPub;   //changed only if we were on a moment ago
     }
 
     this._sunDir.set(sunDir.x, sunDir.y, sunDir.z).normalize();
@@ -20586,6 +21931,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
     var first = !this._on;   //first frame the map goes live: render everything at once, or
                              //shadows would fade in one cascade per frame
+    heroPub = heroPub || moverPub;
     if(!stale.length){ this._on = true; return heroPub || !wasOn; }
 
     var todo;
@@ -20662,7 +22008,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Swap in the caster materials for the whole pass, restore once at the end.
     var prevMats = [];
     var kUsed = null;
+    var prevCounts = [];
     for(i = 0; i < this._casters.length; i++){
+      //Movers sharing this InstancedMesh sit after _castCount: leave them to their tiles.
+      var cm = this._casters[i].mesh;
+      prevCounts.push(cm.count);
+      if(cm.isInstancedMesh) cm.count = _castCount(cm);
       prevMats.push(this._casters[i].mesh.material);
       this._casters[i].mesh.material = this._casters[i].mat;
       //The slope-scaled bias THIS pass will rasterize with, read off a real caster material
@@ -20704,6 +22055,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //renderer.render at all.)
     var prevBg = this.scene.background;
     this.scene.background = null;
+    //...AND THE FOG. These casters draw moments, not colour, so fog never reaches the map, but
+    //three keys every program on whether the scene HAS fog. Above water a-starry-sky mounts
+    //none; underwater a-water mounts its ocean fog, so the first dive compiled every caster
+    //program a second time, identical but for that bit (sunken-shores, 2026-12-07).
+    var prevFog = this.scene.fog;
+    this.scene.fog = null;
 
     //autoClear OFF for the whole pass: every renderer.render() below would otherwise clear the
     //target it is about to draw into, and the first thing we draw into each cascade is the
@@ -20889,13 +22246,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //EVSM garbage, which is a loud enough failure to be worth two lines.
     this._endTerrainCasters();
     this.scene.background = prevBg;
+    this.scene.fog = prevFog;
     renderer.autoClear = prevAutoClear;
     renderer.shadowMap.autoUpdate = prevAuto;
     renderer.shadowMap.needsUpdate = prevNeeds;
     renderer.setRenderTarget(prevTarget);
     //Now that nothing is bound, build the mip chain the contact hardening samples.
     if(mippedArray) this._buildMips(renderer, this._csmArray.texture, true);
-    for(i = 0; i < this._casters.length; i++) this._casters[i].mesh.material = prevMats[i];
+    for(i = 0; i < this._casters.length; i++){
+      this._casters[i].mesh.material = prevMats[i];
+      if(this._casters[i].mesh.isInstancedMesh) this._casters[i].mesh.count = prevCounts[i];
+    }
   };
 
   //--- TUNE THE EVSM CONSTANTS LIVE ------------------------------------------------------
@@ -21742,7 +23103,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       heroSelfBias: this.hero
         ? this.hero.heightM * ((this.hero.cfg.selfBiasScale == null)
             ? C.DEFAULTS.hero.selfBiasScale : this.hero.cfg.selfBiasScale)
-        : 0
+        : 0,
+      //MOVER TILES, by reference like heroMat — see _moverSetup. null until the first mover.
+      movers: this._movers ? {map: this._movers.target.texture, info: this._movers.info,
+                              right: this._movers.right, up: this._movers.up, fwd: this._movers.fwd,
+                              box: this._movers.box, aux: this._movers.aux} : null
     };
   };
 
@@ -21767,6 +23132,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       globalPad: this._casterPad,
       floatLinear: this._floatLinear !== false,
       blurTexels: this.cfg.blurTexels,
+      //Moving objects' tiles: how many are drawn, what was in range, which classes are served.
+      movers: this._movers ? {tiles: this._movers.info.x, inRange: this._movers.counts,
+                              classes: this._movers.state, passes: this._movers.passes} : null,
       cascades: []
     };
     for(var i = 0; i < this.cascades.length; i++){
@@ -21806,6 +23174,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this._casters.length = 0;
     for(var k in this._blurs) if(this._blurs.hasOwnProperty(k)) this._blurs[k].dispose();
     this._blurs = {};
+    if(this._movers){
+      this._dropMoverMaterials();
+      this._movers.target.dispose();
+      this._movers.scratch.dispose();
+      this._movers = null;
+    }
     this._blurMat.dispose();
     if(this._blurMatArr) this._blurMatArr.dispose();
     this._fillMat.dispose();
@@ -22443,9 +23817,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //unpack below is the same three lines HeightmapDecoder uses.
   function fetchTile(director, lod, tx, ty){
     var tileMath = ALand.core.tileMath;
-    var cached = director.heightCache && director.heightCache.get(tileMath.tileId(lod, tx, ty));
-    if(cached && cached.data) return Promise.resolve(cached);
-    var url = director._urlForTile('height', lod, tx, ty);
+    //⚠ IN THE EDITOR, NEITHER THE CACHE NOR director._urlForTile IS "WHAT A BUILD SHIPS".
+    //The editor streams the PRISTINE sidecar (tiles/height-src, routed by its _urlForTile
+    //override) and composes the layer stack on top by folding — so at map load, when this
+    //runs, its resident tiles are the bare pre-edit ground. On starry-desert that is a flat
+    //seabed: the full sweep read it, found "perfectly level", refused, and left the coarse
+    //preview installed for good (the coarse pass only looked right because it happened to
+    //fetch the baked lod-2 tile before the override existed). The editor sets
+    //ALand.runtime.horizonReadsDisk; then read tiles/height straight off the map's own
+    //source template — the last save, exactly what a compiled world fetches.
+    var fromDisk = !!(ALand.runtime && ALand.runtime.horizonReadsDisk);
+    if(!fromDisk){
+      var cached = director.heightCache && director.heightCache.get(tileMath.tileId(lod, tx, ty));
+      if(cached && cached.data) return Promise.resolve(cached);
+    }
+    var TD = ALand.runtime.director && ALand.runtime.director.TerrainDirector;
+    var url = (fromDisk && TD) ? TD.prototype._urlForTile.call(director, 'height', lod, tx, ty)
+                               : director._urlForTile('height', lod, tx, ty);
     return fetch(url).then(function(r){
       if(!r.ok) throw new Error('height ' + r.status);
       return r.arrayBuffer();
@@ -23662,6 +25050,19 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
 //halves (weights 0-3 / 4-7, ids 0-3 / 4-7) SHARE one multi-attachment target and evict
 //independently, so the release is reference counted by SplatGPU — disposing here on the
 //first eviction would blank three tiles that are still resident and still bound to patches.
+//Free a tile's own texture: dispose it (unless it is an attachment of the shared splat render
+//target, which only _releaseSplatRT may free, reference-counted) and close a decoded
+//ImageBitmap so its pixels go now rather than whenever the GC gets to it.
+function _disposeTileTexture(tile){
+  var tex = tile && tile.texture;
+  if(!tex) return;
+  var rt = tile._splatRT;
+  if(rt && rt.textures && rt.textures.indexOf(tex) >= 0) return;
+  if(tex.dispose) tex.dispose();
+  var img = tex.image;
+  if(img && typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap && img.close) img.close();
+}
+
 function _releaseSplatRT(tile){
   if(!tile || !tile._splatRT) return;
   var SG = ALand.runtime.layers && ALand.runtime.layers.SplatGPU;
@@ -23733,7 +25134,16 @@ ALand.runtime.streaming.TileCache.prototype.refreshLayer = function(tileId){
 //calls this instead. Safe on a tile with no layer (no array configured), which is what keeps
 //the node tests and any pre-array caller working unchanged.
 ALand.runtime.streaming.tileTouched = function(tile){
-  if(!tile || !tile.texture) return;
+  if(!tile) return;
+  //CONTENT VERSION. `version` (residency) deliberately ignores in-place writes, but a reader that
+  //caches something DERIVED from the pixels needs them: ObjectInstancer drops every object on
+  //the ground, and an editor fold rewrites resident height tiles in place — composing sculpt
+  //layers over the pristine base that objects were first dropped on. Without this the drop
+  //never heard about it and objects hung metres off the ground until the camera wandered close
+  //enough for the near sweep to catch them. Per cache, so a texture-paint dab (splat cache)
+  //never sends the height readers looking.
+  if(tile._cache) tile._cache.contentVersion = (tile._cache.contentVersion || 0) + 1;
+  if(!tile.texture) return;
   //⚠ NOT on a render-target attachment. A GPU-folded half's texture has no image.data to
   //re-upload FROM; raising needsUpdate on one asks three to upload nothing over a live
   //attachment. Its pixels are already current the moment the fold's render returned -- all
@@ -23778,7 +25188,7 @@ ALand.runtime.streaming.TileCache.prototype.set = function(tileId, tile){
   //disposed anything.
   var prev = this.map.get(tileId);
   if(prev && prev.tile && prev.tile !== tile){
-    if(prev.tile.texture && prev.tile.texture.dispose) prev.tile.texture.dispose();
+    if(prev.tile.texture !== (tile && tile.texture)) _disposeTileTexture(prev.tile);
     _releaseSplatRT(prev.tile);
     this._releaseLayer(prev.tile);
   }
@@ -23808,6 +25218,7 @@ ALand.runtime.streaming.TileCache.prototype.set = function(tileId, tile){
     if(!this.array.blit(tile.layer, tile.texture)) this.array.clearLayer(tile.layer);
   }
   this.map.set(tileId, {tile: tile, lastUsed: ++this._tick});
+  tile._cache = this;     //so tileTouched can bump THIS cache's contentVersion (below)
   //RESIDENCY VERSION. Bumped whenever the id→tile mapping changes — a tile arriving, replacing a
   //placeholder, or being evicted. Readers that memoise a tile REFERENCE (TerrainDirector's
   //getHeightAt keeps the last one it resolved, because every caller samples tight clusters) watch
@@ -23862,9 +25273,7 @@ ALand.runtime.streaming.TileCache.prototype._evictOldest = function(){
   });
   if(oldestKey !== null){
     var entry = this.map.get(oldestKey);
-    if(entry.tile && entry.tile.texture && entry.tile.texture.dispose){
-      entry.tile.texture.dispose();
-    }
+    _disposeTileTexture(entry.tile);
     //GPU splat fold gives a tile a resident render target (SplatGPU); free its framebuffer
     //+ texture too, else painted tiles leak GPU memory as the working set scrolls.
     _releaseSplatRT(entry.tile);
@@ -23882,9 +25291,7 @@ ALand.runtime.streaming.TileCache.prototype._evictOldest = function(){
 ALand.runtime.streaming.TileCache.prototype.clear = function(){
   var self = this;
   this.map.forEach(function(entry){
-    if(entry.tile && entry.tile.texture && entry.tile.texture.dispose){
-      entry.tile.texture.dispose();
-    }
+    _disposeTileTexture(entry.tile);
     _releaseSplatRT(entry.tile);
     self._releaseLayer(entry.tile);
   });
@@ -24745,7 +26152,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 //    navAt(x,z)              → {traction, slideMag, sinkM, zone, flags} | null
 //                              (baked field/tile read; null → derive live)
 //    surfaces                → [] object walkable patches (the multi-level pass)
-//    refProfile              → the bake's reference profile
+//    getRoadAt(x,z)          → {tag, mov, w, state} | null  the road underfoot: its foley tag and
+//                              footing (navmeshAt takes `mov` over the terrain's where dominant)
+//    refProfile             → the bake's reference profile
 //  }
 
 ALand.runtime = ALand.runtime || {};
@@ -24762,6 +26171,34 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   var MIN_WADE_DEPTH = 0.02;
 
   function _MV(){ return ALand.core && ALand.core.movement; }
+
+  //THE ROAD AS GROUND. A road sample (PathNav.pointSampler) whose route names a footing (`mov`,
+  //RouteMeshBuilder.footTagsFor) is the material underfoot wherever the road is the dominant
+  //footing — w ≥ ½, the same max-weight rule as the foley tag — and never under a deck. Null
+  //everywhere else, which leaves the terrain's movement exactly as it was.
+  function _roadMov(sample){
+    if(!sample || !sample.mov || sample.state === 3) return null;
+    return (sample.w == null || sample.w >= 0.5) ? sample.mov : null;
+  }
+
+  //A PAINTED ROAD IS WALKED ON THE GROUND UNDER ITS PAINT (PathNav._paintOnly): nothing is drawn
+  //above the terrain, so the footing's height is the terrain's and its GRADE is the terrain's along
+  //the road — level across, the way a trail is engineered — not the solved profile's. Where the carve
+  //landed the two agree; where it is stale the profile is a road that is not there (sunken-shores'
+  //route-8 read a 39 degree climb the ground does not have). Returns the sample unchanged for any
+  //drawn road, a deck, stairs (their treads are the carve's), and a junction disc (no tangent).
+  function paintFooting(ctx, s, x, z){
+    if(!s || !s.paint || s.state === 3 || s.state === 2 || s.tx == null || !ctx.getNormalAt) return s;
+    var nm = ctx.getNormalAt(x, z);
+    if(!nm || !(nm.y > 1e-6)) return s;
+    var along = (-nm.x / nm.y) * s.tx + (-nm.z / nm.y) * s.tz;   //dh/ds along the road
+    var o = {}, k;
+    for(k in s) o[k] = s[k];
+    o.tanT = Math.abs(along);
+    o.gx = along * s.tx; o.gz = along * s.tz;
+    o.y = null;                                                    //stand on the terrain
+    return o;
+  }
 
   //Path friction floor — the same number NavmeshBake applies to a baked path cell. A road is
   //engineered footing whatever it was cut through.
@@ -24793,12 +26230,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //itself answers through a surface patch in groundAt.
     var pFlags = 0, onPath = null;
     if(ctx.getPathAt){
-      onPath = ctx.getPathAt(x, z);
+      onPath = paintFooting(ctx, ctx.getPathAt(x, z), x, z);
       if(onPath && onPath.state !== 3){
-        tanT = onPath.tanT;
+        //Stairs are their treads: flat (see NavmeshBake — the profile between samples is the
+        //average climb, not the steps).
+        tanT = onPath.state === 2 ? 0 : onPath.tanT;
         pFlags = FLAG_PATH | (onPath.state === 2 ? FLAG_STAIRS : 0);
         if(muS < PATH_MU) muS = PATH_MU;
         if(muK < PATH_MU * 0.8) muK = PATH_MU * 0.8;
+        //...and the foot meets the ROAD, not the bog it was laid over (NavmeshBake does the same
+        //from the grids' sink layer). Friction above is already settled from the terrain and the
+        //floor, so the bake and this agree on it; from here on `mov` is the road's: its sink, and
+        //the struct the footprints stamp from.
+        var rmv = _roadMov(onPath);
+        if(rmv) mov = rmv;
       }
     }
 
@@ -24825,13 +26270,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //stored gradient direction, only a magnitude, and downhill on a road runs the same way
       //downhill on the ground it was cut into. The MAGNITUDE above is the road's, which is
       //the part that decides whether you slide at all.
-      var hl = Math.sqrt(nm.x * nm.x + nm.z * nm.z);
-      if(hl > 1e-9){ sx = nm.x / hl * slide; sz = nm.z / hl * slide; }
+      //…unless the road knows its own downhill (PathNav's gradient): on a switchback the ground's
+      //downhill runs off the SIDE of the road, and that is the one direction the road is level.
+      var pgl = (onPath && onPath.state !== 3 && onPath.gx != null) ? Math.sqrt(onPath.gx * onPath.gx + onPath.gz * onPath.gz) : 0;
+      if(pgl > 1e-9){ sx = -onPath.gx / pgl * slide; sz = -onPath.gz / pgl * slide; }
+      else {
+        var hl = Math.sqrt(nm.x * nm.x + nm.z * nm.z);
+        if(hl > 1e-9){ sx = nm.x / hl * slide; sz = nm.z / hl * slide; }
+      }
     }
     if(zone === ZONE.WALK && sink > 0.12 * ref.heightM && traction > 0) zone = ZONE.DEEPSINK;
     //`pathY` rides out with the rest: the height of the road's own SURFACE here, which is not
     //the terrain's. groundAt puts the avatar on it — see there for why it is not optional.
-    return { pathY: (onPath && onPath.state !== 3) ? onPath.y : null,
+    return { pathY: (onPath && onPath.state !== 3 && onPath.y != null) ? onPath.y : null,
              //How much of this ground is road: 1 across the top, easing to 0 as the strip
              //buries its edge. groundAt blends by it so a road has no kerb of its own.
              pathW: (onPath && onPath.state !== 3) ? (onPath.w != null ? onPath.w : 1) : 0,
@@ -24872,12 +26323,28 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var ref = ctx.refProfile || (MV && MV.REFERENCE);
     var prof = profile || ref;
     var t = ctx.navAt ? ctx.navAt(x, z) : null;
+    //A BAKE THAT NEVER HEARD OF THE ROAD UNDERFOOT DOES NOT GET THE LAST WORD (David, 2026-11-29,
+    //sunken-shores: "on roads drawn along cliffs, the original cliff angle seems to hold"). Its
+    //navmesh.json was baked on Nov 27 and its roads painted on the 29th; ⌘B reused the old tiles
+    //and Compile shipped them, so all sixteen held ZERO path cells and every road answered with
+    //the cliff it was cut into. The routes ship with the build and are never older than the world,
+    //so where one is underfoot and the tile carries no PATH flag, the tile predates it: derive
+    //live, road included. A cell the bake DID mark as road, a painted override, and a blocked
+    //cell (an object's footprint) still answer from the bake.
+    if(t && ctx.getPathAt && !(t.flags & (FLAG_PATH | FLAG_PAINTED)) && t.zone !== ZONE.BLOCKED){
+      var op = ctx.getPathAt(x, z);
+      if(op && op.state !== 3) t = null;
+    }
     var mov = null, water = null;
     if(!t){
       t = deriveLive(ctx, x, z, ref);            //derive against the REFERENCE first —
       if(!t) return null;                        //tile-agreement — then rescale below
       mov = t.movement; water = t.water;
     }
+    //A TILE KNOWS A ROAD'S SINK BUT NOT ITS MATERIAL, so the per-profile rescale below would
+    //re-derive the sink from the TERRAIN's movement and hand a heavier body the bog back through
+    //the road. The road's footing comes from the routes, which a bake never needed to record.
+    if(!mov && ctx.getRoadAt) mov = _roadMov(ctx.getRoadAt(x, z));
     var out = { traction: t.traction, slideMag: t.slideMag,
                 slide: { x: t.slideX || 0, z: t.slideZ || 0, mag: t.slideMag },
                 sinkM: t.sinkM, zone: t.zone, flags: t.flags,
@@ -24995,6 +26462,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               slide: { x: 0, z: 0, mag: 0 }, sinkM: 0,
               movement: mov, materialMask: null, water: null,
               animTag: mov ? mov.animTag : (bestSurf.tag || 'default') };
+      //⚠ AN OBJECT UNDER WATER IS A BED, NOT A FLOOR (David, 2026-11-27: "when I hit an object
+      //under the water I switched momentarily to walking before teleporting back to the
+      //surface"). A swimmer asks from the water's surface, so a submerged rock's top passed the
+      //step-up test and came back as dry WALK footing: the avatar stood up on it under water,
+      //then bobbed back up the moment it left it. Footing below the water's surface now carries
+      //that water, its depth measured from the object's top, and the zone it makes for this
+      //body: a shallow ledge is a wade, a deep one is swimming over it (y = the water plane, as
+      //on the terrain). A deck clear of the water (a bridge) is untouched: still dry.
+      var ow = ctx.getWaterAt ? ctx.getWaterAt(x, z) : null;
+      if(ow && isFinite(ow.level) && ow.level > bestY + MIN_WADE_DEPTH){
+        var oww = {}, wk;
+        for(wk in ow) oww[wk] = ow[wk];
+        oww.depth = ow.level - bestY;
+        out.water = oww;
+        if(MV && MV.swimDepthFor && oww.depth >= MV.swimDepthFor(prof)){ out.zone = ZONE.SWIM; out.y = ow.level; }
+        else out.zone = ZONE.WADE;
+      }
     } else {
       var nv = navmeshAt(ctx, x, z, opts.profile);
       if(!nv) return null;
@@ -25026,15 +26510,56 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var w = (nv.pathW != null) ? nv.pathW : 1;
         if(w > 0) footY = terrainY + (nv.pathY - terrainY) * w;
       }
-      out = { y: footY, normal: ctx.getNormalAt(x, z), surfaceId: 'terrain',
+      //⚠ ON A ROAD, THE ROAD'S NORMAL AND THE ROAD'S DOWNHILL (David, 2026-11-29: "a road on a
+      //steep incline … throws me rapidly backwards as if it were the navmesh of the cliff"). The
+      //terrain normal under a road is the hillside it was benched into — and near the bench's
+      //edge, the bank above or below it — so a road climbing a cliff reported the cliff's slope
+      //to the body walking it, and its slide pointed down the CLIFF (off the side of a switchback,
+      //back down the fall line on a climb). The road sampler carries the road's own gradient
+      //(PathNav: its grade along the tangent, level across); blend toward it by how much of this
+      //ground is road, and point the slide down the ROAD. The slide's MAGNITUDE stays the
+      //navmesh's — that part was already the road's grade, floored at PATH_MU friction.
+      var rdG = ctx.getRoadAt ? paintFooting(ctx, ctx.getRoadAt(x, z), x, z) : null;
+      var nTerr = ctx.getNormalAt(x, z), nFoot = nTerr;
+      var onRoad = !!(rdG && rdG.state !== 3 && rdG.gx != null);
+      if(onRoad){
+        var wR = rdG.w == null ? 1 : Math.max(0, Math.min(1, rdG.w));
+        if(wR > 0){
+          var rl = Math.sqrt(rdG.gx * rdG.gx + 1 + rdG.gz * rdG.gz);
+          var nx = nTerr.x + (-rdG.gx / rl - nTerr.x) * wR, ny = nTerr.y + (1 / rl - nTerr.y) * wR,
+              nz = nTerr.z + (-rdG.gz / rl - nTerr.z) * wR, nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+          nFoot = { x: nx / nl, y: ny / nl, z: nz / nl };
+        }
+      }
+      out = { y: footY, normal: nFoot, surfaceId: 'terrain',
               zone: nv.zone, flags: nv.flags || 0, slideKind: nv.slideKind || 'none',
               traction: nv.traction, slide: nv.slide, sinkM: nv.sinkM,
               movement: nv.movement,
               materialMask: ctx.getMaterialMaskAt ? ctx.getMaterialMaskAt(x, z) : null,
               water: nv.water,
               animTag: nv.movement ? nv.movement.animTag : 'default' };
+      if(onRoad && (rdG.w == null || rdG.w >= 0.5) && nv.slide && nv.slide.mag > 0){
+        var gl = Math.sqrt(rdG.gx * rdG.gx + rdG.gz * rdG.gz);
+        if(gl > 1e-9) out.slide = { x: -rdG.gx / gl * nv.slide.mag, z: -rdG.gz / gl * nv.slide.mag, mag: nv.slide.mag };
+      }
       //Swimming: the support surface is the water plane, not the bed.
       if(nv.zone === ZONE.SWIM && nv.water && nv.water.level != null) out.y = nv.water.level;
+      //⚠ A ROAD SOUNDS LIKE THE ROAD, NOT THE FIELD IT WAS CUT THROUGH (David, 2026-11-26). The
+      //terrain's paint under a cobbled street is often grass or dirt, and animTag came off that
+      //paint alone, so every step on a hard road played soft ground. Where the road is the
+      //dominant footing (w ≥ ½ — the same "max weight wins, never averaged" rule movement.blend
+      //uses for the tag) it names the foley set. A deck (state 3) is NOT footing here: you are
+      //under it, on the ground. The road's FOOTING (sink, the struct prints stamp from) was
+      //already taken in navmeshAt where the route names one; this is the tag for a road that
+      //names a sound and nothing more. Traction is the bake's either way.
+      else if(ctx.getRoadAt){
+        var rd = rdG;
+        if(rd && rd.tag && rd.state !== 3 && (rd.w == null || rd.w >= 0.5)){
+          var rmv = (MV && MV.resolveMovement) ? MV.resolveMovement({ surfaceType: rd.tag }) : null;
+          out.animTag = rmv ? rmv.animTag : rd.tag;
+          out.roadTag = rd.tag;
+        }
+      }
     }
     return out;
   }
@@ -25116,7 +26641,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 //         where the wall meets the surface to a crest 1.75 cm on, gone by RIM_M (sand, snow, mud)
 //  WET    a wet sole leaves water where it bears, rock included, drying in wetDryS
 //         (×1.6 on soft ground): the G channel, shaded with the bank's wet look
-//Channels: R = dent (m, down), G = water (0..1), B = rim (m, up). The ground moves by
+//  ON AN OBJECT a wet sole leaves water too (David, 2026-11-27: "when running on rock or wood
+//         and our feet are wet, we should leave dark footprints"): a step whose footing is a
+//         placed object or a deck (surfaceId not 'terrain': a rock's shoulder, a bridge) presses
+//         nothing and writes its water to the A channel, which ObjectMaterial reads on the tops
+//         of objects (alandObjectPrintWet); the terrain under a bridge stays dry. The window is
+//         2D: an object's top directly under a deck that was walked on would read the deck's
+//         prints too, which the upward-facing gate makes rare (and they dry within a minute).
+//Channels: R = dent (m, down), G = water on the terrain (0..1), B = rim (m, up), A = water on
+//an object's top (0..1). The ground moves by
 //dent − rim, the rim only where nothing is dented (a later print cuts through an old rim).
 //Several prints over one spot take the MAX per channel: a heavier press deepens a print,
 //a lighter one never un-presses it.
@@ -25139,6 +26672,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //Below these a print is gone (and pruned). Small: the lifetime envelope takes a print to
   //exactly zero, so the cut is never a visible step (a 2 mm cut popped deep prints out).
   var DENT_EPS = 0.0005, WET_EPS = 0.003;
+  //A sole at least this wet leaves a full-strength wet print (wetAmt 1); below, in proportion.
+  var PRINT_FULL_WET = 0.35;
   var RIM_HIDE = 0.002;              //a dent this deep hides any rim under it
   //HOW HARD A STEP CAME DOWN: evt.forceN over the body's weight, against a walking step's (WALK_LOAD x its weight,
   //the reference every material's depth is tuned at): settling the weight standing still presses ~0.8 of a walking
@@ -25243,7 +26778,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //uncapped). Snow keeps a print for an hour by its table; land-terrain caps a live trail
     //(its `footprint-hold`) so it fades out behind a walker.
     this.maxHoldS = Math.max(0, +opts.maxHoldS || 0);
-    this.wetDryS = +opts.wetDryS > 0 ? +opts.wetDryS : 25;   //sealed ground (stone); porous ×1.6
+    this.wetDryS = +opts.wetDryS > 0 ? +opts.wetDryS : 60;   //sealed ground (stone); porous ×1.6 (25 s was gone before you looked back)
     this.maxPrints = opts.maxPrints | 0 || 4096;
     this.prints = [];
     this.now = 0;                                    //the field's own clock, s (tick advances it)
@@ -25316,7 +26851,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       kind = 'step';
     }
     var mov = evt.movement;
-    var soft = !!(MV && mov && mov.squish > 0 && mov.reboundTimeS > 0);
+    //footing on a placed object or a deck (not the terrain): it takes water, never a dent
+    var onObject = !!(evt.surfaceId && evt.surfaceId !== 'terrain' && evt.surfaceId !== 'flat');
+    var soft = !onObject && !!(MV && mov && mov.squish > 0 && mov.reboundTimeS > 0);
     //profile.printScale: the visitor's own say over how deep its prints go (a-loveable-avatar's
     //Footprint depth, 0..2; absent = 1). Prints only: the ground's drag stays the world's law.
     var ps = evt.profile.printScale, pScale = ps != null && isFinite(+ps) ? Math.max(0, Math.min(2, +ps)) : 1;
@@ -25331,7 +26868,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(print && kind === 'step' && print.sole && +print.wet > 0.1){
       var inWater = evt.water && evt.water.depth > 0.005;
       var groundWet = mov && mov.wetnessRate >= 0.3;
-      if(!inWater && !groundWet) wetAmt = Math.min(1, +print.wet);
+      //how much water it leaves, seen: a sole wetter than PRINT_FULL_WET leaves a FULL print (the grain
+      //is just as full under a damp foot as a soaked one), and only below that does the trail fade, to
+      //the last print at 0.1 (David, 2026-11-27: "I *barely* see them, but not for long and not that well")
+      if(!inWater && !groundWet) wetAmt = Math.min(1, +print.wet / PRINT_FULL_WET);
+      //WHY A WET SOLE LEFT NO WATER (ALand.debug.prints()): the last few, for "my feet did not wet the ground"
+      else this._skip(inWater ? 'in water (' + (+evt.water.depth).toFixed(3) + ' m deep here)'
+                              : 'the ground is wet already (wetnessRate ' + mov.wetnessRate.toFixed(2) + ')', evt, print);
+    } else if(print && kind === 'step' && print.sole && print.wet != null){
+      this._skip('sole too dry to print (' + (+print.wet || 0).toFixed(3) + ' of 0.1)', evt, print);
     }
     if(!soft && !(wetAmt > 0)) return false;
 
@@ -25345,7 +26890,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       rimK: soft ? 0.3 * mov.squish : 0,
       wallK: (mov && WALL_K[mov.animTag]) || WALL_K['default'], reach: 0,
       wet: 0, dryS: this.wetDryS, wetLife: 4 * this.wetDryS, t0: this.now,
-      sole: null, halfW: 0, halfL: 0, lean: 0
+      sole: null, halfW: 0, halfL: 0, lean: 0, obj: onObject ? 1 : 0
     };
 
     if(kind === 'step' && print && print.sole && print.sole.press){
@@ -25393,6 +26938,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     rec.depth = Math.min(rec.depth, mov.maxSinkM || rec.depth);
     rec.halfL = lenM / 2; rec.halfW = widM / 2;
     return this._add(rec);
+  };
+
+  ImpressionField.prototype._skip = function(why, evt, print){
+    var L = this.skipped || (this.skipped = []);
+    L.unshift({ why: why, t: +this.now.toFixed(1), x: +(+evt.x).toFixed(2), z: +(+evt.z).toFixed(2),
+                soleWet: +(+print.wet || 0).toFixed(3), surfaceId: evt.surfaceId || null });
+    if(L.length > 12) L.length = 12;
   };
 
   ImpressionField.prototype._add = function(rec){
@@ -25445,7 +26997,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //snow's stands), and the rim heaps just beyond it (rimBump).
   var _l = { r: 0, f: 0 }, _v = { d: 0, w: 0 };
   function printAt(p, x, z, now, out){
-    out.dent = 0; out.wet = 0; out.rim = 0;
+    out.dent = 0; out.wet = 0; out.rim = 0; out.objWet = 0;
     live(p, now - p.t0, _v);
     var w = _v.w;
     if(!(_v.d > 0) && !(w > 0)) return out;
@@ -25478,20 +27030,22 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(out.dent < 1e-6) out.dent = 0;
     //the rim crests just past where the wall meets the surface
     out.rim = fade * p.rimK * d * rimBump(sd - reach);
+    if(p.obj){ out.objWet = out.wet; out.wet = 0; }      //water on an object's top, not on the ground
     return out;
   }
 
   //The field at a world point, now (or at time t): { dent, wet, rim, height } — MAX of every
   //print per channel; height = how far the ground moves DOWN (dent, or −rim where undented).
   //The CPU twin of the GPU windows (tests, and anything that wants to ask one point).
-  var _o = { dent: 0, wet: 0, rim: 0 };
+  var _o = { dent: 0, wet: 0, rim: 0, objWet: 0 };
   ImpressionField.prototype.valuesAt = function(x, z, t){
-    var now = t != null ? t : this.now, res = { dent: 0, wet: 0, rim: 0, height: 0 };
+    var now = t != null ? t : this.now, res = { dent: 0, wet: 0, rim: 0, objWet: 0, height: 0 };
     for(var i = 0; i < this.prints.length; i++){
       printAt(this.prints[i], x, z, now, _o);
       if(_o.dent > res.dent) res.dent = _o.dent;
       if(_o.wet > res.wet) res.wet = _o.wet;
       if(_o.rim > res.rim) res.rim = _o.rim;
+      if(_o.objWet > res.objWet) res.objWet = _o.objWet;
     }
     res.height = res.dent - res.rim * (1 - smoothstep(0, RIM_HIDE, res.dent));
     return res;
@@ -25507,7 +27061,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       live(p, now - p.t0, _v);
       out.push({ kind: p.kindName, ground: p.tag, massKg: p.massKg, sole: p.kind !== KIND.ELLIPSE,
         depthCm: +(p.depth * 100).toFixed(2), nowCm: +(_v.d * 100).toFixed(2),
-        soleWet: +p.soleWet.toFixed(2), wet: +_v.w.toFixed(2),
+        soleWet: +p.soleWet.toFixed(2), wet: +_v.w.toFixed(2), onObject: !!p.obj,
         ageS: +(now - p.t0).toFixed(1), lifeS: +p.life.toFixed(0) });
     }
     return out;
@@ -25545,7 +27099,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     'in vec4 iC;   // depth, rebound, t0, rimK',
     'in vec4 iD;   // wet, dryS, halfW, halfL',
     'in vec4 iE;   // wallK, reach, life, wet life',
-    'in vec4 iF;   // lean',
+    'in vec4 iF;   // lean, on an object (1: its water goes to A)',
     'uniform vec2 u_origin;',
     'uniform float u_extent;',
     'out vec2 vLocal;',
@@ -25609,7 +27163,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  dent = dent < 1e-6 ? 0.0 : dent;',
     '  float rim = fade * vC.w * d * rimBump(sd - reach);',
     '  if (dent <= 0.0 && wet <= 0.0 && rim < 1e-6) discard;',
-    '  fragColor = vec4(dent, wet, rim, 0.0);',
+    '  fragColor = vec4(dent, wet * (1.0 - vF.y), rim, wet * vF.y);',
     '}'
   ].join('\n');
 
@@ -25727,7 +27281,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         B[j * 4] = b[0]; B[j * 4 + 1] = b[1]; B[j * 4 + 2] = b[2]; B[j * 4 + 3] = b[3];
         C[j * 4] = q.depth; C[j * 4 + 1] = q.rebound; C[j * 4 + 2] = q.t0; C[j * 4 + 3] = q.rimK;
         D[j * 4] = q.wet; D[j * 4 + 1] = q.dryS; D[j * 4 + 2] = q.halfW || 1; D[j * 4 + 3] = q.halfL || 1;
-        E[j * 4] = q.wallK; F[j * 4] = q.lean || 0;
+        E[j * 4] = q.wallK; F[j * 4] = q.lean || 0; F[j * 4 + 1] = q.obj || 0;
         E[j * 4 + 1] = q.reach; E[j * 4 + 2] = q.life; E[j * 4 + 3] = q.wetLife;
       }
       var geo = quadGeometry();
@@ -25832,6 +27386,7 @@ ALand.runtime.director = ALand.runtime.director || {};
     this.surfaces = [];                         //object walkable patches (multi-level pass)
     this._routeSurfaces = [];                   //path patches built from the shipped routes
     this._routeCover = null;                    //(x,z) → { y, state } on a route, else null
+    this._roadFooting = null;                   //the editor's tag-only road sampler (setRoadFooting)
     this._liveField = null;
     this._liveSampler = null;
     //Routes that rendered before this runtime existed (see RouteScene): take them now.
@@ -25957,6 +27512,18 @@ ALand.runtime.director = ALand.runtime.director || {};
     this._routeCover = PN.pointSampler ? PN.pointSampler(routes, { junctions: junctions || null })
                                        : null;
     this._syncSurfaces();
+  };
+
+  //WHAT THE ROADS ARE MADE OF, for an app that does not hand its routes over through setRoutes —
+  //the editor, whose roads walk through its bake and live field instead. Mostly tag and footing:
+  //it touches no surface patch. It IS the roadbed for the live derivation wherever the bake has no
+  //answer (getPathAt in the query ctx), which is what keeps a road from deriving the cliff it was
+  //cut into before the editor's first bake lands. routes as PathNav takes them, carrying `tag` and `footing`
+  //(RouteMeshBuilder.footTagsFor).
+  NavmeshRuntime.prototype.setRoadFooting = function(routes, junctions){
+    var PN = ALand.runtime.terrain && ALand.runtime.terrain.PathNav;
+    this._roadFooting = (PN && PN.pointSampler && routes && routes.length)
+      ? PN.pointSampler(routes, { junctions: junctions || null }) : null;
   };
 
   //Baked patches and route patches are two sources of the same thing, arriving at different
@@ -26097,11 +27664,19 @@ ALand.runtime.director = ALand.runtime.director || {};
       getMaterialMaskAt: function(x, z){ return d.getMaterialMaskAt(x, z); },
       getWaterAt: function(x, z){ return d.getWaterAt(x, z); },
       navAt: function(x, z){ return self.navAt(x, z); },
-      //Only offered when there is no baked field to answer from. A bake already folded the
-      //roadbed into every path cell it wrote, so handing deriveLive a second opinion there
-      //would just be a slower way to get the same number — and would quietly override the
-      //bake on any cell where the two disagreed.
-      getPathAt: (self._liveSampler || self._wrote) ? null : self._routeCover,
+      //THE ROADS, FOR WHEREVER THE BAKE HAS NO ANSWER. deriveLive only runs when navAt returned
+      //nothing — so this can never second-guess a baked cell. It used to be withheld whenever a
+      //bake EXISTED, which left every point the bake could not answer (a tile still loading, one
+      //that failed to load, the seconds before the editor's first bake lands) deriving the
+      //TERRAIN's grip with the road ignored: a flat trail benched into a cliff slid you off it
+      //like the cliff (David, 2026-11-29). And the editor hands its roads over as _roadFooting,
+      //never _routeCover, so there it was withheld always.
+      getPathAt: self._routeCover || self._roadFooting,
+      //WHICH ROAD IS UNDERFOOT, for its sound — offered whether or not a bake exists, because a
+      //bake writes a road's slope and friction into its cells but never which road it was, and a
+      //cobbled street over a muddy field must still click like cobbles — and not sink like mud.
+      //navmeshAt reads its `mov`, groundAt its `tag`.
+      getRoadAt: self._roadFooting || self._routeCover,
       surfaces: this.surfaces,
       //Walkable object shapes as footing (ObjectPhysics). Null until its engine is up — the
       //resolveBody fallback still keeps bodies out of objects meanwhile.
@@ -26274,12 +27849,45 @@ ALand.runtime.director = ALand.runtime.director || {};
                              : (nr._wrote ? 'suppressed (a navmesh BAKE outranks it)' : 'NONE'))) : 'n/a',
       surfacePatches: nr ? (nr.surfaces || []).length : 0
     };
-    var pc = (nr && nr._routeCover) ? nr._routeCover(x, z) : null;
+    //The editor hands its roads over as a TAG sampler (_roadFooting) rather than setRoutes, so ask
+    //whichever exists — asking only _routeCover reported "not on a road" on every editor road.
+    var roadSmp = nr ? (nr._routeCover || nr._roadFooting) : null;
+    var pc = roadSmp ? roadSmp(x, z) : null;
     out.road = pc ? ('surface ' + pc.y.toFixed(3) + ' m, ' + Math.round(pc.w * 100) + '% road, ' +
-                     'state ' + pc.state) : 'not on a road here';
+                     ['?', 'surface', 'STAIRS', 'deck'][pc.state] + ', its slope ' +
+                     (Math.atan(pc.tanT || 0) * 180 / Math.PI).toFixed(1) + '°') : 'not on a road here';
     var g = director.getGroundAt(x, z, { fromY: director.getHeightAt(x, z) });
     out.standsAt = g ? +g.y.toFixed(3) : null;
     out.via = g ? g.surfaceId : 'null';
+    //GRIP: what decides whether you slide (2026-11-29: "I still go sliding off" a flat painted
+    //trail on a cliff). Traction / slide / flags come from ONE of three places, named here, and
+    //the slope the body is handed is the normal below — a road's own, or the terrain's.
+    if(g){
+      var fl = g.flags || 0, names = [];
+      if(fl & 16) names.push('PATH'); if(fl & 32) names.push('STAIRS'); if(fl & 8) names.push('PAINTED');
+      var nY = g.normal && g.normal.y;
+      out.grip = {
+        traction: g.traction != null ? +g.traction.toFixed(3) : null,
+        slideG: g.slide ? +(g.slide.mag || 0).toFixed(3) : 0,
+        slideKind: g.slideKind || null, zone: g.zone, flags: names.join('|') || 'none',
+        slopeHanded: (nY > 0) ? (Math.acos(Math.min(1, nY)) * 180 / Math.PI).toFixed(1) + '°' : '?',
+        terrainSlope: (function(){ var n2 = director.getNormalAt(x, z); return n2 && n2.y > 0 ? (Math.acos(Math.min(1, n2.y)) * 180 / Math.PI).toFixed(1) + '°' : '?'; })(),
+        from: !nr ? 'n/a' : nr._liveSampler ? 'the editor\'s live navmesh field (a bake)'
+              : (nr._wrote ? (nr.navAt(x, z)
+                                ? ((pc && pc.state !== 3 && !(nr.navAt(x, z).flags & 24))
+                                    ? 'derived live from the terrain + roads — the baked tile here predates this road'
+                                    : 'a baked navmesh tile')
+                                : 'derived live from the terrain + roads — this tile is unwritten or still loading')
+                           : 'derived live from the terrain + roads (no bake)')
+      };
+      //The two ways a flat road still slides: the navmesh never heard of the road here (no PATH
+      //flag), or it heard of a steep one (the road's own slope above).
+      out.gripVerdict = (fl & 16)
+        ? ((g.slide && g.slide.mag > 0.01) ? 'the navmesh knows this is road, and its slope here slides you'
+                                            : 'the navmesh knows this is road and it holds you')
+        : (pc && pc.state !== 3 ? 'ON A ROAD, BUT THE NAVMESH DOES NOT KNOW IT — traction is the terrain\'s here'
+                                : 'open ground');
+    }
     //THE ROAD ON SCREEN. Everything above is arithmetic; this is the mesh.
     var dr = _drawnRoadAt(director, x, z);
     out.drawn = dr ? (dr.y.toFixed(3) + ' m (' + dr.kind + ' of ' + dr.of + ')')
@@ -26380,7 +27988,7 @@ ALand.runtime.director = ALand.runtime.director || {};
     var halfW = (params.widthM || 3) / 2;
     var worst = RMB.worstReliefFor(director);
     var reliefRoad = (mat && mat._dispM != null) ? mat._dispM : 0.15;
-    var lift = RMB.surfaceLiftFor(mat, worst);
+    var lift = RMB.surfaceLiftFor(mat, worst, params);
     //How much of this texel the road actually paints — the same sampler the texture fold uses,
     //so this is the blend the shader will really see rather than a guess at it.
     var cover = PS.ribbonSampler(best.rt.solve, params.widthM, params.featherM)(x, z);
@@ -27074,6 +28682,53 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingBake = function(bake
     ALand.runtime.ObjectMaterial.setProbeVolume(bake || null);
     if(bake && bake.groundAlbedo) ALand.runtime.ObjectMaterial.setGroundAlbedo(bake.groundAlbedo);
   }
+  //Each placed object's OWN sky (LightBake objectSky), keyed by instance id — the same shape the
+  //disk path reads from lighting-objects.json, so the editor and a build agree.
+  var OS = bake && bake.objectSky, table = null;
+  if(OS && OS.ids && OS.vis){
+    table = {heights: OS.heights, byId: {}};
+    for(var k = 0; k < OS.ids.length; k++){
+      if(OS.ids[k] == null) continue;
+      table.byId[OS.ids[k]] = [OS.vis[k * 3], OS.vis[k * 3 + 1], OS.vis[k * 3 + 2], OS.bottom[k], OS.height[k]];
+    }
+  }
+  this._setObjectSky(table);
+  //...and the same sky for MOVING receivers (an avatar): the sky volume, encoded exactly as a build
+  //ships it (LightBake is always present where a live bake is).
+  var LB = ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
+  var enc = (bake && bake.skyVolume && LB && LB.encodeSkyVolume) ? LB.encodeSkyVolume(bake.skyVolume) : null;
+  this._setSkyVolume(enc ? enc.manifest : null, enc ? enc.bytes : null);
+};
+
+//THE SKY VOLUME (lighting-sky.bin / LightBake skyVolume): ObjectMaterial.setSkyVolume uploads it for
+//every sunShadow material (characters). Held raw so the bake-preview toggle can take it away and
+//give it back.
+ALand.runtime.director.TerrainDirector.prototype._setSkyVolume = function(manifest, bytes){
+  this._skyVolRaw = (manifest && bytes) ? {manifest: manifest, bytes: bytes} : null;
+  this._pushSkyVolume();
+};
+ALand.runtime.director.TerrainDirector.prototype._pushSkyVolume = function(){
+  var OM = ALand.runtime.ObjectMaterial, r = this._skyVolRaw;
+  if(!OM || !OM.setSkyVolume) return;
+  var live = this._lightingPreview !== false;
+  OM.setSkyVolume(live && r ? r.manifest : null, live && r ? r.bytes : null);
+};
+
+//THE OBJECTS' OWN SKY (lighting-objects.json / LightBake objectSky): {heights, byId: {id: [skyBottom,
+//skyMid, skyTop, bottomY, height]}}. Held here and read LAZILY by the instancer (_skyCache), which
+//packs it per instance into the fade attribute for ObjectMaterial's alandSkyVisAt — so it does not
+//matter whether the objects or the lighting arrive first. The bake-preview toggle switches it off
+//with the rest of the baked lighting.
+ALand.runtime.director.TerrainDirector.prototype._setObjectSky = function(table){
+  this._objectSkyRaw = (table && table.byId) ? table : null;
+  this._pushObjectSky();
+};
+ALand.runtime.director.TerrainDirector.prototype._pushObjectSky = function(){
+  var live = this._lightingPreview !== false;
+  this._objectSkyTable = live ? (this._objectSkyRaw || null) : null;
+  this._objectSkyGen = (this._objectSkyGen | 0) + 1;
+  var oi = this._objectInstancer;
+  if(oi && oi.objectSkyChanged) oi.objectSkyChanged();
 };
 
 //Upload an already-encoded surface pair. The one place the light textures are created, so
@@ -27130,6 +28785,24 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingFromDisk = function(
   //re-bakes while the fetch is still in flight would otherwise have their fresh result
   //clobbered seconds later by the stale one from disk. Both halves re-check on arrival.
   function superseded(){ return !!self._lightingBake; }
+
+  //The objects' own sky, beside the probes and just as independent of the terrain stitch.
+  if(cfg.objectSky && cfg.objectSky.file){
+    fetch(this._urlForFile(cfg.objectSky.file)).then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){
+        if(superseded() || !j || !j.byId) return;
+        self._setObjectSky({heights: j.heights || null, byId: j.byId});
+      })['catch'](function(){ /* absent → objects keep the terrain skyline */ });
+  }
+
+  //The sky volume (moving receivers), just as independent.
+  if(cfg.skyVolume && cfg.skyVolume.file){
+    fetch(this._urlForFile(cfg.skyVolume.file)).then(function(r){ return r.ok ? r.arrayBuffer() : null; })
+      .then(function(buf){
+        if(superseded() || !buf) return;
+        self._setSkyVolume(cfg.skyVolume, new Uint8Array(buf));
+      })['catch'](function(){ /* absent → characters keep the terrain skyline */ });
+  }
 
   var probeStep = reader.loadProbes().then(function(vol){
     if(superseded()) return false;
@@ -27471,6 +29144,12 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
       //core/csm.DEFAULTS.terrainCaster. Handing over the array itself (not a copy) is
       //deliberate: it is read once per cascade render and the director mutates it constantly.
       patchProvider: function(){ return self.patches; },
+      //What moves by itself (animated, floating, wind-blown) and so shadows from a tile of its
+      //own instead of the cascades — see TerrainSunCSM._renderMovers.
+      moverProvider: function(camPos, cfg, windTiled){
+        var oi = self._objectInstancer;
+        return (oi && oi.collectMovers) ? oi.collectMovers(camPos, cfg, windTiled) : null;
+      },
       casterProvider: function(){
         var out = [], i, inst = self._objectInstancer;
         if(inst && inst._byAsset){
@@ -27647,10 +29326,14 @@ ALand.runtime.director.TerrainDirector.prototype.invalidateTerrainShadows = func
 //THE CULLED SET CHANGED: the instancer re-binned for a camera move and some counts differ. Same
 //objects, so no caster rebuild — round-robin content staleness, see SunCSM.invalidateObjects.
 //Three's own shadow map is still flagged: it draws the same instanced meshes, whose counts moved.
-ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowObjects = function(){
+//`sunOnly`: the SUN's cascades only, leaving three's light shadow maps alone. For anything that
+//refreshes on a timer: every point light re-renders all
+//six faces of the WHOLE object scene when those maps are flagged, so one waving flag in a world
+//of 20 shadowed lanterns cost ~1400 scene draws a second and hung Firefox outright (2026-12-01).
+ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowObjects = function(sunOnly){
   if(this.sunCSM && this.sunCSM.invalidateObjects) this.sunCSM.invalidateObjects();
   else if(this.sunCSM) this.sunCSM.invalidateShadows();
-  this._lightShadowsDirty = true;
+  if(!sunOnly) this._lightShadowsDirty = true;
 };
 
 ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadows = function(){
@@ -27677,6 +29360,18 @@ ALand.runtime.director.TerrainDirector.prototype._applyCsmUniforms = function(ma
   if(!u || !u.u_csmOn) return;                 //pre-regen shader: no cascade uniforms yet
   if(!this.sunCSM){ u.u_csmOn.value = 0; return; }
   var s = this.sunCSM.uniforms();
+  //Before the early return: a world can have a moving object and no cascade caster at all. All
+  //of it BY REFERENCE — the CSM edits these in place every frame, so no patch is touched again.
+  if(s.movers && u.u_moverInfo){
+    u.u_moverArray.value = s.movers.map;
+    u.u_moverInfo.value = s.movers.info;
+    u.u_moverRight.value = s.movers.right;
+    u.u_moverUp.value = s.movers.up;
+    u.u_moverFwd.value = s.movers.fwd;
+    u.u_moverBox.value = s.movers.box;
+    u.u_moverAux.value = s.movers.aux;
+    u.u_csmParams.value.set(s.params[0], s.params[1], s.params[2], s.params[3]);
+  }
   u.u_csmOn.value = s.on;
   if(!s.on) return;
   u.u_csmArray.value = s.map;
@@ -27748,6 +29443,8 @@ ALand.runtime.director.TerrainDirector.prototype._makeLightTexture = function(da
 ALand.runtime.director.TerrainDirector.prototype.setLightingBakePreview = function(on){
   this._lightingPreview = !!on;
   this._applyLightingUniformsAll();
+  this._pushObjectSky();
+  this._pushSkyVolume();
 };
 
 //--- the altitude term ------------------------------------------------------------------
@@ -27816,9 +29513,15 @@ ALand.runtime.director.TerrainDirector.prototype._defaultFades = function(){
   //Nothing gains from fading past the far corner — beyond it there is no terrain to fade.
   var size = (this.mapJson && this.mapJson.bounds && this.mapJson.bounds.size) || [1024, 1024];
   var diag = Math.sqrt(size[0] * size[0] + size[1] * size[1]);
+  //The corner clamp may only pull the END in as far as the start. A small map otherwise
+  //inverts the pair: a 256 m world with 8 m tiling derived repeat [1040, 362], and GLSL's
+  //smoothstep with edge0 > edge1 returns 1 for every nearer fragment, so the whole terrain
+  //drew its materials' AVERAGE colour, at your feet (checkerboard-islands, 2026-12-16).
+  //Start past the corner just means nothing on this map is far enough to fade.
+  function span(start, end){ return [start, Math.max(Math.min(end, diag), start + 1)]; }
   return {
-    detail: [Math.max(10 * tiling, 80), Math.min(Math.max(38 * tiling, 300), diag)],
-    repeat: [Math.max(130 * tiling, 150), Math.min(Math.max(430 * tiling, 700), diag)],
+    detail: span(Math.max(10 * tiling, 80), Math.max(38 * tiling, 300)),
+    repeat: span(Math.max(130 * tiling, 150), Math.max(430 * tiling, 700)),
     pom:    [30, 100]
   };
 };
@@ -28047,6 +29750,11 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   }
   this._lastCamPos.copy(this._tmpCamPos);
 
+  //Kit roads flatten the material relief under their pieces: keep the camera-centred field
+  //current (RouteMeshBuilder.reliefTick — free unless the roads changed or the camera wandered).
+  var RMBt = ALand.runtime.RouteMeshBuilder;
+  if(RMBt && RMBt.reliefTick && this._roadRelief) RMBt.reliefTick(this, this._tmpCamPos.x, this._tmpCamPos.z);
+
   //Sort placed objects into their LOD levels. Free unless something actually has levels, and
   //self-throttled on camera translation inside — see ObjectInstancer.tickLod.
   if(this._objectInstancer && this._objectInstancer.tickLod){
@@ -28074,6 +29782,12 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   if(this._impressionField){
     for(var ipi = 0; ipi < this.patches.length; ipi++){
       this._applyImpressionUniforms(this.patches[ipi].material);
+    }
+    //and the objects' tops: the wet prints a sole left on a rock or a deck (ObjectMaterial PRINT_GLSL)
+    var OMp = ALand.runtime.ObjectMaterial;
+    if(OMp && OMp.setPrintWindows){
+      var ptex = this._impressionField.ensureTextures(this.sceneEl && this.sceneEl.renderer);
+      OMp.setPrintWindows(ptex, this._impressionField);
     }
   }
 
@@ -28941,6 +30655,9 @@ ALand.runtime.director.TerrainDirector.prototype.adoptExportedLighting = functio
 //against pre-regen shaders (no u_impressionOn uniform → nothing to write).
 ALand.runtime.director.TerrainDirector.prototype.setImpressionField = function(field){
   this._impressionField = field || null;
+  if(!field && ALand.runtime.ObjectMaterial && ALand.runtime.ObjectMaterial.setPrintWindows){
+    ALand.runtime.ObjectMaterial.setPrintWindows(null);
+  }
   if(!field){
     for(var i = 0; i < this.patches.length; i++){
       var u = this.patches[i].material && this.patches[i].material.uniforms;
@@ -29235,6 +30952,8 @@ function _alSampleHex(levels, u, v, mip){
 }
 //For tests (tests/test-drawn-surface): the CPU twin of terrain.vert's sampleHexHeight over a mip pyramid.
 ALand.runtime.director.TerrainDirector._sampleHexHeight = _alSampleHex;
+//...and of its plain branch (stochastic tiling off): one trilinear tap, no offsets.
+ALand.runtime.director.TerrainDirector._samplePlainHeight = _alSampleMip;
 ALand.runtime.director.TerrainDirector.prototype.getDisplacementAt = function(worldX, worldZ){
   if(!this._ready || !this.heightSource) return 0;
   var lib = this.materialLibrary;
@@ -29261,9 +30980,15 @@ ALand.runtime.director.TerrainDirector.prototype.getDisplacementAt = function(wo
     if(!levels) continue;
     var inv = lib.tiling[i] > 0 ? 1 / lib.tiling[i] : 1 / 16;     //the param row's r (UV per metre)
     var mip = Math.log2(Math.max(spacing * inv * levels[0].w, 1));
-    disp += (_alSampleHex(levels, worldX * inv, worldZ * inv, mip) - 0.5) * (wgt / sum) * lib.dispScale[i];
+    //terrain.vert sampleHexHeight: a material with stochastic tiling off takes one plain tap.
+    var hv = ALand.runtime.MaterialLibrary.stochasticOf(m) ? _alSampleHex(levels, worldX * inv, worldZ * inv, mip)
+           : _alSampleMip(levels, worldX * inv, worldZ * inv, mip);
+    disp += (hv - 0.5) * (wgt / sum) * lib.dispScale[i];
   }
-  return disp * gate;
+  //…and none under a kit road's pieces (terrain.vert alandRoadDispKeep, the same field's bytes).
+  var RMBd = ALand.runtime.RouteMeshBuilder;
+  var roadKeep = (RMBd && RMBd.reliefWeightAt) ? 1 - RMBd.reliefWeightAt(this, worldX, worldZ) : 1;
+  return disp * gate * roadKeep;
 };
 ALand.runtime.director.TerrainDirector.prototype.getDrawnHeightAt = function(worldX, worldZ, miss){
   var h = this.getHeightAt(worldX, worldZ, NaN);
@@ -29657,6 +31382,397 @@ ALand.runtime.director.TerrainDirector.prototype.getTileCoords = function(tileId
   if(!tile) return null;
   return {lod: tile.lod, x: tile.x, y: tile.y};
 };
+
+;
+//meshopt-decoder — meshoptimizer's MeshoptDecoder, vendored as a classic script.
+//
+//WHY THIS IS HERE: GLBs packed with gltf-transform (glb_library_extractor's compress.mjs, and
+//most asset-store pipelines) carry EXT_meshopt_compression geometry. A-Frame's GLTFLoader
+//knows the extension but ships no decoder — its gltf-model system fetches one from a
+//`meshoptDecoderPath` — so without this file such a GLB fails with "setMeshoptDecoder must be
+//called before loading compressed files". ALand.runtime.gltfLoader (ObjectLibrary.js) hands
+//the global `MeshoptDecoder` this defines to every GLTFLoader it builds.
+//
+//PROVENANCE: meshoptimizer 0.22.0, meshopt_decoder.js, byte-for-byte below this header. The
+//WebAssembly is embedded in the file, so there is no sibling .wasm to ship. Do not edit the
+//body — replace it with a newer copy of the same file instead.
+//
+//meshoptimizer is MIT licensed (https://github.com/zeux/meshoptimizer/blob/master/LICENSE.md).
+
+// This file is part of meshoptimizer library and is distributed under the terms of MIT License.
+// Copyright (C) 2016-2024, by Arseny Kapoulkine (arseny.kapoulkine@gmail.com)
+var MeshoptDecoder = (function () {
+	'use strict';
+	// Built with clang version 18.1.2
+	// Built from meshoptimizer 0.22
+	var wasm_base =
+		'b9H79Tebbbe8Fv9Gbb9Gvuuuuueu9Giuuub9Geueu9Giuuueuikqbeeedddillviebeoweuec:q:Odkr;leDo9TW9T9VV95dbH9F9F939H79T9F9J9H229F9Jt9VV7bb8A9TW79O9V9Wt9F9KW9J9V9KW9wWVtW949c919M9MWVbeY9TW79O9V9Wt9F9KW9J9V9KW69U9KW949c919M9MWVbdE9TW79O9V9Wt9F9KW9J9V9KW69U9KW949tWG91W9U9JWbiL9TW79O9V9Wt9F9KW9J9V9KWS9P2tWV9p9JtblK9TW79O9V9Wt9F9KW9J9V9KWS9P2tWV9r919HtbvL9TW79O9V9Wt9F9KW9J9V9KWS9P2tWVT949Wbol79IV9Rbrq;w8Wqdbk;esezu8Jjjjjbcj;eb9Rgv8Kjjjjbc9:hodnadcefal0mbcuhoaiRbbc:Ge9hmbavaialfgrad9Radz1jjjbhwcj;abad9Uc;WFbGgocjdaocjd6EhDaicefhocbhqdnindndndnaeaq9nmbaDaeaq9RaqaDfae6Egkcsfglcl4cifcd4hxalc9WGgmTmecbhPawcjdfhsaohzinaraz9Rax6mvarazaxfgo9RcK6mvczhlcbhHinalgic9WfgOawcj;cbffhldndndndndnazaOco4fRbbaHcoG4ciGPlbedibkal9cb83ibalcwf9cb83ibxikalaoRblaoRbbgOco4gAaAciSgAE86bbawcj;cbfaifglcGfaoclfaAfgARbbaOcl4ciGgCaCciSgCE86bbalcVfaAaCfgARbbaOcd4ciGgCaCciSgCE86bbalc7faAaCfgARbbaOciGgOaOciSgOE86bbalctfaAaOfgARbbaoRbegOco4gCaCciSgCE86bbalc91faAaCfgARbbaOcl4ciGgCaCciSgCE86bbalc4faAaCfgARbbaOcd4ciGgCaCciSgCE86bbalc93faAaCfgARbbaOciGgOaOciSgOE86bbalc94faAaOfgARbbaoRbdgOco4gCaCciSgCE86bbalc95faAaCfgARbbaOcl4ciGgCaCciSgCE86bbalc96faAaCfgARbbaOcd4ciGgCaCciSgCE86bbalc97faAaCfgARbbaOciGgOaOciSgOE86bbalc98faAaOfgORbbaoRbigoco4gAaAciSgAE86bbalc99faOaAfgORbbaocl4ciGgAaAciSgAE86bbalc9:faOaAfgORbbaocd4ciGgAaAciSgAE86bbalcufaOaAfglRbbaociGgoaociSgoE86bbalaofhoxdkalaoRbwaoRbbgOcl4gAaAcsSgAE86bbawcj;cbfaifglcGfaocwfaAfgARbbaOcsGgOaOcsSgOE86bbalcVfaAaOfgORbbaoRbegAcl4gCaCcsSgCE86bbalc7faOaCfgORbbaAcsGgAaAcsSgAE86bbalctfaOaAfgORbbaoRbdgAcl4gCaCcsSgCE86bbalc91faOaCfgORbbaAcsGgAaAcsSgAE86bbalc4faOaAfgORbbaoRbigAcl4gCaCcsSgCE86bbalc93faOaCfgORbbaAcsGgAaAcsSgAE86bbalc94faOaAfgORbbaoRblgAcl4gCaCcsSgCE86bbalc95faOaCfgORbbaAcsGgAaAcsSgAE86bbalc96faOaAfgORbbaoRbvgAcl4gCaCcsSgCE86bbalc97faOaCfgORbbaAcsGgAaAcsSgAE86bbalc98faOaAfgORbbaoRbogAcl4gCaCcsSgCE86bbalc99faOaCfgORbbaAcsGgAaAcsSgAE86bbalc9:faOaAfgORbbaoRbrgocl4gAaAcsSgAE86bbalcufaOaAfglRbbaocsGgoaocsSgoE86bbalaofhoxekalao8Pbb83bbalcwfaocwf8Pbb83bbaoczfhokdnaiam9pmbaHcdfhHaiczfhlarao9RcL0mekkaiam6mvaoTmvdnakTmbawaPfRbbhHawcj;cbfhlashiakhOinaialRbbgzce4cbazceG9R7aHfgH86bbaiadfhialcefhlaOcufgOmbkkascefhsaohzaPcefgPad9hmbxikkcbc99arao9Radcaadca0ESEhoxlkaoaxad2fhCdnakmbadhlinaoTmlarao9Rax6mlaoaxfhoalcufglmbkaChoxekcbhmawcjdfhAinarao9Rax6miawamfRbbhHawcj;cbfhlaAhiakhOinaialRbbgzce4cbazceG9R7aHfgH86bbaiadfhialcefhlaOcufgOmbkaAcefhAaoaxfhoamcefgmad9hmbkaChokabaqad2fawcjdfakad2z1jjjb8Aawawcjdfakcufad2fadz1jjjb8Aakaqfhqaombkc9:hoxekc9:hokavcj;ebf8Kjjjjbaok;cseHu8Jjjjjbc;ae9Rgv8Kjjjjbc9:hodnaeci9UgrcHfal0mbcuhoaiRbbgwc;WeGc;Ge9hmbawcsGgwce0mbavc;abfcFecjez:jjjjb8AavcUf9cu83ibavc8Wf9cu83ibavcyf9cu83ibavcaf9cu83ibavcKf9cu83ibavczf9cu83ibav9cu83iwav9cu83ibaialfc9WfhDaicefgqarfhidnaeTmbcmcsawceSEhkcbhxcbhmcbhPcbhwcbhlindnaiaD9nmbc9:hoxikdndnaqRbbgoc;Ve0mbavc;abfalaocu7gscl4fcsGcitfgzydlhrazydbhzdnaocsGgHak9pmbavawasfcsGcdtfydbaxaHEhoaHThsdndnadcd9hmbabaPcetfgHaz87ebaHclfao87ebaHcdfar87ebxekabaPcdtfgHazBdbaHcwfaoBdbaHclfarBdbkaxasfhxcdhHavawcdtfaoBdbawasfhwcehsalhOxdkdndnaHcsSmbaHc987aHamffcefhoxekaicefhoai8SbbgHcFeGhsdndnaHcu9mmbaohixekaicvfhiascFbGhscrhHdninao8SbbgOcFbGaHtasVhsaOcu9kmeaocefhoaHcrfgHc8J9hmbxdkkaocefhikasce4cbasceG9R7amfhokdndnadcd9hmbabaPcetfgHaz87ebaHclfao87ebaHcdfar87ebxekabaPcdtfgHazBdbaHcwfaoBdbaHclfarBdbkcdhHavawcdtfaoBdbcehsawcefhwalhOaohmxekdnaocpe0mbaxcefgHavawaDaocsGfRbbgocl49RcsGcdtfydbaocz6gzEhravawao9RcsGcdtfydbaHazfgAaocsGgHEhoaHThCdndnadcd9hmbabaPcetfgHax87ebaHclfao87ebaHcdfar87ebxekabaPcdtfgHaxBdbaHcwfaoBdbaHclfarBdbkcdhsavawcdtfaxBdbavawcefgwcsGcdtfarBdbcihHavc;abfalcitfgOaxBdlaOarBdbavawazfgwcsGcdtfaoBdbalcefcsGhOawaCfhwaxhzaAaCfhxxekaxcbaiRbbgOEgzaoc;:eSgHfhraOcsGhCaOcl4hAdndnaOcs0mbarcefhoxekarhoavawaA9RcsGcdtfydbhrkdndnaCmbaocefhxxekaohxavawaO9RcsGcdtfydbhokdndnaHTmbaicefhHxekaicdfhHai8SbegscFeGhzdnascu9kmbaicofhXazcFbGhzcrhidninaH8SbbgscFbGaitazVhzascu9kmeaHcefhHaicrfgic8J9hmbkaXhHxekaHcefhHkazce4cbazceG9R7amfgmhzkdndnaAcsSmbaHhsxekaHcefhsaH8SbbgicFeGhrdnaicu9kmbaHcvfhXarcFbGhrcrhidninas8SbbgHcFbGaitarVhraHcu9kmeascefhsaicrfgic8J9hmbkaXhsxekascefhskarce4cbarceG9R7amfgmhrkdndnaCcsSmbashixekascefhias8SbbgocFeGhHdnaocu9kmbascvfhXaHcFbGhHcrhodninai8SbbgscFbGaotaHVhHascu9kmeaicefhiaocrfgoc8J9hmbkaXhixekaicefhikaHce4cbaHceG9R7amfgmhokdndnadcd9hmbabaPcetfgHaz87ebaHclfao87ebaHcdfar87ebxekabaPcdtfgHazBdbaHcwfaoBdbaHclfarBdbkcdhsavawcdtfazBdbavawcefgwcsGcdtfarBdbcihHavc;abfalcitfgXazBdlaXarBdbavawaOcz6aAcsSVfgwcsGcdtfaoBdbawaCTaCcsSVfhwalcefcsGhOkaqcefhqavc;abfaOcitfgOarBdlaOaoBdbavc;abfalasfcsGcitfgraoBdlarazBdbawcsGhwalaHfcsGhlaPcifgPae6mbkkcbc99aiaDSEhokavc;aef8Kjjjjbaok:flevu8Jjjjjbcz9Rhvc9:hodnaecvfal0mbcuhoaiRbbc;:eGc;qe9hmbav9cb83iwaicefhraialfc98fhwdnaeTmbdnadcdSmbcbhDindnaraw6mbc9:skarcefhoar8SbbglcFeGhidndnalcu9mmbaohrxekarcvfhraicFbGhicrhldninao8SbbgdcFbGaltaiVhiadcu9kmeaocefhoalcrfglc8J9hmbxdkkaocefhrkabaDcdtfaic8Etc8F91aicd47avcwfaiceGcdtVgoydbfglBdbaoalBdbaDcefgDae9hmbxdkkcbhDindnaraw6mbc9:skarcefhoar8SbbglcFeGhidndnalcu9mmbaohrxekarcvfhraicFbGhicrhldninao8SbbgdcFbGaltaiVhiadcu9kmeaocefhoalcrfglc8J9hmbxdkkaocefhrkabaDcetfaic8Etc8F91aicd47avcwfaiceGcdtVgoydbfgl87ebaoalBdbaDcefgDae9hmbkkcbc99arawSEhokaok:Lvoeue99dud99eud99dndnadcl9hmbaeTmeindndnabcdfgd8Sbb:Yab8Sbbgi:Ygl:l:tabcefgv8Sbbgo:Ygr:l:tgwJbb;:9cawawNJbbbbawawJbbbb9GgDEgq:mgkaqaicb9iEalMgwawNakaqaocb9iEarMgqaqNMM:r:vglNJbbbZJbbb:;aDEMgr:lJbbb9p9DTmbar:Ohixekcjjjj94hikadai86bbdndnaqalNJbbbZJbbb:;aqJbbbb9GEMgq:lJbbb9p9DTmbaq:Ohdxekcjjjj94hdkavad86bbdndnawalNJbbbZJbbb:;awJbbbb9GEMgw:lJbbb9p9DTmbaw:Ohdxekcjjjj94hdkabad86bbabclfhbaecufgembxdkkaeTmbindndnabclfgd8Ueb:Yab8Uebgi:Ygl:l:tabcdfgv8Uebgo:Ygr:l:tgwJb;:FSawawNJbbbbawawJbbbb9GgDEgq:mgkaqaicb9iEalMgwawNakaqaocb9iEarMgqaqNMM:r:vglNJbbbZJbbb:;aDEMgr:lJbbb9p9DTmbar:Ohixekcjjjj94hikadai87ebdndnaqalNJbbbZJbbb:;aqJbbbb9GEMgq:lJbbb9p9DTmbaq:Ohdxekcjjjj94hdkavad87ebdndnawalNJbbbZJbbb:;awJbbbb9GEMgw:lJbbb9p9DTmbaw:Ohdxekcjjjj94hdkabad87ebabcwfhbaecufgembkkk;oiliui99iue99dnaeTmbcbhiabhlindndnJ;Zl81Zalcof8UebgvciV:Y:vgoal8Ueb:YNgrJb;:FSNJbbbZJbbb:;arJbbbb9GEMgw:lJbbb9p9DTmbaw:OhDxekcjjjj94hDkalclf8Uebhqalcdf8UebhkabaiavcefciGfcetfaD87ebdndnaoak:YNgwJb;:FSNJbbbZJbbb:;awJbbbb9GEMgx:lJbbb9p9DTmbax:OhDxekcjjjj94hDkabaiavciGfgkcd7cetfaD87ebdndnaoaq:YNgoJb;:FSNJbbbZJbbb:;aoJbbbb9GEMgx:lJbbb9p9DTmbax:OhDxekcjjjj94hDkabaiavcufciGfcetfaD87ebdndnJbbjZararN:tawawN:taoaoN:tgrJbbbbarJbbbb9GE:rJb;:FSNJbbbZMgr:lJbbb9p9DTmbar:Ohvxekcjjjj94hvkabakcetfav87ebalcwfhlaiclfhiaecufgembkkk9mbdnadcd4ae2gdTmbinababydbgecwtcw91:Yaece91cjjj98Gcjjj;8if::NUdbabclfhbadcufgdmbkkk9teiucbcbydj1jjbgeabcifc98GfgbBdj1jjbdndnabZbcztgd9nmbcuhiabad9RcFFifcz4nbcuSmekaehikaik;LeeeudndnaeabVciGTmbabhixekdndnadcz9pmbabhixekabhiinaiaeydbBdbaiclfaeclfydbBdbaicwfaecwfydbBdbaicxfaecxfydbBdbaeczfheaiczfhiadc9Wfgdcs0mbkkadcl6mbinaiaeydbBdbaeclfheaiclfhiadc98fgdci0mbkkdnadTmbinaiaeRbb86bbaicefhiaecefheadcufgdmbkkabk;aeedudndnabciGTmbabhixekaecFeGc:b:c:ew2hldndnadcz9pmbabhixekabhiinaialBdbaicxfalBdbaicwfalBdbaiclfalBdbaiczfhiadc9Wfgdcs0mbkkadcl6mbinaialBdbaiclfhiadc98fgdci0mbkkdnadTmbinaiae86bbaicefhiadcufgdmbkkabkkkebcjwklzNbb'; // embed! base
+	var wasm_simd =
+		'b9H79TebbbeKl9Gbb9Gvuuuuueu9Giuuub9Geueuikqbbebeedddilve9Weeeviebeoweuec:q:6dkr;leDo9TW9T9VV95dbH9F9F939H79T9F9J9H229F9Jt9VV7bb8A9TW79O9V9Wt9F9KW9J9V9KW9wWVtW949c919M9MWVbdY9TW79O9V9Wt9F9KW9J9V9KW69U9KW949c919M9MWVblE9TW79O9V9Wt9F9KW9J9V9KW69U9KW949tWG91W9U9JWbvL9TW79O9V9Wt9F9KW9J9V9KWS9P2tWV9p9JtboK9TW79O9V9Wt9F9KW9J9V9KWS9P2tWV9r919HtbrL9TW79O9V9Wt9F9KW9J9V9KWS9P2tWVT949Wbwl79IV9RbDq:p9sqlbzik9:evu8Jjjjjbcz9Rhbcbheincbhdcbhiinabcwfadfaicjuaead4ceGglE86bbaialfhiadcefgdcw9hmbkaec:q:yjjbfai86bbaecitc:q1jjbfab8Piw83ibaecefgecjd9hmbkk:N8JlHud97euo978Jjjjjbcj;kb9Rgv8Kjjjjbc9:hodnadcefal0mbcuhoaiRbbc:Ge9hmbavaialfgrad9Rad;8qbbcj;abad9UhlaicefhodnaeTmbadTmbalc;WFbGglcjdalcjd6EhwcbhDinawaeaD9RaDawfae6Egqcsfglc9WGgkci2hxakcethmalcl4cifcd4hPabaDad2fhsakc;ab6hzcbhHincbhOaohAdndninaraA9RaP6meavcj;cbfaOak2fhCaAaPfhocbhidnazmbarao9Rc;Gb6mbcbhlinaCalfhidndndndndnaAalco4fRbbgXciGPlbedibkaipxbbbbbbbbbbbbbbbbpklbxikaiaopbblaopbbbgQclp:meaQpmbzeHdOiAlCvXoQrLgQcdp:meaQpmbzeHdOiAlCvXoQrLpxiiiiiiiiiiiiiiiip9ogLpxiiiiiiiiiiiiiiiip8JgQp5b9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibaKc:q:yjjbfpbbbgYaYpmbbbbbbbbbbbbbbbbaQp5e9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibp9UpmbedilvorzHOACXQLpPaLaQp9spklbaoclfaYpQbfaKc:q:yjjbfRbbfhoxdkaiaopbbwaopbbbgQclp:meaQpmbzeHdOiAlCvXoQrLpxssssssssssssssssp9ogLpxssssssssssssssssp8JgQp5b9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibaKc:q:yjjbfpbbbgYaYpmbbbbbbbbbbbbbbbbaQp5e9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibp9UpmbedilvorzHOACXQLpPaLaQp9spklbaocwfaYpQbfaKc:q:yjjbfRbbfhoxekaiaopbbbpklbaoczfhokdndndndndnaXcd4ciGPlbedibkaipxbbbbbbbbbbbbbbbbpklzxikaiaopbblaopbbbgQclp:meaQpmbzeHdOiAlCvXoQrLgQcdp:meaQpmbzeHdOiAlCvXoQrLpxiiiiiiiiiiiiiiiip9ogLpxiiiiiiiiiiiiiiiip8JgQp5b9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibaKc:q:yjjbfpbbbgYaYpmbbbbbbbbbbbbbbbbaQp5e9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibp9UpmbedilvorzHOACXQLpPaLaQp9spklzaoclfaYpQbfaKc:q:yjjbfRbbfhoxdkaiaopbbwaopbbbgQclp:meaQpmbzeHdOiAlCvXoQrLpxssssssssssssssssp9ogLpxssssssssssssssssp8JgQp5b9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibaKc:q:yjjbfpbbbgYaYpmbbbbbbbbbbbbbbbbaQp5e9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibp9UpmbedilvorzHOACXQLpPaLaQp9spklzaocwfaYpQbfaKc:q:yjjbfRbbfhoxekaiaopbbbpklzaoczfhokdndndndndnaXcl4ciGPlbedibkaipxbbbbbbbbbbbbbbbbpklaxikaiaopbblaopbbbgQclp:meaQpmbzeHdOiAlCvXoQrLgQcdp:meaQpmbzeHdOiAlCvXoQrLpxiiiiiiiiiiiiiiiip9ogLpxiiiiiiiiiiiiiiiip8JgQp5b9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibaKc:q:yjjbfpbbbgYaYpmbbbbbbbbbbbbbbbbaQp5e9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibp9UpmbedilvorzHOACXQLpPaLaQp9spklaaoclfaYpQbfaKc:q:yjjbfRbbfhoxdkaiaopbbwaopbbbgQclp:meaQpmbzeHdOiAlCvXoQrLpxssssssssssssssssp9ogLpxssssssssssssssssp8JgQp5b9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibaKc:q:yjjbfpbbbgYaYpmbbbbbbbbbbbbbbbbaQp5e9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibp9UpmbedilvorzHOACXQLpPaLaQp9spklaaocwfaYpQbfaKc:q:yjjbfRbbfhoxekaiaopbbbpklaaoczfhokdndndndndnaXco4Plbedibkaipxbbbbbbbbbbbbbbbbpkl8WxikaiaopbblaopbbbgQclp:meaQpmbzeHdOiAlCvXoQrLgQcdp:meaQpmbzeHdOiAlCvXoQrLpxiiiiiiiiiiiiiiiip9ogLpxiiiiiiiiiiiiiiiip8JgQp5b9cjF;8;4;W;G;ab9:9cU1:NgXcitc:q1jjbfpbibaXc:q:yjjbfpbbbgYaYpmbbbbbbbbbbbbbbbbaQp5e9cjF;8;4;W;G;ab9:9cU1:NgXcitc:q1jjbfpbibp9UpmbedilvorzHOACXQLpPaLaQp9spkl8WaoclfaYpQbfaXc:q:yjjbfRbbfhoxdkaiaopbbwaopbbbgQclp:meaQpmbzeHdOiAlCvXoQrLpxssssssssssssssssp9ogLpxssssssssssssssssp8JgQp5b9cjF;8;4;W;G;ab9:9cU1:NgXcitc:q1jjbfpbibaXc:q:yjjbfpbbbgYaYpmbbbbbbbbbbbbbbbbaQp5e9cjF;8;4;W;G;ab9:9cU1:NgXcitc:q1jjbfpbibp9UpmbedilvorzHOACXQLpPaLaQp9spkl8WaocwfaYpQbfaXc:q:yjjbfRbbfhoxekaiaopbbbpkl8Waoczfhokalc;abfhialcjefak0meaihlarao9Rc;Fb0mbkkdnaiak9pmbaici4hlinarao9RcK6miaCaifhXdndndndndnaAaico4fRbbalcoG4ciGPlbedibkaXpxbbbbbbbbbbbbbbbbpkbbxikaXaopbblaopbbbgQclp:meaQpmbzeHdOiAlCvXoQrLgQcdp:meaQpmbzeHdOiAlCvXoQrLpxiiiiiiiiiiiiiiiip9ogLpxiiiiiiiiiiiiiiiip8JgQp5b9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibaKc:q:yjjbfpbbbgYaYpmbbbbbbbbbbbbbbbbaQp5e9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibp9UpmbedilvorzHOACXQLpPaLaQp9spkbbaoclfaYpQbfaKc:q:yjjbfRbbfhoxdkaXaopbbwaopbbbgQclp:meaQpmbzeHdOiAlCvXoQrLpxssssssssssssssssp9ogLpxssssssssssssssssp8JgQp5b9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibaKc:q:yjjbfpbbbgYaYpmbbbbbbbbbbbbbbbbaQp5e9cjF;8;4;W;G;ab9:9cU1:NgKcitc:q1jjbfpbibp9UpmbedilvorzHOACXQLpPaLaQp9spkbbaocwfaYpQbfaKc:q:yjjbfRbbfhoxekaXaopbbbpkbbaoczfhokalcdfhlaiczfgiak6mbkkaoTmeaohAaOcefgOclSmdxbkkc9:hoxlkdnakTmbavcjdfaHfhiavaHfpbdbhYcbhXinaiavcj;cbfaXfglpblbgLcep9TaLpxeeeeeeeeeeeeeeeegQp9op9Hp9rgLalakfpblbg8Acep9Ta8AaQp9op9Hp9rg8ApmbzeHdOiAlCvXoQrLgEalamfpblbg3cep9Ta3aQp9op9Hp9rg3alaxfpblbg5cep9Ta5aQp9op9Hp9rg5pmbzeHdOiAlCvXoQrLg8EpmbezHdiOAlvCXorQLgQaQpmbedibedibedibediaYp9UgYp9AdbbaiadfglaYaQaQpmlvorlvorlvorlvorp9UgYp9AdbbaladfglaYaQaQpmwDqkwDqkwDqkwDqkp9UgYp9AdbbaladfglaYaQaQpmxmPsxmPsxmPsxmPsp9UgYp9AdbbaladfglaYaEa8EpmwDKYqk8AExm35Ps8E8FgQaQpmbedibedibedibedip9UgYp9AdbbaladfglaYaQaQpmlvorlvorlvorlvorp9UgYp9AdbbaladfglaYaQaQpmwDqkwDqkwDqkwDqkp9UgYp9AdbbaladfglaYaQaQpmxmPsxmPsxmPsxmPsp9UgYp9AdbbaladfglaYaLa8ApmwKDYq8AkEx3m5P8Es8FgLa3a5pmwKDYq8AkEx3m5P8Es8Fg8ApmbezHdiOAlvCXorQLgQaQpmbedibedibedibedip9UgYp9AdbbaladfglaYaQaQpmlvorlvorlvorlvorp9UgYp9AdbbaladfglaYaQaQpmwDqkwDqkwDqkwDqkp9UgYp9AdbbaladfglaYaQaQpmxmPsxmPsxmPsxmPsp9UgYp9AdbbaladfglaYaLa8ApmwDKYqk8AExm35Ps8E8FgQaQpmbedibedibedibedip9UgYp9AdbbaladfglaYaQaQpmlvorlvorlvorlvorp9UgYp9AdbbaladfglaYaQaQpmwDqkwDqkwDqkwDqkp9UgYp9AdbbaladfglaYaQaQpmxmPsxmPsxmPsxmPsp9UgYp9AdbbaladfhiaXczfgXak6mbkkaHclfgHad6mbkasavcjdfaqad2;8qbbavavcjdfaqcufad2fad;8qbbaqaDfgDae6mbkkcbc99arao9Radcaadca0ESEhokavcj;kbf8Kjjjjbaokwbz:bjjjbk::seHu8Jjjjjbc;ae9Rgv8Kjjjjbc9:hodnaeci9UgrcHfal0mbcuhoaiRbbgwc;WeGc;Ge9hmbawcsGgwce0mbavc;abfcFecje;8kbavcUf9cu83ibavc8Wf9cu83ibavcyf9cu83ibavcaf9cu83ibavcKf9cu83ibavczf9cu83ibav9cu83iwav9cu83ibaialfc9WfhDaicefgqarfhidnaeTmbcmcsawceSEhkcbhxcbhmcbhPcbhwcbhlindnaiaD9nmbc9:hoxikdndnaqRbbgoc;Ve0mbavc;abfalaocu7gscl4fcsGcitfgzydlhrazydbhzdnaocsGgHak9pmbavawasfcsGcdtfydbaxaHEhoaHThsdndnadcd9hmbabaPcetfgHaz87ebaHclfao87ebaHcdfar87ebxekabaPcdtfgHazBdbaHcwfaoBdbaHclfarBdbkaxasfhxcdhHavawcdtfaoBdbawasfhwcehsalhOxdkdndnaHcsSmbaHc987aHamffcefhoxekaicefhoai8SbbgHcFeGhsdndnaHcu9mmbaohixekaicvfhiascFbGhscrhHdninao8SbbgOcFbGaHtasVhsaOcu9kmeaocefhoaHcrfgHc8J9hmbxdkkaocefhikasce4cbasceG9R7amfhokdndnadcd9hmbabaPcetfgHaz87ebaHclfao87ebaHcdfar87ebxekabaPcdtfgHazBdbaHcwfaoBdbaHclfarBdbkcdhHavawcdtfaoBdbcehsawcefhwalhOaohmxekdnaocpe0mbaxcefgHavawaDaocsGfRbbgocl49RcsGcdtfydbaocz6gzEhravawao9RcsGcdtfydbaHazfgAaocsGgHEhoaHThCdndnadcd9hmbabaPcetfgHax87ebaHclfao87ebaHcdfar87ebxekabaPcdtfgHaxBdbaHcwfaoBdbaHclfarBdbkcdhsavawcdtfaxBdbavawcefgwcsGcdtfarBdbcihHavc;abfalcitfgOaxBdlaOarBdbavawazfgwcsGcdtfaoBdbalcefcsGhOawaCfhwaxhzaAaCfhxxekaxcbaiRbbgOEgzaoc;:eSgHfhraOcsGhCaOcl4hAdndnaOcs0mbarcefhoxekarhoavawaA9RcsGcdtfydbhrkdndnaCmbaocefhxxekaohxavawaO9RcsGcdtfydbhokdndnaHTmbaicefhHxekaicdfhHai8SbegscFeGhzdnascu9kmbaicofhXazcFbGhzcrhidninaH8SbbgscFbGaitazVhzascu9kmeaHcefhHaicrfgic8J9hmbkaXhHxekaHcefhHkazce4cbazceG9R7amfgmhzkdndnaAcsSmbaHhsxekaHcefhsaH8SbbgicFeGhrdnaicu9kmbaHcvfhXarcFbGhrcrhidninas8SbbgHcFbGaitarVhraHcu9kmeascefhsaicrfgic8J9hmbkaXhsxekascefhskarce4cbarceG9R7amfgmhrkdndnaCcsSmbashixekascefhias8SbbgocFeGhHdnaocu9kmbascvfhXaHcFbGhHcrhodninai8SbbgscFbGaotaHVhHascu9kmeaicefhiaocrfgoc8J9hmbkaXhixekaicefhikaHce4cbaHceG9R7amfgmhokdndnadcd9hmbabaPcetfgHaz87ebaHclfao87ebaHcdfar87ebxekabaPcdtfgHazBdbaHcwfaoBdbaHclfarBdbkcdhsavawcdtfazBdbavawcefgwcsGcdtfarBdbcihHavc;abfalcitfgXazBdlaXarBdbavawaOcz6aAcsSVfgwcsGcdtfaoBdbawaCTaCcsSVfhwalcefcsGhOkaqcefhqavc;abfaOcitfgOarBdlaOaoBdbavc;abfalasfcsGcitfgraoBdlarazBdbawcsGhwalaHfcsGhlaPcifgPae6mbkkcbc99aiaDSEhokavc;aef8Kjjjjbaok:flevu8Jjjjjbcz9Rhvc9:hodnaecvfal0mbcuhoaiRbbc;:eGc;qe9hmbav9cb83iwaicefhraialfc98fhwdnaeTmbdnadcdSmbcbhDindnaraw6mbc9:skarcefhoar8SbbglcFeGhidndnalcu9mmbaohrxekarcvfhraicFbGhicrhldninao8SbbgdcFbGaltaiVhiadcu9kmeaocefhoalcrfglc8J9hmbxdkkaocefhrkabaDcdtfaic8Etc8F91aicd47avcwfaiceGcdtVgoydbfglBdbaoalBdbaDcefgDae9hmbxdkkcbhDindnaraw6mbc9:skarcefhoar8SbbglcFeGhidndnalcu9mmbaohrxekarcvfhraicFbGhicrhldninao8SbbgdcFbGaltaiVhiadcu9kmeaocefhoalcrfglc8J9hmbxdkkaocefhrkabaDcetfaic8Etc8F91aicd47avcwfaiceGcdtVgoydbfgl87ebaoalBdbaDcefgDae9hmbkkcbc99arawSEhokaok:wPliuo97eue978Jjjjjbca9Rhiaec98Ghldndnadcl9hmbdnalTmbcbhvabhdinadadpbbbgocKp:RecKp:Sep;6egraocwp:RecKp:Sep;6earp;Geaoczp:RecKp:Sep;6egwp;Gep;Kep;LegDpxbbbbbbbbbbbbbbbbp:2egqarpxbbbjbbbjbbbjbbbjgkp9op9rp;Kegrpxbb;:9cbb;:9cbb;:9cbb;:9cararp;MeaDaDp;Meawaqawakp9op9rp;Kegrarp;Mep;Kep;Kep;Jep;Negwp;Mepxbbn0bbn0bbn0bbn0gqp;KepxFbbbFbbbFbbbFbbbp9oaopxbbbFbbbFbbbFbbbFp9op9qarawp;Meaqp;Kecwp:RepxbFbbbFbbbFbbbFbbp9op9qaDawp;Meaqp;Keczp:RepxbbFbbbFbbbFbbbFbp9op9qpkbbadczfhdavclfgval6mbkkalaeSmeaipxbbbbbbbbbbbbbbbbgqpklbaiabalcdtfgdaeciGglcdtgv;8qbbdnalTmbaiaipblbgocKp:RecKp:Sep;6egraocwp:RecKp:Sep;6earp;Geaoczp:RecKp:Sep;6egwp;Gep;Kep;LegDaqp:2egqarpxbbbjbbbjbbbjbbbjgkp9op9rp;Kegrpxbb;:9cbb;:9cbb;:9cbb;:9cararp;MeaDaDp;Meawaqawakp9op9rp;Kegrarp;Mep;Kep;Kep;Jep;Negwp;Mepxbbn0bbn0bbn0bbn0gqp;KepxFbbbFbbbFbbbFbbbp9oaopxbbbFbbbFbbbFbbbFp9op9qarawp;Meaqp;Kecwp:RepxbFbbbFbbbFbbbFbbp9op9qaDawp;Meaqp;Keczp:RepxbbFbbbFbbbFbbbFbp9op9qpklbkadaiav;8qbbskdnalTmbcbhvabhdinadczfgxaxpbbbgopxbbbbbbFFbbbbbbFFgkp9oadpbbbgDaopmbediwDqkzHOAKY8AEgwczp:Reczp:Sep;6egraDaopmlvorxmPsCXQL358E8FpxFubbFubbFubbFubbp9op;6eawczp:Sep;6egwp;Gearp;Gep;Kep;Legopxbbbbbbbbbbbbbbbbp:2egqarpxbbbjbbbjbbbjbbbjgmp9op9rp;Kegrpxb;:FSb;:FSb;:FSb;:FSararp;Meaoaop;Meawaqawamp9op9rp;Kegrarp;Mep;Kep;Kep;Jep;Negwp;Mepxbbn0bbn0bbn0bbn0gqp;KepxFFbbFFbbFFbbFFbbp9oaoawp;Meaqp;Keczp:Rep9qgoarawp;Meaqp;KepxFFbbFFbbFFbbFFbbp9ogrpmwDKYqk8AExm35Ps8E8Fp9qpkbbadaDakp9oaoarpmbezHdiOAlvCXorQLp9qpkbbadcafhdavclfgval6mbkkalaeSmbaiaeciGgvcitgdfcbcaad9R;8kbaiabalcitfglad;8qbbdnavTmbaiaipblzgopxbbbbbbFFbbbbbbFFgkp9oaipblbgDaopmbediwDqkzHOAKY8AEgwczp:Reczp:Sep;6egraDaopmlvorxmPsCXQL358E8FpxFubbFubbFubbFubbp9op;6eawczp:Sep;6egwp;Gearp;Gep;Kep;Legopxbbbbbbbbbbbbbbbbp:2egqarpxbbbjbbbjbbbjbbbjgmp9op9rp;Kegrpxb;:FSb;:FSb;:FSb;:FSararp;Meaoaop;Meawaqawamp9op9rp;Kegrarp;Mep;Kep;Kep;Jep;Negwp;Mepxbbn0bbn0bbn0bbn0gqp;KepxFFbbFFbbFFbbFFbbp9oaoawp;Meaqp;Keczp:Rep9qgoarawp;Meaqp;KepxFFbbFFbbFFbbFFbbp9ogrpmwDKYqk8AExm35Ps8E8Fp9qpklzaiaDakp9oaoarpmbezHdiOAlvCXorQLp9qpklbkalaiad;8qbbkk;4wllue97euv978Jjjjjbc8W9Rhidnaec98GglTmbcbhvabhoinaiaopbbbgraoczfgwpbbbgDpmlvorxmPsCXQL358E8Fgqczp:Segkclp:RepklbaopxbbjZbbjZbbjZbbjZpx;Zl81Z;Zl81Z;Zl81Z;Zl81Zakpxibbbibbbibbbibbbp9qp;6ep;NegkaraDpmbediwDqkzHOAKY8AEgrczp:Reczp:Sep;6ep;MegDaDp;Meakarczp:Sep;6ep;Megxaxp;Meakaqczp:Reczp:Sep;6ep;Megqaqp;Mep;Kep;Kep;Lepxbbbbbbbbbbbbbbbbp:4ep;Jepxb;:FSb;:FSb;:FSb;:FSgkp;Mepxbbn0bbn0bbn0bbn0grp;KepxFFbbFFbbFFbbFFbbgmp9oaxakp;Mearp;Keczp:Rep9qgxaDakp;Mearp;Keamp9oaqakp;Mearp;Keczp:Rep9qgkpmbezHdiOAlvCXorQLgrp5baipblbpEb:T:j83ibaocwfarp5eaipblbpEe:T:j83ibawaxakpmwDKYqk8AExm35Ps8E8Fgkp5baipblbpEd:T:j83ibaocKfakp5eaipblbpEi:T:j83ibaocafhoavclfgval6mbkkdnalaeSmbaiaeciGgvcitgofcbcaao9R;8kbaiabalcitfgwao;8qbbdnavTmbaiaipblbgraipblzgDpmlvorxmPsCXQL358E8Fgqczp:Segkclp:RepklaaipxbbjZbbjZbbjZbbjZpx;Zl81Z;Zl81Z;Zl81Z;Zl81Zakpxibbbibbbibbbibbbp9qp;6ep;NegkaraDpmbediwDqkzHOAKY8AEgrczp:Reczp:Sep;6ep;MegDaDp;Meakarczp:Sep;6ep;Megxaxp;Meakaqczp:Reczp:Sep;6ep;Megqaqp;Mep;Kep;Kep;Lepxbbbbbbbbbbbbbbbbp:4ep;Jepxb;:FSb;:FSb;:FSb;:FSgkp;Mepxbbn0bbn0bbn0bbn0grp;KepxFFbbFFbbFFbbFFbbgmp9oaxakp;Mearp;Keczp:Rep9qgxaDakp;Mearp;Keamp9oaqakp;Mearp;Keczp:Rep9qgkpmbezHdiOAlvCXorQLgrp5baipblapEb:T:j83ibaiarp5eaipblapEe:T:j83iwaiaxakpmwDKYqk8AExm35Ps8E8Fgkp5baipblapEd:T:j83izaiakp5eaipblapEi:T:j83iKkawaiao;8qbbkk:Pddiue978Jjjjjbc;ab9Rhidnadcd4ae2glc98GgvTmbcbheabhdinadadpbbbgocwp:Recwp:Sep;6eaocep:SepxbbjFbbjFbbjFbbjFp9opxbbjZbbjZbbjZbbjZp:Uep;Mepkbbadczfhdaeclfgeav6mbkkdnavalSmbaialciGgecdtgdVcbc;abad9R;8kbaiabavcdtfgvad;8qbbdnaeTmbaiaipblbgocwp:Recwp:Sep;6eaocep:SepxbbjFbbjFbbjFbbjFp9opxbbjZbbjZbbjZbbjZp:Uep;Mepklbkavaiad;8qbbkk9teiucbcbydj1jjbgeabcifc98GfgbBdj1jjbdndnabZbcztgd9nmbcuhiabad9RcFFifcz4nbcuSmekaehikaikkkebcjwklz:Dbb'; // embed! simd
+
+	var detector = new Uint8Array([
+		0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 3, 2, 0, 0, 5, 3, 1, 0, 1, 12, 1, 0, 10, 22, 2, 12, 0, 65, 0, 65, 0, 65, 0, 252, 10, 0, 0,
+		11, 7, 0, 65, 0, 253, 15, 26, 11,
+	]);
+	var wasmpack = new Uint8Array([
+		32, 0, 65, 2, 1, 106, 34, 33, 3, 128, 11, 4, 13, 64, 6, 253, 10, 7, 15, 116, 127, 5, 8, 12, 40, 16, 19, 54, 20, 9, 27, 255, 113, 17, 42, 67,
+		24, 23, 146, 148, 18, 14, 22, 45, 70, 69, 56, 114, 101, 21, 25, 63, 75, 136, 108, 28, 118, 29, 73, 115,
+	]);
+
+	if (typeof WebAssembly !== 'object') {
+		return {
+			supported: false,
+		};
+	}
+
+	var wasm = WebAssembly.validate(detector) ? unpack(wasm_simd) : unpack(wasm_base);
+
+	var instance;
+
+	var ready = WebAssembly.instantiate(wasm, {}).then(function (result) {
+		instance = result.instance;
+		instance.exports.__wasm_call_ctors();
+	});
+
+	function unpack(data) {
+		var result = new Uint8Array(data.length);
+		for (var i = 0; i < data.length; ++i) {
+			var ch = data.charCodeAt(i);
+			result[i] = ch > 96 ? ch - 97 : ch > 64 ? ch - 39 : ch + 4;
+		}
+		var write = 0;
+		for (var i = 0; i < data.length; ++i) {
+			result[write++] = result[i] < 60 ? wasmpack[result[i]] : (result[i] - 60) * 64 + result[++i];
+		}
+		return result.buffer.slice(0, write);
+	}
+
+	function decode(instance, fun, target, count, size, source, filter) {
+		var sbrk = instance.exports.sbrk;
+		var count4 = (count + 3) & ~3;
+		var tp = sbrk(count4 * size);
+		var sp = sbrk(source.length);
+		var heap = new Uint8Array(instance.exports.memory.buffer);
+		heap.set(source, sp);
+		var res = fun(tp, count, size, sp, source.length);
+		if (res == 0 && filter) {
+			filter(tp, count4, size);
+		}
+		target.set(heap.subarray(tp, tp + count * size));
+		sbrk(tp - sbrk(0));
+		if (res != 0) {
+			throw new Error('Malformed buffer data: ' + res);
+		}
+	}
+
+	var filters = {
+		NONE: '',
+		OCTAHEDRAL: 'meshopt_decodeFilterOct',
+		QUATERNION: 'meshopt_decodeFilterQuat',
+		EXPONENTIAL: 'meshopt_decodeFilterExp',
+	};
+
+	var decoders = {
+		ATTRIBUTES: 'meshopt_decodeVertexBuffer',
+		TRIANGLES: 'meshopt_decodeIndexBuffer',
+		INDICES: 'meshopt_decodeIndexSequence',
+	};
+
+	var workers = [];
+	var requestId = 0;
+
+	function createWorker(url) {
+		var worker = {
+			object: new Worker(url),
+			pending: 0,
+			requests: {},
+		};
+
+		worker.object.onmessage = function (event) {
+			var data = event.data;
+
+			worker.pending -= data.count;
+			worker.requests[data.id][data.action](data.value);
+			delete worker.requests[data.id];
+		};
+
+		return worker;
+	}
+
+	function initWorkers(count) {
+		var source =
+			'self.ready = WebAssembly.instantiate(new Uint8Array([' +
+			new Uint8Array(wasm) +
+			']), {})' +
+			'.then(function(result) { result.instance.exports.__wasm_call_ctors(); return result.instance; });' +
+			'self.onmessage = ' +
+			workerProcess.name +
+			';' +
+			decode.toString() +
+			workerProcess.toString();
+
+		var blob = new Blob([source], { type: 'text/javascript' });
+		var url = URL.createObjectURL(blob);
+
+		for (var i = workers.length; i < count; ++i) {
+			workers[i] = createWorker(url);
+		}
+
+		for (var i = count; i < workers.length; ++i) {
+			workers[i].object.postMessage({});
+		}
+
+		workers.length = count;
+
+		URL.revokeObjectURL(url);
+	}
+
+	function decodeWorker(count, size, source, mode, filter) {
+		var worker = workers[0];
+
+		for (var i = 1; i < workers.length; ++i) {
+			if (workers[i].pending < worker.pending) {
+				worker = workers[i];
+			}
+		}
+
+		return new Promise(function (resolve, reject) {
+			var data = new Uint8Array(source);
+			var id = ++requestId;
+
+			worker.pending += count;
+			worker.requests[id] = { resolve: resolve, reject: reject };
+			worker.object.postMessage({ id: id, count: count, size: size, source: data, mode: mode, filter: filter }, [data.buffer]);
+		});
+	}
+
+	function workerProcess(event) {
+		var data = event.data;
+		if (!data.id) {
+			return self.close();
+		}
+		self.ready.then(function (instance) {
+			try {
+				var target = new Uint8Array(data.count * data.size);
+				decode(instance, instance.exports[data.mode], target, data.count, data.size, data.source, instance.exports[data.filter]);
+				self.postMessage({ id: data.id, count: data.count, action: 'resolve', value: target }, [target.buffer]);
+			} catch (error) {
+				self.postMessage({ id: data.id, count: data.count, action: 'reject', value: error });
+			}
+		});
+	}
+
+	return {
+		ready: ready,
+		supported: true,
+		useWorkers: function (count) {
+			initWorkers(count);
+		},
+		decodeVertexBuffer: function (target, count, size, source, filter) {
+			decode(instance, instance.exports.meshopt_decodeVertexBuffer, target, count, size, source, instance.exports[filters[filter]]);
+		},
+		decodeIndexBuffer: function (target, count, size, source) {
+			decode(instance, instance.exports.meshopt_decodeIndexBuffer, target, count, size, source);
+		},
+		decodeIndexSequence: function (target, count, size, source) {
+			decode(instance, instance.exports.meshopt_decodeIndexSequence, target, count, size, source);
+		},
+		decodeGltfBuffer: function (target, count, size, source, mode, filter) {
+			decode(instance, instance.exports[decoders[mode]], target, count, size, source, instance.exports[filters[filter]]);
+		},
+		decodeGltfBufferAsync: function (count, size, source, mode, filter) {
+			if (workers.length > 0) {
+				return decodeWorker(count, size, source, decoders[mode], filters[filter]);
+			}
+
+			return ready.then(function () {
+				var target = new Uint8Array(count * size);
+				decode(instance, instance.exports[decoders[mode]], target, count, size, source, instance.exports[filters[filter]]);
+				return target;
+			});
+		},
+	};
+})();
+
+// export! MeshoptDecoder
+if (typeof exports === 'object' && typeof module === 'object') module.exports = MeshoptDecoder;
+else if (typeof define === 'function' && define['amd'])
+	define([], function () {
+		return MeshoptDecoder;
+	});
+else if (typeof exports === 'object') exports['MeshoptDecoder'] = MeshoptDecoder;
+else (typeof self !== 'undefined' ? self : this).MeshoptDecoder = MeshoptDecoder;
+
+;
+//AssetCrypto — decrypts a build's encrypted object files in memory.
+//
+//Compile Land's "Encrypt object files" (Project Properties) stores every model and object texture
+//a build ships as AES-256-GCM; objects.json carries one key per asset (`crypto.keys`). The format,
+//the reasons for it, and what it does NOT protect against are written down once, in
+//editor/scripts/asset-crypto.mjs. In short:
+//
+//   'ALEN' | version 1 | flags (bit 0 = gzip) | 0 0 | IV (12) | ciphertext + tag (16)
+//   AAD = the 8 header bytes. Decrypt, then gunzip when the flag says so.
+//
+//A file WITHOUT the magic is handed back untouched, so a build that encrypted some files and not
+//others (an older build, an interrupted pass) still loads whatever it has.
+//
+//OFF THE MAIN THREAD. AES-GCM in WebCrypto already runs off it, but DecompressionStream does not:
+//gunzipping an 85 MB model held the main thread ~120-160 ms (measured, Chromium and Firefox), a
+//visible hitch while the world streams. So both steps run in one small worker, built from the
+//source below (no extra file to ship), with the buffers TRANSFERRED both ways. A page whose CSP
+//refuses blob: workers falls back to doing the same on the main thread.
+//
+//NEEDS A SECURE CONTEXT. crypto.subtle exists only on https:// or localhost. Opened from file:// or
+//plain http, an encrypted file cannot be read, and this says so once instead of letting every
+//model fail with a different error. DecompressionStream (Chrome 80, Firefox 113, Safari 16.4)
+//handles the gzip.
+//
+//Classic ES5 like the rest of the runtime, so it ships unbundled in lib/.
+(function(){
+  var ALand = window.ALand = window.ALand || {};
+  ALand.runtime = ALand.runtime || {};
+
+  var HEADER = 8, IV = 12, TAG = 16, FLAG_GZIP = 1;
+  var keyCache = {};      //base64 → Promise<CryptoKey>
+  var warned = false;
+
+  function subtle(){
+    var c = (typeof crypto !== 'undefined') ? crypto : (typeof window !== 'undefined' ? window.crypto : null);
+    return (c && c.subtle) || null;
+  }
+
+  function isEncrypted(buf){
+    var u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    return u.length >= HEADER + IV + TAG && u[0] === 0x41 && u[1] === 0x4c && u[2] === 0x45 && u[3] === 0x4e;  //'ALEN'
+  }
+
+  function fromB64(s){
+    var bin = atob(String(s)), out = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function keyFor(b64){
+    if(keyCache[b64]) return keyCache[b64];
+    var s = subtle();
+    var p = s.importKey('raw', fromB64(b64), {name: 'AES-GCM'}, false, ['decrypt']);
+    keyCache[b64] = p;
+    p.then(null, function(){ delete keyCache[b64]; });   //a bad key must not poison later attempts
+    return p;
+  }
+
+  function gunzip(bytes){
+    if(typeof DecompressionStream === 'undefined'){
+      return Promise.reject(new Error('this browser cannot decompress (no DecompressionStream)'));
+    }
+    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Response(stream).arrayBuffer();
+  }
+
+  //The decrypt itself, on whichever thread runs it: (Uint8Array of the whole file, CryptoKey promise
+  //source) → Promise<ArrayBuffer>. The worker below runs the same steps from its own copy.
+  function decryptHere(u, keyB64){
+    var header = u.subarray(0, HEADER), flags = u[5];
+    var iv = u.subarray(HEADER, HEADER + IV), body = u.subarray(HEADER + IV);
+    return keyFor(keyB64).then(function(key){
+      return subtle().decrypt({name: 'AES-GCM', iv: iv, additionalData: header, tagLength: TAG * 8}, key, body);
+    }).then(function(plain){
+      return (flags & FLAG_GZIP) ? gunzip(plain) : plain;
+    });
+  }
+
+  var WORKER_SRC = [
+    'var keys = {};',
+    'postMessage({ready: true});',
+    'function b64(s){ var b = atob(s), o = new Uint8Array(b.length); for(var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; }',
+    'onmessage = function(e){',
+    '  var d = e.data, u = new Uint8Array(d.buf);',
+    '  var kp = keys[d.key] || (keys[d.key] = crypto.subtle.importKey("raw", b64(d.key), {name: "AES-GCM"}, false, ["decrypt"]));',
+    '  kp.then(function(k){',
+    '    return crypto.subtle.decrypt({name: "AES-GCM", iv: u.subarray(' + HEADER + ', ' + (HEADER + IV) + '), additionalData: u.subarray(0, ' + HEADER + '), tagLength: ' + (TAG * 8) + '}, k, u.subarray(' + (HEADER + IV) + '));',
+    '  }).then(function(p){',
+    '    if(!(u[5] & ' + FLAG_GZIP + ')) return p;',
+    '    if(typeof DecompressionStream === "undefined") throw new Error("this browser cannot decompress (no DecompressionStream)");',
+    '    return new Response(new Blob([p]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();',
+    '  }).then(function(out){ postMessage({id: d.id, buf: out}, [out]); },',
+    '          function(err){ delete keys[d.key]; postMessage({id: d.id, error: String((err && err.message) || err || "decrypt failed")}); });',
+    '};'
+  ].join('\n');
+  var worker = null, workerFailed = false, workerReady = false, nextId = 1, pending = {};
+  function getWorker(){
+    if(worker || workerFailed) return worker;
+    try {
+      var url = URL.createObjectURL(new Blob([WORKER_SRC], {type: 'text/javascript'}));
+      worker = new Worker(url);
+      URL.revokeObjectURL(url);
+      worker.onmessage = function(e){
+        var d = e.data;
+        if(d && d.ready){ workerReady = true; return; }
+        var p = pending[d.id];
+        if(!p) return;
+        delete pending[d.id];
+        //A failed AES-GCM check arrives as an OperationError with an empty message: say what it means.
+        if(d.error != null) p.reject(new Error(d.error || 'wrong key or damaged file'));
+        else p.resolve(d.buf);
+      };
+      worker.onerror = function(){
+        //The worker could not start (CSP): everything still waiting, and everything after, runs here.
+        workerFailed = true; worker = null;
+        var waiting = pending; pending = {};
+        Object.keys(waiting).forEach(function(id){
+          var w = waiting[id];
+          if(w.u) decryptHere(w.u, w.key).then(w.resolve, w.reject);
+          else w.reject(new Error('the decrypt worker failed'));
+        });
+      };
+    } catch(e){ workerFailed = true; worker = null; }
+    return worker;
+  }
+
+  //ArrayBuffer (encrypted or not) → Promise<ArrayBuffer> of the plain file. `transfer` hands the
+  //buffer to the worker instead of copying it (the caller must not use it afterwards).
+  function decrypt(buf, keyB64, transfer){
+    var u = new Uint8Array(buf);
+    if(!isEncrypted(u)) return Promise.resolve(buf);
+    if(!keyB64) return Promise.reject(new Error('the file is encrypted and objects.json has no key for it'));
+    if(u[4] !== 1) return Promise.reject(new Error('unsupported encrypted file version ' + u[4]));
+    if(!subtle()){
+      if(!warned){
+        warned = true;
+        console.error('[a-land] this world\'s objects are encrypted and can only be decrypted on a page served over ' +
+                      'https:// or from localhost (the browser hides crypto.subtle elsewhere). Objects will not render.');
+      }
+      return Promise.reject(new Error('no crypto.subtle (not a secure context)'));
+    }
+    var w = (typeof Worker !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) ? getWorker() : null;
+    if(!w) return decryptHere(u, keyB64);
+    return new Promise(function(resolve, reject){
+      var id = nextId++;
+      //Transferred only once the worker has said it is running: until then a CSP that refuses it can
+      //still fail it, and the job must stay here to be redone on the main thread.
+      var give = transfer && workerReady;
+      pending[id] = {resolve: resolve, reject: reject, key: keyB64, u: give ? null : u};
+      try { w.postMessage({id: id, buf: buf, key: keyB64}, give ? [buf] : []); }
+      catch(e){ delete pending[id]; decryptHere(u, keyB64).then(resolve, reject); }
+    });
+  }
+
+  //Fetch `url` and decrypt it. Rejects on HTTP errors as well as on a failed decrypt.
+  function fetchBytes(url, keyB64){
+    return fetch(url, {credentials: 'same-origin'}).then(function(r){
+      if(!r.ok) throw new Error(url + ' → HTTP ' + r.status);
+      return r.arrayBuffer();
+    }).then(function(buf){ return decrypt(buf, keyB64, true); });
+  }
+
+  ALand.runtime.AssetCrypto = {
+    isEncrypted: isEncrypted,
+    decrypt: decrypt,
+    fetchBytes: fetchBytes,
+    available: function(){ return !!subtle(); }
+  };
+})();
 
 ;
 //ObjectLibrary — the project's importable 3D object assets (browse + import side).
@@ -30244,7 +32360,15 @@ function _alForkRecord(asset, level, matKey){
 //an edit at level 0 can change what level 2 renders.
 function _alApplyMatCfg(self, asset){
   if(!_alApplyMatCfgCore(self._objTexCache || (self._objTexCache = {}), asset)) return;
-  _alRenderThumb(self, asset, null);
+  //Trailing debounce on the thumbnail: a slider drag lands here every tick, and the card
+  //thumbnail only needs the value you let go at.
+  clearTimeout(asset._thumbTimer);
+  asset._thumbTimer = setTimeout(function(){
+    asset._thumbTimer = null;
+    if(self.assets.indexOf(asset) < 0 || !asset.scene) return;
+    _alRenderThumb(self, asset, null);
+    self._changed();
+  }, 250);
   self._changed();
 }
 
@@ -30367,23 +32491,45 @@ ALand.runtime.ObjectLibrary.loadMaterialTextures = function(names, urlFor, opts,
   var finish = function(){ cb(cache); };
   if(!left || typeof THREE === 'undefined' || !THREE.TextureLoader){ finish(); return; }
   var loader = new THREE.TextureLoader();
+  //Encrypted build: opts.keyFor(name) → the map's key (ObjectScene, from objects.json `crypto`).
+  //Fetched and decrypted by AssetCrypto; a .ktx2 is then transcoded straight from the buffer.
+  var AC = ALand.runtime.AssetCrypto;
+  var keyOf = function(n){ return (opts.keyFor && AC) ? opts.keyFor(n) : null; };
+  var missing = function(n){
+    console.warn('[a-land] missing object texture ' + n + ' — the build will not match the editor');
+    if(--left === 0) finish();
+  };
+  var got = function(n, t){ cache[n] = t; if(--left === 0) finish(); };
   var plain = function(n){
-    loader.load(urlFor(n), function(t){
-      cache[n] = t;
-      if(--left === 0) finish();
-    }, undefined, function(){
-      console.warn('[a-land] missing object texture ' + n + ' — the build will not match the editor');
-      if(--left === 0) finish();
+    var key = keyOf(n), url = urlFor(n);
+    if(!key){ loader.load(url, function(t){ got(n, t); }, undefined, function(){ missing(n); }); return; }
+    //An image decodes from a URL (TextureLoader → <img>, which keeps flipY and colour handling
+    //exactly as an unencrypted build has them), so the decrypted bytes get a blob: URL for the
+    //length of the decode and it is revoked the moment the image has loaded or failed.
+    AC.fetchBytes(url, key).then(function(buf){
+      var ext = (/\.([a-z0-9]+)(?:[?#]|$)/i.exec(url) || [])[1];
+      var type = ({png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp'})[String(ext).toLowerCase()] || '';
+      var blobUrl = URL.createObjectURL(new Blob([buf], type ? {type: type} : undefined));
+      loader.load(blobUrl, function(t){ URL.revokeObjectURL(blobUrl); got(n, t); },
+                  undefined, function(){ URL.revokeObjectURL(blobUrl); missing(n); });
+    }, function(err){
+      console.warn('[a-land] could not decrypt object texture ' + n + ': ' + ((err && err.message) || err));
+      missing(n);
     });
   };
+  var ktx2 = function(n){
+    var K = opts.ktx2Loader, url = opts.ktx2Url ? opts.ktx2Url(n) : urlFor(n) + '.ktx2', key = keyOf(n);
+    if(!key){ K.load(url, function(t){ got(n, t); }, undefined, function(){ plain(n); }); return; }
+    AC.fetchBytes(url, key).then(function(buf){
+      return new Promise(function(res, rej){
+        if(K.parse) K.parse(buf, res, rej);
+        else if(K._createTexture) K._createTexture(buf).then(res, rej);
+        else rej(new Error('this KTX2Loader cannot parse a buffer'));
+      });
+    }).then(function(t){ got(n, t); }, function(){ plain(n); });
+  };
   names.forEach(function(n){
-    if(opts.ktx2Loader && opts.ktx2 && opts.ktx2[n]){
-      opts.ktx2Loader.load(opts.ktx2Url ? opts.ktx2Url(n) : urlFor(n) + '.ktx2', function(t){
-        cache[n] = t;
-        if(--left === 0) finish();
-      }, undefined, function(){ plain(n); });
-      return;
-    }
+    if(opts.ktx2Loader && opts.ktx2 && opts.ktx2[n]){ ktx2(n); return; }
     plain(n);
   });
 };
@@ -30455,7 +32601,13 @@ ALand.runtime.ObjectLibrary.prototype.setMaterialTexture = function(id, level, m
   var url = URL.createObjectURL(file);
   new THREE.TextureLoader().load(url, function(tex){
     self._objTextures[name] = { file: file, persisted: false };
-    (self._objTexCache || (self._objTexCache = {}))[name] = tex;
+    var texCache = self._objTexCache || (self._objTexCache = {});
+    //The persist name is deterministic per (asset, level, material, channel), so re-picking a
+    //map REPLACES the texture under the same key. The old one is bound nowhere once the
+    //config is re-applied below; free it (and its colour-space clone) or it stays on the GPU.
+    var prev = texCache[name];
+    texCache[name] = tex;
+    if(prev && prev !== tex) setTimeout(function(){ ALand.runtime.disposeTextureAndClones(prev); }, 0);
     var rec = _alForkRecord(asset, level, matKey);
     rec[channel] = name;
     //A packed ORM and a lone greyscale roughness map look identical in a file picker, and
@@ -30560,7 +32712,33 @@ ALand.runtime.ObjectLibrary.prototype.loadColliderMesh = function(id, file, cb){
 //Screen coverage (% of viewport height) at or below which each custom level takes over. The
 //base mesh is level 0 and is implicitly 100. Editable per level in the inspector; these are
 //the starting points.
-ALand.runtime.ObjectLibrary.LOD_SCREEN_DEFAULTS = [45, 18, 7];
+//
+//WAS [45, 18, 7], and that swapped far too early: coverage ≈ 60·h/d at A-Frame's 80° fov, so a
+//15 m tree left full detail at 20 m and was a billboard by ~220 m. [25, 10, 4] puts the same
+//tree's swaps at ~36 / 89 / 223 m (and a 4th level, 2%, at ~450 m). Levels past the table halve.
+//THE ONE TABLE: the instancer's fallback and the inspector read lodScreenDefault, not their own.
+ALand.runtime.ObjectLibrary.LOD_SCREEN_DEFAULTS = [25, 10, 4];
+ALand.runtime.ObjectLibrary.lodScreenDefault = function(k, table){
+  var D = table || ALand.runtime.ObjectLibrary.LOD_SCREEN_DEFAULTS;
+  k = k | 0;
+  if(k < D.length) return D[k];
+  return Math.max(1, Math.round(D[D.length - 1] / Math.pow(2, k - D.length + 1)));
+};
+//Re-seed thresholds that are still the OLD defaults for their rank (never edited by hand) to the
+//new table. Idempotent; true if anything changed. Called on reload and when the instancer builds
+//levels, so both the editor and an already-compiled world pick the new distances up.
+var _alOldLodScreens = [45, 18, 7];
+ALand.runtime.ObjectLibrary.migrateLodScreens = function(cfg){
+  var L = cfg && cfg.customLods, OL = ALand.runtime.ObjectLibrary, hit = false;
+  if(!L || !L.length || cfg._lodScreensV2) return false;
+  for(var k = 0; k < L.length; k++){
+    var e = L[k];
+    if(!e || e._screenEdited) continue;
+    if(e.screen === OL.lodScreenDefault(k, _alOldLodScreens)){ e.screen = OL.lodScreenDefault(k); hit = true; }
+  }
+  cfg._lodScreensV2 = true;
+  return hit;
+};
 
 //Count the triangles in a parsed scene. Shared by every path that reports a mesh's cost.
 function _alCountTris(scene){
@@ -30610,12 +32788,9 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
     //Rank by cost, keeping each level's scene beside its metadata through the sort.
     var pairs = cfg.customLods.map(function(entry, k){ return { entry: entry, scene: asset._lodScenes[k] }; });
     pairs.sort(function(a, b){ return (b.entry.tris || 0) - (a.entry.tris || 0); });
-    var D = ALand.runtime.ObjectLibrary.LOD_SCREEN_DEFAULTS;
     cfg.customLods = pairs.map(function(p, k){
       //Re-seed the threshold from the level's new rank unless the user has edited it.
-      if(!p.entry._screenEdited){
-        p.entry.screen = (k < D.length) ? D[k] : Math.max(1, Math.round(D[D.length - 1] / Math.pow(2, k - D.length + 1)));
-      }
+      if(!p.entry._screenEdited) p.entry.screen = ALand.runtime.ObjectLibrary.lodScreenDefault(k);
       p.entry.name = p.entry.name || ('LOD' + (k + 1));
       return p.entry;
     });
@@ -30630,8 +32805,9 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
     var fmt = _alFormatOf(file.name);
     var reader = new FileReader();
     reader.onload = function(){
+      var levelScene = null;   //this file's scene, for its own onTextures — see below
       _alParseBuffer(fmt, reader.result, file.name, function(result){
-        var sc = result.scene;
+        var sc = levelScene = result.scene;
         if(!sc){ finish(); return; }
         //Same treatment the base mesh gets, and for the same reasons: no array materials past
         //here (the level is re-exported to its own GLB, which would drop them), and a LOD that
@@ -30639,6 +32815,15 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
         //shade differently from level 0.
         ALand.runtime.ObjectLibrary.explodeMultiMaterial(sc);
         if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(sc);
+        //A KTX2 level cannot be re-exported (GLTFExporter has no way to read a compressed
+        //texture back), so save.js writes these original bytes instead — the same thing it does
+        //for every base GLB. A plain property, NOT userData: userData is serialized.
+        if(result.compressedTextures && fmt === 'glb') sc._alandSourceBytes = file;
+        //glTF's textures are decoded by the time parse calls back (the FBX branch is the only
+        //one with a later onTextures), so a GLB level gets its cutout pass HERE. It never did:
+        //the only call sat in onTextures, which GLB never fires, so a level's leaves kept the
+        //loader's BLEND — unsorted, no depth write, alpha averaging away with distance.
+        if(fmt !== 'fbx') _alFinishLodMaterials(asset, sc);
         asset._lodScenes.push(sc);
         cfg.customLods.push({ name: file.name, source: 'custom', tris: _alCountTris(sc), screen: 0, file: null });
         added++;
@@ -30649,14 +32834,9 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
       }, imagesByName, function(){
         //Textures settled for this level — a cutout LOD needs the same treatment as its base,
         //and so does the dead-map sweep (an impostor whose atlas never resolved is a black card).
-        if(ALand.runtime.ObjectMaterial){
-          var idx = asset._lodScenes.length - 1;
-          if(idx >= 0){
-            ALand.runtime.ObjectMaterial.dropDeadTextures(asset._lodScenes[idx]);
-            ALand.runtime.ObjectMaterial.autoCutoutScene(asset._lodScenes[idx], null,
-              ALand.runtime.ObjectLibrary.alphaOf(asset.config));
-          }
-        }
+        //THIS file's scene, not `_lodScenes.length - 1`: with several files in one pick the
+        //last-pushed level is whichever parsed last, and the sweep landed on the wrong one.
+        if(levelScene) _alFinishLodMaterials(asset, levelScene);
         self._changed();
       });
     };
@@ -30664,6 +32844,15 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
     reader.readAsArrayBuffer(file);
   });
 };
+
+//One LOD level's post-parse material pass (editor paths): drop never-arrived maps, then the
+//asset's alpha policy — the same pair finishStreamedLevel runs for a compiled world.
+function _alFinishLodMaterials(asset, scene){
+  var OM = ALand.runtime.ObjectMaterial;
+  if(!OM || !scene) return;
+  OM.dropDeadTextures(scene);
+  OM.autoCutoutScene(scene, null, ALand.runtime.ObjectLibrary.alphaOf(asset && asset.config));
+}
 
 //The config a split child inherits from its parent.
 //
@@ -30711,6 +32900,8 @@ ALand.runtime.ObjectLibrary.prototype.attachLodScene = function(id, index, buffe
     if(!result.scene){ if(cb) cb(false); return; }
     asset._lodScenes = asset._lodScenes || [];
     asset._lodScenes[index] = result.scene;
+    //See loadLodMesh: a KTX2 level is saved as its bytes, never re-exported.
+    if(result.compressedTextures && /\.glb$/i.test(fileName || '')) result.scene._alandSourceBytes = new Blob([buffer]);
     //Same rule as the base mesh: no array materials past this line. A level is re-exported to
     //its own GLB by save.js, so an un-exploded multi-material level would be dropped by the
     //exporter and come back as a hole at that LOD distance.
@@ -30718,6 +32909,9 @@ ALand.runtime.ObjectLibrary.prototype.attachLodScene = function(id, index, buffe
     //Persisted levels are already GLB with MeshStandardMaterial, but normalizing is a no-op
     //there and keeps this honest if the export ever changes.
     if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(result.scene);
+    //…and the alpha policy, which a reloaded level otherwise only got if a Materials-tab record
+    //happened to trigger _alApplyMatCfgCore.
+    _alFinishLodMaterials(asset, result.scene);
     self._changed();
     if(cb) cb(true);
   }, function(){ if(cb) cb(false); });
@@ -30777,9 +32971,17 @@ ALand.runtime.ObjectLibrary.prototype.countMeshTris = function(file, cb){
 ALand.runtime.ObjectLibrary.prototype.removeAsset = function(id){
   for(var i = 0; i < this.assets.length; i++){
     if(this.assets[i].id === id){
-      if(this.assets[i].url) URL.revokeObjectURL(this.assets[i].url);
+      var gone = this.assets[i];
+      if(gone.url) URL.revokeObjectURL(gone.url);
       this.assets.splice(i, 1);
       this._changed();
+      //FREE ITS GPU MEMORY. Removing the entry alone left every geometry and full-size texture
+      //of a deleted import uploaded for the rest of the session. Deferred so the instancer's
+      //scheduled refresh has stopped drawing it first; dispose() is never destructive in
+      //three.js (anything still drawing it simply re-uploads), so the delay is about churn,
+      //not safety.
+      var scenes = [gone.scene, gone._colliderScene].concat(gone._lodScenes || []);
+      setTimeout(function(){ scenes.forEach(ALand.runtime.disposeSceneGPU); }, 2000);
       return true;
     }
   }
@@ -30903,6 +33105,66 @@ function _alConnectedGroups(items){
 //to instantiate its own THREE.GLTFLoader and sniff only ".glb"/".gltf". These helpers are
 //the one place that knows about every loader, so a future format is one branch, not four.
 
+//--- the one configured GLTFLoader ------------------------------------------------------------
+//EVERY glTF parse in the editor and the runtime goes through a loader from here, because a bare
+//`new THREE.GLTFLoader()` cannot read the two extensions gltf-transform packers (and Compile
+//Land's own KTX2 pass) write:
+//  · KHR_texture_basisu      → needs setKTX2Loader, else "setKTX2Loader must be called before
+//                              loading KTX2 textures" and the import is marked failed.
+//  · EXT_meshopt_compression → needs setMeshoptDecoder (vendor/meshopt-decoder.js), else
+//                              "setMeshoptDecoder must be called before loading compressed files".
+//
+//It lives HERE, not in ObjectScene, because this file is loaded by the editor AND shipped in every
+//build, while ObjectScene/MaterialKTX2 only exist in builds.
+//
+//ONE KTX2Loader for the page: it owns a transcoder worker pool, and three warns about several.
+//It needs a renderer (detectSupport picks BC7/ASTC/ETC2 for this GPU). A failed attempt is NOT
+//cached — the editor can parse a saved asset before <a-scene> has its renderer, and a cached
+//null would make every KTX2 asset fail for the rest of the session. The transcoder is found the
+//way MaterialKTX2 finds it (its TRANSCODER_DIR override / its own folder) or, when that file is
+//not loaded (the editor), relative to THIS script: /src/js/vendor/ or lib/vendor/.
+//
+//`opts.ktx2 === false` → a loader with no KTX2 (still meshopt): ObjectScene's -fallback.glb
+//retry, so a transcoder that failed once is not asked again.
+var _alScriptVendorDir = (function(){
+  try {
+    var s = typeof document !== 'undefined' && document.currentScript && document.currentScript.src;
+    if(s && /runtime\/objects\/ObjectLibrary\.js(\?.*)?$/.test(s)) return s.replace(/runtime\/objects\/ObjectLibrary\.js(\?.*)?$/, 'vendor/');
+  } catch(e){}
+  return null;
+})();
+var _alGltf = { ktx2: null, full: null, plain: null };
+function _alRendererFor(renderer){
+  if(renderer) return renderer;
+  var A = typeof AFRAME !== 'undefined' && AFRAME.scenes && AFRAME.scenes[0];
+  return (A && A.renderer) || null;
+}
+ALand.runtime.ktx2Loader = function(renderer){
+  if(_alGltf.ktx2) return _alGltf.ktx2;
+  var K = typeof THREE !== 'undefined' && THREE.KTX2Loader;
+  var MK = ALand.runtime.MaterialKTX2;
+  var dir = (MK && (MK.TRANSCODER_DIR || MK._vendorDir)) || _alScriptVendorDir;
+  var r = _alRendererFor(renderer);
+  if(!K || !dir || !r) return null;   //not yet — asked again next time
+  try { _alGltf.ktx2 = new K().setTranscoderPath(dir).detectSupport(r); }
+  catch(e){ console.warn('[a-land] KTX2Loader setup failed; KTX2 textures cannot load', e); _alGltf.ktx2 = null; }
+  return _alGltf.ktx2;
+};
+ALand.runtime.gltfLoader = function(renderer, opts){
+  var L = typeof THREE !== 'undefined' && THREE.GLTFLoader;
+  if(!L) return null;
+  var plain = opts && opts.ktx2 === false;
+  var slot = plain ? 'plain' : 'full';
+  var loader = _alGltf[slot] || (_alGltf[slot] = new L());
+  var M = typeof MeshoptDecoder !== 'undefined' ? MeshoptDecoder : null;
+  if(M && loader.setMeshoptDecoder && !loader.meshoptDecoder) loader.setMeshoptDecoder(M);
+  if(!plain && !loader.ktx2Loader && loader.setKTX2Loader){
+    var k = ALand.runtime.ktx2Loader(renderer);
+    if(k) loader.setKTX2Loader(k);
+  }
+  return loader;
+};
+
 //Lowercased file extension, or null. 'glb'/'gltf'/'fbx' are single-buffer formats parsed by
 //_alParseBuffer; 'obj' additionally needs its sibling .mtl + textures (see importFiles'
 //grouping pre-pass + _alParseObjWithMaterials) so it is NOT dispatched through here alone.
@@ -30958,7 +33220,8 @@ function _alParseBuffer(format, buffer, filename, onLoad, onError, imagesByName,
   if(format === 'glb' || format === 'gltf'){
     if(!window.THREE || !THREE.GLTFLoader){ onError(new Error('GLTFLoader unavailable')); return; }
     try {
-      new THREE.GLTFLoader().parse(buffer, '', function(gltf){
+      //The shared, configured loader (KTX2 + meshopt) — see ALand.runtime.gltfLoader.
+      ALand.runtime.gltfLoader().parse(buffer, '', function(gltf){
         var sc = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
         //glTF's `scene` is the DEFAULT scene and the others are alternatives, not more of the
         //same model — merging them would be wrong as often as it was right. Taking the default
@@ -30969,7 +33232,20 @@ function _alParseBuffer(format, buffer, filename, onLoad, onError, imagesByName,
             'default one is imported. Export the parts you want as one scene if something is missing.');
         }
         var fmt = (format === 'glb' ? 'GLB' : 'glTF') + ((gltf.asset && gltf.asset.version) ? ' ' + gltf.asset.version : '');
-        onLoad({ scene: sc, animations: gltf.animations || [], format: fmt });
+        //KTX2 textures arrive as CompressedTextures, which GLTFExporter cannot write back out.
+        //Callers that would re-export this scene (attached LOD levels) keep the source bytes
+        //instead when this is set.
+        var used = (gltf.parser && gltf.parser.json && gltf.parser.json.extensionsUsed) || [];
+        var ktx2 = used.indexOf('KHR_texture_basisu') !== -1;
+        var done = function(){ onLoad({ scene: sc, animations: gltf.animations || [], format: fmt, compressedTextures: ktx2 }); };
+        //EDITOR PREVIEW TEXTURES: shrink the maps before the scene is handed on, so the full-size
+        //copy never reaches the GPU (see editor/src/texture-budget.js). Absent cap = as before.
+        var cap = ALand.runtime.previewTextureCap();
+        if(cap && sc) ALand.runtime.downscaleGltfTextures(sc, gltf.parser, cap).then(done, function(err){
+          console.warn('[a-land] preview downscale failed for ' + (filename || 'object') + '; using full size', err);
+          done();
+        });
+        else done();
       }, onError);
     } catch(e){ onError(e); }
     return;
@@ -31126,13 +33402,17 @@ function _alFinishImportedAsset(self, asset, result){
   var box = new THREE.Box3().setFromObject(asset.scene);
   var size = new THREE.Vector3(); box.getSize(size);
   asset.size = { x: size.x, y: size.y, z: size.z };
-  var tris = 0, verts = 0, mats = {}, bones = 0, skinned = false;
+  var tris = 0, verts = 0, mats = {}, bones = 0, skinned = false, compressed = false;
   asset.scene.traverse(function(o){
     if(o.isMesh && o.geometry){
       var g = o.geometry, pos = g.attributes && g.attributes.position;
       if(pos){ verts += pos.count; tris += g.index ? (g.index.count / 3) : (pos.count / 3); }
       var m = o.material;
-      if(m){ (Array.isArray(m) ? m : [m]).forEach(function(mm){ if(mm) mats[mm.uuid] = 1; }); }
+      if(m){ (Array.isArray(m) ? m : [m]).forEach(function(mm){
+        if(!mm) return;
+        mats[mm.uuid] = 1;
+        for(var k in mm){ var t = mm[k]; if(t && t.isCompressedTexture) compressed = true; }
+      }); }
     }
     if(o.isSkinnedMesh){
       skinned = true;
@@ -31142,6 +33422,11 @@ function _alFinishImportedAsset(self, asset, result){
   asset.tris = Math.round(tris); asset.verts = verts;
   asset.materials = Object.keys(mats).length;
   asset.skinned = skinned; asset.bones = bones;
+  //GPU-compressed textures (KTX2 / Basis). Such an asset cannot be SPLIT: a split child has no
+  //source file, so save.js re-exports it through GLTFExporter, which cannot read a compressed
+  //texture back — the child would be listed in objects.json with no file behind it and be gone
+  //on reopen. Split it in Blender (or before compressing) instead. See splitAsset.
+  asset.compressedTextures = compressed;
   asset._clips = (result.animations && result.animations.length) ? result.animations : null;
   asset.animations = (result.animations || []).map(function(c){
     return { name: c.name || 'clip', duration: c.duration || 0 };
@@ -31198,9 +33483,10 @@ function _alTexturesSettled(self, asset, report){
 ALand.runtime.ObjectLibrary.prototype.analyzeSplit = function(id){
   var asset = null;
   for(var i = 0; i < this.assets.length; i++){ if(this.assets[i].id === id){ asset = this.assets[i]; break; } }
-  var out = { meshes: 0, node: { count: 0 }, grid: { rows: 1, cols: 1, cells: 0 }, connected: { count: 0 }, suggested: 'grid', skinned: false, failed: false };
+  var out = { meshes: 0, node: { count: 0 }, grid: { rows: 1, cols: 1, cells: 0 }, connected: { count: 0 }, suggested: 'grid', skinned: false, compressedTextures: false, failed: false };
   if(!asset || !asset.scene){ out.failed = !!(asset && asset._failed); return out; }
   out.skinned = !!asset.skinned;
+  out.compressedTextures = !!asset.compressedTextures;
   var items = this._meshItems(asset);
   out.meshes = items.length;
   if(!items.length){ out.failed = !!asset._failed; return out; }
@@ -31235,6 +33521,8 @@ ALand.runtime.ObjectLibrary.prototype.splitAsset = function(id, spec){
   for(var i = 0; i < this.assets.length; i++){ if(this.assets[i].id === id){ asset = this.assets[i]; break; } }
   if(!asset || !asset.scene) return 0;
   if(asset.skinned){ console.warn('[a-land] ObjectLibrary: refusing to split a skinned/rigged asset (' + asset.name + ')'); return 0; }
+  //KTX2 textures: the children could never be saved (see _alFinishImportedAsset).
+  if(asset.compressedTextures){ console.warn('[a-land] ObjectLibrary: refusing to split an asset with KTX2 textures (' + asset.name + '); split it in Blender before compressing'); return 0; }
 
   var items = this._meshItems(asset);
   if(!items.length) return 0;
@@ -31466,6 +33754,7 @@ ALand.runtime.ObjectLibrary.prototype.importBuffer = function(buffer, meta, cb){
     config: meta.config || { collider: 'box', pivot: 'center', upAxis: 'y', useLOD: true, wind: false },
     _failed: false, _persisted: true, _persistFile: meta.file || null
   };
+  ALand.runtime.ObjectLibrary.migrateLodScreens(asset.config);
   self.assets.push(asset);
   _alParseBuffer(fmt, buffer, meta.file || '', function(result){
     result.format = asset.format;   //keep the saved provenance label — see comment above
@@ -31477,11 +33766,183 @@ ALand.runtime.ObjectLibrary.prototype.importBuffer = function(buffer, meta, cb){
   });
 };
 
+//Approximate GPU bytes of every texture an object's materials reference (RGBA8 + mips, or
+//the compressed payload). An estimate for budgeting secondary renderers, not a ledger —
+//editor/src/mem-watch.js measures the real allocations.
+ALand.runtime.sceneTextureBytes = function(root){
+  var seen = new Set(), total = 0;
+  if(!root || !root.traverse) return 0;
+  root.traverse(function(o){
+    if(!o.material) return;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+      if(!m) return;
+      for(var k in m){
+        var t = m[k];
+        if(!t || !t.isTexture || seen.has(t)) continue;
+        seen.add(t);
+        var img = t.image || {}, w = img.width || 0, h = img.height || 0;
+        if(t.isCompressedTexture && t.mipmaps && t.mipmaps.length){
+          for(var i = 0; i < t.mipmaps.length; i++) total += (t.mipmaps[i].data && t.mipmaps[i].data.byteLength) || 0;
+        } else total += w * h * 4 * (t.generateMipmaps !== false || (t.mipmaps && t.mipmaps.length) ? 4 / 3 : 1);
+      }
+    });
+  });
+  return total;
+};
+
+//---- Editor preview textures -------------------------------------------------------------
+//The longest edge object textures may have on the GPU, or 0 for native size. Set only by the
+//editor (window.ALandTextureBudget, editor/src/texture-budget.js); a compiled world has none.
+ALand.runtime.previewTextureCap = function(){
+  var b = (typeof window !== 'undefined') && window.ALandTextureBudget;
+  return (b && b.objectCap > 0) ? b.objectCap : 0;
+};
+
+//Full-size originals of downscaled images, keyed by three's texture.SOURCE (shared by every
+//clone of a texture): { blob, w, h }. The blob is the image's compressed bytes straight out of
+//the GLB, so keeping it costs about the file size, not the decoded size.
+ALand.runtime._fullTextureSources = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+
+//Shrink every texture of a freshly parsed glTF scene whose longest edge is over `cap`.
+//Only images whose original bytes can be recovered from the file are touched (an embedded
+//bufferView): those are the ones Save can swap back in (withFullTextures) before a re-export,
+//so a preview-sized map can never be written over the real one. Resolves when done.
+ALand.runtime.downscaleGltfTextures = function(scene, parser, cap){
+  var FULL = ALand.runtime._fullTextureSources;
+  if(!scene || !parser || !parser.json || !parser.associations || !FULL ||
+     typeof createImageBitmap === 'undefined') return Promise.resolve(0);
+  //Grouped by IMAGE, not by texture: GLTFLoader makes a separate Texture (and Source) per
+  //texture definition, and two definitions can share one image. Every Source holding an image
+  //gets the same small copy; the original is left to the GC rather than close()d, because a
+  //Source we could not see (a clone outside any material) may still hold it.
+  var json = parser.json, byImage = new Map();
+  scene.traverse(function(o){
+    if(!o.material) return;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+      if(!m) return;
+      for(var k in m){
+        var t = m[k];
+        if(!t || !t.isTexture || t.isCompressedTexture || !t.source) continue;
+        var img = t.source.data, w = img && (img.width || img.naturalWidth), h = img && (img.height || img.naturalHeight);
+        if(!(w > cap || h > cap)) continue;
+        var e = byImage.get(img);
+        if(!e){ e = { sources: new Set(), idef: null, w: w, h: h }; byImage.set(img, e); }
+        e.sources.add(t.source);
+        if(e.idef) continue;
+        var assoc = parser.associations.get(t);
+        var tdef = assoc && assoc.textures != null ? (json.textures || [])[assoc.textures] : null;
+        var ex = tdef && tdef.extensions;
+        var srcIdx = tdef ? (ex && ex.EXT_texture_webp ? ex.EXT_texture_webp.source :
+                             ex && ex.EXT_texture_avif ? ex.EXT_texture_avif.source : tdef.source) : null;
+        var idef = srcIdx != null ? (json.images || [])[srcIdx] : null;
+        if(idef && idef.bufferView != null) e.idef = idef;
+      }
+    });
+  });
+  var jobs = [];
+  byImage.forEach(function(e, img){
+    if(!e.idef) return;   //no recoverable original → leave full size
+    var sc = cap / Math.max(e.w, e.h);
+    var nw = Math.max(1, Math.round(e.w * sc)), nh = Math.max(1, Math.round(e.h * sc));
+    jobs.push(parser.getDependency('bufferView', e.idef.bufferView).then(function(ab){
+      var full = { blob: new Blob([ab], { type: e.idef.mimeType || 'image/png' }), w: e.w, h: e.h };
+      return createImageBitmap(img, { resizeWidth: nw, resizeHeight: nh, resizeQuality: 'medium',
+                                      premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+        .then(function(small){
+          e.sources.forEach(function(source){
+            FULL.set(source, full);
+            source.data = small;
+            source.needsUpdate = true;
+          });
+        });
+    })['catch'](function(){ /* keep this one full size */ }));
+  });
+  return Promise.all(jobs).then(function(){ return jobs.length; });
+};
+
+//Put every downscaled image under `scene` back to full size for the duration of `fn` (an
+//export). Resolves to fn's result; the preview images are restored afterwards whatever fn
+//did. With no downscaled images this is just fn().
+ALand.runtime.withFullTextures = function(scene, fn){
+  var FULL = ALand.runtime._fullTextureSources, swaps = [];
+  if(FULL && scene && scene.traverse){
+    var seen = new Set();
+    scene.traverse(function(o){
+      if(!o.material) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+        if(!m) return;
+        for(var k in m){
+          var t = m[k];
+          if(!t || !t.isTexture || !t.source || seen.has(t.source)) continue;
+          seen.add(t.source);
+          var f = FULL.get(t.source);
+          if(f) swaps.push({ source: t.source, full: f });
+        }
+      });
+    });
+  }
+  if(!swaps.length) return Promise.resolve().then(fn);
+  return Promise.all(swaps.map(function(sw){
+    return createImageBitmap(sw.full.blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+      .then(function(big){ sw.small = sw.source.data; sw.big = big; sw.source.data = big; });
+  })).then(function(){
+    var restore = function(){
+      swaps.forEach(function(sw){
+        if(sw.big){ sw.source.data = sw.small; if(sw.big.close) sw.big.close(); }
+      });
+    };
+    return Promise.resolve().then(fn).then(function(r){ restore(); return r; }, function(err){ restore(); throw err; });
+  }, function(err){
+    //Could not decode an original: restore what was swapped and refuse, rather than export a
+    //preview-sized map as if it were the real one.
+    swaps.forEach(function(sw){ if(sw.big){ sw.source.data = sw.small; if(sw.big.close) sw.big.close(); } });
+    throw err;
+  });
+};
+
+//Dispose a texture plus any colour-space clones ObjectMaterial.applyMaterialConfig made of it.
+ALand.runtime.disposeTextureAndClones = function(t){
+  if(!t || !t.dispose) return;
+  var OM = ALand.runtime.ObjectMaterial, per = OM && OM._csClones && OM._csClones.get(t);
+  if(per){ for(var k in per) if(per[k] && per[k].dispose) per[k].dispose(); OM._csClones.delete(t); }
+  t.dispose();
+};
+
+//Dispose every geometry, material and texture under `root` (GPU side only: images and
+//attribute arrays stay in JS, so a later draw would re-upload rather than break).
+ALand.runtime.disposeSceneGPU = function(root){
+  if(!root || !root.traverse) return;
+  var seen = new Set();
+  root.traverse(function(o){
+    if(o.geometry && !seen.has(o.geometry)){ seen.add(o.geometry); o.geometry.dispose(); }
+    if(!o.material) return;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+      if(!m || seen.has(m)) return;
+      seen.add(m);
+      for(var k in m){ var t = m[k]; if(t && t.isTexture && !seen.has(t)){ seen.add(t); t.dispose(); } }
+      m.dispose();
+    });
+  });
+};
+
+//Free a SECONDARY renderer's whole GPU context (thumbnails, previews). renderer.dispose()
+//alone frees only render lists and programs: textures shared with the main view stay
+//uploaded in this context until they are themselves disposed, which a shared texture never
+//is. Losing the context is the one call that frees them without touching the textures.
+ALand.runtime.releaseRenderer = function(renderer){
+  if(!renderer) return;
+  try { renderer.dispose(); } catch(e){ /* already gone */ }
+  try { renderer.forceContextLoss(); } catch(e){ /* no WEBGL_lose_context */ }
+  var el = renderer.domElement;
+  if(el && el.parentNode) el.parentNode.removeChild(el);
+};
+
 //Lazily build (once) a tiny offscreen renderer + scene used to snapshot thumbnails.
 ALand.runtime.ObjectLibrary.prototype._ensureThumb = function(){
   if(this._thumb) return this._thumb;
   var SIZE = 128;
   var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  if (typeof window !== 'undefined' && window.ALandMemWatch) window.ALandMemWatch.label(renderer, 'object thumbnails');
   renderer.setSize(SIZE, SIZE);
   renderer.setClearColor(0x000000, 0);
   if('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -31491,7 +33952,7 @@ ALand.runtime.ObjectLibrary.prototype._ensureThumb = function(){
   var dir = new THREE.DirectionalLight(0xffffff, 1.4);
   dir.position.set(1, 1.4, 0.8);
   scene.add(hemi); scene.add(dir);
-  this._thumb = { renderer: renderer, scene: scene, camera: camera, size: SIZE };
+  this._thumb = { renderer: renderer, scene: scene, camera: camera, size: SIZE, heldBytes: 0, idleTimer: null, drawn: new WeakSet() };
   return this._thumb;
 };
 
@@ -31521,7 +33982,33 @@ ALand.runtime.ObjectLibrary.prototype._renderThumbnail = function(objScene, box)
 
   t.scene.remove(holder);
   holder.remove(objScene);   //hand the scene back to the asset, undamaged
+
+  //FREE THE THUMBNAIL CONTEXT'S COPIES. Every texture this renderer drew stays uploaded in
+  //ITS context until the texture itself is disposed — and the asset still needs it in the
+  //main view, so it never is. Measured 2026-11-29: 1.77 GB held here after loading
+  //island-sholes-redux (the ship's 20 × 4096² maps, a second time). The only per-renderer
+  //release three.js offers is losing the whole context, so: drop it once it holds more than
+  //THUMB_CONTEXT_BUDGET, and in any case shortly after the last thumbnail of a batch.
+  if(!t.drawn.has(objScene)){ t.drawn.add(objScene); t.heldBytes += ALand.runtime.sceneTextureBytes(objScene); }
+  var self = this;
+  if(t.heldBytes > ALand.runtime.ObjectLibrary.THUMB_CONTEXT_BUDGET) this._dropThumb();
+  else {
+    clearTimeout(t.idleTimer);
+    t.idleTimer = setTimeout(function(){ if(self._thumb === t) self._dropThumb(); }, 1500);
+  }
   return url;
+};
+
+ALand.runtime.ObjectLibrary.THUMB_CONTEXT_BUDGET = 384 * 1048576;
+
+//Tear the thumbnail renderer down, freeing everything uploaded into its context; the next
+//thumbnail lazily builds a fresh one (_ensureThumb).
+ALand.runtime.ObjectLibrary.prototype._dropThumb = function(){
+  var t = this._thumb;
+  if(!t) return;
+  clearTimeout(t.idleTimer);
+  this._thumb = null;
+  ALand.runtime.releaseRenderer(t.renderer);
 };
 
 //Free GPU/blob resources (e.g. on project close). Safe to call once.
@@ -31529,8 +34016,7 @@ ALand.runtime.ObjectLibrary.prototype.dispose = function(){
   for(var i = 0; i < this.assets.length; i++){
     if(this.assets[i].url) URL.revokeObjectURL(this.assets[i].url);
   }
-  if(this._thumb && this._thumb.renderer) this._thumb.renderer.dispose();
-  this._thumb = null;
+  this._dropThumb();
 };
 
 ;
@@ -31691,7 +34177,8 @@ ALand.runtime.ObjectInstancer = function(director){
     if(asset.skinned && !cfg._warnedSkinned){
       cfg._warnedSkinned = true;
       console.warn('[a-land] ' + name + ' is a skinned mesh; placed instances draw at BIND POSE ' +
-        '(instanced meshes are not skinned). Export it posed if the bind pose is not what you want.');
+        '(instanced meshes are not skinned) unless they are given an Animation clip, which draws them ' +
+        'as their own animated copy. Export it posed if the bind pose is not what you want.');
     }
   }
 
@@ -31706,6 +34193,19 @@ ALand.runtime.ObjectInstancer = function(director){
   function _viewGeometry(src){
     var OL = ALand.runtime.ObjectLibrary;
     return (OL && OL.viewGeometry) ? OL.viewGeometry(src) : src;
+  }
+
+  //EVERY InstancedMesh this file builds goes through here. THREE overrides
+  //InstancedMesh.updateMorphTargets() as a NO-OP, so one built on a geometry with blend shapes
+  //(most rigged GLB characters) has no morphTargetInfluences — and WebGLMorphtargets.update
+  //reads `.length` off undefined on every draw: "l is undefined", thrown each frame, editor
+  //frozen (2026-12-01, placing an animated GLB). Run Mesh's own version on it: zero influences
+  //= the base shape, which is what an instanced copy draws anyway (bind pose, no mixer).
+  //morphTexture stays null, so three takes the plain-influences branch.
+  function _instancedMesh(geo, mat, cap){
+    var im = new THREE.InstancedMesh(geo, mat, cap);
+    if(im.morphTargetInfluences === undefined) THREE.Mesh.prototype.updateMorphTargets.call(im);
+    return im;
   }
 
   //Make a foliage material cast the shadow of its LEAVES rather than of its quads.
@@ -31912,6 +34412,17 @@ ALand.runtime.ObjectInstancer = function(director){
     var policy = ALand.runtime.ObjectLibrary.alphaOf(cfg);
     //The user's explicit "this alpha is translucency / is junk" wins over everything below.
     if(policy.mode === 'blend' || policy.mode === 'opaque') return;
+    //A COMPRESSED (KTX2) alpha source is read on the GPU, and at import there may have been no
+    //renderer to ask — a project reload builds its library before the scene is up. Here there is
+    //one for certain, so give auto its read now, once per material, whatever the occlusion
+    //setting: this is the same decision import makes, not the foliage-only fallback below.
+    var src = m.alphaMap || m.map;
+    if(policy.mode === 'auto' && src && src.isCompressedTexture && m.transparent &&
+       OM && OM.autoCutoutMaterial && !(m.userData && m.userData._alandGpuAutoTried)){
+      m.userData = m.userData || {};
+      m.userData._alandGpuAutoTried = true;
+      if(OM.autoCutoutMaterial(m, policy)) return;
+    }
     //'cutout' is the override for a mask the import-time histogram could not see; 'auto' still
     //requires the asset to have declared itself foliage, which is what it has always required.
     if(policy.mode !== 'cutout' && ALand.runtime.ObjectLibrary.occlusionOf(cfg) !== 'foliage') return;
@@ -32106,10 +34617,13 @@ ALand.runtime.ObjectInstancer = function(director){
     //slightly different bounds, and re-deriving them per level would make an instance hop and
     //re-conform at the moment it swapped — the one thing a LOD system must never do.
     var dropped = { curves: 0, empty: 0 };
+    var OLib = ALand.runtime.ObjectLibrary;
+    if(asset && asset.config && OLib && OLib.migrateLodScreens) OLib.migrateLodScreens(asset.config);
     var lodCfg = (asset && asset.config && asset.config.customLods) || [];
     var screenOf = function(li){
       var e = lodCfg[li] || {};
-      return (typeof e.screen === 'number' && e.screen > 0) ? e.screen : Math.max(1, 45 >> li);
+      if(typeof e.screen === 'number' && e.screen > 0) return e.screen;
+      return (OLib && OLib.lodScreenDefault) ? OLib.lodScreenDefault(li) : Math.max(1, 25 >> li);
     };
     var levels;
     if(stream){
@@ -32220,6 +34734,7 @@ ALand.runtime.ObjectInstancer = function(director){
       lv.count = 0;
       lv.slotInst.length = 0;
     }
+    this._animSweep(entry, null);   //animated clones go with their asset's meshes
     entry.meshCap = 0;   //no buffers left to reuse
     //Deleting objects invalidates the sun cascades exactly as placing them does — otherwise
     //the shadow of a deleted tree stays on the ground until something else re-renders it.
@@ -32323,7 +34838,7 @@ ALand.runtime.ObjectInstancer = function(director){
       if(lv.attrW) p.geo.setAttribute('aAlandWater', lv.attrW);
       //Always the view geometry now — it is where the fade attribute lives, and it is a view
       //over the same buffers, so this is the same draw the plain geometry gave.
-      var im = new THREE.InstancedMesh(p.geo, p.material, cap);
+      var im = _instancedMesh(p.geo, p.material, cap);
       im.frustumCulled = false;
       //Placed objects are the shadow CASTERS for placed lights (terrain can't cast:
       //its heights are vertex-shader displacement the depth pass doesn't run).
@@ -32381,6 +34896,8 @@ ALand.runtime.ObjectInstancer = function(director){
     return true;
   };
   P._disposeLevel = function(lv){
+    if(lv.proxies) for(var q = 0; q < lv.proxies.length; q++) if(lv.proxies[q].dispose) lv.proxies[q].dispose();
+    lv.proxies = null;
     for(var i = 0; i < lv.meshes.length; i++){
       var im = lv.meshes[i];
       if(im.parent) im.parent.remove(im);
@@ -32605,8 +35122,16 @@ ALand.runtime.ObjectInstancer = function(director){
 
   //A STREAMED entry's level choice: the level the thresholds ask for whether or not it is loaded
   //(no "hole ends the walk" — a level not downloaded yet is not a level the user left out), and
-  //then the nearest one that HAS meshes, coarser first: while the fine file is on its way, the
-  //coarse one stands in; a finer one that is still loaded (evicted coarse) is the next best.
+  //then the nearest one that HAS meshes, COARSER ONLY: while the fine file is on its way, the
+  //coarse one stands in. -1 means "nothing cheap enough is loaded yet": the instance is NOT
+  //drawn until its level arrives.
+  //
+  //NEVER A FINER STAND-IN. It used to fall back to a finer loaded level, which at load is LOD0:
+  //an asset starts at the level its NEAREST instance wants (ObjectScene.startLevel), so every far
+  //instance of it drew full detail until the streamer caught up. On sunken-shores that was 900
+  //Kapok trees at 21–66 k triangles each, 22.5 M triangles in the main pass and as many again in
+  //the sun cascades (perf-report-2026-12-05.md §2). An empty spot for a few seconds is cheaper
+  //than a slide-show for minutes.
   function _desiredLevel(levels, cov){
     var lvl = 0;
     for(var t = 1; t < levels.length; t++){ if(cov <= levels[t].screen) lvl = t; else break; }
@@ -32615,8 +35140,7 @@ ALand.runtime.ObjectInstancer = function(director){
   function _nearestDrawn(levels, want){
     if(levels[want] && levels[want].meshes.length) return want;
     for(var c = want + 1; c < levels.length; c++) if(levels[c].meshes.length) return c;
-    for(var f = want - 1; f >= 0; f--) if(levels[f].meshes.length) return f;
-    return want;
+    return -1;
   }
   //PREFETCH. Demand is measured as if the camera were nearer than it is — a level is asked for
   //once an instance is within its switch distance × PREFETCH_REACH, and always at least
@@ -32838,7 +35362,10 @@ ALand.runtime.ObjectInstancer = function(director){
     if(!d) return 'no-director';
     var hc = d.heightCache, v = hc && typeof hc.version === 'number' ? hc.version
                                 : (this._noVerTick = (this._noVerTick || 0) + 1);
-    return (d._ready ? 'r' : 'x') + ':' + v;
+    //...and in-place rewrites of resident tiles (an editor fold composing sculpt layers, a stale
+    //coarse tile re-composed): same residency, different ground. See TileCache.tileTouched.
+    var cv = hc && typeof hc.contentVersion === 'number' ? hc.contentVersion : 0;
+    return (d._ready ? 'r' : 'x') + ':' + v + ':' + cv;
   };
 
   //How long a single frame may spend dropping instances onto the terrain during a fill. Small
@@ -32858,6 +35385,11 @@ ALand.runtime.ObjectInstancer = function(director){
   //coarse answer put them: 5345 instances more than half a metre out, worst 3.41 m. SPAWN in the
   //same place instead and the fine tiles are resident before anything is placed, so it looks
   //perfect. That is exactly the difference Dante reported, and exactly why it read as a one-off.
+  //
+  //⚠ THE RADIUS NOW ONLY GATES CAMERA-STEP SWEEPS. A residency change sweeps every instance (see
+  //_sweepRedrop): the paragraph below was true of the lod 4/5 drop vs a lod 4/5 patch, but the
+  //distant rings are drawn from lod 1–3 tiles that are resident well outside 320 m, so far objects
+  //sat metres above the drawn ground until you walked up to them. Kept for the history.
   //
   //WHY A RADIUS AROUND THE CAMERA IS THE RIGHT RULE AND NOT MERELY A CHEAP ONE. The terrain you see
   //at distance IS the coarse lod — out there, an object dropped on the coarse height is standing on
@@ -32922,6 +35454,15 @@ ALand.runtime.ObjectInstancer = function(director){
         var mx = camPos.x - p.x, mz = camPos.z - p.z;
         if(mx * mx + mz * mz < REDROP_STEP_M * REDROP_STEP_M) return false;
       }
+      //RESIDENCY CHANGED → sweep EVERYTHING, not just the near circle. The radius rule below
+      //assumed far terrain is drawn from the coarse tile an instance first landed on, but the
+      //renderer draws distant rings from mid lods (1–3) that stream in long before you get within
+      //320 m — while the instance still sits on the lod 4/5 drop it got at load. That is the
+      //"objects float, then snap down as I approach" report: the snap was the instance entering
+      //the radius. getHeightAt answers from the finest RESIDENT tile, which is the tile backing
+      //the patch being drawn there, so re-dropping on it puts a far object on the visible ground.
+      //A camera step alone (same residency) can only have changed what is NEAR, so it stays local.
+      entry._sweepAll = key !== entry._redropKey;
       entry._redropKey = key;
       if(p) { p.x = camPos.x; p.z = camPos.z; } else entry._redropPos = {x: camPos.x, z: camPos.z};
       at = 0;
@@ -32929,7 +35470,7 @@ ALand.runtime.ObjectInstancer = function(director){
     var end = Math.min(n, at + REDROP_SWEEP_CAP);
     entry._sweepAt = end;
 
-    var r2 = REDROP_RADIUS_M * REDROP_RADIUS_M, hit = 0;
+    var r2 = entry._sweepAll ? Infinity : REDROP_RADIUS_M * REDROP_RADIUS_M, hit = 0;
     for(var i = at; i < end; i++){
       var dx = sph[i * 4] - camPos.x, dz = sph[i * 4 + 2] - camPos.z;
       if(dx * dx + dz * dz > r2) continue;
@@ -32974,8 +35515,13 @@ ALand.runtime.ObjectInstancer = function(director){
   //the cache above, not here.
   P._rebin = function(entry, camPos, covK){
     var levels = entry.levels, insts = entry.insts, L, lv;
-    for(L = 0; L < levels.length; L++){ levels[L].count = 0; levels[L].slotInst.length = 0; }
-    if(!insts.length) { this._applyCounts(entry); return; }
+    for(L = 0; L < levels.length; L++){ levels[L].count = 0; levels[L].castCount = 0; levels[L].slotInst.length = 0; }
+    //MOVERS PACK LAST. A floating object (or a plant with its own shadow tile) shares its
+    //InstancedMesh with copies that stand still, and the sun's cascades must hold only those:
+    //they draw the first `castCount` slots and TerrainSunCSM's tiles draw the rest.
+    var held = entry._held, tiled = entry._tiled, late = null;
+    entry._mvLv = (held || tiled) ? [] : null;
+    if(!insts.length) { this._animSweep(entry, null); this._applyCounts(entry); return; }
     //BEFORE the refresh, so anything the sweep invalidates is re-dropped in this same pass rather
     //than a frame later — a re-drop that lags the bin puts the instance in the level its OLD height
     //chose.
@@ -33016,8 +35562,18 @@ ALand.runtime.ObjectInstancer = function(director){
     var cen = this._census ? (this._census[entry.assetId] = {hidden: 0, distance: 0, drawn: 0,
       noGround: 0, insts: insts.length, plane: [0, 0, 0, 0, 0, 0], pad: pad}) : null;
     if(cen) cen.filling = insts.length - Math.min(insts.length, entry._xfSrc.length);
+    //ANIMATED instances (inst.anim, or its asset's default, names a clip the asset has) take no instanced slot at all:
+    //they are drawn as their own skinned clone (see "animated instances" below). They still go
+    //through every gate here — hidden, ungrounded, culled — so they appear and vanish exactly
+    //when an instanced copy would. `animAlive` is every animated instance that still exists,
+    //drawn or not, so a culled one keeps its clone (and its place in the clip) for when it returns.
+    var hasClips = !!(entry.assetRef && entry.assetRef._clips);
+    var animAlive = hasClips ? {} : null, an;
+    if(entry._anim) for(var ak in entry._anim.byId) entry._anim.byId[ak].shown = false;
     for(var i = 0; i < ready; i++){
       var inst = insts[i];
+      an = hasClips ? _animClip(entry, inst) : null;
+      if(an) animAlive[inst.id] = 1;
       //A hidden instance (the live erase preview) simply takes no slot — cheaper than the old
       //zero-scale matrix, and it keeps the slot→instance map honest for picking.
       if(this._hidden && this._hidden[inst.id]) { if(cen) cen.hidden++; continue; }
@@ -33048,6 +35604,8 @@ ALand.runtime.ObjectInstancer = function(director){
         continue;
       }
 
+      if(an){ this._animShow(entry, i, inst, an); if(cen) cen.drawn++; continue; }
+
       var lvl = 0, cov = 1e9, dist = 0;
       if(needDist){
         var dx = sph[i * 4] - camPos.x, dy = sph[i * 4 + 1] - camPos.y, dz = sph[i * 4 + 2] - camPos.z;
@@ -33057,7 +35615,10 @@ ALand.runtime.ObjectInstancer = function(director){
         cov = _coverage(hgt[i], dist, k);
         lvl = entry._stream ? _nearestDrawn(levels, _desiredLevel(levels, cov)) : _pickLevel(levels, cov);
       }
-      if(!levels[lvl].meshes.length) lvl = entry._stream ? _nearestDrawn(levels, lvl) : 0;
+      if(lvl >= 0 && !levels[lvl].meshes.length) lvl = entry._stream ? _nearestDrawn(levels, lvl) : 0;
+      //A streamed instance whose level (or anything coarser) has not arrived yet: not drawn. Its
+      //demand was already recorded above, so the streamer is fetching it.
+      if(lvl < 0){ if(cen) cen.waiting = (cen.waiting || 0) + 1; continue; }
       lv = levels[lvl];
       //Counted once per INSTANCE, not per placement: a crossfading instance fills a slot in two
       //levels, and a census that said 12 000 drawn out of 10 000 placed would be reporting the
@@ -33074,7 +35635,12 @@ ALand.runtime.ObjectInstancer = function(director){
       //halves by a third quantity destroys exactly that property. An instance far enough out to
       //be dissolving is at its coarsest level anyway, where a level swap is the least visible
       //thing about it.
-      if(cut > 0 || !multi){
+      if(entry._mvLv && ((held && held[i]) || (tiled && tiled[i]))){
+        entry._mvLv[i] = lv;
+        var mp = (cut > 0 || !multi) ? null : _lodFade(levels, lvl, cov, LOD_FADE_BAND);
+        (late || (late = [])).push(mp ? {lv: levels[mp.fine], i: i, cut: mp.p} : {lv: lv, i: i, cut: cut});
+        if(mp) late.push({lv: levels[mp.coarse], i: i, cut: -mp.p});
+      } else if(cut > 0 || !multi){
         this._place(entry, lv, i, inst, cut);
       } else {
         var pair = _lodFade(levels, lvl, cov, LOD_FADE_BAND);
@@ -33088,6 +35654,9 @@ ALand.runtime.ObjectInstancer = function(director){
         }
       }
     }
+    for(L = 0; L < levels.length; L++) levels[L].castCount = levels[L].count;
+    if(late) for(var li = 0; li < late.length; li++) this._place(entry, late[li].lv, late[li].i, insts[late[li].i], late[li].cut);
+    this._animSweep(entry, animAlive);
     this._applyCounts(entry);
     entry._binPos = camPos ? { x: camPos.x, y: camPos.y, z: camPos.z } : null;
     entry._binK = k;
@@ -33106,7 +35675,12 @@ ALand.runtime.ObjectInstancer = function(director){
       _m.multiplyMatrices(_wx, lv.protos[pi].cl);
       lv.meshes[pi].setMatrixAt(slot, _m);
     }
-    if(lv.attrF) lv.attrF.array[slot] = cut;
+    if(lv.attrF){
+      var fa = lv.attrF.array, fo = slot * 4, sk = this._skyCache(entry), so3 = i * 3;
+      fa[fo] = cut;
+      if(sk){ fa[fo + 1] = sk[so3]; fa[fo + 2] = sk[so3 + 1]; fa[fo + 3] = sk[so3 + 2]; }
+      else { fa[fo + 1] = 0; fa[fo + 2] = 0; fa[fo + 3] = 0; }
+    }
     if(lv.attrW){
       var wq = entry.wq, wo = i * 4, ws = slot * 4;
       //Not known yet (water tiles still streaming, or the toggle was ticked after the transforms
@@ -33144,10 +35718,11 @@ ALand.runtime.ObjectInstancer = function(director){
       for(var i = 0; i < lv.meshes.length; i++){
         var im = lv.meshes[i];
         im.count = lv.count;
+        (im.userData || (im.userData = {}))._alandCastCount = lv.castCount;
         im.visible = lv.count > 0;
         if(lv.count) _markRange(im.instanceMatrix, 0, lv.count * 16);
       }
-      if(lv.attrF && lv.count) _markRange(lv.attrF, 0, lv.count);
+      if(lv.attrF && lv.count) _markRange(lv.attrF, 0, lv.count * 4);
       if(lv.attrW && lv.count) _markRange(lv.attrW, 0, lv.count * 4);
       if(lv.attrH && lv.count){
         _markRange(lv.attrH, 0, lv.count * 4);
@@ -33178,6 +35753,7 @@ ALand.runtime.ObjectInstancer = function(director){
   //maps went with it, because `count` is shared with the cascade pass. World quaternion, not local.
   P.tickLod = function(camPos, camera){
     this._drainWarm();
+    this._animTick();
     if(!camPos) return;
     //Buoyant objects first: the pose a-water solved last tick is written into the cache here, and
     //each moved entry has its bin throttle cleared so the loop below repacks it.
@@ -33203,8 +35779,12 @@ ALand.runtime.ObjectInstancer = function(director){
       //A fill in progress must not be gated: the throttle exists to skip work that would produce
       //the same answer, and this one would not — there are instances that are not on the ground
       //yet. Standing still while a scatter layer loads must still make it appear.
+      //Residency moving under a STILL camera counts too: tiles stream in for seconds after a load
+      //with nobody touching the mouse, and gating the re-drop sweep on camera motion left every
+      //object on its first, coarse drop — floating — until you started walking toward it.
       var filling = (entry._xfSrc && entry._xfSrc.length < entry.insts.length) ||
-                    this._groundChanged(entry) || this._sweepPending(entry);
+                    this._groundChanged(entry) || this._sweepPending(entry) ||
+                    (entry.xf && entry._redropKey !== this._groundKey());
       var prev = filling ? null : entry._binPos;
       if(prev){
         var dx = camPos.x - prev.x, dy = camPos.y - prev.y, dz = camPos.z - prev.z;
@@ -33222,7 +35802,7 @@ ALand.runtime.ObjectInstancer = function(director){
         if(!moved && !turned) continue;
       }
       //Which levels drew last time, so a shadow re-render is only asked for when it changed.
-      var before = _levelCounts(entry);
+      var before = _levelCounts(entry), beforeAll = _drawnCount(entry);
       this._rebin(entry, camPos, k);
       if(q) entry._binQ = { x: q.x, y: q.y, z: q.z, w: q.w };
       //The caster SET is the same objects, but which mesh each draws — or whether it draws at
@@ -33230,9 +35810,15 @@ ALand.runtime.ObjectInstancer = function(director){
       //would restage a 4096²/8192² EVSM cascade every time the mouse moved.
       //Round-robin, not all-at-once: a re-cull is content staleness, and borrowing the sun's
       //escalation re-rendered every cascade on every frame the camera swung.
-      if(_countsDiffer(before, entry) && this.director){
+      if(entry._tileSwap){
+        //A plant moved between the cascades and its own tile: swap it in every cascade at once.
+        entry._tileSwap = false;
+        if(this.director && this.director.invalidateSunShadowMaps) this.director.invalidateSunShadowMaps();
+      } else if(_countsDiffer(before, entry) && this.director){
         if(this.director.invalidateSunShadowObjects) this.director.invalidateSunShadowObjects();
         else if(this.director.invalidateSunShadowMaps) this.director.invalidateSunShadowMaps();
+      } else if(beforeAll !== _drawnCount(entry) && this.director && this.director.invalidateLightShadows){
+        this.director.invalidateLightShadows();   //only a mover came or went: no cascade holds it
       }
     }
     //ObjectScene's streamer reads the demand the re-bins just measured (see _rebin `want`).
@@ -33264,14 +35850,20 @@ ALand.runtime.ObjectInstancer = function(director){
     this._ahead = len > 1 ? {x: camPos.x + ax, y: camPos.y + ay, z: camPos.z + az} : null;
   };
 
+  //What the sun's CASCADES draw of each level — movers are not in them (see _rebin).
   function _levelCounts(entry){
     var out = [];
-    for(var L = 0; L < entry.levels.length; L++) out.push(entry.levels[L].count);
+    for(var L = 0; L < entry.levels.length; L++) out.push(entry.levels[L].castCount || 0);
     return out;
   }
   function _countsDiffer(before, entry){
-    for(var L = 0; L < entry.levels.length; L++) if(before[L] !== entry.levels[L].count) return true;
+    for(var L = 0; L < entry.levels.length; L++) if(before[L] !== (entry.levels[L].castCount || 0)) return true;
     return false;
+  }
+  function _drawnCount(entry){
+    var n = 0;
+    for(var L = 0; L < entry.levels.length; L++) n += entry.levels[L].count;
+    return n;
   }
 
   //Extract the camera frustum into the flat plane array _instanceVisible wants, ONCE per tick
@@ -33470,10 +36062,48 @@ ALand.runtime.ObjectInstancer = function(director){
     }
   };
 
+  //THE INSTANCE'S OWN SKY, per instance index, packed for the fade attribute's yzw: (1 + bottom·
+  //65536 + mid·256 + top) with each sample a byte (0 = no data), the box's bottom Y, its height.
+  //From the director's table (lighting-objects.json / a live bake: {byId: {id: [bottom, mid, top,
+  //bottomY, height]}}), keyed by instance id — so a re-bake, a new table or a grown instance list
+  //rebuilds it, and the bin only ever copies three floats. null when there is no table.
+  P._skyCache = function(entry){
+    var d = this.director, T = d && d._objectSkyTable;
+    if(!T || !T.byId) return null;
+    var insts = entry.insts, n = insts.length;
+    if(entry._sky && entry._skyGen === d._objectSkyGen && entry._skyN === n) return entry._sky;
+    var out = new Float32Array(n * 3), by = T.byId;
+    for(var i = 0; i < n; i++){
+      var r = insts[i] && by[insts[i].id];
+      if(!r) continue;                                  //0 = no data: the shader's fallback
+      var b = Math.round(Math.max(0, Math.min(1, r[0])) * 255);
+      var m = Math.round(Math.max(0, Math.min(1, r[1])) * 255);
+      var t = Math.round(Math.max(0, Math.min(1, r[2])) * 255);
+      out[i * 3] = 1 + b * 65536 + m * 256 + t;
+      out[i * 3 + 1] = +r[3] || 0;
+      out[i * 3 + 2] = +r[4] || 0;
+    }
+    entry._sky = out; entry._skyGen = d._objectSkyGen; entry._skyN = n;
+    return out;
+  };
+
+  //The director has a new object-sky table (or none): re-pack every entry on the next tick.
+  P.objectSkyChanged = function(){
+    for(var id in this._byAsset){
+      if(!this._byAsset.hasOwnProperty(id)) continue;
+      this._byAsset[id]._sky = null;
+      this._byAsset[id]._binPos = null;
+      this._byAsset[id]._binQ = null;
+    }
+  };
+
   P._ensureFadeAttr = function(lv, n){
     if(typeof THREE === 'undefined') { lv.attrF = null; return; }
     if(!lv.attrF || lv.attrF.count < n){
-      lv.attrF = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
+      //4 wide: x = the fade cut, yzw = the instance's OWN SKY (packed samples, bottom Y,
+      //height — see _skyCache and ObjectMaterial SKYVIS_GLSL). One attribute, not two: adopted
+      //programs already use 13–15 of the 16 vertex attributes WebGL guarantees.
+      lv.attrF = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
       lv.attrF.setUsage(THREE.DynamicDrawUsage);
     }
   };
@@ -33661,7 +36291,7 @@ ALand.runtime.ObjectInstancer = function(director){
     st.meshes = [];
     for(var pi = 0; pi < entry.protos.length; pi++){
       var p = entry.protos[pi];
-      var im = new THREE.InstancedMesh(p.geometry, ghost, cap);
+      var im = _instancedMesh(p.geometry, ghost, cap);
       im.renderOrder = 995;
       im.frustumCulled = false;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -33774,6 +36404,9 @@ ALand.runtime.ObjectInstancer = function(director){
         }
       }
     }
+    //Animated instances are their own (skinned) meshes, not instanced slots.
+    var ah = this._animPick(raycaster);
+    if(ah && ah.distance < bestDist){ bestDist = ah.distance; best = ah.instance; }
     return best ? { instance: best, distance: bestDist } : null;
   };
 
@@ -33809,6 +36442,475 @@ ALand.runtime.ObjectInstancer = function(director){
   //So this arms a census, forces one bin at the CURRENT camera, and reports the census — plus
   //`rebins`, because an entry that has binned once since it was built is the signature of a gate
   //that never fires, and that is the fact that would have named the bug on day one.
+  //--- animated instances ----------------------------------------------------------------
+  //
+  //AN InstancedMesh CANNOT PLAY A CLIP. Every copy shares one skeleton-less draw, so a rigged
+  //model placed through the path above stands in its bind pose (see _warnDropped's note) and a
+  //node-animated one (a windmill's sails) never turns. An instance whose record says
+  //`anim: {clip, speed, sync}` therefore leaves the instanced path entirely and is drawn as its
+  //OWN clone of the asset's scene, with its own AnimationMixer.
+  //
+  //That costs a draw call per mesh per animated instance, so it is for the tens (windmills, flags,
+  //a few animals), not a forest — a crowd wants baked vertex-animation textures, a different
+  //feature. To keep the tens cheap:
+  //  · the bin above decides visibility exactly as for an instanced copy (hidden / ungrounded /
+  //    frustum / draw distance), and a clone that is not shown is not ticked;
+  //  · the transform is the instancer's own cached one (entry.xf), so ground drop, scale, tilt,
+  //    sink and buoyancy are the same answer the instanced copy would have had;
+  //  · geometry and materials are SHARED with the asset (a clone copies only nodes and the
+  //    skeleton), so adopted materials, wind, cutout and fog come along for free.
+  //GROUND CONFORM is baked, not shaded. The shader path reads per-INSTANCE attributes
+  //(USE_INSTANCING-guarded in ObjectMaterial, so the shared material is safe on a plain mesh and
+  //simply skips it). A clone instead gets its OWN position buffer with the bend written in on the
+  //CPU — see _animConform — measured on the clip's FIRST FRAME, so the skeleton animates from a
+  //base that is already welded to the slope. Being geometry, every pass (lit, sun caster, light
+  //depth, clay) sees the same bend, which is the rule the shader version exists to keep.
+  //What a clone still does NOT get: the distance-fade dither (a per-instance attribute too), so it
+  //pops at the draw distance instead of dissolving.
+  //
+  //SHADOWS. A clone is NOT a cascade caster: it is a mover, and gets a shadow tile of its own
+  //redrawn every frame (collectMovers below, TerrainSunCSM._renderMovers). It used to ask for a
+  //cascade refresh at 12 Hz, which was both a 4096² pass several times a second for ever and
+  //still too slow: anything quick was drawn against an older pose and wore its own old shadow.
+  var ANIM_MAX_DT = 0.1;    //a background tab must not fast-forward every clip by minutes
+
+  function _hashId(str){
+    var h = 2166136261;
+    for(var i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0) / 4294967296;
+  }
+
+  //The animation an instance plays: its own `anim` when it has one (`{clip: null}` = this one
+  //stands still), else its ASSET's default (config.anim, set in Configure), else — an asset that
+  //carries clips and was never told otherwise — its FIRST clip. An animated asset is imported to
+  //move (a flag, a windmill); making each placed copy opt in left them all frozen. Asset
+  //`config.anim = {clip: null}` turns the default off.
+  //`?anim=off` on the page URL draws every object still (instanced): a way back into a world
+  //whose animated objects are suspected of stalling the GPU, without editing the project.
+  var _ANIM_OFF = (function(){
+    try { return /[?&]anim=off\b/.test(window.location.search); } catch(e){ return false; }
+  })();
+  function _animOf(entry, inst){
+    if(_ANIM_OFF) return null;
+    if(inst.anim) return inst.anim;
+    var cfg = entry.assetRef && entry.assetRef.config, d = cfg && cfg.anim;
+    if(d) return d;
+    var clips = entry.assetRef && entry.assetRef._clips;
+    return (clips && clips.length) ? { clip: clips[0].name, speed: 1, sync: false } : null;
+  }
+
+  //The clip an instance plays, or null (none, or a name this asset does not have — a re-import
+  //that renamed its clips falls back to drawing instanced, never to drawing nothing).
+  function _animClip(entry, inst){
+    var a = _animOf(entry, inst);
+    if(!a || !a.clip) return null;
+    var clips = entry.assetRef._clips;
+    for(var i = 0; i < clips.length; i++) if(clips[i].name === a.clip) return clips[i];
+    return null;
+  }
+
+  //SkeletonUtils.clone, transcribed (three's examples aren't in the A-Frame build): Object3D.clone
+  //copies the hierarchy but leaves every SkinnedMesh bound to the SOURCE's bones, so all clones
+  //would dance one skeleton. Walk source and clone in parallel and rebind each skeleton to the
+  //clone's own bones.
+  function _parallel(a, b, cb){
+    cb(a, b);
+    for(var i = 0; i < a.children.length && i < b.children.length; i++) _parallel(a.children[i], b.children[i], cb);
+  }
+  function _cloneRig(source){
+    var clone = source.clone();
+    var toSrc = new Map(), toClone = new Map();
+    _parallel(source, clone, function(s, c){ toSrc.set(c, s); toClone.set(s, c); });
+    clone.traverse(function(node){
+      if(!node.isSkinnedMesh) return;
+      var src = toSrc.get(node);
+      if(!src || !src.skeleton) return;
+      var sk = src.skeleton.clone();
+      sk.bones = src.skeleton.bones.map(function(b){ return toClone.get(b) || b; });
+      node.bind(sk, src.bindMatrix);
+    });
+    return clone;
+  }
+
+  P._animState = function(entry){
+    return entry._anim || (entry._anim = { byId: {} });
+  };
+
+  //Build (or re-aim) one instance's clone and place it at the cached transform.
+  P._animShow = function(entry, i, inst, clip){
+    var st = this._animState(entry), rec = st.byId[inst.id];
+    var asset = entry.assetRef;
+    if(!rec){
+      var src = asset.scene;
+      var rig = _cloneRig(src);
+      //The water-mask node is part of the model but never drawn (same rule as _protosOf).
+      if(entry._maskNode){ var mk = rig.getObjectByName(entry._maskNode); if(mk) mk.visible = false; }
+      var root = new THREE.Group();
+      root.name = 'aland-anim:' + inst.id;
+      root.matrixAutoUpdate = false;
+      root.add(rig);
+      var meshes = [], OM = ALand.runtime.ObjectMaterial, ext = this.director && this.director.materialExtensions;
+      var h = entry.spanY * (entry._maxScale || 1);
+      rig.traverse(function(o){
+        if(!o.isMesh) return;
+        //Skinned bounds are bind-pose bounds; the bin has already culled by the instance sphere.
+        o.frustumCulled = false;
+        o.castShadow = true; o.receiveShadow = true;
+        o.userData._alandCasterHeight = h;
+        if(OM && o.material) OM.adopt(o.material, ext);   //idempotent; normally already adopted
+        meshes.push(o);
+      });
+      root.userData._alandAnimInst = inst.id;
+      this.group.add(root);
+      rec = st.byId[inst.id] = { root: root, rig: rig, meshes: meshes, mixer: new THREE.AnimationMixer(rig),
+                                 action: null, clip: null, inst: inst, shown: false };
+    }
+    rec.inst = inst;
+    var a = _animOf(entry, inst) || {}, speed = (a.speed != null) ? +a.speed : 1;
+    if(rec.clip !== clip){
+      if(rec.action) rec.action.stop();
+      rec.action = rec.mixer.clipAction(clip);
+      rec.action.reset();
+      rec.action.play();
+      //Staggered by default: a field of windmills turning in lock-step reads as a machine.
+      //`sync: true` starts every copy at 0 instead (a row of marching soldiers).
+      if(!a.sync && clip.duration > 0) rec.action.time = _hashId(inst.id) * clip.duration;
+      rec.clip = clip;
+      rec.mixer.update(0);
+    }
+    rec.action.timeScale = isFinite(speed) ? speed : 1;
+    //World transform = the instance's cached matrix × the up-axis correction (protos carry the
+    //same product; their own node matrices live inside the clone).
+    rec.root.matrix.fromArray(entry.xf, i * 16).multiply(entry._cMat);
+    rec.root.matrixWorldNeedsUpdate = true;
+    this._animConform(entry, i, rec);
+    if(!rec.root.visible) this._animVisChanged = true;
+    rec.root.visible = true;
+    rec.shown = true;
+  };
+
+  //After a bin: hide the clones it did not draw, dispose the ones whose instance is gone (or no
+  //longer animated). `alive` null = dispose everything (the entry is being torn down).
+  P._animSweep = function(entry, alive){
+    var st = entry._anim;
+    if(!st) return;
+    for(var id in st.byId){
+      var rec = st.byId[id];
+      if(!alive || !alive[id]){
+        if(rec.root.parent) rec.root.parent.remove(rec.root);
+        rec.mixer.stopAllAction();
+        rec.mixer.uncacheRoot(rec.rig);
+        rec.rig.traverse(function(o){ if(o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); });
+        _animUnbend(rec);
+        delete st.byId[id];
+        this._animVisChanged = true;
+        continue;
+      }
+      if(!rec.shown && rec.root.visible){ rec.root.visible = false; this._animVisChanged = true; }
+    }
+  };
+
+  //Per frame: advance the visible clones.
+  P._animTick = function(){
+    var t = _now(), dt = this._animT ? Math.min(ANIM_MAX_DT, (t - this._animT) / 1000) : 0;
+    this._animT = t;
+    for(var aid in this._byAsset){
+      var st = this._byAsset[aid]._anim;
+      if(!st) continue;
+      for(var id in st.byId){
+        var rec = st.byId[id];
+        if(!rec.root.visible) continue;
+        if(dt > 0) rec.mixer.update(dt);
+      }
+    }
+    var d = this.director;
+    if(!d) return;
+    if(this._animVisChanged){
+      this._animVisChanged = false;
+      //Lamps only, and only when a clone appears or vanishes: a point light is six faces of the
+      //whole object scene, so re-rendering them while one merely PLAYS hung Firefox (2026-12-01).
+      if(d.invalidateLightShadows) d.invalidateLightShadows();
+    }
+  };
+
+  //--- conform, baked into a clone's rest geometry -------------------------------------
+  //
+  //THE CPU TWIN OF ObjectMaterial's CONFORM_FN — keep the two in step (tests/test-objects/common.js
+  //holds a third copy that pins the shader's behaviour). `q` is the instance's 8-float conform
+  //cache (entry.cq: four corner heights, then on/spanM/blendM/baseOffsetM); (ox, oy, oz) is the
+  //instance origin, all in the instancer group's space.
+  function _conformDY(q, o, vx, vy, vz, ox, oy, oz){
+    if(q[o + 4] < 0.5) return 0;
+    var e = Math.max(q[o + 6], 1e-4);
+    var a = (vy - (oy + q[o + 7])) / e;
+    a = a < 0 ? 0 : (a > 1 ? 1 : a);
+    var blend = 1 - a * a * (3 - 2 * a);
+    if(blend <= 0) return 0;
+    var tx = (vx - ox) / q[o + 5] + 0.5, tz = (vz - oz) / q[o + 5] + 0.5;
+    tx = tx < 0 ? 0 : (tx > 1 ? 1 : tx); tz = tz < 0 ? 0 : (tz > 1 ? 1 : tz);
+    var h0 = q[o] + (q[o + 1] - q[o]) * tx, h1 = q[o + 2] + (q[o + 3] - q[o + 2]) * tx;
+    return (h0 + (h1 - h0) * tz) * blend;
+  }
+
+  //Put a clone's meshes back on the asset's shared geometry and free what was ours.
+  function _animUnbend(rec){
+    if(!rec.bent) return;
+    for(var k = 0; k < rec.meshes.length; k++){
+      var m = rec.meshes[k], src = rec.bent.src[k];
+      if(src && m.geometry === rec.bent.geo[k]){
+        //Only the position attribute is ours; every other attribute is the asset's, so this frees
+        //exactly one buffer (three re-creates any shared one it dropped on the next draw).
+        m.geometry.dispose();
+        m.geometry = src;
+      }
+    }
+    rec.bent = null;
+  }
+
+  //A geometry that shares every attribute with `src` except a private copy of `position`.
+  function _ownPositions(src){
+    var g = new THREE.BufferGeometry();
+    if(src.index) g.setIndex(src.index);
+    for(var name in src.attributes) if(name !== 'position') g.setAttribute(name, src.attributes[name]);
+    g.morphAttributes = src.morphAttributes;
+    g.morphTargetsRelative = src.morphTargetsRelative;
+    for(var gi = 0; gi < src.groups.length; gi++) g.addGroup(src.groups[gi].start, src.groups[gi].count, src.groups[gi].materialIndex);
+    var sp = src.attributes.position, n = sp.count, arr = new Float32Array(n * 3);
+    for(var i = 0; i < n; i++){ arr[i * 3] = sp.getX(i); arr[i * 3 + 1] = sp.getY(i); arr[i * 3 + 2] = sp.getZ(i); }
+    g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    if(src.boundingBox) g.boundingBox = src.boundingBox.clone();
+    if(src.boundingSphere) g.boundingSphere = src.boundingSphere.clone();
+    g.userData = src.userData;
+    return g;
+  }
+
+  //Scratch, built on first use: module scope would make every file that loads the instancer
+  //against a partial THREE (the Node harnesses' stubs) need a Matrix3 it never uses.
+  var _cv, _cd, _cInv, _cM, _cN;
+
+  //Bend this clone's rest pose onto the ground, measured at the clip's FIRST FRAME. Re-run only
+  //when the instance's transform or conform quad actually changed (a camera re-bin calls
+  //_animShow every time; the signature makes that free).
+  P._animConform = function(entry, i, rec){
+    var q = entry.cq, o = i * 8, xf = entry.xf, x0 = i * 16;
+    if(!entry.conform.on || !q || q[o + 4] < 0.5){ _animUnbend(rec); rec.confSig = null; return; }
+    var sig = rec.clip ? rec.clip.uuid : '';
+    for(var k = 0; k < 8; k++) sig += ',' + q[o + k];
+    sig += '|' + xf[x0 + 12] + ',' + xf[x0 + 13] + ',' + xf[x0 + 14] + ',' + xf[x0] + ',' + xf[x0 + 5] + ',' + xf[x0 + 2];
+    if(rec.confSig === sig) return;
+    rec.confSig = sig;
+    if(!_cN){ _cv = new THREE.Vector3(); _cd = new THREE.Vector3(); _cInv = new THREE.Matrix4();
+              _cM = new THREE.Matrix4(); _cN = new THREE.Matrix3(); }
+
+    if(!rec.bent){
+      rec.bent = { src: [], geo: [] };
+      for(k = 0; k < rec.meshes.length; k++){
+        var mk = rec.meshes[k];
+        rec.bent.src[k] = mk.geometry;
+        mk.geometry = rec.bent.geo[k] = _ownPositions(mk.geometry);
+      }
+    }
+    //Pose the clone at frame 0, measure, then put the clip back where it was.
+    var keep = rec.action ? rec.action.time : 0;
+    if(rec.action){ rec.action.time = 0; rec.mixer.update(0); }
+    rec.root.updateMatrixWorld(true);
+    //Measure in the INSTANCER GROUP's space — the space entry.xf and the conform quad live in.
+    _cInv.copy(this.group.matrixWorld).invert();
+    var ox = xf[x0 + 12], oy = xf[x0 + 13], oz = xf[x0 + 14];
+    for(k = 0; k < rec.meshes.length; k++){
+      var m = rec.meshes[k], src = rec.bent.src[k], own = rec.bent.geo[k];
+      var sp = src.attributes.position, dp = own.attributes.position, arr = dp.array;
+      _cM.multiplyMatrices(_cInv, m.matrixWorld);
+      //World up → this mesh's own (bind) space: the bend is a world-vertical metre count.
+      _cN.setFromMatrix4(_cM.clone().invert());
+      //getVertexPosition reads the SHARED geometry's rest data, so measure through the source.
+      m.geometry = src;
+      for(var v = 0; v < sp.count; v++){
+        if(m.getVertexPosition) m.getVertexPosition(v, _cv); else _cv.fromBufferAttribute(sp, v);
+        _cv.applyMatrix4(_cM);
+        var dy = _conformDY(q, o, _cv.x, _cv.y, _cv.z, ox, oy, oz);
+        if(dy !== 0){ _cd.set(0, dy, 0).applyMatrix3(_cN); }
+        else _cd.set(0, 0, 0);
+        arr[v * 3]     = sp.getX(v) + _cd.x;
+        arr[v * 3 + 1] = sp.getY(v) + _cd.y;
+        arr[v * 3 + 2] = sp.getZ(v) + _cd.z;
+      }
+      m.geometry = own;   //back onto the bent copy (the loop borrowed the source to measure)
+      dp.needsUpdate = true;
+    }
+    if(rec.action){ rec.action.time = keep; rec.mixer.update(0); }
+    if(this.director && this.director.invalidateLightShadows) this.director.invalidateLightShadows();
+  };
+
+  //--- movers: the objects that get a sun-shadow tile of their own -----------------------
+  //
+  //Everything within cfg.rangeM that moves by itself: animated clones, floating instances, and
+  //plants the wind bends (`wind`, only worth listing when there are few — see
+  //core/csm.pickMoverClasses, which serves whole classes or none). Counted whether or not the
+  //camera can see them, so turning round cannot hand a class back its shadows; `visible` says
+  //which are worth drawing. `camPos` is WORLD space. Returns
+  //  {counts: {anim, float, wind}, list: [{key, cls, x, y, z, r, dist, visible, draw()}], setWindTiled(on)}
+  var WIND_SCAN_TICKS = 15;
+  var _mp = null;
+  P.collectMovers = function(camPos, cfg, windTiled){
+    var self = this, list = [], counts = {anim: 0, float: 0, wind: 0}, id, i, entry;
+    if(!_mp) _mp = new THREE.Vector3();
+    this.group.updateWorldMatrix(true, false);
+    var c = this._toOriginSpace(camPos), gm = this.group.matrixWorld;
+    function reach(e, k){
+      var s = e.sph, o = k * 4;
+      var dx = s[o] - c.x, dy = s[o + 1] - c.y, dz = s[o + 2] - c.z;
+      return Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - s[o + 3]);
+    }
+    function add(e, k, cls, dist){
+      var inst = e.insts[k], s = e.sph, o = k * 4, rec = null, visible;
+      if(cls === 'anim'){ rec = e._anim && e._anim.byId[inst.id]; visible = !!(rec && rec.root.visible); }
+      else visible = !!(e._mvLv && e._mvLv[k]);
+      _mp.set(s[o], s[o + 1], s[o + 2]).applyMatrix4(gm);
+      counts[cls]++;
+      list.push({key: e.assetId + '|' + (inst.id || k), cls: cls, x: _mp.x, y: _mp.y, z: _mp.z,
+                 r: s[o + 3], dist: dist, visible: visible,
+                 draw: function(){ return rec ? self._rigDraw(rec) : self._proxyDraw(e, k); }});
+    }
+    function skip(e, k){
+      return (self._hidden && self._hidden[e.insts[k].id]) || (e._ungrounded && e._ungrounded[k]);
+    }
+
+    for(id in this._byAsset){
+      entry = this._byAsset[id];
+      if(!entry.insts || !entry.insts.length || !entry.sph || !entry._xfSrc) continue;
+      var clips = !!(entry.assetRef && entry.assetRef._clips), held = entry._held;
+      if(!clips && !held) continue;
+      var n = Math.min(entry.insts.length, entry._xfSrc.length), d;
+      for(i = 0; i < n; i++){
+        var an = clips && _animClip(entry, entry.insts[i]);
+        if(!an && !(held && held[i])) continue;
+        if(skip(entry, i) || (d = reach(entry, i)) >= cfg.rangeM) continue;
+        add(entry, i, an ? 'anim' : 'float', d);
+      }
+    }
+
+    //WIND. A scatter layer is tens of thousands of instances and the answer is nearly always
+    //"too many", so look a few times a second and stop at the first one past the limit.
+    this._windScanN = (this._windScanN || 0) + 1;
+    if(!this._windNear || this._windScanN % WIND_SCAN_TICKS === 0) this._windNear = this._scanWind(c, cfg, reach, skip);
+    var wn = this._windNear;
+    for(i = 0; i < wn.length; i++){
+      entry = wn[i].entry;
+      //The list is a few frames old: the instance may have gone, or started floating.
+      if(this._byAsset[entry.assetId] !== entry || entry.insts[wn[i].i] !== wn[i].inst) continue;
+      if(entry._held && entry._held[wn[i].i]) continue;
+      add(entry, wn[i].i, 'wind', reach(entry, wn[i].i));
+    }
+    return {list: list, counts: counts, setWindTiled: function(on){ self._setWindTiled(on ? wn : []); }};
+  };
+
+  P._scanWind = function(c, cfg, reach, skip){
+    var out = [], OM = ALand.runtime.ObjectMaterial;
+    var on = OM && OM.uniforms && OM.uniforms.u_alandWindOn && OM.uniforms.u_alandWindOn.value > 0.5;
+    if(!on || !OM.windPlantOf) return out;
+    for(var id in this._byAsset){
+      var e = this._byAsset[id], windy = false, i;
+      if(!e.insts || !e.insts.length || !e.sph || !e._xfSrc || !e.protos) continue;
+      for(i = 0; i < e.protos.length && !windy; i++) windy = OM.windPlantOf(e.protos[i].material).w > 0.5;
+      if(!windy) continue;
+      var n = Math.min(e.insts.length, e._xfSrc.length), clips = !!(e.assetRef && e.assetRef._clips);
+      for(i = 0; i < n; i++){
+        if((e._held && e._held[i]) || skip(e, i) || reach(e, i) >= cfg.rangeM) continue;
+        if(clips && _animClip(e, e.insts[i])) continue;
+        out.push({entry: e, i: i, inst: e.insts[i]});
+        if(out.length > cfg.tiles) return out;
+      }
+    }
+    return out;
+  };
+
+  //Which plants draw from a tile rather than the cascades. Re-bins only the entries that changed.
+  P._setWindTiled = function(near){
+    var next = {}, i, id;
+    for(i = 0; i < near.length; i++){
+      id = near[i].entry.assetId;
+      (next[id] || (next[id] = {}))[near[i].i] = 1;
+    }
+    for(id in this._byAsset){
+      var e = this._byAsset[id], a = e._tiled || null, b = next[id] || null;
+      if(!a && !b) continue;
+      if(a && b && Object.keys(a).join() === Object.keys(b).join()) continue;
+      e._tiled = b;
+      e._tileSwap = true;
+      e._binPos = null;
+    }
+  };
+
+  //An animated clone, posed. Its skeleton needs SkinnedMesh's own updateMatrixWorld.
+  P._rigDraw = function(rec){
+    rec.root.updateMatrixWorld(true);
+    return {roots: [rec.root], meshes: rec.meshes, sources: null};
+  };
+
+  //ONE instance out of an InstancedMesh, which WebGL2 cannot draw by itself (there is no base
+  //instance): a one-slot copy per prototype that shares the level's vertex buffers and carries
+  //this instance's matrix and per-instance attributes.
+  P._proxyDraw = function(entry, i){
+    var lv = entry._mvLv && entry._mvLv[i], pi, p;
+    if(!lv || !lv.protos.length) return null;
+    if(!lv.proxies){
+      lv.proxies = [];
+      lv.proxySrc = [];
+      var one = {f: new THREE.InstancedBufferAttribute(new Float32Array(4), 4),
+                 h: new THREE.InstancedBufferAttribute(new Float32Array(4), 4),
+                 p: new THREE.InstancedBufferAttribute(new Float32Array(4), 4),
+                 w: new THREE.InstancedBufferAttribute(new Float32Array(4), 4)};
+      for(pi = 0; pi < lv.protos.length; pi++){
+        p = lv.protos[pi];
+        var g = new THREE.BufferGeometry(), name;
+        if(p.geo.index) g.setIndex(p.geo.index);
+        for(name in p.geo.attributes) g.setAttribute(name, p.geo.attributes[name]);
+        g.setAttribute('aAlandFadeCut', one.f);
+        if(lv.attrH){ g.setAttribute('aAlandConformH', one.h); g.setAttribute('aAlandConformP', one.p); }
+        if(lv.attrW) g.setAttribute('aAlandWater', one.w);
+        var im = _instancedMesh(g, p.material, 1);
+        im.frustumCulled = false;
+        im.matrixAutoUpdate = false;
+        lv.proxies.push(im);
+        lv.proxySrc.push(p.material);
+      }
+      lv.proxyAttr = one;
+    }
+    var at = lv.proxyAttr, k;
+    for(k = 0; k < 4; k++){
+      if(entry.cq){ at.h.array[k] = entry.cq[i * 8 + k]; at.p.array[k] = entry.cq[i * 8 + 4 + k]; }
+      if(entry.wq) at.w.array[k] = entry.wq[i * 4 + k];
+    }
+    at.h.needsUpdate = at.p.needsUpdate = at.w.needsUpdate = true;
+    _wx.fromArray(entry.xf, i * 16);
+    for(pi = 0; pi < lv.proxies.length; pi++){
+      lv.proxies[pi].setMatrixAt(0, _m.multiplyMatrices(_wx, lv.protos[pi].cl));
+      lv.proxies[pi].instanceMatrix.needsUpdate = true;
+      lv.proxies[pi].matrixWorld.copy(this.group.matrixWorld);
+    }
+    return {roots: lv.proxies, meshes: lv.proxies, sources: lv.proxySrc};
+  };
+
+  P._animPick = function(raycaster){
+    var roots = [], recs = [];
+    for(var aid in this._byAsset){
+      var st = this._byAsset[aid]._anim;
+      if(!st) continue;
+      for(var id in st.byId){ var r = st.byId[id]; if(r.root.visible){ roots.push(r.root); recs.push(r); } }
+    }
+    if(!roots.length) return null;
+    var hits = raycaster.intersectObjects(roots, true);
+    for(var i = 0; i < hits.length; i++){
+      for(var o = hits[i].object; o; o = o.parent){
+        if(o.userData && o.userData._alandAnimInst){
+          for(var k = 0; k < recs.length; k++) if(recs[k].root === o) return { instance: recs[k].inst, distance: hits[i].distance };
+        }
+      }
+    }
+    return null;
+  };
+
   ALand.debug = ALand.debug || {};
 
   //The director every one of these reports wants, found the way a user in a console would: off the
@@ -33966,9 +37068,10 @@ ALand.runtime.ObjectInstancer = function(director){
         'at lod 0, so this is a visible float and the re-drop sweep is not reaching it — check ' +
         '_sweepRedrop\'s triggers (camera step and residency key).';
     } else if(worst.length){
-      out.NOTE_FAR_COARSE = worst.length + ' instance(s) are more than 0.5 m off, all of them ' +
-        'beyond the re-drop radius. EXPECTED: out there the terrain itself is drawn at the same ' +
-        'coarse lod they were dropped on, so they are standing on the visible ground.';
+      out.WARN_FAR_FLOATING = worst.length + ' instance(s) beyond the near radius are more than ' +
+        '0.5 m off the ground under them. A residency or content change (groundKey) sweeps every ' +
+        'instance now, so these should settle within a few frames of the last tile write — if they ' +
+        'persist, the ground was rewritten without tileTouched (no contentVersion bump).';
     }
     return out;
   };
@@ -34071,20 +37174,31 @@ ALand.runtime.ObjectColliders = (function(){
   }
 
   //PRIMITIVES (the Collision tab's list) — config.collider 'parts' + config.colliderParts:
-  //  [{ type:   'box' | 'plane' | 'cylinder' | 'sphere' | 'capsule' | 'hull',
+  //  [{ type:   'box' | 'plane' | 'cylinder' | 'sphere' | 'capsule' | 'hull' | 'deck' | 'mesh',
   //     offset: [x, y, z]   part centre minus the model's bounds centre, METRES at import scale,
   //                         in the up-axis-corrected frame (the buoyancy box's convention)
   //     rot:    [x, y, z]   degrees, Euler XYZ (three's default order)
   //     size:   [x, y, z]   metres. box: full extents · plane: width, –, depth (always PLANE_M
   //                         thick, so it collides from both sides) · cylinder / capsule: diameter,
   //                         height, diameter · sphere: diameter
-  //     points: [x,y,z,…]   hull only: its points, metres, around the part centre, unrotated }]
+  //     points: [x,y,z,…]   hull: its points · deck: its CONTROL POINTS in order along the span ·
+  //                         mesh: its vertices; metres, around the part centre, unrotated
+  //     tris:   [a,b,c,…]   mesh only: its triangles, as indexes into points (a vertex is 3 numbers)
+  //     segments: n         deck only: how many boxes the curve is cut into (default DECK_SEGS) }]
+  //A DECK (a bridge's walking surface, arched or not) is a smooth curve (centripetal Catmull-Rom)
+  //through its control points, collided as a chain of thin boxes whose TOP faces lie on the curve:
+  //size = [width, thickness, width]. It resolves to ONE part (indexes match the stored list, for the
+  //Collision tab's selection) carrying `segs` (its boxes, describe frame) and `ctrl` (its control
+  //points, part-local, model units); flatParts() swaps it for its boxes where only boxes will do.
   //partsOf → that list resolved into the describe frame (model units = metres ÷ scale), given
   //the bounds centre `bc`: { type, c, q:[x,y,z,w], h:[hx,hy,hz] (the part's own half-extents),
-  //r, hh (cylinder/capsule half-height of the straight bit), pts (hull, describe frame) }.
+  //r, hh (cylinder/capsule half-height of the straight bit), pts (hull/mesh, describe frame),
+  //tris (mesh) }. A MESH collides as its triangles (a Rapier trimesh: a surface, hollow like the
+  //exact-mesh kind) - Generate → Branches makes one out of a tree's own bark, simplified.
   //Without `bc` it only validates (returns the raw list or null).
   var PLANE_M = 0.06;
-  var PART_TYPES = ['box', 'plane', 'cylinder', 'sphere', 'capsule', 'hull'];
+  var PART_TYPES = ['box', 'plane', 'cylinder', 'sphere', 'capsule', 'hull', 'deck', 'mesh'];
+  var DECK_SEGS = 24, DECK_MAX_SEGS = 96;
   function eulerQuat(r){
     var x = (+r[0] || 0) * Math.PI / 360, y = (+r[1] || 0) * Math.PI / 360, z = (+r[2] || 0) * Math.PI / 360;
     var c1 = Math.cos(x), c2 = Math.cos(y), c3 = Math.cos(z), s1 = Math.sin(x), s2 = Math.sin(y), s3 = Math.sin(z);
@@ -34095,23 +37209,40 @@ ALand.runtime.ObjectColliders = (function(){
     var ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z, iz = qw * z + qx * y - qy * x, iw = -qx * x - qy * y - qz * z;
     return [ix * qw + iw * -qx + iy * -qz - iz * -qy, iy * qw + iw * -qy + iz * -qx - ix * -qz, iz * qw + iw * -qz + ix * -qy - iy * -qx];
   }
-  function partsOf(cfg, bc, bs){
+  //`carry` (default 1): the stored metres were authored at another import scale, and ride along with
+  //the model by this factor (partsCarry).
+  function partsOf(cfg, bc, bs, carry){
     var list = cfg && cfg.collider === 'parts' && cfg.colliderParts;
     if(!list || !list.length) return null;
-    list = list.filter(function(p){ return p && PART_TYPES.indexOf(p.type) >= 0 && (p.type !== 'hull' || (p.points && p.points.length >= 12)); });
+    list = list.filter(function(p){ return p && PART_TYPES.indexOf(p.type) >= 0 && (p.type !== 'hull' || (p.points && p.points.length >= 12))
+                                           && (p.type !== 'deck' || (p.points && p.points.length >= 6))
+                                           && (p.type !== 'mesh' || (p.points && p.points.length >= 9 && p.tris && p.tris.length >= 3)); });
     if(!list.length) return null;
     if(!bc) return list;
-    bs = bs || 1;
+    bs = (bs || 1) / (carry > 0 ? carry : 1);         //metres x carry / bs, folded into one divisor
     return list.map(function(p){
       var o = p.offset || [0, 0, 0], sz = p.size || [1, 1, 1];
-      var d = function(i){ return Math.max(0.01, +sz[i] || 0.01) / bs; };
+      var d = function(i){ return Math.max(0.01 / (carry > 0 ? carry : 1), +sz[i] || 0.01) / bs; };
       var out = { type: p.type, c: [bc[0] + (+o[0] || 0) / bs, bc[1] + (+o[1] || 0) / bs, bc[2] + (+o[2] || 0) / bs],
                   q: eulerQuat(p.rot || [0, 0, 0]) };
       if(p.type === 'box') out.h = [d(0) / 2, d(1) / 2, d(2) / 2];
-      else if(p.type === 'plane') out.h = [d(0) / 2, PLANE_M / bs / 2, d(2) / 2];
+      else if(p.type === 'plane') out.h = [d(0) / 2, PLANE_M / (bs * (carry > 0 ? carry : 1)) / 2, d(2) / 2];   //a fixed thickness, never carried
       else if(p.type === 'sphere'){ out.r = d(0) / 2; out.h = [out.r, out.r, out.r]; }
       else if(p.type === 'cylinder'){ out.r = d(0) / 2; out.hh = d(1) / 2; out.h = [out.r, out.hh, out.r]; }
       else if(p.type === 'capsule'){ out.r = d(0) / 2; out.hh = Math.max(0, d(1) / 2 - out.r); out.h = [out.r, out.hh + out.r, out.r]; }
+      else if(p.type === 'deck'){
+        var ctrl = [];
+        for(var ci = 0; ci + 2 < p.points.length; ci += 3) ctrl.push([p.points[ci] / bs, p.points[ci + 1] / bs, p.points[ci + 2] / bs]);
+        var dk = deckBoxes(ctrl, d(0), d(1), p.segments);
+        out.ctrl = ctrl;
+        out.width = d(0); out.thick = d(1);
+        out.segs = dk.boxes.map(function(b){
+          var wc = qRotate(out.q, b.c);
+          return { type: 'box', c: [out.c[0] + wc[0], out.c[1] + wc[1], out.c[2] + wc[2]], q: qMul(out.q, b.q), h: b.h };
+        });
+        out.curve = dk.curve;                     //sampled curve, part-local (the preview draws it)
+        out.h = dk.h;
+      }
       else {
         var pts = new Float32Array(p.points.length), mx = [0, 0, 0];
         for(var i = 0; i + 2 < p.points.length; i += 3){
@@ -34120,14 +37251,135 @@ ALand.runtime.ObjectColliders = (function(){
           for(var k = 0; k < 3; k++) mx[k] = Math.max(mx[k], Math.abs(p.points[i + k] / bs));
         }
         out.pts = pts; out.h = mx;
+        if(p.type === 'mesh'){                    //triangles naming a vertex that is not there are dropped
+          var nv = pts.length / 3, tl = [];
+          for(var ti = 0; ti + 2 < p.tris.length; ti += 3){
+            var a = p.tris[ti] | 0, b = p.tris[ti + 1] | 0, c = p.tris[ti + 2] | 0;
+            if(a >= 0 && b >= 0 && c >= 0 && a < nv && b < nv && c < nv) tl.push(a, b, c);
+          }
+          out.tris = Uint32Array.from(tl);
+        }
       }
       return out;
+    });
+  }
+  //Hamilton product a·b of [x, y, z, w] quaternions.
+  function qMul(a, b){
+    return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+  }
+  //Unit quaternion of the rotation whose columns are the orthonormal axes x, y, z.
+  function basisQuat(x, y, z){
+    var m00 = x[0], m10 = x[1], m20 = x[2], m01 = y[0], m11 = y[1], m21 = y[2], m02 = z[0], m12 = z[1], m22 = z[2];
+    var tr = m00 + m11 + m22, s;
+    if(tr > 0){ s = 0.5 / Math.sqrt(tr + 1); return [(m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s, 0.25 / s]; }
+    if(m00 > m11 && m00 > m22){ s = 2 * Math.sqrt(1 + m00 - m11 - m22); return [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]; }
+    if(m11 > m22){ s = 2 * Math.sqrt(1 + m11 - m00 - m22); return [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s]; }
+    s = 2 * Math.sqrt(1 + m22 - m00 - m11); return [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
+  }
+  //A centripetal Catmull-Rom curve through `pts` ([[x,y,z],…], ≥ 2), sampled into `n` spans
+  //(n + 1 points). Centripetal (α = ½) never loops or overshoots between close control points.
+  function catmullRom(pts, n){
+    var P = pts.length, out = [];
+    if(P === 2){ for(var s0 = 0; s0 <= n; s0++){ var f = s0 / n; out.push([0, 1, 2].map(function(k){ return pts[0][k] + (pts[1][k] - pts[0][k]) * f; })); } return out; }
+    var ext = function(a, b){ return [2 * a[0] - b[0], 2 * a[1] - b[1], 2 * a[2] - b[2]]; };
+    var Q = [ext(pts[0], pts[1])].concat(pts, [ext(pts[P - 1], pts[P - 2])]);
+    var td = function(a, b){ return Math.pow(Math.max(1e-9, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])), 0.5); };
+    //the samples shared out over the spans by their length, at least one each
+    var lens = [], tot = 0, i;
+    for(i = 0; i < P - 1; i++){ var L = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], pts[i + 1][2] - pts[i][2]); lens.push(L); tot += L; }
+    out.push(pts[0].slice());
+    for(i = 0; i < P - 1; i++){
+      var p0 = Q[i], p1 = Q[i + 1], p2 = Q[i + 2], p3 = Q[i + 3];
+      var t0 = 0, t1 = t0 + td(p0, p1), t2 = t1 + td(p1, p2), t3 = t2 + td(p2, p3);
+      var m = Math.max(1, Math.round(n * (tot > 0 ? lens[i] / tot : 1 / (P - 1))));
+      for(var j = 1; j <= m; j++){
+        var t = t1 + (t2 - t1) * j / m, v = [];
+        for(var k = 0; k < 3; k++){
+          var A1 = (t1 - t) / (t1 - t0) * p0[k] + (t - t0) / (t1 - t0) * p1[k];
+          var A2 = (t2 - t) / (t2 - t1) * p1[k] + (t - t1) / (t2 - t1) * p2[k];
+          var A3 = (t3 - t) / (t3 - t2) * p2[k] + (t - t2) / (t3 - t2) * p3[k];
+          var B1 = (t2 - t) / (t2 - t0) * A1 + (t - t0) / (t2 - t0) * A2;
+          var B2 = (t3 - t) / (t3 - t1) * A2 + (t - t1) / (t3 - t1) * A3;
+          v.push((t2 - t) / (t2 - t1) * B1 + (t - t1) / (t2 - t1) * B2);
+        }
+        out.push(v);
+      }
+    }
+    return out;
+  }
+  //A deck's boxes in its own frame: each joins two neighbouring curve samples, its TOP face on the
+  //chord (so the collision top is the deck surface), `width` across it (horizontal, square to the
+  //chord), `thick` below. Each is lengthened by a little overlap so a bend leaves no slot to catch a
+  //foot. Returns { boxes:[{c, q, h}], curve:[[x,y,z]…], h: half-extents round them all }.
+  function deckBoxes(ctrl, width, thick, segs){
+    var n = Math.max(1, Math.min(DECK_MAX_SEGS, Math.round(+segs || DECK_SEGS)));
+    var curve = catmullRom(ctrl, Math.max(n, ctrl.length - 1)), boxes = [], mx = [0, 0, 0];
+    var lap = Math.min(thick, width) * 0.25;
+    for(var i = 0; i + 1 < curve.length; i++){
+      var a = curve[i], b = curve[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = Math.hypot(dx, dy, dz);
+      if(!(L > 1e-6)) continue;
+      var x = [dx / L, dy / L, dz / L];
+      //across = x × up, horizontal; a vertical chord (a cliff of a deck) borrows the span's own direction
+      var z = [-x[2], 0, x[0]], zl = Math.hypot(z[0], z[2]);
+      if(zl < 1e-4){ var s = [ctrl[ctrl.length - 1][0] - ctrl[0][0], 0, ctrl[ctrl.length - 1][2] - ctrl[0][2]], sl = Math.hypot(s[0], s[2]) || 1; z = [-s[2] / sl, 0, s[0] / sl]; zl = 1; }
+      z = [z[0] / zl, 0, z[2] / zl];
+      var y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];   //z × x: up-ish
+      var c = [(a[0] + b[0]) / 2 - y[0] * thick / 2, (a[1] + b[1]) / 2 - y[1] * thick / 2, (a[2] + b[2]) / 2 - y[2] * thick / 2];
+      var h = [L / 2 + lap, thick / 2, width / 2];
+      boxes.push({ c: c, q: basisQuat(x, y, z), h: h });
+      for(var sx = -1; sx <= 1; sx += 2) for(var sy = -1; sy <= 1; sy += 2) for(var sz = -1; sz <= 1; sz += 2)
+        for(var k = 0; k < 3; k++) mx[k] = Math.max(mx[k], Math.abs(c[k] + sx * h[0] * x[k] + sy * h[1] * y[k] + sz * h[2] * z[k]));
+    }
+    return { boxes: boxes, curve: curve, h: mx };
+  }
+  //Resolved parts with every deck swapped for its boxes (consumers that only know single shapes).
+  function flatParts(parts){
+    if(!parts) return parts;
+    var out = [];
+    for(var i = 0; i < parts.length; i++){
+      if(parts[i].segs) Array.prototype.push.apply(out, parts[i].segs); else out.push(parts[i]);
+    }
+    return out;
+  }
+  //PRIMITIVES AUTHORED AT ANOTHER IMPORT SCALE (David, 2026-11-27: an invisible wall 110 m from a
+  //1.7 m bone - ALand.debug.instance showed obj-93's collider as a 180 x 257 x 266 m box). The parts
+  //are METRES at import scale, but nothing said WHICH import scale: fitted to a model that imported
+  //huge (centimetres read as metres) and then scaled down to fit, they stayed the huge size. The
+  //buoyancy box solved this long ago (buoyancy.scale: "carry the box along with the model"); the
+  //parts now record config.colliderPartsScale when the editor writes them, and ride along by
+  //scale / colliderPartsScale. A list written before that (no colliderPartsScale) is judged by size:
+  //where it fits the model at scale 1 far better (PARTS_LEGACY_K) than at the scale it has now, it
+  //was authored at 1. Returns the factor (1 = as stored).
+  var PARTS_LEGACY_K = 8;
+  function partsCarry(cfg, bs, modelSpan){
+    bs = bs || 1;
+    var at = cfg && +cfg.colliderPartsScale;
+    if(at > 0 && isFinite(at)) return bs / at;
+    if(bs === 1 || !(modelSpan > 0)) return 1;
+    var raw = partsOf(cfg, [0, 0, 0], 1);
+    if(!raw) return 1;
+    var b = partsBounds(raw), span = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+    if(!(span > 0)) return 1;
+    var off1 = Math.abs(Math.log(span / modelSpan)), offS = Math.abs(Math.log(span / (modelSpan * bs)));
+    return off1 + Math.log(PARTS_LEGACY_K) < offS ? bs : 1;
+  }
+  //A stored list carried by `k` (the editor rewrites it at the current scale before it edits one part).
+  function carryParts(list, k){
+    if(!list || !(k > 0) || k === 1) return list;
+    var m = function(a){ return a ? a.map(function(v){ return +(+v * k).toFixed(4); }) : a; };
+    return list.map(function(p){
+      var q = Object.assign({}, p);
+      if(p.offset) q.offset = m(p.offset);
+      if(p.size) q.size = m(p.size);
+      if(p.points) q.points = m(p.points);
+      return q;
     });
   }
   //Axis-aligned bounds of resolved parts: [minX, minY, minZ, maxX, maxY, maxZ].
   function partsBounds(parts){
     var b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    parts.forEach(function(p){
+    flatParts(parts).forEach(function(p){
       if(p.pts){ for(var i = 0; i < p.pts.length; i += 3) for(var k = 0; k < 3; k++){ b[k] = Math.min(b[k], p.pts[i + k]); b[k + 3] = Math.max(b[k + 3], p.pts[i + k]); } return; }
       for(var sx = -1; sx <= 1; sx += 2) for(var sy = -1; sy <= 1; sy += 2) for(var sz = -1; sz <= 1; sz += 2){
         var v = qRotate(p.q, [sx * p.h[0], sy * p.h[1], sz * p.h[2]]);
@@ -34137,7 +37389,15 @@ ALand.runtime.ObjectColliders = (function(){
     return b;
   }
   //Cache-signature part for the primitives.
-  function partsSig(cfg){ var l = partsOf(cfg); return l ? JSON.stringify(l) : ''; }
+  //A long array (a mesh part's points and triangles: thousands of numbers, and this runs on every
+  //physics query) goes in as its length and a position-weighted sum, not the whole of it.
+  function _sigArr(k, v){
+    if(!Array.isArray(v) || v.length <= 64 || typeof v[0] !== 'number') return v;
+    var s = 0;
+    for(var i = 0; i < v.length; i++) s = (s + (+v[i] || 0) * (i % 997 + 1)) % 1e9;
+    return '#' + v.length + ':' + s.toFixed(4);
+  }
+  function partsSig(cfg){ var l = partsOf(cfg); return l ? JSON.stringify(l, _sigArr) + '@' + (cfg.colliderPartsScale || '') : ''; }
 
   //SEE-THROUGH FACES ARE NOT SOLID. A face drawn with an alpha-cut or alpha-blended texture (a
   //grass card, a leaf, a chain-link fence, a decal) is mostly air: its triangle is not where the
@@ -34279,6 +37539,9 @@ ALand.runtime.ObjectColliders = (function(){
       if(count <= SHELL_MAX_PIECES){
         var out = [];
         for(var key2 in cells) if(cells.hasOwnProperty(key2)) out.push(Float32Array.from(cells[key2]));
+        //the tile it settled on, in metres at the asset's own scale: an instance placed larger
+        //stretches every piece with it (ObjectPhysics trades the shell for the exact mesh then)
+        out.tileM = Math.max(tile, slab) * bs;
         return out.length > 1 ? out : null;
       }
       tile *= 1.4; slab *= 1.4;
@@ -34313,12 +37576,30 @@ ALand.runtime.ObjectColliders = (function(){
     if(!shape || shape.kind === 'none') return [];
     if(!(shape.parts && shape.parts.length)){ var one = footprint(shape, baseScale, sA, yaw); return one ? [one] : []; }
     var bs = baseScale || 1, ky = bs * ((sA && sA[1]) || 1), base = shape.baseY != null ? shape.baseY : shape.minY;
-    return shape.parts.map(function(pt){
+    return [].concat.apply([], flatParts(shape.parts).map(function(pt){ return pt.type === 'mesh' ? meshCells(pt) : [pt]; })).map(function(pt){
       var b = partsBounds([pt]);
       var f = footprint({ kind: 'box', cx: (b[0] + b[3]) / 2, cz: (b[2] + b[5]) / 2, hx: (b[3] - b[0]) / 2, hz: (b[5] - b[2]) / 2 }, baseScale, sA, yaw);
       f.dy = (b[1] - base) * ky; f.sy = (b[4] - b[1]) * ky;
       return f;
     });
+  }
+
+  //A mesh part as point sets, one per occupied cell of a coarse grid over it (a triangle goes to the
+  //cell of its centre): its bounds would be the whole tree's crown, blocking the ground under every
+  //limb. Capped at MESH_CELLS_MAX by widening the cells.
+  var MESH_CELLS = 10, MESH_CELLS_MAX = 64;
+  function meshCells(pt){
+    var P = pt.pts, T = pt.tris, b = partsBounds([pt]), span = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2], 1e-6);
+    for(var n = MESH_CELLS; n >= 1; n = Math.floor(n * 0.7)){
+      var cs = span / n, cells = {}, keys = [];
+      for(var t = 0; t + 2 < T.length; t += 3){
+        var k = [0, 1, 2].map(function(ax){ return Math.floor(((P[T[t] * 3 + ax] + P[T[t + 1] * 3 + ax] + P[T[t + 2] * 3 + ax]) / 3 - b[ax]) / cs); }).join(',');
+        if(!cells[k]){ cells[k] = []; keys.push(k); }
+        for(var j = 0; j < 3; j++) cells[k].push(P[T[t + j] * 3], P[T[t + j] * 3 + 1], P[T[t + j] * 3 + 2]);
+      }
+      if(keys.length <= MESH_CELLS_MAX || n === 1) return keys.map(function(k){ return { type: 'hull', pts: cells[k] }; });
+    }
+    return [pt];
   }
 
   //Each proto's SOLID vertices in the instancer's local frame (through its .cl), one flat array
@@ -34426,8 +37707,14 @@ ALand.runtime.ObjectColliders = (function(){
       var ab = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], all = solidPointsOf(protos, stride, true);
       for(var si = 0; si < all.length; si++){ var A = all[si]; for(i = 0; i < A.length; i += 3){ for(k = 0; k < 3; k++){ if(A[i + k] < ab[k]) ab[k] = A[i + k]; if(A[i + k] > ab[k + 3]) ab[k + 3] = A[i + k]; } } }
       shape.baseY = ab[1];                              //where the instancer grounds the model (its lowest point)
-      var parts = partsOf(cfg, [(ab[0] + ab[3]) / 2, (ab[1] + ab[4]) / 2, (ab[2] + ab[5]) / 2], bs), pb = partsBounds(parts);
+      var carry = partsCarry(cfg, bs, Math.max(ab[3] - ab[0], ab[4] - ab[1], ab[5] - ab[2]));
+      var parts = partsOf(cfg, [(ab[0] + ab[3]) / 2, (ab[1] + ab[4]) / 2, (ab[2] + ab[5]) / 2], bs, carry), pb = partsBounds(parts);
+      if(carry !== 1 && !(cfg.colliderPartsScale > 0) && typeof console !== 'undefined' && !(cfg._warnedPartsScale)){
+        try { Object.defineProperty(cfg, '_warnedPartsScale', { value: true, enumerable: false }); } catch(e){}
+        console.warn('[a-land] collision primitives fitted at import scale 1, the asset now at ' + bs + ': they ride along with the model (x' + carry + '). Open its Collision tab and Save to record the scale.');
+      }
       shape.parts = parts;
+      shape.partsCarry = carry;
       shape.minX = pb[0]; shape.minY = pb[1]; shape.minZ = pb[2]; shape.maxX = pb[3]; shape.maxY = pb[4]; shape.maxZ = pb[5];
       shape.cx = (pb[0] + pb[3]) / 2; shape.cz = (pb[2] + pb[5]) / 2;
       shape.hx = (pb[3] - pb[0]) / 2; shape.hz = (pb[5] - pb[2]) / 2;
@@ -34562,6 +37849,100 @@ ALand.runtime.ObjectColliders = (function(){
 
   //An asset's meshes framed the way the instancer frames them (up-axis correction × each mesh's
   //world matrix), as { geometry, cl } protos. Needs THREE.
+  //A RIGGED MODEL'S BONES as branch chains for Generate → Branches, in the describe frame (protosOf's):
+  //[{ order, pts:[[x,y,z]…], r:[radius per point] }], or null when it has no bones. A chain runs from a
+  //bone through its children; at a fork the THICKEST child (by the radius below) carries the parent's
+  //chain on and the others start new ones an order deeper — the mesh skeleton's rule, for its reason:
+  //a limb can reach further than the trunk above it. Equal girth (or none measured): the longest
+  //chain below wins. A bone's radius is the median distance to its segment of the vertices it
+  //owns most (skinWeight); a bone that owns none takes 0.6 × its parent's.
+  //The bones are read as they stand (the library holds the rest pose; a clip playing in the preview
+  //would bend them).
+  function boneBranches(asset, c){
+    if(!asset || !asset.scene || typeof THREE === 'undefined') return null;
+    c = c || asset.config || {};
+    var corr = new THREE.Matrix4();
+    if(c.upAxis === 'z') corr.makeRotationX(-Math.PI / 2);
+    asset.scene.updateMatrixWorld(true);
+    if(asset.scene.parent) corr.multiply(new THREE.Matrix4().copy(asset.scene.parent.matrixWorld).invert());
+    var bones = [], idOf = new Map(), v = new THREE.Vector3();
+    asset.scene.traverse(function(o){ if(o.isBone){ idOf.set(o, bones.length); bones.push(o); } });
+    if(bones.length < 2) return null;
+    var pos = bones.map(function(b){ v.setFromMatrixPosition(new THREE.Matrix4().multiplyMatrices(corr, b.matrixWorld)); return [v.x, v.y, v.z]; });
+    var kids = bones.map(function(b){ return b.children.filter(function(k){ return k.isBone; }).map(function(k){ return idOf.get(k); }); });
+    //vertices per owning bone (by largest skin weight), describe frame
+    var owned = bones.map(function(){ return []; });
+    asset.scene.traverse(function(o){
+      if(!o.isSkinnedMesh || !o.skeleton || !o.geometry) return;
+      var g = o.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+      if(!P || !SI || !SW) return;
+      var m = corr.clone().multiply(o.matrixWorld), step = Math.max(1, Math.floor(P.count / 20000));
+      for(var i = 0; i < P.count; i += step){
+        var best = 0, bw = -1;
+        for(var k = 0; k < 4; k++){ var w = SW.getComponent(i, k); if(w > bw){ bw = w; best = SI.getComponent(i, k); } }
+        var bone = o.skeleton.bones[best], id = bone ? idOf.get(bone) : undefined;
+        if(id === undefined) continue;
+        v.fromBufferAttribute(P, i).applyMatrix4(m);
+        owned[id].push(v.x, v.y, v.z);
+      }
+    });
+    //how far each bone's chain runs below it (for the fork rule)
+    var reach = new Float32Array(bones.length);
+    (function walk(order){
+      for(var i = order.length - 1; i >= 0; i--){
+        var b = order[i];
+        for(var k = 0; k < kids[b].length; k++){
+          var ch = kids[b][k], d = Math.hypot(pos[ch][0] - pos[b][0], pos[ch][1] - pos[b][1], pos[ch][2] - pos[b][2]) + reach[ch];
+          if(d > reach[b]) reach[b] = d;
+        }
+      }
+    })((function(){ var out = [], st = bones.map(function(b, i){ return i; }).filter(function(i){ return !(bones[i].parent && bones[i].parent.isBone); });
+                    while(st.length){ var b = st.pop(); out.push(b); Array.prototype.push.apply(st, kids[b]); } return out; })());
+    //Radii of the segments from bone b to each of its children: each vertex b owns goes to the
+    //NEAREST of those segments, and a segment's radius is the median distance of its share (a share
+    //under a tenth of them is no girth at all: 0).
+    var segDist = function(px, py, pz, a, e){
+      var dx = e[0] - a[0], dy = e[1] - a[1], dz = e[2] - a[2], L2 = dx * dx + dy * dy + dz * dz;
+      var t = L2 > 0 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy + (pz - a[2]) * dz) / L2)) : 0;
+      return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy, pz - a[2] - t * dz);
+    };
+    var forkRadii = function(b, ks){
+      var pts = owned[b], share = ks.map(function(){ return []; }), n = pts.length / 3;
+      for(var i = 0; i < pts.length; i += 3){
+        var bk = -1, bd = Infinity;
+        for(var k = 0; k < ks.length; k++){ var dd = segDist(pts[i], pts[i + 1], pts[i + 2], pos[b], pos[ks[k]]); if(dd < bd){ bd = dd; bk = k; } }
+        if(bk >= 0) share[bk].push(bd);
+      }
+      return share.map(function(ds){
+        if(!ds.length || ds.length < Math.max(3, n * 0.1)) return 0;
+        ds.sort(function(x, y){ return x - y; });
+        return ds[ds.length >> 1];
+      });
+    };
+    var chains = [];
+    //a side chain starts AT ITS FORK (from), so the limb's first segment is not lost
+    var start = function(b, order, parentR, from, fromR){
+      var ch = from != null ? { order: order, pts: [pos[from].slice(), pos[b].slice()], r: [fromR || (parentR > 0 ? parentR * 0.6 : 0)] }
+                            : { order: order, pts: [pos[b].slice()], r: [] };
+      if(from != null) parentR = ch.r[0];
+      chains.push(ch);
+      var cur = b, r0 = parentR;
+      while(kids[cur].length){
+        var ks = kids[cur], rk = forkRadii(cur, ks), next = ks[0], nr = rk[0];
+        for(var k = 1; k < ks.length; k++){
+          if(rk[k] > nr * 1.1 || (rk[k] >= nr / 1.1 && reach[ks[k]] > reach[next])){ next = ks[k]; nr = rk[k]; }
+        }
+        var r = nr || (r0 > 0 ? r0 * 0.6 : 0);
+        ch.pts.push(pos[next].slice()); ch.r.push(r);
+        for(k = 0; k < ks.length; k++) if(ks[k] !== next) start(ks[k], order + 1, r, cur, rk[k]);
+        r0 = r; cur = next;
+      }
+      ch.r.push(ch.r.length ? ch.r[ch.r.length - 1] : (parentR > 0 ? parentR * 0.6 : 0));
+    };
+    bones.forEach(function(b, i){ if(!(b.parent && b.parent.isBone)) start(i, 0, 0); });
+    return chains.filter(function(ch){ return ch.pts.length >= 2; });
+  }
+
   function protosOf(asset, c){
     var corr = new THREE.Matrix4();
     if(c.upAxis === 'z') corr.makeRotationX(-Math.PI / 2);
@@ -34583,7 +37964,11 @@ ALand.runtime.ObjectColliders = (function(){
     seeThrough: seeThrough,
     seeThroughSig: seeThroughSig,
     solidPointsOf: solidPointsOf,
+    solidMask: solidMask,
+    partsCarry: partsCarry,
+    carryParts: carryParts,
     shellParts: shellParts,
+    SHELL_MAX_M: SHELL_MAX_M,
     footprint: footprint,
     footprints: footprints,
     measure: measure,
@@ -34603,9 +37988,16 @@ ALand.runtime.ObjectColliders = (function(){
       return shape;
     },
     protosOf: protosOf,
+    boneBranches: boneBranches,
     partsOf: partsOf,
     partsSig: partsSig,
     partsBounds: partsBounds,
+    flatParts: flatParts,
+    deckBoxes: deckBoxes,
+    catmullRom: catmullRom,
+    qMul: qMul,
+    basisQuat: basisQuat,
+    DECK_SEGS: DECK_SEGS,
     eulerQuat: eulerQuat,
     qRotate: qRotate,
     PLANE_M: PLANE_M,
@@ -34687,6 +38079,21 @@ ALand.runtime.ObjectPhysics = (function(){
   var EVICT_AGE = 240;            //…queries since a collider was last near anything
   var HULL_MAX_PTS = 256;         //per part: decimate denser collision meshes before hulling
   var MAX_AUTO_PARTS = 24;        //Auto: hull each mesh part on its own, up to this many parts
+  //THE EXACT MESH, for what the shell cannot carve (David, 2026-11-27: an invisible wall in a canyon,
+  //ALoveableAvatar.debug.wall() naming a rock's instance where nothing stood). Two ways the shell failed:
+  //  * TOO BIG TO SHELL: past SHELL_MAX_PIECES the tiles grow, and after five tries shellParts gives up
+  //    and the asset fell back to ONE HULL OF THE WHOLE MODEL: a canyon piece became a solid block
+  //    across its own passage, an arch a slab across its opening.
+  //  * PLACED LARGER: the shell's tiles are sized at the asset's own scale; an instance at 10x stretches
+  //    every piece 10x, and a 2.5 m piece became 25 m of hull bridging every opening under it.
+  //Either way the asset now collides as its SOLID TRIANGLES (a Rapier trimesh: the route kits' shape,
+  //walked on and pushed out of the same way), exact in every concavity. Hollow, like the shell: a
+  //body cannot get inside a closed mesh it is pushed out of. Capped: a mesh over this many solid
+  //triangles keeps the hulls (a trimesh is built per nearby instance).
+  var MESH_MAX_TRIS = 200000;
+  //Generate's Deck curve and Branches only SAMPLE the model (rays, a skeleton), so they take far more.
+  var GEN_MAX_TRIS = 3000000;
+  var MESH_SCALE_SLACK = 1.5;     //an instance's shell piece may stretch to this x SHELL_MAX_M before the mesh takes over
 
   var R = null, world = null, loading = null, failed = false;
   var byHandle = {};              //collider handle -> { entry, i }
@@ -34789,10 +38196,10 @@ ALand.runtime.ObjectPhysics = (function(){
     }
     return d;
   })();
-  function supportPoints(pts){
-    var keep = {}, out = [];
-    for(var k = 0; k < SUPPORT_DIRS.length; k += 3){
-      var dx = SUPPORT_DIRS[k], dy = SUPPORT_DIRS[k + 1], dz = SUPPORT_DIRS[k + 2];
+  function supportPoints(pts, dirs){
+    var keep = {}, out = [], D = dirs || SUPPORT_DIRS;
+    for(var k = 0; k < D.length; k += 3){
+      var dx = D[k], dy = D[k + 1], dz = D[k + 2];
       var best = -Infinity, bi = -1;
       for(var i = 0; i < pts.length; i += 3){
         var v = pts[i] * dx + pts[i + 1] * dy + pts[i + 2] * dz;
@@ -34821,6 +38228,52 @@ ALand.runtime.ObjectPhysics = (function(){
       }
     }
     return out;
+  }
+
+  //The SOLID triangles of an asset (see-through faces left out unless `everything`), in the
+  //instancer's local frame (through each proto's .cl, as drawn): { verts: Float32Array, idx:
+  //Uint32Array, tris, plan (m, larger plan extent in model units) }, or null (no triangles / too many).
+  function solidTriMesh(protos, everything, maxTris){
+    var cap = maxTris || MESH_MAX_TRIS;
+    var OC = ALand.runtime.ObjectColliders, verts = [], idx = [], base = 0;
+    var lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+    for(var k = 0; k < (protos || []).length; k++){
+      var g = protos[k].geometry, pos = g && g.attributes && g.attributes.position;
+      if(!pos) continue;
+      var ix = g.index, n = ix ? ix.count : pos.count;
+      if(!ix && pos.count % 3) continue;                       //a point cloud
+      var keep = everything || !OC || !OC.solidMask ? null : OC.solidMask(protos[k]), el = protos[k].cl && protos[k].cl.elements;
+      for(var i = 0; i < pos.count; i++){
+        var vx = pos.getX ? pos.getX(i) : pos.array[i * 3], vy = pos.getY ? pos.getY(i) : pos.array[i * 3 + 1], vz = pos.getZ ? pos.getZ(i) : pos.array[i * 3 + 2];
+        var x = el ? el[0] * vx + el[4] * vy + el[8] * vz + el[12] : vx;
+        var y = el ? el[1] * vx + el[5] * vy + el[9] * vz + el[13] : vy;
+        var z = el ? el[2] * vx + el[6] * vy + el[10] * vz + el[14] : vz;
+        verts.push(x, y, z);
+        if(x < lo[0]) lo[0] = x; if(x > hi[0]) hi[0] = x; if(z < lo[1]) lo[1] = z; if(z > hi[1]) hi[1] = z;
+      }
+      for(var t = 0; t + 2 < n; t += 3){
+        var a = ix ? (ix.getX ? ix.getX(t) : ix.array[t]) : t, b = ix ? (ix.getX ? ix.getX(t + 1) : ix.array[t + 1]) : t + 1, c = ix ? (ix.getX ? ix.getX(t + 2) : ix.array[t + 2]) : t + 2;
+        if(keep && !(keep[a] && keep[b] && keep[c])) continue;
+        idx.push(base + a, base + b, base + c);
+        if(idx.length / 3 > cap) return null;
+      }
+      base += pos.count;
+    }
+    if(!idx.length) return null;
+    //ONLY THE VERTICES A KEPT FACE USES: a see-through sub-mesh's faces are dropped but its vertices
+    //were pushed with the rest, and loose points read as hundreds of one-point "branches" to the
+    //plant skeleton (agarwood: 359 instead of 8), and can be taken for its root.
+    var remap = new Int32Array(verts.length / 3).fill(-1), vk = [], nv = 0;
+    for(var q = 0; q < idx.length; q++){
+      var vi = idx[q];
+      if(remap[vi] < 0){ remap[vi] = nv++; vk.push(verts[vi * 3], verts[vi * 3 + 1], verts[vi * 3 + 2]); }
+      idx[q] = remap[vi];
+    }
+    if(vk.length !== verts.length){
+      lo = [Infinity, Infinity]; hi = [-Infinity, -Infinity];
+      for(q = 0; q < vk.length; q += 3){ if(vk[q] < lo[0]) lo[0] = vk[q]; if(vk[q] > hi[0]) hi[0] = vk[q]; if(vk[q + 2] < lo[1]) lo[1] = vk[q + 2]; if(vk[q + 2] > hi[1]) hi[1] = vk[q + 2]; }
+    }
+    return { verts: Float32Array.from(vk), idx: Uint32Array.from(idx), tris: idx.length / 3, plan: Math.max(hi[0] - lo[0], hi[1] - lo[1]) };
   }
 
   function _planBound(parts){
@@ -34853,7 +38306,7 @@ ALand.runtime.ObjectPhysics = (function(){
     var cy = (m.minY + m.maxY) / 2, hy = (m.maxY - m.minY) / 2;
     if(m.kind === 'trunk') return { kind: 'trunk', c: [m.cx, cy, m.cz], r: m.r, hh: hy, bound: m.bound, cosWalk: cosWalk };
     //PRIMITIVES placed on the Collision tab (collider 'parts', ObjectColliders.partsOf).
-    if(m.parts) return { kind: 'compound', parts: m.parts, bound: m.bound, cosWalk: cosWalk, source: 'parts' };
+    if(m.parts) return { kind: 'compound', parts: m.parts, bound: m.bound, cosWalk: cosWalk, source: 'parts', partsCarry: m.partsCarry || 1 };
     //AUTO on something solid: the convex hull of the mesh you SEE, not its bounding box — a rock
     //collides as the rock, and its gentle shoulders carry you (groundAt). Auto is stored as
     //collider 'box' (the name predates the hull).
@@ -34869,12 +38322,27 @@ ALand.runtime.ObjectPhysics = (function(){
     var sets = shell || (OC && OC.solidPointsOf ? OC.solidPointsOf(entry.protos, 1, rule === 'solid') : [protoPoints(entry.protos)]);
     if(!sets.length && rule === 'solid') sets = [protoPoints(entry.protos)];
     if(!shell && sets.length > MAX_AUTO_PARTS) sets = [[].concat.apply([], sets)];
+    //THE EXACT MESH (MESH_MAX_TRIS above): an asset too big to shell collides as its solid triangles
+    //outright; a shelled one keeps them beside its pieces, for an instance placed large (_create).
+    var bsc = entry.baseScale || 1, OCs = OC && OC.SHELL_MAX_M ? OC.SHELL_MAX_M : 2.5;
+    var tm = solidTriMesh(entry.protos, rule === 'solid');
+    //(gave up on the shell, or settled on pieces bigger than a shell piece is for: its tiles grow on
+    //every retry, and a 13 m piece bridges a 6 m canyon as surely as one hull does)
+    if(tm && (shell ? shell.tileM > MESH_SCALE_SLACK * OCs : tm.plan * bsc > 2 * OCs)){
+      return { kind: 'mesh', verts: tm.verts, idx: tm.idx, bound: _planBound([tm.verts]), cosWalk: cosWalk,
+               source: shell ? 'mesh (shell too coarse)' : 'mesh (too big to shell)' };
+    }
     var hulls = [];
     for(var si = 0; si < sets.length; si++){
       var sp = supportPoints(sets[si]);
       if(sp.length >= 12) hulls.push(sp);
     }
-    if(hulls.length) return { kind: 'hulls', parts: hulls, bound: _planBound(hulls), cosWalk: cosWalk, source: shell ? 'shell' : 'auto' };
+    if(hulls.length){
+      var hd = { kind: 'hulls', parts: hulls, bound: _planBound(hulls), cosWalk: cosWalk, source: shell ? 'shell' : 'auto' };
+      //the scale past which a piece stretches beyond what the shell is for: the mesh takes over there
+      if(tm && shell && shell.tileM > 0){ hd.mesh = tm; hd.meshAtScale = MESH_SCALE_SLACK * OCs / shell.tileM; }
+      return hd;
+    }
     if(!sets.length) return null;                     //nothing solid at all
     return { kind: 'box', c: [m.cx, cy, m.cz], h: [m.hx, hy, m.hz], bound: m.bound, cosWalk: cosWalk };
   }
@@ -34885,14 +38353,25 @@ ALand.runtime.ObjectPhysics = (function(){
   //  'hull'   — one hull: the model's support points (what Auto collides as, made editable).
   //  'pieces' — V-HACD, from the engine (Rapier's convexDecomposition), one hull per piece.
   //             `detail` is the piece count it aims for; V-HACD treats it as a hint, not a cap.
+  //  'deck'   — a bridge's walking surface: ONE deck part (ObjectColliders' curve of boxes) through
+  //             points found on the top of the model, `detail` stations along its span. opts:
+  //             { axis: 'x' | 'z' (default the longer plan axis), thickness: m }.
+  //  'branches' — a tree's trunk and limbs: off a rig, capsules along its bones; off a mesh, ONE
+  //             'mesh' part, its own bark simplified (barkMesh), the branches told apart by the
+  //             skeleton the wind uses (core/plant-skeleton). `detail` = deepest branch order kept
+  //             (0 trunk only, 1 + main limbs, …); opts { minRadius: m (leaves twigs out),
+  //             maxTris (the mesh's triangle budget) }.
   //Resolves to the list, or null. 'pieces' needs the engine, and blocks while it runs (~0.2 s
   //for a simple concave shape; a dense mesh is first thinned to MAX_GEN_TRIS triangles).
+  //The answer may carry `.info` (a short note for the tab: where branches came from).
   var MAX_GEN_TRIS = 20000;
-  function generate(asset, cfg, method, detail){
+  function generate(asset, cfg, method, detail, opts){
     var OC = ALand.runtime.ObjectColliders;
     if(!asset || !asset.scene || !OC) return Promise.resolve(null);
     var c = cfg || asset.config || {}, bs = c.scale || 1, protos = OC.protosOf(asset, c), bc = OC.boundsCentre(protos);
     var r3 = function(v){ return Math.round(v * 1000) / 1000; };
+    if(method === 'deck') return Promise.resolve(genDeck(protos, bc, bs, detail, opts || {}, c));
+    if(method === 'branches') return Promise.resolve(genBranches(asset, c, protos, bc, bs, detail, opts || {}));
     var hullPart = function(pts){                   //describe-frame points → a hull part, metres
       var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], i, k;
       for(i = 0; i < pts.length; i += 3) for(k = 0; k < 3; k++){ lo[k] = Math.min(lo[k], pts[i + k]); hi[k] = Math.max(hi[k], pts[i + k]); }
@@ -34953,6 +38432,485 @@ ALand.runtime.ObjectPhysics = (function(){
     });
   }
 
+  //DECK: walk the span in `n` stations (between opts.from and opts.to, fractions of the model's
+  //length); at each, drop rays straight down across the WHOLE width and split the highest hits into
+  //LEVEL RUNS (neighbours within a step of each other). A railing's top is a narrow run, the road a
+  //wide one. The deck is SEEDED on the widest run near mid-span and FOLLOWED outward: each next
+  //station must have a run that overlaps the last one sideways and is no steeper than the walk slope
+  //away. Two stations in a row with no such run end the deck there, which is how its start and end
+  //are found (abutments, stairs down, the ground). Bridges are straight in plan, so the centre-line's
+  //sideways position is a straight-line fit through the runs' middles: one odd station (a lamp post,
+  //a step in the kerb) cannot pull it to the side. Describe frame, model units, until the part is
+  //written in metres.
+  var DECK_ACROSS = 41, DECK_STEP_M = 0.3, DECK_GAP_M = 0.35, DECK_FINE_M = 0.1, DECK_JUMP_M = 0.12;
+  function genDeck(protos, bc, bs, n, opts, cfg){
+    var tm = solidTriMesh(protos, false, GEN_MAX_TRIS) || solidTriMesh(protos, true, GEN_MAX_TRIS);
+    if(!tm) return null;
+    var V = tm.verts, I = tm.idx, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], i, k;
+    for(i = 0; i < V.length; i += 3) for(k = 0; k < 3; k++){ if(V[i + k] < lo[k]) lo[k] = V[i + k]; if(V[i + k] > hi[k]) hi[k] = V[i + k]; }
+    var a = opts.axis === 'x' ? 0 : opts.axis === 'z' ? 2 : (hi[0] - lo[0] >= hi[2] - lo[2] ? 0 : 2), b = 2 - a;
+    var slopeDeg = cfg.walkSlopeDeg > 0 ? cfg.walkSlopeDeg : Math.acos(cosWalkDefault) * 180 / Math.PI;
+    var cw = Math.cos(slopeDeg * Math.PI / 180), tw = Math.tan(Math.min(80, slopeDeg) * Math.PI / 180);
+    //walkable (upward) triangles only
+    var tris = [];
+    for(i = 0; i < I.length; i += 3){
+      var p0 = I[i] * 3, p1 = I[i + 1] * 3, p2 = I[i + 2] * 3;
+      var ux = V[p1] - V[p0], uy = V[p1 + 1] - V[p0 + 1], uz = V[p1 + 2] - V[p0 + 2];
+      var vx = V[p2] - V[p0], vy = V[p2 + 1] - V[p0 + 1], vz = V[p2 + 2] - V[p0 + 2];
+      var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, nl = Math.hypot(nx, ny, nz);
+      if(!(nl > 0) || Math.abs(ny) / nl < cw) continue;          //either winding: a deck's top may face either way in the file
+      tris.push(p0, p1, p2);
+    }
+    if(!tris.length) return null;
+    //highest hit of a vertical ray at (x, z) on the given triangle list, or -Infinity
+    var downHit = function(list, x, z){
+      var best = -Infinity;
+      for(var t = 0; t < list.length; t += 3){
+        var A = list[t], B = list[t + 1], C = list[t + 2];
+        var x0 = V[A], z0 = V[A + 2], x1 = V[B], z1 = V[B + 2], x2 = V[C], z2 = V[C + 2];
+        var d = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2);
+        if(Math.abs(d) < 1e-12) continue;
+        var w0 = ((z1 - z2) * (x - x2) + (x2 - x1) * (z - z2)) / d, w1 = ((z2 - z0) * (x - x2) + (x0 - x2) * (z - z2)) / d, w2 = 1 - w0 - w1;
+        if(w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
+        var y = w0 * V[A + 1] + w1 * V[B + 1] + w2 * V[C + 1];
+        if(y > best) best = y;
+      }
+      return best;
+    };
+    var clamp01 = function(v, d){ v = +v; return isFinite(v) ? Math.max(0, Math.min(1, v)) : d; };
+    var f0 = clamp01(opts.from, 0), f1 = clamp01(opts.to, 1);
+    if(f1 - f0 < 0.02){ var fm = (f0 + f1) / 2; f0 = Math.max(0, fm - 0.01); f1 = Math.min(1, fm + 0.01); }
+    var N = Math.max(2, Math.min(32, Math.round(n || 8))), spanA = hi[a] - lo[a], spanB = hi[b] - lo[b];
+    var step = DECK_STEP_M / bs, gapMax = DECK_GAP_M / bs, cell = spanB / DECK_ACROSS, med = function(l){ l = l.slice().sort(function(x, y){ return x - y; }); return l[l.length >> 1]; };
+    //every station's level runs: {l, r, y, w}
+    var st = [];
+    for(var si = 0; si < N; si++){
+      var sa = lo[a] + spanA * (f0 + (f1 - f0) * (0.02 + 0.96 * si / (N - 1)));
+      var slab = [];
+      for(i = 0; i < tris.length; i += 3){
+        var m0 = V[tris[i] + a], m1 = V[tris[i + 1] + a], m2 = V[tris[i + 2] + a];
+        if(Math.min(m0, m1, m2) <= sa && Math.max(m0, m1, m2) >= sa) slab.push(tris[i], tris[i + 1], tris[i + 2]);
+      }
+      //A run may jump a GAP of up to DECK_GAP_M with no walkable hit under it (between planks, the
+      //valley between two logs, a drain): a deck of logs is still one deck.
+      var runs = [], cur = null, gap = 0;
+      for(k = 0; k < DECK_ACROSS; k++){
+        var sb = lo[b] + cell * (k + 0.5), y = -Infinity;
+        if(slab.length) y = a === 0 ? downHit(slab, sa, sb) : downHit(slab, sb, sa);
+        if(!isFinite(y)){ if(cur && ++gap * cell > gapMax) cur = null; continue; }
+        if(cur && Math.abs(y - cur.last) <= step){ cur.ys.push(y); cur.r = sb + cell / 2; cur.last = y; }
+        else { cur = { l: sb - cell / 2, r: sb + cell / 2, ys: [y], last: y }; runs.push(cur); }
+        gap = 0;
+      }
+      runs.forEach(function(rn){ rn.y = med(rn.ys); rn.w = rn.r - rn.l; });
+      st.push({ sa: sa, runs: runs });
+    }
+    //seed: the widest run among the middle stations (nearest the middle wins a tie)
+    var seed = -1, seedRun = null, mid = (N - 1) / 2;
+    for(si = 0; si < N; si++){
+      if(Math.abs(si - mid) > Math.max(1, N / 4)) continue;
+      st[si].runs.forEach(function(rn){
+        if(!seedRun || rn.w > seedRun.w + cell * 0.5 || (rn.w > seedRun.w - cell * 0.5 && Math.abs(si - mid) < Math.abs(seed - mid))){ seed = si; seedRun = rn; }
+      });
+    }
+    if(!seedRun) for(si = 0; si < N; si++) st[si].runs.forEach(function(rn){ if(!seedRun || rn.w > seedRun.w){ seed = si; seedRun = rn; } });
+    if(!seedRun) return null;
+    var pick = new Array(N); pick[seed] = seedRun;
+    //BETWEEN two stations the centre-line must be smooth: walked in DECK_FINE_M steps, no jump bigger
+    //than DECK_JUMP_M (a stair's edge, the drop off an abutment). Gaps between planks are skipped.
+    var fine = DECK_FINE_M / bs, jump = DECK_JUMP_M / bs;
+    var smooth = function(s0, c0, s1, c1){
+      var lo2 = Math.min(s0, s1), hi2 = Math.max(s0, s1), band = [];
+      for(var t = 0; t < tris.length; t += 3){
+        var q0 = V[tris[t] + a], q1 = V[tris[t + 1] + a], q2 = V[tris[t + 2] + a];
+        if(Math.max(q0, q1, q2) >= lo2 && Math.min(q0, q1, q2) <= hi2) band.push(tris[t], tris[t + 1], tris[t + 2]);
+      }
+      var steps = Math.max(1, Math.ceil(Math.abs(s1 - s0) / fine)), last = null;
+      for(var u = 0; u <= steps; u++){
+        var f = u / steps, sa2 = s0 + (s1 - s0) * f, sb2 = c0 + (c1 - c0) * f;
+        var y2 = a === 0 ? downHit(band, sa2, sb2) : downHit(band, sb2, sa2);
+        if(!isFinite(y2)) continue;
+        if(last != null && Math.abs(y2 - last) > jump) return false;
+        last = y2;
+      }
+      return true;
+    };
+    var follow = function(dir){
+      var prev = seedRun, pi = seed, miss = 0;
+      for(var j = seed + dir; j >= 0 && j < N; j += dir){
+        var rise = Math.abs(st[j].sa - st[pi].sa) * tw + step, best = null, bestO = 0;
+        st[j].runs.forEach(function(rn){
+          var o = Math.min(rn.r, prev.r) - Math.max(rn.l, prev.l);
+          if(o < 0.3 * Math.min(rn.w, prev.w) || Math.abs(rn.y - prev.y) > rise) return;
+          if(o > bestO){ bestO = o; best = rn; }
+        });
+        if(best && !smooth(st[pi].sa, (prev.l + prev.r) / 2, st[j].sa, (best.l + best.r) / 2)) best = null;
+        if(!best){ if(++miss >= 2) break; continue; }
+        miss = 0; pick[j] = best; prev = best; pi = j;
+      }
+    };
+    follow(1); follow(-1);
+    var used = [];
+    for(si = 0; si < N; si++) if(pick[si]) used.push({ sa: st[si].sa, y: pick[si].y, c: (pick[si].l + pick[si].r) / 2, w: pick[si].w });
+    if(used.length < 2) return null;
+    //sideways: a straight line through the middles (least squares on the span coordinate)
+    //weighted by run width: a narrow run at an end (a newel post's top) says little about the line
+    var mA = 0, mC = 0, sw = 0;
+    used.forEach(function(u){ mA += u.w * u.sa; mC += u.w * u.c; sw += u.w; }); mA /= sw; mC /= sw;
+    var sxx = 0, sxy = 0;
+    used.forEach(function(u){ sxx += u.w * (u.sa - mA) * (u.sa - mA); sxy += u.w * (u.sa - mA) * (u.c - mC); });
+    var slope = sxx > 1e-12 ? sxy / sxx : 0;
+    var lineB = function(sa){ return mC + slope * (sa - mA); };
+    //THE ENDS: from the first and last stations, walk on outward along the line in DECK_FINE_M steps
+    //until the deck stops (no walkable hit for more than a gap, or a jump), so the curve reaches
+    //where the deck really starts and finishes instead of the station before it.
+    var reach = function(u0, dir){
+      var sa0 = u0.sa, last = u0.y, end = null, missed = 0, limit = lo[a] + spanA * (dir > 0 ? f1 : f0);   //never past Span start / end
+      var band = [], lo3 = Math.min(sa0, limit), hi3 = Math.max(sa0, limit);
+      for(var t = 0; t < tris.length; t += 3){
+        var q0 = V[tris[t] + a], q1 = V[tris[t + 1] + a], q2 = V[tris[t + 2] + a];
+        if(Math.max(q0, q1, q2) >= lo3 && Math.min(q0, q1, q2) <= hi3) band.push(tris[t], tris[t + 1], tris[t + 2]);
+      }
+      for(var sa3 = sa0 + dir * fine; dir > 0 ? sa3 <= limit : sa3 >= limit; sa3 += dir * fine){
+        var y3 = a === 0 ? downHit(band, sa3, lineB(sa3)) : downHit(band, lineB(sa3), sa3);
+        if(!isFinite(y3)){ if(++missed * fine > gapMax) break; continue; }
+        if(Math.abs(y3 - last) > jump * (missed + 1)) break;
+        missed = 0; last = y3; end = { sa: sa3, y: y3, w: u0.w, c: lineB(sa3) };
+      }
+      return end && Math.abs(end.sa - sa0) > 2 * fine ? end : null;
+    };
+    var e0 = reach(used[0], -1), e1 = reach(used[used.length - 1], 1);
+    if(e0) used.unshift(e0);
+    if(e1) used.push(e1);
+    var pts = used.map(function(u){ var P3 = [0, u.y, 0]; P3[a] = u.sa; P3[b] = lineB(u.sa); return P3; });
+    //a run measured straight across a diagonal deck is 1/cos too wide
+    var width = med(used.map(function(u){ return u.w; })) / Math.sqrt(1 + slope * slope), thick = Math.max(0.05, +opts.thickness || 0.25);
+    //the part centre: middle of its points; points around it, metres
+    var pc = [0, 1, 2].map(function(kk){ var s0 = 0; pts.forEach(function(p){ s0 += p[kk]; }); return s0 / pts.length; });
+    var r3 = function(v){ return Math.round(v * 1000) / 1000; }, flat = [];
+    pts.forEach(function(p){ for(var kk = 0; kk < 3; kk++) flat.push(r3((p[kk] - pc[kk]) * bs)); });
+    var out = [{ type: 'deck', offset: [0, 1, 2].map(function(kk){ return r3((pc[kk] - bc[kk]) * bs); }), rot: [0, 0, 0],
+                 size: [r3(width * bs), r3(thick), r3(width * bs)], points: flat, segments: ALand.runtime.ObjectColliders.DECK_SEGS }];
+    out.info = (used.length - (e0 ? 1 : 0) - (e1 ? 1 : 0)) + ' of ' + N + ' stations on the deck';
+    return out;
+  }
+
+  //+Y turned onto the unit vector d, as Euler XYZ degrees (three's convention, as part.rot is read).
+  function eulerYTo(d){
+    var q;
+    if(d[1] < -0.999999) q = [1, 0, 0, 0];
+    else { q = [d[2], 0, -d[0], 1 + d[1]]; var l = Math.hypot(q[0], q[1], q[2], q[3]); q = q.map(function(v){ return v / l; }); }
+    var x = q[0], y = q[1], z = q[2], w = q[3];
+    var m11 = 1 - 2 * (y * y + z * z), m12 = 2 * (x * y - z * w), m13 = 2 * (x * z + y * w);
+    var m22 = 1 - 2 * (x * x + z * z), m23 = 2 * (y * z - x * w), m32 = 2 * (y * z + x * w), m33 = 1 - 2 * (x * x + y * y);
+    var ey = Math.asin(Math.max(-1, Math.min(1, m13))), ex, ez;
+    if(Math.abs(m13) < 0.9999999){ ex = Math.atan2(-m23, m33); ez = Math.atan2(-m12, m11); }
+    else { ex = Math.atan2(m32, m22); ez = 0; }
+    return [ex, ey, ez].map(function(v){ return Math.round(v * 180 / Math.PI * 100) / 100; });
+  }
+
+  //BRANCHES: chains of centreline points (bones, or the mesh skeleton) → capsules. Each chain of order
+  //≤ depth is cut into runs at least 2 radii (and 1/16 of the plant) long; a run thinner than minRadius
+  //is a twig and stops its chain there. More than MAX_BRANCH_CAPS capsules: runs grow until it fits.
+  var MAX_BRANCH_CAPS = 64, FORK_RING_K = 1.25;
+  function genBranches(asset, c, protos, bc, bs, depth, opts, meshOnly){
+    var OC = ALand.runtime.ObjectColliders, chains = !meshOnly && OC.boneBranches ? OC.boneBranches(asset, c) : null, src;
+    if(chains && chains.length) src = 'from ' + (asset.bones || chains.length) + ' bones';
+    else {
+      var PS = ALand.core && ALand.core.PlantSkeleton, tm = solidTriMesh(protos, false, GEN_MAX_TRIS) || solidTriMesh(protos, true, GEN_MAX_TRIS);
+      if(!PS || !tm) return null;
+      var sk;
+      try { sk = PS.extract(tm.verts, tm.idx, { up: [0, 1, 0], withBranches: true }); }
+      catch(e){ console.warn('[a-land] branch skeleton failed', e); return null; }
+      chains = (sk && sk.branchList) || [];
+      src = 'from the mesh skeleton (' + chains.length + ' branches)';
+      //THE BARK ITSELF, off a mesh (Dante, 2026-12-07: capsules sat off the limbs, and hulls "don't
+      //have the vertices to shrinkwrap"): the skeleton only says WHICH triangles are trunk and which
+      //limbs (depth, thickness); those triangles, simplified, are the part. Exact on every bend and
+      //fork, where one hull per run took in a nub of each limb leaving it.
+      if(sk && sk.vBranch && chains.length){
+        var mp = barkMesh(tm.verts, tm.idx, sk, chains, bc, bs, depth, opts);
+        if(mp){ var ml = [mp]; ml.info = src + ', ' + mp.tris.length / 3 + ' triangles'; return ml; }
+      }
+    }
+    if(!chains.length) return null;
+    //A FORK'S RING is both limbs at once: fatter than the branch and centred between them, so it
+    //kinks the centreline sideways. Rings much fatter than their branch's median are dropped.
+    //Against its NEIGHBOURS (two rings each way), not the whole chain: a trunk tapers, so its base is
+    //always fatter than the chain's median and was dropped, leaving the bottom of the tree bare.
+    chains = chains.map(function(ch){
+      var P = [], R = [], n = ch.pts.length;
+      for(var i = 0; i < n; i++){
+        var nb = [];
+        for(var j = Math.max(0, i - 4); j <= Math.min(n - 1, i + 4); j++) if(j !== i) nb.push(ch.r[j]);
+        nb.sort(function(x, y){ return x - y; });
+        var loc = nb.length ? nb[nb.length >> 1] : ch.r[i];
+        if(!(ch.r[i] > FORK_RING_K * loc) || n <= 2 || i === 0){ P.push(ch.pts[i]); R.push(i === 0 ? Math.min(ch.r[i], FORK_RING_K * loc || ch.r[i]) : ch.r[i]); }
+      }
+      //A fork ring's CENTRE is pulled toward the limb leaving there even when it is no fatter: a
+      //5-point running median across the run (each axis) takes out a one- or two-ring kink and
+      //leaves a real bend alone.
+      if(P.length >= 5){
+        var Q = P.map(function(p){ return p.slice(); });
+        for(var m = 1; m < P.length - 1; m++){
+          var w0 = Math.max(0, m - 2), w1 = Math.min(P.length - 1, m + 2);
+          for(var ax = 0; ax < 3; ax++){
+            var win = [];
+            for(var q = w0; q <= w1; q++) win.push(P[q][ax]);
+            win.sort(function(x, y){ return x - y; });
+            Q[m][ax] = win[win.length >> 1];
+          }
+        }
+        P = Q;
+      }
+      return { order: ch.order, pts: P, r: R };
+    }).filter(function(ch){ return ch.pts.length >= 2; });
+    var D = Math.max(0, Math.round(depth == null ? 1 : depth)), minR = Math.max(0, +opts.minRadius >= 0 ? +opts.minRadius : 0) / bs;
+    var lo = Infinity, hi = -Infinity;
+    chains.forEach(function(ch){ ch.pts.forEach(function(p){ lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }); });
+    var span = Math.max(1e-6, hi - lo), r3 = function(v){ return Math.round(v * 1000) / 1000; };
+    var build = function(k){
+      var out = [];
+      chains.forEach(function(ch){
+        if(ch.order > D) return;
+        var P = ch.pts, R = ch.r, i0 = 0;
+        while(i0 < P.length - 1){
+          var rs = [R[i0]], i1 = i0 + 1, len = 0;
+          for(; i1 < P.length; i1++){
+            rs.push(R[i1]);
+            len = Math.hypot(P[i1][0] - P[i0][0], P[i1][1] - P[i0][1], P[i1][2] - P[i0][2]);
+            var rm = rs.slice().sort(function(x, y){ return x - y; })[rs.length >> 1];
+            if(len >= Math.max(2 * rm, span / 16) * k) break;
+          }
+          if(i1 >= P.length) i1 = P.length - 1;
+          len = Math.hypot(P[i1][0] - P[i0][0], P[i1][1] - P[i0][1], P[i1][2] - P[i0][2]);
+          var r = rs.sort(function(x, y){ return x - y; })[rs.length >> 1];
+          if(!(len > 1e-6)) break;
+          //a twig from here out. NOT the trunk: a sapling's trunk is thinner than a big tree's twigs
+          //(agarwood: 6 cm), and Min thickness is there to trim limbs, not to leave nothing at all.
+          if(!(r >= minR) && ch.order > 0) break;
+          var dir = [(P[i1][0] - P[i0][0]) / len, (P[i1][1] - P[i0][1]) / len, (P[i1][2] - P[i0][2]) / len];
+          var mid = [(P[i0][0] + P[i1][0]) / 2, (P[i0][1] + P[i1][1]) / 2, (P[i0][2] + P[i1][2]) / 2];
+          out.push({ type: 'capsule', offset: [0, 1, 2].map(function(a){ return r3((mid[a] - bc[a]) * bs); }), rot: eulerYTo(dir),
+                     size: [r3(2 * r * bs), r3((len + 2 * r) * bs), r3(2 * r * bs)] });
+          i0 = i1;
+        }
+      });
+      return out;
+    };
+    var parts = build(1);
+    for(var kk = 1.5; parts.length > MAX_BRANCH_CAPS && kk < 40; kk *= 1.5) parts = build(kk);
+    //a rig whose bones skin nothing (helper bones, a rig for a different mesh) gives no girth: try the mesh
+    if(!parts.length) return meshOnly || !(chains && src.indexOf('bones') > 0) ? null : genBranches(asset, c, protos, bc, bs, depth, opts, true);
+    parts.info = src;
+    return parts;
+  }
+
+  //BRANCHES OFF A MESH → ONE 'mesh' PART: the solid triangles (bark; leaf cards are not solid) of the
+  //branches kept, simplified to opts.maxTris (BARK_TRIS). A branch is kept to `depth` (its order: 0 the
+  //trunk, 1 its limbs, …); along a limb (not the trunk) the first ring thinner than minRadius ends it:
+  //a twig from there out. A triangle stays when all three of its corners do.
+  var BARK_TRIS = 2500, BARK_MAX_TRIS = 20000;
+  function barkMesh(V, I, sk, chains, bc, bs, depth, opts){
+    var D = Math.max(0, Math.round(depth == null ? 1 : depth)), minR = Math.max(0, +opts.minRadius >= 0 ? +opts.minRadius : 0) / bs;
+    var nb = chains.length, vb = sk.vBranch, vn = sk.vBin, nv = vb.length, i, b;
+    //each kept branch's bins in order, with the ring radius there (mean distance from the bin's centre)
+    var perB = [];
+    for(b = 0; b < nb; b++) perB.push({});
+    for(i = 0; i < nv; i++){
+      b = vb[i];
+      if(b < 0 || b >= nb || chains[b].order > D) continue;
+      (perB[b][vn[i]] = perB[b][vn[i]] || []).push(i);
+    }
+    var keepV = new Uint8Array(nv);
+    for(b = 0; b < nb; b++){
+      var keys = Object.keys(perB[b]).map(Number).sort(function(x, y){ return x - y; });
+      var rr = keys.map(function(k){
+        var L = perB[b][k], c = [0, 0, 0], r = 0;
+        L.forEach(function(v){ c[0] += V[v * 3]; c[1] += V[v * 3 + 1]; c[2] += V[v * 3 + 2]; });
+        c = c.map(function(x){ return x / L.length; });
+        L.forEach(function(v){ r += Math.hypot(V[v * 3] - c[0], V[v * 3 + 1] - c[1], V[v * 3 + 2] - c[2]); });
+        return r / L.length;
+      });
+      //A limb's FIRST ring is the fork, both branches at once and far fatter than the limb: it never
+      //counts. A limb thinner than minRadius overall (the median of its other rings) is a twig and goes
+      //whole; a thicker one goes as far as it stays thick (each ring judged with its neighbours, a
+      //median of three, the rings being noisy).
+      var thin = function(x){ return chains[b].order > 0 && minR > 0 && !(x >= minR); };
+      var body = rr.slice(1).sort(function(x, y){ return x - y; });
+      if(body.length && thin(body[body.length >> 1])) continue;
+      for(var q = 0; q < keys.length; q++){
+        var q0 = Math.max(1, q - 1), q1 = Math.min(keys.length - 1, q + 1);
+        var w = q0 <= q1 ? rr.slice(q0, q1 + 1).sort(function(x, y){ return x - y; })[(q1 - q0) >> 1] : rr[q];
+        if(q > 0 && thin(w)) break;
+        perB[b][keys[q]].forEach(function(v){ keepV[v] = 1; });
+      }
+    }
+    var T = [];
+    for(i = 0; i + 2 < I.length; i += 3) if(keepV[I[i]] && keepV[I[i + 1]] && keepV[I[i + 2]]) T.push(I[i], I[i + 1], I[i + 2]);
+    if(!T.length) return null;
+    var target = Math.max(100, Math.min(BARK_MAX_TRIS, Math.round(+opts.maxTris || BARK_TRIS)));
+    var sm = simplifyMesh(V, T, target);
+    if(!sm || !sm.tris.length) return null;
+    var P = sm.verts, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], k;
+    for(i = 0; i < P.length; i += 3) for(k = 0; k < 3; k++){ lo[k] = Math.min(lo[k], P[i + k]); hi[k] = Math.max(hi[k], P[i + k]); }
+    var mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], r3 = function(v){ return Math.round(v * 1000) / 1000; };
+    var pts = new Array(P.length);                 //millimetres: the stored config stays small
+    for(i = 0; i < P.length; i += 3) for(k = 0; k < 3; k++) pts[i + k] = r3((P[i + k] - mid[k]) * bs);
+    return { type: 'mesh', offset: [0, 1, 2].map(function(a){ return r3((mid[a] - bc[a]) * bs); }), rot: [0, 0, 0],
+             points: pts, tris: Array.prototype.slice.call(sm.tris) };
+  }
+
+  //A TRIANGLE MESH SIMPLIFIED to about `target` triangles (Garland-Heckbert quadric error, edge
+  //collapse to whichever of the two ends or their middle costs least). Corners at the same place are
+  //welded first (UV seams split a model's vertices). Open edges (where a twig was cut off, a limb's
+  //end) carry a stiff plane square to the face, so an opening keeps its shape instead of shrinking.
+  //A collapse that would turn a face over, or join two sheets at a point (the link condition), is
+  //refused. `V` flat xyz, `T` flat indexes → { verts: Float32Array, tris: Uint32Array }.
+  function simplifyMesh(V, T, target){
+    //weld
+    var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], i, j, k;
+    for(i = 0; i < T.length; i++) for(k = 0; k < 3; k++){ var x0 = V[T[i] * 3 + k]; if(x0 < lo[k]) lo[k] = x0; if(x0 > hi[k]) hi[k] = x0; }
+    var eps = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1e-5 || 1e-6;
+    var key = {}, remap = {}, P = [];
+    for(i = 0; i < T.length; i++){
+      var s = T[i];
+      if(remap[s] != null) continue;
+      var kk = Math.round(V[s * 3] / eps) + ',' + Math.round(V[s * 3 + 1] / eps) + ',' + Math.round(V[s * 3 + 2] / eps);
+      if(key[kk] == null){ key[kk] = P.length / 3; P.push(V[s * 3], V[s * 3 + 1], V[s * 3 + 2]); }
+      remap[s] = key[kk];
+    }
+    var n = P.length / 3, F = [], seen = {};
+    for(i = 0; i + 2 < T.length; i += 3){
+      var a = remap[T[i]], b = remap[T[i + 1]], c = remap[T[i + 2]];
+      if(a === b || b === c || a === c) continue;
+      var fk = [a, b, c].sort(function(x, y){ return x - y; }).join(',');
+      if(seen[fk]) continue;
+      seen[fk] = 1; F.push(a, b, c);
+    }
+    var m = F.length / 3;
+    if(m <= target) return { verts: Float32Array.from(P), tris: Uint32Array.from(F) };
+    //quadrics: [a², ab, ac, ad, b², bc, bd, c², cd, d²] per vertex
+    var Q = new Float64Array(n * 10);
+    var addPlane = function(v, nx, ny, nz, d, w){
+      var o = v * 10;
+      Q[o] += w * nx * nx; Q[o + 1] += w * nx * ny; Q[o + 2] += w * nx * nz; Q[o + 3] += w * nx * d;
+      Q[o + 4] += w * ny * ny; Q[o + 5] += w * ny * nz; Q[o + 6] += w * ny * d;
+      Q[o + 7] += w * nz * nz; Q[o + 8] += w * nz * d; Q[o + 9] += w * d * d;
+    };
+    var faceN = function(a, b, c, pa){          //unnormalised normal of a,b,c (pa: a's position override)
+      var ax = pa ? pa[0] : P[a * 3], ay = pa ? pa[1] : P[a * 3 + 1], az = pa ? pa[2] : P[a * 3 + 2];
+      var ux = P[b * 3] - ax, uy = P[b * 3 + 1] - ay, uz = P[b * 3 + 2] - az, vx = P[c * 3] - ax, vy = P[c * 3 + 1] - ay, vz = P[c * 3 + 2] - az;
+      return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    };
+    var edgeUse = {}, vt = [];
+    for(i = 0; i < n; i++) vt.push([]);
+    for(var f = 0; f < m; f++){
+      var A = F[f * 3], B = F[f * 3 + 1], C = F[f * 3 + 2], N = faceN(A, B, C), L = Math.hypot(N[0], N[1], N[2]);
+      vt[A].push(f); vt[B].push(f); vt[C].push(f);
+      if(!(L > 0)) continue;
+      var nx = N[0] / L, ny = N[1] / L, nz = N[2] / L, d = -(nx * P[A * 3] + ny * P[A * 3 + 1] + nz * P[A * 3 + 2]), area = L / 2;
+      addPlane(A, nx, ny, nz, d, area); addPlane(B, nx, ny, nz, d, area); addPlane(C, nx, ny, nz, d, area);
+      [[A, B], [B, C], [C, A]].forEach(function(e){
+        var ek = e[0] < e[1] ? e[0] * n + e[1] : e[1] * n + e[0];
+        var u = edgeUse[ek] || (edgeUse[ek] = { n: 0, f: f, a: e[0], b: e[1] });
+        u.n++;
+      });
+    }
+    //open edges: a stiff plane through the edge, square to its face
+    Object.keys(edgeUse).forEach(function(ek){
+      var u = edgeUse[ek];
+      if(u.n !== 1) return;
+      var f0 = u.f, N = faceN(F[f0 * 3], F[f0 * 3 + 1], F[f0 * 3 + 2]), L = Math.hypot(N[0], N[1], N[2]);
+      var ex = P[u.b * 3] - P[u.a * 3], ey = P[u.b * 3 + 1] - P[u.a * 3 + 1], ez = P[u.b * 3 + 2] - P[u.a * 3 + 2], el = Math.hypot(ex, ey, ez);
+      if(!(L > 0) || !(el > 0)) return;
+      var px = (ey * N[2] - ez * N[1]) / (el * L), py = (ez * N[0] - ex * N[2]) / (el * L), pz = (ex * N[1] - ey * N[0]) / (el * L);
+      var d = -(px * P[u.a * 3] + py * P[u.a * 3 + 1] + pz * P[u.a * 3 + 2]), w = 100 * el * el;
+      addPlane(u.a, px, py, pz, d, w); addPlane(u.b, px, py, pz, d, w);
+    });
+    var err = function(qa, qb, x, y, z){
+      var o = qa * 10, p = qb * 10, q = function(t){ return Q[o + t] + Q[p + t]; };
+      return q(0) * x * x + 2 * q(1) * x * y + 2 * q(2) * x * z + 2 * q(3) * x + q(4) * y * y + 2 * q(5) * y * z + 2 * q(6) * y
+           + q(7) * z * z + 2 * q(8) * z + q(9);
+    };
+    var ver = new Int32Array(n), dead = new Uint8Array(n), fdead = new Uint8Array(m);
+    //binary heap of [cost, a, b, verA, verB, x, y, z]
+    var H = [];
+    var push = function(e){ H.push(e); var c = H.length - 1; while(c > 0){ var p = (c - 1) >> 1; if(H[p][0] <= H[c][0]) break; var t = H[p]; H[p] = H[c]; H[c] = t; c = p; } };
+    var pop = function(){
+      var top = H[0], last = H.pop();
+      if(H.length){ H[0] = last; var c = 0; for(;;){ var l = 2 * c + 1, r = l + 1, s2 = c;
+        if(l < H.length && H[l][0] < H[s2][0]) s2 = l; if(r < H.length && H[r][0] < H[s2][0]) s2 = r;
+        if(s2 === c) break; var t = H[s2]; H[s2] = H[c]; H[c] = t; c = s2; } }
+      return top;
+    };
+    var cand = function(a, b){
+      var best = null, cs = [[P[a * 3], P[a * 3 + 1], P[a * 3 + 2]], [P[b * 3], P[b * 3 + 1], P[b * 3 + 2]],
+                             [(P[a * 3] + P[b * 3]) / 2, (P[a * 3 + 1] + P[b * 3 + 1]) / 2, (P[a * 3 + 2] + P[b * 3 + 2]) / 2]];
+      for(var t = 0; t < 3; t++){ var e = err(a, b, cs[t][0], cs[t][1], cs[t][2]); if(!best || e < best[0]) best = [e, cs[t]]; }
+      push([Math.max(0, best[0]), a, b, ver[a], ver[b], best[1][0], best[1][1], best[1][2]]);
+    };
+    Object.keys(edgeUse).forEach(function(ek){ var u = edgeUse[ek]; cand(u.a, u.b); });
+    var live = m;
+    var ring = function(v){                     //neighbour vertices of v over its live faces
+      var out = {};
+      vt[v].forEach(function(f){ if(fdead[f]) return; for(var t = 0; t < 3; t++){ var w = F[f * 3 + t]; if(w !== v) out[w] = 1; } });
+      return out;
+    };
+    while(live > target && H.length){
+      var e = pop(), a = e[1], b = e[2];
+      if(dead[a] || dead[b] || ver[a] !== e[3] || ver[b] !== e[4]) continue;
+      //link condition: the shared neighbours are exactly the faces' third corners
+      var ra = ring(a), rb = ring(b), shared = 0, edgeFaces = 0;
+      if(!ra[b]) continue;
+      for(var w in ra) if(rb[w]) shared++;
+      vt[a].forEach(function(f){ if(!fdead[f] && (F[f * 3] === b || F[f * 3 + 1] === b || F[f * 3 + 2] === b)) edgeFaces++; });
+      if(shared !== edgeFaces) continue;
+      //no face turns over (or collapses to a sliver)
+      var np = [e[5], e[6], e[7]], ok = true;
+      [a, b].forEach(function(v){
+        if(!ok) return;
+        vt[v].forEach(function(f){
+          if(!ok || fdead[f]) return;
+          var c0 = F[f * 3], c1 = F[f * 3 + 1], c2 = F[f * 3 + 2];
+          if((c0 === a || c1 === a || c2 === a) && (c0 === b || c1 === b || c2 === b)) return;
+          var N0 = faceN(c0, c1, c2), o = [c0, c1, c2].indexOf(v), tri = [c0, c1, c2];
+          //the moved corner first, so faceN can take its new position
+          var N1 = faceN(tri[o], tri[(o + 1) % 3], tri[(o + 2) % 3], np);
+          var l0 = Math.hypot(N0[0], N0[1], N0[2]), l1 = Math.hypot(N1[0], N1[1], N1[2]);
+          if(!(l1 > 1e-12) || (l0 > 0 && (N0[0] * N1[0] + N0[1] * N1[1] + N0[2] * N1[2]) / (l0 * l1) < 0.2)) ok = false;
+        });
+      });
+      if(!ok) continue;
+      //collapse b into a
+      P[a * 3] = np[0]; P[a * 3 + 1] = np[1]; P[a * 3 + 2] = np[2];
+      for(k = 0; k < 10; k++) Q[a * 10 + k] += Q[b * 10 + k];
+      vt[b].forEach(function(f){
+        if(fdead[f]) return;
+        var hasA = F[f * 3] === a || F[f * 3 + 1] === a || F[f * 3 + 2] === a;
+        if(hasA){ fdead[f] = 1; live--; return; }
+        for(var t = 0; t < 3; t++) if(F[f * 3 + t] === b) F[f * 3 + t] = a;
+        vt[a].push(f);
+      });
+      dead[b] = 1; vt[b] = [];
+      vt[a] = vt[a].filter(function(f){ return !fdead[f]; });
+      ver[a]++;                                 //a's old edges go stale; its new ones are queued
+      var nbs = ring(a);
+      for(var w2 in nbs) cand(a, +w2);
+    }
+    //compact
+    var idx = new Int32Array(n).fill(-1), outV = [], outT = [];
+    for(var g = 0; g < m; g++){
+      if(fdead[g]) continue;
+      for(var t2 = 0; t2 < 3; t2++){
+        var v2 = F[g * 3 + t2];
+        if(idx[v2] < 0){ idx[v2] = outV.length / 3; outV.push(P[v2 * 3], P[v2 * 3 + 1], P[v2 * 3 + 2]); }
+        outT.push(idx[v2]);
+      }
+    }
+    return { verts: Float32Array.from(outV), tris: Uint32Array.from(outT) };
+  }
+
   //Instance matrix (column-major T·R·S) → translation, unit quaternion, per-axis scale.
   function decompose(m){
     var sx = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) || 1;
@@ -34983,8 +38941,16 @@ ALand.runtime.ObjectPhysics = (function(){
       //One collider per primitive. A part's own rotation rides on the instance's; its extents
       //take the instance scale along the part's own axes (exact for uniform scale, the usual case).
       var OC = ALand.runtime.ObjectColliders, iq = [D.q.x, D.q.y, D.q.z, D.q.w];
-      for(var k = 0; k < desc.parts.length; k++){
-        var pt = desc.parts[k], c0 = pt.c;
+      var flat = OC.flatParts ? OC.flatParts(desc.parts) : desc.parts;   //a deck collides as its boxes
+      for(var k = 0; k < flat.length; k++){
+        var pt = flat[k], c0 = pt.c;
+        if(pt.type === 'mesh'){                       //a trimesh: hollow, like the exact mesh below
+          var mp = new Float32Array(pt.pts.length);
+          for(var mj = 0; mj < mp.length; mj += 3){ mp[mj] = pt.pts[mj] * sx; mp[mj + 1] = pt.pts[mj + 1] * sy; mp[mj + 2] = pt.pts[mj + 2] * sz; }
+          cd = R.ColliderDesc.trimesh(mp, pt.tris);
+          if(cd){ var mcol = world.createCollider(cd.setTranslation(D.t.x, D.t.y, D.t.z).setRotation(D.q)); mcol._alandHollow = true; out.push(mcol); }
+          continue;
+        }
         if(pt.type === 'hull'){
           var hp = new Float32Array(pt.pts.length);
           for(var j = 0; j < hp.length; j += 3){ hp[j] = pt.pts[j] * sx; hp[j + 1] = pt.pts[j + 1] * sy; hp[j + 2] = pt.pts[j + 2] * sz; }
@@ -35007,6 +38973,20 @@ ALand.runtime.ObjectPhysics = (function(){
           .setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] })));
       }
       return out;
+    }
+    //THE EXACT MESH: an asset too big to shell, or a shelled one placed large enough to stretch its pieces
+    //across its own openings (describe's meshAtScale). Scale baked into the vertices, as for a hull.
+    var meshOf = desc.kind === 'mesh' ? desc : (desc.mesh && Math.max(sx, sy, sz) > desc.meshAtScale ? desc.mesh : null);
+    if(meshOf){
+      var mv = meshOf.verts, sv = new Float32Array(mv.length);
+      for(var vi = 0; vi < mv.length; vi += 3){ sv[vi] = mv[vi] * sx; sv[vi + 1] = mv[vi + 1] * sy; sv[vi + 2] = mv[vi + 2] * sz; }
+      cd = R.ColliderDesc.trimesh(sv, meshOf.idx);
+      if(cd){
+        var mc = world.createCollider(cd.setTranslation(D.t.x, D.t.y, D.t.z).setRotation(D.q));
+        mc._alandHollow = true;                         //a surface, not a solid: see _insideHollow
+        out.push(mc); return out;
+      }
+      if(desc.kind === 'mesh') return out;
     }
     if(desc.kind === 'hulls'){
       for(var p = 0; p < desc.parts.length; p++){
@@ -35245,6 +39225,28 @@ ALand.runtime.ObjectPhysics = (function(){
   //straight down from `limit`; a face steeper than the asset's walk slope is not footing (the
   //body is pushed off it by resolve instead), and a ray that STARTS inside a shape means its top
   //is out of reach. { y, normal:{x,y,z}, assetId, instanceId, tag } or null.
+  //IS A POINT INSIDE A HOLLOW MESH (the exact-mesh colliders: a surface with no inside). A ray that starts
+  //inside a hull hits at 0 and is refused as footing ("its top is out of reach"); a trimesh has no inside,
+  //so the same ray went straight through and stood the body on the UNDERSIDE of a deck slab: a bridge lip a
+  //little over Step Up was a wall until the body came close enough for the ray to start inside the slab,
+  //then it stepped up onto the slab's bottom face, knee-deep in the deck (David, 2026-11-27). Parity: the
+  //mesh's surfaces straight above the point, counted down from high over it; odd = inside. Indifferent to
+  //winding (asset meshes are not reliably oriented, which Rapier's ORIENTED flag would need).
+  var _rayUp = null, HOLLOW_PROBE_M = 500, HOLLOW_MAX_HITS = 64;
+  function _insideHollow(col, x, y, z){
+    _rayUp = _rayUp || new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+    var oy = y + HOLLOW_PROBE_M, n = 0;
+    for(var k = 0; k < HOLLOW_MAX_HITS; k++){
+      _rayUp.origin.x = x; _rayUp.origin.y = oy; _rayUp.origin.z = z;
+      var h = col.castRayAndGetNormal(_rayUp, oy - y, false);
+      if(!h) break;
+      var t = h.timeOfImpact != null ? h.timeOfImpact : h.toi;
+      if(!(t >= 0) || oy - t <= y) break;
+      n++; oy = oy - t - 1e-4;
+    }
+    return (n & 1) === 1;
+  }
+
   var _ray = null;
   function groundAt(instancer, x, z, limit){
     if(!R || !(limit > -Infinity) || !isFinite(limit)) return null;
@@ -35254,6 +39256,10 @@ ALand.runtime.ObjectPhysics = (function(){
     _each(instancer, x, z, x, z, 0, function(col, entry, i, P){
       var h = col.castRayAndGetNormal(_ray, 1e4, true);
       if(!h || !(h.timeOfImpact > 0)) return;
+      if(col._alandHollow){
+        if(_insideHollow(col, x, limit, z)) return;     //starts inside the mesh: its top is out of reach
+        if(h.normal.y < 0) h = { timeOfImpact: h.timeOfImpact, normal: { x: -h.normal.x, y: -h.normal.y, z: -h.normal.z } };   //a face hit from above faces up, whatever its winding
+      }
       if(h.normal.y < P.desc.cosWalk) return;
       var y = limit - h.timeOfImpact;
       if(best && y <= best.y) return;
@@ -35332,8 +39338,9 @@ ALand.runtime.ObjectPhysics = (function(){
           var under = c1.y - (n.x * (p.x - c1.x) + n.z * (p.z - c1.z)) / n.y;
           if(under <= feetLimit) return;
         }
-        var nx = n.x, nz = n.z, nh = Math.sqrt(nx * nx + nz * nz);
+        var nx = n.x, nz = n.z, nh = Math.sqrt(nx * nx + nz * nz), deep = false, ny0 = n.y, py0 = k.point1.y;
         if(nh < 0.3){
+          deep = true;
           pd.x = p.x; pd.z = p.z;
           var kd = col.contactShape(deepCap, pd, ROT0, 0, _tgt);
           if(!kd || !(kd.distance < 0)) return;
@@ -35345,15 +39352,22 @@ ALand.runtime.ObjectPhysics = (function(){
         //capped so a near-horizontal-normal sliver cannot fling the body.
         var push = Math.min(depth / nh, depth * 4);
         if(!best || push > best.push){
-          var inst = entry.insts[i];
+          var inst = entry.insts[i], Lc = P.live && P.live[i];
           best = { push: push, nx: nx / nh, nz: nz / nh, assetId: entry.assetId,
-                   instanceId: inst && inst.id != null ? inst.id : null };
+                   instanceId: inst && inst.id != null ? inst.id : null,
+                   //WHAT IT MET, for an invisible wall (ALoveableAvatar.debug.wall()): which of the instance's
+                   //colliders, the face's normal, where the contact is against the feet, and whether the
+                   //sideways-only deep probe (DEEP_M down) decided it
+                   contact: { piece: Lc ? Lc.cols.indexOf(col) : -1, pieces: Lc ? Lc.cols.length : 0, kind: P.desc.kind,
+                              normal: [+n.x.toFixed(3), +ny0.toFixed(3), +n.z.toFixed(3)], contactY: +py0.toFixed(3),
+                              feetY: +opts.fromY.toFixed(3), carriesUpTo: +feetLimit.toFixed(3), depthM: +depth.toFixed(4),
+                              walkableFace: ny0 >= P.desc.cosWalk, deepProbe: deep } };
         }
       });
       if(!best) break;
       p.x += best.nx * (best.push + 1e-4);
       p.z += best.nz * (best.push + 1e-4);
-      out.hit = true; out.assetId = best.assetId; out.instanceId = best.instanceId;
+      out.hit = true; out.assetId = best.assetId; out.instanceId = best.instanceId; out.contact = best.contact;
     }
     out.x = p.x; out.z = p.z;
     if(out.hit){
@@ -35404,6 +39418,30 @@ ALand.runtime.ObjectPhysics = (function(){
     groundAt: groundAt,
     raycast: raycast,
     describe: describe,
+    //Where instance i's collision shape stands, as a world box { min:[x,y,z], max, kind, source }
+    //(ALand.debug.instance): its asset's shape through the instance's own matrix. null: no shape.
+    colliderBox: function(entry, i){
+      var P = entry && (entry._phys || null), d = P && P.desc ? P.desc : (entry ? describe(entry) : null);
+      if(!d || !entry.xf) return null;
+      var pts = [], k, j;
+      var corners = function(c, h){ for(var a = -1; a <= 1; a += 2) for(var b = -1; b <= 1; b += 2) for(var e = -1; e <= 1; e += 2) pts.push(c[0] + a * h[0], c[1] + b * h[1], c[2] + e * h[2]); };
+      if(d.kind === 'mesh') pts = Array.prototype.slice.call(d.verts);
+      else if(d.kind === 'hulls') for(k = 0; k < d.parts.length; k++) for(j = 0; j < d.parts[k].length; j++) pts.push(d.parts[k][j]);
+      else if(d.kind === 'compound') for(k = 0; k < d.parts.length; k++){
+        var pt = d.parts[k];
+        if(pt.pts) for(j = 0; j < pt.pts.length; j++) pts.push(pt.pts[j]);   //hull, mesh
+        else { var rr = pt.h ? Math.max(pt.h[0], pt.h[1], pt.h[2]) : Math.max(pt.r || 0, pt.hh || 0) + (pt.r || 0); corners(pt.c, [rr, rr, rr]); }
+      }
+      else if(d.kind === 'trunk') corners(d.c, [d.r, d.hh, d.r]);
+      else if(d.c && d.h) corners(d.c, d.h);
+      var m = entry.xf.subarray(i * 16, i * 16 + 16), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for(j = 0; j < pts.length; j += 3){
+        var x = pts[j], y = pts[j + 1], z = pts[j + 2];
+        var w = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+        for(k = 0; k < 3; k++){ if(w[k] < lo[k]) lo[k] = w[k]; if(w[k] > hi[k]) hi[k] = w[k]; }
+      }
+      return pts.length ? { min: lo, max: hi, kind: d.kind, source: d.source || null } : null;
+    },
     //The shape an asset WOULD get under a (draft) config, in the instancer's local frame — what
     //the Collision tab draws. Same describe(), fed protos measured off the asset's scene.
     describeAsset: function(asset, cfg){
@@ -35413,6 +39451,7 @@ ALand.runtime.ObjectPhysics = (function(){
       return describe({ assetRef: asset, protos: OC.protosOf(asset, c), baseScale: c.scale || 1 }, c);
     },
     generate: generate,
+    _solidTriMesh: function(p, e, m){ return solidTriMesh(p, e, m); },   //tests + diagnostics
     supportPoints: supportPoints,
     hullPartsOf: hullPartsOf,
     decompose: decompose,
@@ -36280,51 +40319,50 @@ ALand.runtime = ALand.runtime || {};
     return (cut === -1 ? '' : base.slice(0, cut + 1)) + rel;
   }
 
-  //ONE loader for every asset. A fresh GLTFLoader per GLB throws away its parse caches and, more
-  //to the point, gives nowhere to hang a shared DRACO/KTX2 configuration if one is ever added.
-  var _loader = null, _plainLoader = null;
+  //ONE loader for every asset, KTX2 + meshopt configured: ALand.runtime.gltfLoader
+  //(ObjectLibrary.js), shared with the editor's import path so both read the same files. A fresh
+  //GLTFLoader per GLB would throw away its parse caches and could not read either extension.
+  //
+  //COMPRESSED OBJECT TEXTURES. Compile Land (editor/optimize-dist.mjs) re-encodes a GLB's opaque
+  //textures as Basis UASTC (KHR_texture_basisu) when the machine has a KTX2 encoder, and bakes a
+  //.ktx2 beside each opaque Materials-tab map; imported GLBs may arrive in KTX2 already. A-Frame's
+  //THREE carries the KTX2Loader, which transcodes them to BC7 / ASTC / ETC2 (whatever this GPU
+  //takes, RGBA8 if none) with the same transcoder the terrain uses (lib/vendor/, see MaterialKTX2).
+  //One KTX2Loader, shared: it owns a worker pool. Null (and every texture loads as it always has)
+  //when any piece is missing.
+  function _rendererOf(director){
+    return (director && director.sceneEl && director.sceneEl.renderer) || null;
+  }
   function _gltfLoader(director){
-    var L = (typeof THREE !== 'undefined') && THREE.GLTFLoader;
-    if(!L) return null;
-    if(!_loader){
-      _loader = new L();
-      var k = _ktx2Loader(director);
-      if(k && _loader.setKTX2Loader) _loader.setKTX2Loader(k);
-    }
-    return _loader;
+    return ALand.runtime.gltfLoader ? ALand.runtime.gltfLoader(_rendererOf(director)) : null;
   }
   //No KTX2: for the -fallback.glb retry, so a transcoder that failed once is not asked again.
   function _gltfLoaderPlain(){
-    var L = (typeof THREE !== 'undefined') && THREE.GLTFLoader;
-    if(!L) return null;
-    return _plainLoader || (_plainLoader = new L());
+    return ALand.runtime.gltfLoader ? ALand.runtime.gltfLoader(null, {ktx2: false}) : null;
   }
-
-  //COMPRESSED OBJECT TEXTURES. Compile Land (editor/optimize-dist.mjs) re-encodes a GLB's opaque
-  //textures as Basis UASTC (KHR_texture_basisu) when the machine has a KTX2 encoder, and bakes a
-  //.ktx2 beside each opaque Materials-tab map. A-Frame's THREE carries the KTX2Loader, which
-  //transcodes them to BC7 / ASTC / ETC2 (whatever this GPU takes, RGBA8 if none) with the same
-  //transcoder the terrain uses (lib/vendor/, see MaterialKTX2). One loader, shared: it owns a worker
-  //pool. Null (and every texture loads as it always has) when any piece is missing.
-  var _ktx2 = null, _ktx2Tried = false;
   function _ktx2Loader(director){
-    if(_ktx2Tried) return _ktx2;
-    _ktx2Tried = true;
-    try {
-      var K = typeof THREE !== 'undefined' && THREE.KTX2Loader;
-      var MK = ALand.runtime.MaterialKTX2;
-      var dir = MK && (MK.TRANSCODER_DIR || MK._vendorDir);
-      var r = (director && director.sceneEl && director.sceneEl.renderer) ||
-              (typeof AFRAME !== 'undefined' && AFRAME.scenes && AFRAME.scenes[0] && AFRAME.scenes[0].renderer) || null;
-      if(K && dir && r) _ktx2 = new K().setTranscoderPath(dir).detectSupport(r);
-    } catch(e){ _ktx2 = null; }
-    return _ktx2;
+    return ALand.runtime.ktx2Loader ? ALand.runtime.ktx2Loader(_rendererOf(director)) : null;
   }
 
   //`fallback` (optional): the same model with ordinary textures (<name>-fallback.glb), tried when
   //`url` cannot load — in practice, when its KTX2 textures cannot be transcoded here.
-  function _loadGltf(url, director, fallback){
+  //`key` (optional): the asset's key from objects.json `crypto.keys` — the build encrypted its object
+  //files (AssetCrypto). The file is fetched and decrypted here and PARSED from memory: no blob URL,
+  //so the plain bytes are never addressable and there is no extra copy to revoke.
+  function _loadGltf(url, director, fallback, key){
+    var AC = ALand.runtime.AssetCrypto;
     var once = function(L, u){
+      if(key){
+        if(!AC) return Promise.resolve({error: new Error('encrypted build without AssetCrypto.js')});
+        return AC.fetchBytes(u, key).then(function(buf){
+          return new Promise(function(resolve){
+            //Resource path for any relative URI inside the file (a GLB has none; a .gltf would).
+            L.parse(buf, u.replace(/[?#].*$/, '').replace(/[^/]*$/, ''),
+              function(gltf){ resolve(gltf && gltf.scene ? gltf : null); },
+              function(err){ resolve({error: err}); });
+          });
+        }, function(err){ return {error: err}; });
+      }
       return new Promise(function(resolve){
         L.load(u, function(gltf){ resolve(gltf && gltf.scene ? gltf : null); },
           undefined,
@@ -36347,7 +40385,8 @@ ALand.runtime = ALand.runtime || {};
     //A model with a fallback has KTX2 textures. Make sure the transcoder is actually here first:
     //GLTFLoader does NOT fail a model whose textures fail — it logs "Couldn't load texture" and
     //hands back the model with those maps missing, which would draw untextured objects.
-    var ready = (fallback && _ktx2 && _ktx2.init) ? _ktx2.init().then(function(){ return true; }, function(){ return false; })
+    var K2 = _ktx2Loader(director);
+    var ready = (fallback && K2 && K2.init) ? K2.init().then(function(){ return true; }, function(){ return false; })
                                                   : Promise.resolve(true);
     return ready.then(function(ok){
       if(!ok) return useFallback('the KTX2 transcoder could not be loaded');
@@ -36598,6 +40637,11 @@ ALand.runtime = ALand.runtime || {};
       var texVer = doc.textureVersions || {};
       var texUrl = function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n) + (texVer[n] ? '?b=' + texVer[n] : ''); };
       var texKtx2Url = function(n){ return _siblingOf(mapUrl, 'objects/textures/' + n + '.ktx2') + (texVer[n + '.ktx2'] ? '?b=' + texVer[n + '.ktx2'] : ''); };
+      //Encrypted build (Compile Land's "Encrypt object files"): one key per asset, and one per
+      //Materials-tab map ('tex:' + name, shared with its .ktx2). Absent → every file loads as before.
+      var cryptoKeys = (doc.crypto && doc.crypto.keys) || null;
+      var keyOf = function(id){ return (cryptoKeys && cryptoKeys[id]) || null; };
+      var texKeyOf = cryptoKeys ? function(n){ return cryptoKeys['tex:' + n] || null; } : null;
 
       var ids = Object.keys(used), missing = [];
       var byId = {};
@@ -36678,9 +40722,33 @@ ALand.runtime = ALand.runtime || {};
       //The level an asset starts with: its coarsest (a streamed one), or its full model (plain ones,
       //and road kit pieces, which RouteScene builds once from `scene` and must not get coarse).
       var coarsest = function(st){ for(var k = st.urls.length - 1; k >= 0; k--) if(st.urls[k]) return k; return 0; };
+      //A streamed asset with an instance NEAR the opening camera starts at the level that instance
+      //wants, not the coarsest: otherwise the curtain lifts on billboards standing at your feet and
+      //the real trees only arrive afterwards, three files at a time, once _afterTick is hooked
+      //(after this whole pool). Same coverage law as ObjectInstancer._coverage, from horizontal
+      //distance and the asset's height at base scale — a deliberate under-estimate of the true
+      //3D distance's error, erring towards the finer level. Far assets keep coarsest-first.
+      var camK = 1 / (2 * Math.tan(((director.camera && director.camera.fov) || 80) * Math.PI / 360));
+      var startLevel = function(id, st){
+        var a = st.a, cfg = a && a.config;
+        var OLs = ALand.runtime.ObjectLibrary;
+        if(cfg && OLs && OLs.migrateLodScreens) OLs.migrateLodScreens(cfg);
+        var h = ((a && a.size && a.size.y) || 0) * ((cfg && cfg.scale) || 1);
+        var lc = (cfg && cfg.customLods) || [];
+        var c = coarsest(st);
+        if(!(h > 0)) return c;
+        var cov = h * camK * 100 / Math.max(1, nearestDist(id, camX, camZ));
+        var lvl = 0;
+        for(var t = 1; t < st.urls.length; t++){
+          var e = lc[t - 1] || {};
+          var scr = (e.screen > 0) ? e.screen : (OLs && OLs.lodScreenDefault ? OLs.lodScreenDefault(t - 1) : 0);
+          if(st.urls[t] && cov <= scr) lvl = t; else break;
+        }
+        return lvl;
+      };
       var firstLevel = function(id){
         var st = stateOf(id);
-        return (!st.streamed || routeIds[id]) ? 0 : coarsest(st);
+        return (!st.streamed || routeIds[id]) ? 0 : startLevel(id, st);
       };
       var finest = function(st){ for(var k = 0; k < st.scenes.length; k++) if(st.scenes[k]) return st.scenes[k]; return null; };
       //The Materials-tab maps, fetched once per streamed asset and shared by every level.
@@ -36692,10 +40760,17 @@ ALand.runtime = ALand.runtime || {};
         }
         return (st.tex = new Promise(function(res){
           OL.loadMaterialTextures(OL.materialTextureNames(st.a.config), texUrl,
-                                  {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url}, res);
+                                  {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url, keyFor: texKeyOf}, res);
         }));
       };
-      var inflight = 0;
+      //`inflight` counts every model download (stats); `streaming` only the streamer's own. The
+      //streamer gates on ITS count: gated on the shared one, the 4-wide startup pool held it at
+      //4 ≥ STREAM.inflight for the whole load, so no coarser level could be fetched until every
+      //asset's first file had landed — minutes on a big world, with every far instance standing
+      //in at its nearest-instance level (LOD0). Now that the instancer refuses finer stand-ins
+      //(ObjectInstancer _nearestDrawn), far instances WAIT for these fetches, so they must start
+      //from the first frame.
+      var inflight = 0, streaming = 0;
 
       //One level of one asset. Resolves true when it landed.
       var loadLevel = function(id, k){
@@ -36705,7 +40780,7 @@ ALand.runtime = ALand.runtime || {};
         inflight++;
         var url = _siblingOf(mapUrl, st.urls[k]), fb = st.fbs[k] ? _siblingOf(mapUrl, st.fbs[k]) : null;
         return (st.streamed ? texReady(st) : Promise.resolve(null)).then(function(cache){
-          return _loadGltf(url, director, fb).then(function(gltf){ return {gltf: gltf, cache: cache}; });
+          return _loadGltf(url, director, fb, keyOf(id)).then(function(gltf){ return {gltf: gltf, cache: cache}; });
         }).then(function(r){
           inflight--;
           var gltf = r.gltf;
@@ -36716,7 +40791,10 @@ ALand.runtime = ALand.runtime || {};
             //plus the `.config` that decides up-axis, ground conform, wind, cutout and LOD. Carried
             //through the build verbatim so a placed object looks the same in a dist page as it did
             //in the editor.
-            var rec0 = {id: id, name: a.name || id, scene: gltf.scene, config: a.config || {}, size: a.size || null};
+            var rec0 = {id: id, name: a.name || id, scene: gltf.scene, config: a.config || {}, size: a.size || null,
+                        //Its animation clips: an instance whose record carries `anim` plays one
+                        //(ObjectInstancer "animated instances"). Only level 0 — the clone source.
+                        _clips: (gltf.animations && gltf.animations.length) ? gltf.animations : null};
             //Finish the model exactly as the editor does on load (PBR coercion, dead maps,
             //multi-material split, cutout). Skipping this is what turned unlit or texture-broken
             //assets solid black in a build while the editor showed them fine.
@@ -36726,7 +40804,7 @@ ALand.runtime = ALand.runtime || {};
             var applied = (OLp && OLp.applyMaterialConfigFrom && OLp.hasMaterialConfig(rec0.config))
               ? new Promise(function(res){
                   OLp.applyMaterialConfigFrom(rec0, texUrl, res,
-                                              {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url});
+                                              {ktx2: ktx2Names, ktx2Loader: _ktx2Loader(director), ktx2Url: texKtx2Url, keyFor: texKeyOf});
                 })
               : Promise.resolve();
             return applied.then(function(){
@@ -36770,7 +40848,7 @@ ALand.runtime = ALand.runtime || {};
         var a = table[id], rec = byId[id];
         if(!a || !a.collider || !rec || rec._colliderLoading) return;
         rec._colliderLoading = true;
-        _loadGltf(_siblingOf(mapUrl, a.collider), director).then(function(cg){
+        _loadGltf(_siblingOf(mapUrl, a.collider), director, null, keyOf(id)).then(function(cg){
           if(cg && cg.scene){ rec._colliderScene = cg.scene; rec._colliderPersisted = true; }
         });
       };
@@ -36812,22 +40890,26 @@ ALand.runtime = ALand.runtime || {};
           }
         });
         queue.sort(function(p, q){ return p.d - q.d; });
-        while(inflight < S.inflight && queue.length){
+        while(streaming < S.inflight && queue.length){
           var job = queue.shift();
           if(job.wake){ if(!deferred[job.id]) continue; delete deferred[job.id]; }
           if(stateOf(job.id).state[job.k] !== 'idle') continue;
-          loadLevel(job.id, job.k);
+          streaming++;
+          loadLevel(job.id, job.k).then(function(){ streaming--; }, function(){ streaming--; });
         }
         evict(t);
       };
       var evict = function(t){
         var total = 0, cands = [];
         Object.keys(stream).forEach(function(id){
-          var st = stream[id], c = coarsest(st);
+          var st = stream[id], c = coarsest(st), nLoaded = 0;
+          for(var j = 0; j < st.state.length; j++) if(st.state[j] === 'loaded') nLoaded++;
           for(var k = 0; k < st.scenes.length; k++){
             if(st.state[k] !== 'loaded') continue;
             total += st.bytes[k];
-            if(st.streamed && k !== c && !(routeIds[id] && k === 0) && t - st.lastWant[k] > S.evictAfterS * 1000){
+            //Never an asset's LAST loaded level: a near asset starts at a fine level (startLevel),
+            //so the coarsest is not guaranteed to be the one standing in.
+            if(st.streamed && k !== c && nLoaded > 1 && !(routeIds[id] && k === 0) && t - st.lastWant[k] > S.evictAfterS * 1000){
               cands.push({id: id, k: k, at: st.lastWant[k], bytes: st.bytes[k]});
             }
           }
@@ -36837,6 +40919,10 @@ ALand.runtime = ALand.runtime || {};
         cands.sort(function(p, q){ return p.at - q.at; });
         for(var i = 0; i < cands.length && total > budget; i++){
           var c = cands[i], st = stream[c.id], rec = byId[c.id], sc = st.scenes[c.k];
+          //Re-count: an earlier pass of this loop may have taken the asset's other level.
+          var left = 0;
+          for(var j2 = 0; j2 < st.state.length; j2++) if(st.state[j2] === 'loaded') left++;
+          if(left <= 1) continue;
           inst.dropLevel(c.id, c.k);
           st.scenes[c.k] = null; st.state[c.k] = 'idle'; st.bytes[c.k] = 0;
           if(rec){ rec._lodScenes = st.scenes.slice(1); rec.scene = finest(st); }
@@ -36850,7 +40936,7 @@ ALand.runtime = ALand.runtime || {};
         stream: stream, deferred: deferred, config: S,
         tick: tick,
         stats: function(){
-          var out = {assets: 0, levelsLoaded: 0, bytes: 0, deferred: Object.keys(deferred).length, inflight: inflight};
+          var out = {assets: 0, levelsLoaded: 0, bytes: 0, deferred: Object.keys(deferred).length, inflight: inflight, streaming: streaming};
           Object.keys(stream).forEach(function(id){
             var st = stream[id]; out.assets++;
             for(var k = 0; k < st.state.length; k++) if(st.state[k] === 'loaded'){ out.levelsLoaded++; out.bytes += st.bytes[k]; }
@@ -36865,12 +40951,16 @@ ALand.runtime = ALand.runtime || {};
         };
       });
 
+      //STREAM FROM THE FIRST FRAME, not after the whole pool. The tick only touches assets that
+      //already have an instancer entry (`e._want`), so an asset streams its finer levels as soon
+      //as its first one is built — waiting for the slowest of ~100 assets is what left a world
+      //showing billboards for the better part of a minute (the curtain gives up at 30 s).
+      inst._afterTick = tick;
       return _pool(jobs, 4).then(function(){
         //A last reconciling pass. Every asset that resolved has already been built by its own
         //arrival; this one exists to DROP the entries of assets that turned out to be missing,
         //which the incremental syncs could not distinguish from "still downloading".
         inst.syncGroups(groups, resolve);
-        inst._afterTick = tick;
         var nStreamed = Object.keys(stream).filter(function(id){ return stream[id].streamed; }).length;
         var report = {assets: Object.keys(byId).length, instances: total,
                       layers: plan.length, missing: missing,
@@ -39099,8 +43189,46 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return t * t * (3 - 2 * t);
   }
 
+  //Each control point's arc position (the nearest densified sample, searched FORWARD from the
+  //previous node so a route that crosses itself cannot send a node back to the wrong pass) with
+  //its sink. Null when no node has one — the common case costs nothing downstream.
+  function _nodeSinks(points, x, z, s, n){
+    var any = false, k;
+    for(k = 0; k < points.length; k++) if(points[k] && points[k].sink) any = true;
+    if(!any) return null;
+    var out = [], from = 0;
+    for(k = 0; k < points.length; k++){
+      var p = points[k], best = from, bd = Infinity;
+      for(var i = from; i < n; i++){
+        var dx = x[i] - p.x, dz = z[i] - p.z, d = dx * dx + dz * dz;
+        if(d < bd){ bd = d; best = i; }
+      }
+      out.push([+s[best].toFixed(3), +(p.sink || 0)]);
+      from = best;
+    }
+    return out;
+  }
+
   var PathSolve = {
     DEFAULTS: DEFAULTS,
+
+    //fn(at) → the per-node sink at arc position `at` (metres; + deeper), linear between nodes
+    //and held past the ends. Returns null for a route with no per-node sink, so callers can skip
+    //the per-vertex call entirely.
+    nodeSinkAt: function(sv){
+      var ns = sv && sv.params && sv.params.nodeSinks;
+      if(!ns || !ns.length) return null;
+      return function(at){
+        if(at <= ns[0][0]) return ns[0][1];
+        for(var i = 1; i < ns.length; i++){
+          if(at <= ns[i][0]){
+            var span = ns[i][0] - ns[i - 1][0];
+            return span > 1e-6 ? ns[i - 1][1] + (ns[i][1] - ns[i - 1][1]) * (at - ns[i - 1][0]) / span : ns[i][1];
+          }
+        }
+        return ns[ns.length - 1][1];
+      };
+    },
 
     //Solve one route.
     //  opts = { points:[{x,y,z}], curve:'curve'|'line', sampleHeight(x,z)→worldY,
@@ -39128,6 +43256,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
       var length = s[n - 1];
       if(length < 1e-3) return null;
+      //PER-NODE SINK → a profile along the arc ([[s, metres], …] in P.nodeSinks, read back by
+      //PathSolve.nodeSinkAt). It rides in params because params is what packSolve ships, so a
+      //build lays the same stones the editor did. Only kit PIECES read it — not the carve, not
+      //the bed — so it is a placement tweak, never an earthworks change.
+      P.nodeSinks = _nodeSinks(opts.points || [], x, z, s, n);
       for(i = 0; i < n; i++) g[i] = opts.sampleHeight(x[i], z[i]);
 
       //Grade-limited roadbed: two O(n) Lipschitz envelopes (see header), blended by
@@ -40007,11 +44140,36 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             place(kit.start.key, sp.s0 + kit.start.lenM / 2);
             cursor = sp.s0 + kit.start.lenM + gap;
           }
-          while(rep.length && guard2++ < CAP && out.length < CAP){
+          //⚠ THE SLACK GOES INTO THE JOINTS, NOT BEFORE THE END CAP. This used to lay pieces at
+          //their natural length until the next one did not fit, then drop the end cap at the
+          //route's very end — so everything left over, up to a whole piece, was bare ground
+          //between the last stone and the cap (Dante's cobbles: the end cluster sat a metre and
+          //more off the run). Choose the count that lands NEAREST the span instead (one more
+          //piece when overrunning by it is closer than stopping short), then share the
+          //difference across every joint: a few cm each, invisible, and the pieces keep their
+          //own shapes — stretching stones the way a bridge deck stretches would not.
+          var run2 = [], used = 0, avail = stop - cursor;
+          while(rep.length && guard2++ < CAP && out.length + run2.length < CAP){
             var rp = pickFrom(rep);
-            if(!rp || cursor + rp.lenM > stop + 1e-6) break;
-            place(rp.key, cursor + rp.lenM / 2);
-            cursor += rp.lenM + gap;
+            if(!rp) break;
+            var next = used + (run2.length ? gap : 0) + rp.lenM;
+            if(next > avail + 1e-6){
+              //Overrun with this piece, or stop short without it — whichever misses by less,
+              //and never squeeze a joint by more than a quarter of the piece.
+              var over = next - avail, under = avail - used;
+              if(run2.length && over < under && over / (run2.length + 1) < rp.lenM / 4){ run2.push(rp); used = next; }
+              else if(!run2.length && avail > rp.lenM * 0.75){ run2.push(rp); used = next; }
+              break;
+            }
+            run2.push(rp); used = next;
+          }
+          //Joints that share the slack: between pieces, plus the one before the end cap. With no
+          //end cap the run simply spreads to the span's end.
+          var joints = (run2.length - 1) + (endLen ? 1 : 0);
+          var extra = (run2.length && joints > 0) ? (avail - used) / joints : 0;
+          for(var rq = 0; rq < run2.length && out.length < CAP; rq++){
+            place(run2[rq].key, cursor + run2[rq].lenM / 2);
+            cursor += run2[rq].lenM + gap + extra;
           }
           if(endLen) place(kit.end.key, sp.s1 - endLen / 2);
         }
@@ -40203,15 +44361,57 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return 0;
   }
 
+  //WHAT A JUNCTION CAP IS MADE OF: the widest arm's road tag — the same arm whose material the
+  //cap is drawn in (RouteMeshBuilder.sync), so a crossing sounds like the road it looks like.
+  //...and its FOOTING (the route's resolved movement, RouteMeshBuilder.footTagsFor), same arm.
+  function _widestArmRoute(jn, routes){
+    var widest = null, arms = jn.arms || [];
+    for(var a = 0; a < arms.length; a++){
+      if(!widest || arms[a].halfW > widest.halfW) widest = arms[a];
+    }
+    if(!widest) return null;
+    for(var q = 0; q < routes.length; q++){
+      if(routes[q] && routes[q].pathId === widest.pathId) return routes[q];
+    }
+    return null;
+  }
+  //A ROAD THAT IS ONLY PAINT (David, 2026-11-29, sunken-shores: "my avatar got bounced up into the
+  //air as if the road pushed them up with an invisible navmesh"). textureAs 'paint' with no kit draws
+  //NO geometry at all: the road is the terrain, coloured. Its solved bed is where the road WOULD stand
+  //if the carve had landed, and where the carve is stale that bed floats over the ground you can see —
+  //by 10 m on sunken-shores' loop at (657, 509). Taking it as footing (a surface patch, or the
+  //roadbed height in groundAt) built invisible ramps and kerbs out of thin air. A painted road's
+  //walk surface is the ground under the paint; only its engineering (friction, level across,
+  //never tumbles) is the road's.
+  function _paintOnly(rt){
+    var p = (rt && rt.params) || {};
+    return p.textureAs === 'paint' && !p.kitId && p.surface !== 'kit' && p.surface !== 'both';
+  }
+  //A junction is paint when every arm it joins is.
+  function _junctionPaint(jn, routes){
+    var arms = jn.arms || [];
+    if(!arms.length) return false;
+    for(var a = 0; a < arms.length; a++){
+      var hit = null;
+      for(var q = 0; q < routes.length; q++) if(routes[q] && routes[q].pathId === arms[a].pathId){ hit = routes[q]; break; }
+      if(!hit || !_paintOnly(hit)) return false;
+    }
+    return true;
+  }
+  function _junctionTag(jn, routes){ var r = _widestArmRoute(jn, routes); return (r && r.tag) || null; }
+  function _junctionFooting(jn, routes){ var r = _widestArmRoute(jn, routes); return (r && r.footing) || null; }
+
   var PathNav = {
 
     STATE_CODE: STATE_CODE,
     LIFT_M: LIFT_M,
 
     //Rasterize every solved route into bake-resolution roadbed grids.
-    //  routes = [{ pathId, solve, params }]   (solve = a PathSolve solve or unpackSolve output)
+    //  routes = [{ pathId, solve, params, footing? }]   (solve = a PathSolve solve or unpackSolve output)
     //  opts   = { n, worldX, worldZ, junctions }
-    //→ { cover, y, state } each n×n, or null when no route contributes.
+    //→ { cover, y, state, sink, maxSink } each n×n, or null when no route contributes.
+    //  sink/maxSink: the ROAD's own sinkDepthM/maxSinkM (its `footing`) where the road that won
+    //  the cell has one, NaN where it does not — NavmeshBake then keeps the terrain's.
     //
     //Walks each centerline at half-cell steps stamping a widthM/2 (+blend) disc —
     //O(length·width), no per-cell nearest-segment search. `y` is the ROADBED profile
@@ -40221,7 +44421,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(!PS || !routes || !routes.length) return null;
       var n = opts.n, N = n * n;
       var cellX = opts.worldX / n, cellZ = opts.worldZ / n;
-      var out = { cover: new Float32Array(N), y: new Float32Array(N), state: new Uint8Array(N) };
+      var out = { cover: new Float32Array(N), y: new Float32Array(N), state: new Uint8Array(N),
+                  sink: new Float32Array(N).fill(NaN), maxSink: new Float32Array(N).fill(NaN) };
       var any = false;
       for(var r = 0; r < routes.length; r++){
         var rt = routes[r], sv = rt.solve;
@@ -40229,6 +44430,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         any = true;
         var halfW = _widthOf(rt) / 2, blend = _blendOf(rt);
         var reach = halfW + blend;
+        var fSink = rt.footing ? rt.footing.sinkDepthM : NaN, fMax = rt.footing ? rt.footing.maxSinkM : NaN;
         //THE DRAWN SURFACE = roadbed + surfaceOffsetAt + lift. Two terms, and for a long time
         //only the second was here: `solve.y` is the ROADBED, and what is drawn on it sits
         //`surfaceOffsetM·endFade` away (DEFAULT −0.08 m — a road is sunk into its bed unless you
@@ -40259,6 +44461,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                 out.cover[i] = w;
                 out.y[i] = f.y + offAt(s) - diveAt(s) + drawnY;
                 out.state[i] = state;
+                out.sink[i] = fSink; out.maxSink[i] = fMax;
               }
             }
           }
@@ -40274,6 +44477,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       for(var jq = 0; jq < jns.length; jq++){
         var jn = jns[jq];
         var jLift = _junctionLift(jn, routes), jOff = _junctionOffset(jn, routes);
+        var jFoot = _junctionFooting(jn, routes);
         //THE REGION, not a circle. footprintM is only the circumscribed radius — it bounds the
         //cells worth testing; PathJunction.contains says which of them the cap actually covers.
         //Stamp the circle instead and the avatar walks on a ring of grass around every junction
@@ -40305,6 +44509,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //comment here used to claim this was "exactly the height the cap mesh is built at";
             //it was not, and a claim in a comment is not a measurement.
             out.cover[ji] = 1; out.state[ji] = 1;
+            out.sink[ji] = jFoot ? jFoot.sinkDepthM : NaN; out.maxSink[ji] = jFoot ? jFoot.maxSinkM : NaN;
             out.y[ji] = ((PJ && PJ.heightAt) ? PJ.heightAt(jn, jwx, jwz) : jn.y) + jOff + jLift;
           }
         }
@@ -40338,7 +44543,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //           drawn above its roadbed (RouteMeshBuilder.surfaceLiftFor) — the avatar stands
     //           on what is drawn, not on the bed under it.
     //  opts   = { junctions }
-    //→ fn(x, z) → { state, y, tanT, w } or null, with .aabb.
+    //→ fn(x, z) → { state, y, tanT, w, tag, mov } or null, with .aabb. (`tag`: the route's footing
+    //  tag; `mov`: its resolved movement, `footing`, or null.)
     //
     //⚠ `w` IS NOT OPTIONAL, AND IT IS THE EDGE. A road's surface is drawn a little above the
     //ground (see liftM), so reporting it as the footing across a hard band and the terrain one
@@ -40350,6 +44556,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //top, easing to 0 by the time the strip is buried — and the caller blends the road's height
     //to the terrain's by it, which is the shape that is actually drawn.
     EDGE_M: EDGE_M,
+    paintOnly: _paintOnly,
     pointSampler: function(routes, opts){
       var PS = ALand.runtime.terrain.PathSolve;
       opts = opts || {};
@@ -40386,7 +44593,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             (bins[bi] || (bins[bi] = [])).push(k);
           }
         }
-        lanes.push({ sv: sv, halfW: halfW, edge: edge, lift: lift, spans: _routeSpans(rt),
+        lanes.push({ sv: sv, halfW: halfW, edge: edge, lift: lift, spans: _routeSpans(rt), paint: _paintOnly(rt),
+                     tag: rt.tag || null, footing: rt.footing || null,
+                     pieces: rt.pieces || null,
                      offAt: PS.surfaceOffsetAt(sv),
                      diveAt: PS.endDiveAt(sv, rt.diveM || 0),
                      bx0: bx0, bz0: bz0, gw: gw, gh: gh, cell: cell, bins: bins });
@@ -40402,7 +44611,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var jn = junctions[i];
         if(!jn) continue;
         discs.push({ jn: jn, lift: _junctionLift(jn, routes), off: _junctionOffset(jn, routes),
-                     r: (jn.footprintM > 0 ? jn.footprintM : jn.radiusM) });
+                     r: (jn.footprintM > 0 ? jn.footprintM : jn.radiusM),
+                     tag: _junctionTag(jn, routes), footing: _junctionFooting(jn, routes),
+                     paint: _junctionPaint(jn, routes) });
       }
 
       var fn = function(x, z){
@@ -40417,7 +44628,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var tj = Math.sqrt((D.jn.gradeX || 0) * (D.jn.gradeX || 0) +
                              (D.jn.gradeZ || 0) * (D.jn.gradeZ || 0));
           void gx;
-          return { state: 1, y: g + D.off + D.lift, w: 1, tanT: tj };
+          return { state: 1, y: g + D.off + D.lift, w: 1, tanT: tj, tag: D.tag, mov: D.footing,
+                   gx: D.jn.gradeX || 0, gz: D.jn.gradeZ || 0, paint: D.paint };
         }
         var best = null, bestD = Infinity;
         for(var L = 0; L < lanes.length; L++){
@@ -40456,9 +44668,32 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             for(var q2 = 0; q2 < sp.length; q2++){
               if(sAt >= sp[q2].s0 && sAt <= sp[q2].s1){ st = STATE_CODE[sp[q2].state] || 1; break; }
             }
-            best = { state: st, w: wEdge,
+            //STONE OR GAP. A kit road used to sound like its paint everywhere (the pieces' own
+            //tag only reached bridge decks), so walking on the cobbles played the dirt between
+            //them. On a piece its asset's sound and footing win; in a gap the road's paint (or,
+            //with none, the terrain) answers, exactly as before.
+            var tagHere = ln.tag, movHere = ln.footing;
+            if(ln.pieces && st !== 3 && L2 > 1e-12){
+              var sl = Math.sqrt(L2);
+              var lat = (x - (px + dx * t)) * (dz / sl) + (z - (pz + dz * t)) * (-dx / sl);
+              var pc = ln.pieces.at(sAt, lat);
+              if(pc){ if(pc.tag) tagHere = pc.tag; if(pc.mov) movHere = pc.mov; }
+            }
+            //The road's own GRADIENT (dy/dx, dy/dz): its grade along the tangent, level across.
+            //The footing's normal and slide direction come from this on a road — the terrain's
+            //normal there is the hillside the road was benched into, which points downhill OFF
+            //the road and slid you back as if you were on the cliff.
+            //…except on STAIRS, whose walk surface is their treads: flat. The profile between
+            //samples is the average climb, steep by definition on a stairs span (NavmeshBake).
+            var gr = (ds > 1e-6 && st !== 2) ? (y1 - y0) / ds : 0, sl2 = Math.sqrt(L2);
+            //`paint` + the unit tangent (tx, tz): a painted road is walked on the TERRAIN, so its
+            //grade is the ground's along this tangent, level across (NavmeshQueryCore.paintFooting).
+            best = { state: st, w: wEdge, tag: tagHere, mov: movHere,
                      y: y0 + (y1 - y0) * t + ln.offAt(sAt) - ln.diveAt(sAt) + ln.lift,
-                     tanT: ds > 1e-6 ? Math.abs(y1 - y0) / ds : 0 };
+                     tanT: Math.abs(gr),
+                     gx: sl2 > 1e-9 ? gr * dx / sl2 : 0, gz: sl2 > 1e-9 ? gr * dz / sl2 : 0,
+                     paint: ln.paint,
+                     tx: sl2 > 1e-9 ? dx / sl2 : 0, tz: sl2 > 1e-9 ? dz / sl2 : 0 };
           }
         }
         return best;
@@ -40491,7 +44726,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
     //Ribbons for the stretches that need a multi-level SURFACE patch, i.e. the ones that do
     //not coincide with the ground.
-    //  routes = [{ pathId, solve, params }]
+    //  routes = [{ pathId, solve, params, tag?, deckTag? }]  (tags: RouteMeshBuilder.footTagsFor)
     //  opts   = { terrainAt(x,z)→worldY | null, liftM, segM, tag }
     //→ [{ id, x0,z0,y0, x1,z1,y1, widthM, tag, state, flags }]
     //
@@ -40527,10 +44762,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var drawn = rt.liftM || 0;
         var offAt = PS.surfaceOffsetAt(sv);
         var diveAt = PS.endDiveAt(sv, rt.diveM || 0);
-        var spans = _routeSpans(rt);
+        var spans = _routeSpans(rt), paint = _paintOnly(rt);
         for(var i = 0; i < spans.length; i++){
           var isBridge = spans[i].state === 'bridge';
-          if(!isBridge && !terrainAt) continue;
+          //A painted road draws nothing to stand on above the ground, so a bed that measures
+          //clear of it is a STALE solve, not an embankment (see _paintOnly).
+          if(!isBridge && (!terrainAt || paint)) continue;
           var s0 = spans[i].s0, s1 = spans[i].s1;
           if(!(s1 > s0)) continue;
           var nSeg = Math.max(1, Math.ceil((s1 - s0) / segM));
@@ -40554,8 +44791,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                        widthM: wM,
                        //A deck is built of the kit's material; a raised roadbed is still the
                        //road's own surface, so it keeps the path's footing rather than
-                       //borrowing a bridge's.
-                       tag: isBridge ? (opts.tag || 'wood') : 'default',
+                       //borrowing a bridge's. Both come off the ROUTE (RouteMeshBuilder.
+                       //footTagsFor): these used to be the constants 'wood' and 'default',
+                       //so a stone bridge rang hollow and its raised approaches sounded like
+                       //bare dirt. The constants are now only what an untagged road falls to.
+                       tag: isBridge ? (rt.deckTag || rt.tag || opts.tag || 'wood')
+                                     : (rt.tag || 'default'),
                        state: spans[i].state || 'surface' });
           }
         }
@@ -41002,6 +45243,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return (arm.halfW > 0 ? arm.halfW : 1) * (1 + k * k);
   }
 
+  //What an arm PROPOSES for the junction's height: its own roadbed before any junction bent it.
+  //
+  //⚠⚠ NOT `arm.y`, WHICH IS THE BED THE PREVIOUS ROUND'S ANCHOR ALREADY DRAGGED TO THE AGREED
+  //HEIGHT — so agreeing on the mean of those agrees with itself, for ever, whatever it was. That
+  //made a junction a memory: if its first agreement was taken on wrong ground it never let go.
+  //sunken-shores (2026-12-01): j657_509 held 15.92 m with every arm's own bed at 5.33-5.49 m on
+  //5.33 m of ground, and j534_253 held 8.72 m over 5.13 m — the first solve of a session lands in
+  //the boot window, when the tiles still show their stream-in composition (tens of metres off),
+  //and every later round re-agreed on the anchored beds. Route-8 was dragged up a 108% grade to a
+  //plug ten metres in the air, and each re-carve built the walls to it.
+  //Proposing from y0 makes the answer a function of the roads and the ground only: it is the
+  //same on every round (so it also settles in one), and a bad round is forgotten the moment the
+  //ground is right. Falls back to `y` for a shipped record whose packed solve has no y0.
+  function _proposalY(arm){
+    return (arm.y0 != null) ? arm.y0 : arm.y;
+  }
+
   //Steepest tilt a junction may take, as a fraction. A fit through arms that disagree wildly
   //(a lane arriving on an embankment beside a sunken trunk) would otherwise produce a plane
   //steeper than any road leaving it.
@@ -41031,7 +45289,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var reach = arm.trimM != null ? arm.trimM : 0;
       var at = Math.max(0, Math.min(rt.solve.length, arm.s + arm.sign * reach));
       var f = PS.frameAt(rt.solve, at);
-      pts.push({ x: f.x - cx, z: f.z - cz, y: f.y, w: _armWeight(arm),
+      //The road's OWN profile (y0), not the bed a previous round anchored — see _proposalY.
+      pts.push({ x: f.x - cx, z: f.z - cz, y: (f.y0 != null ? f.y0 : f.y), w: _armWeight(arm),
                  cap: (arm.maxGradePct != null ? arm.maxGradePct : 8) / 100 });
     }
     if(!pts.length) return { y: fallbackY, gx: 0, gz: 0 };
@@ -41094,7 +45353,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //is comparing when he says the plug stands above both roads.
     var yLo = Infinity, yHi = -Infinity;
     for(i = 0; i < arms.length; i++){
-      var ay = arms[i].y;
+      var ay = _proposalY(arms[i]);
       if(ay == null) continue;
       if(ay < yLo) yLo = ay;
       if(ay > yHi) yHi = ay;
@@ -41565,7 +45824,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var wsum = 0, ysum = 0;
         for(i = 0; i < arms.length; i++){
           var w = _armWeight(arms[i]);
-          ysum += arms[i].y * w; wsum += w;
+          ysum += _proposalY(arms[i]) * w; wsum += w;
         }
         var yJ = wsum > 0 ? ysum / wsum : 0;
         var plane = _fitPlane(arms, byId, cl.x, cl.z, yJ);
@@ -42225,6 +46484,7 @@ ALand.runtime = ALand.runtime || {};
   var STRIP_LIFT = 0.02;     //strip floats a hair over the carved bed (kills z-fight with ground)
   var STRIP_SKIRT = 0.45;    //how far the strip's edge columns bend down into the dirt
   var STRIP_STEP = 2;        //metres between strip cross-section rows (bend resolution)
+  var KIT_SINK_MAX_FRAC = 0.4; //a kit piece sinks at most this share of its own thickness
 
   //How far the ribbon buries itself: its outer columns drop this far into the dirt, and at an
   //open route's END the whole surface tucks to the same depth so the road runs out under the
@@ -42409,6 +46669,373 @@ ALand.runtime = ALand.runtime || {};
     return entry;
   }
 
+  //Plan-view coverage of a prototype set (see topCoverageFor): rasterize every triangle, as
+  //placed by its `cl` (Matrix4, column-major `elements`), onto a G×G grid of cell centres over
+  //the entry's X/Z extent, and report the filled fraction. Vertical faces project to slivers and
+  //fill nothing, so a box reads as its top. Pure arithmetic — no THREE objects needed.
+  var TOP_COVER_GRID = 48;
+  function _topCoverage(entry, G){
+    var m = _topMask(entry, G);
+    return m ? m.coverage : null;
+  }
+  //The plan-view occupancy grid itself → { grid: Uint8Array G×G (row = local Z), G, minX, maxX,
+  //minZ, maxZ (unscaled local units, as _protosFor measures them), coverage }, or null.
+  function _topMask(entry, G){
+    var x0 = entry.minX, x1 = entry.maxX, z0 = entry.minZ, z1 = entry.maxZ;
+    if(!(x1 > x0) || !(z1 > z0) || !entry.protos || !entry.protos.length) return null;
+    var cw = (x1 - x0) / G, ch = (z1 - z0) / G, grid = new Uint8Array(G * G), filled = 0;
+    for(var p = 0; p < entry.protos.length; p++){
+      var pr = entry.protos[p], geo = pr.geometry, pos = geo && geo.getAttribute && geo.getAttribute('position');
+      if(!pos) continue;
+      var e = pr.cl.elements, arr = pos.array, st = pos.itemSize || 3, nv = pos.count;
+      var X = new Float32Array(nv), Z = new Float32Array(nv);
+      for(var v = 0; v < nv; v++){
+        var px = arr[v * st], py = arr[v * st + 1], pz = arr[v * st + 2];
+        X[v] = e[0] * px + e[4] * py + e[8] * pz + e[12];
+        Z[v] = e[2] * px + e[6] * py + e[10] * pz + e[14];
+      }
+      var idx = geo.getIndex ? geo.getIndex() : null, ia = idx ? idx.array : null;
+      var nt = ia ? (ia.length / 3) | 0 : (nv / 3) | 0;
+      for(var t = 0; t < nt; t++){
+        var a = ia ? ia[3 * t] : 3 * t, b = ia ? ia[3 * t + 1] : 3 * t + 1, c = ia ? ia[3 * t + 2] : 3 * t + 2;
+        var ax = X[a], az = Z[a], bx = X[b], bz = Z[b], cx = X[c], cz = Z[c];
+        var area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+        if(area > -1e-12 && area < 1e-12) continue;            //edge-on: a wall, not a top
+        var i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / cw - 0.5));
+        var i1 = Math.min(G - 1, Math.ceil((Math.max(ax, bx, cx) - x0) / cw - 0.5));
+        var j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / ch - 0.5));
+        var j1 = Math.min(G - 1, Math.ceil((Math.max(az, bz, cz) - z0) / ch - 0.5));
+        for(var j = j0; j <= j1; j++){
+          var qz = z0 + (j + 0.5) * ch;
+          for(var i = i0; i <= i1; i++){
+            var k = j * G + i;
+            if(grid[k]) continue;
+            var qx = x0 + (i + 0.5) * cw;
+            var w0 = (bx - ax) * (qz - az) - (qx - ax) * (bz - az);
+            var w1 = (cx - bx) * (qz - bz) - (qx - bx) * (cz - bz);
+            var w2 = (ax - cx) * (qz - cz) - (qx - cx) * (az - cz);
+            if((w0 >= 0 && w1 >= 0 && w2 >= 0) || (w0 <= 0 && w1 <= 0 && w2 <= 0)){ grid[k] = 1; filled++; }
+          }
+        }
+      }
+    }
+    return { grid: grid, G: G, minX: x0, maxX: x1, minZ: z0, maxZ: z1, coverage: filled / (G * G) };
+  }
+
+  //--- ROAD RELIEF FIELD: no material displacement under kit pieces --------------------------
+  //THE GROUND UNDER A KIT ROAD IS DRAWN FLAT. terrain.vert displaces every drawn vertex by its
+  //painted materials' height maps — zero-mean, up to half the relief depth up or down — and
+  //nothing on this side ever sees it: the pieces sit on the smooth carved bed, which matches the
+  //heightfield to the centimetre, and then the GPU moves the ground by tens of centimetres round
+  //2-3 cm paving stones. Some stones drowned in bumps, the next stood proud over a dip (Dante:
+  //"ready to trip me, or sinking beneath the ground completely").
+  //
+  //So, as flowing creeks already do (alandWaterDispKeep): a camera-centred R8 field marks where
+  //kit pieces lie, feathered at the sides, and the vertex stage multiplies the relief by
+  //1 − field (alandRoadDispKeep). Displacement only exists near the camera (the lod-0 morph
+  //ring), so a window is all it needs. TerrainDirector.getDisplacementAt reads the same bytes,
+  //so feet plant on what is drawn here too.
+  //
+  //A route opts out with params.flattenRelief === false (the inspector's Ground Relief: Keep).
+  var RELIEF_N = 1536, RELIEF_HALF = 384, RELIEF_RECENTER = 128;
+  var RELIEF_MARGIN = 0.15, RELIEF_FEATHER = 0.6;
+  function _reliefState(director){
+    return director._roadRelief || (director._roadRelief = { bands: [], data: null, tex: null,
+                                                              cx: NaN, cz: NaN, dirty: true, bound: false });
+  }
+  //The kit's lateral half-extent as drawn (the widest non-pier piece), metres, or 0.
+  function _kitHalfWidth(route, resolveAsset){
+    var pl = route.placements || [], seen = {}, half = 0;
+    for(var i = 0; i < pl.length; i++){
+      var aid = pl[i] && pl[i].assetId;
+      if(!aid || seen[aid] || pl[i].pier) continue;
+      seen[aid] = 1;
+      var a = resolveAsset ? resolveAsset(aid) : null;
+      if(!a || !a.scene) continue;
+      var e = _protosFor(a), sc = (a.config && a.config.scale) || 1;
+      half = Math.max(half, Math.abs(e.minX) * sc, Math.abs(e.maxX) * sc);
+    }
+    return half;
+  }
+  function _reliefRasterize(st){
+    var N = RELIEF_N, cell = 2 * RELIEF_HALF / N, data = st.data;
+    data.fill(0);
+    var x0w = st.cx - RELIEF_HALF, z0w = st.cz - RELIEF_HALF, any = false;
+    for(var b = 0; b < st.bands.length; b++){
+      //Full weight one TEXEL past the pieces (the carve's plateau rule): the GPU filters this field
+      //bilinearly, and holding 1 only to the edge leaves the last half-texel under the piece blended
+      //with the feather — the outermost stones would keep a few percent of the relief.
+      var B = st.bands[b], sv = B.solve, full = B.halfW + RELIEF_MARGIN + cell, reach = full + RELIEF_FEATHER;
+      for(var k = 0; k < sv.n - 1; k++){
+        var ax = sv.x[k], az = sv.z[k], bx = sv.x[k + 1], bz = sv.z[k + 1];
+        //PathSolve.bridgeWeight is the CARVE's mask: 1 on the ground, 0 under a deck. A deck flies,
+        //and the ground far below it keeps its relief.
+        if(B.carve && B.carve((sv.s[k] + sv.s[k + 1]) / 2) < 0.5) continue;
+        var i0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - x0w) / cell));
+        var i1 = Math.min(N - 1, Math.ceil((Math.max(ax, bx) + reach - x0w) / cell));
+        var j0 = Math.max(0, Math.floor((Math.min(az, bz) - reach - z0w) / cell));
+        var j1 = Math.min(N - 1, Math.ceil((Math.max(az, bz) + reach - z0w) / cell));
+        if(i1 < i0 || j1 < j0) continue;
+        var dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+        for(var j = j0; j <= j1; j++){
+          var pz = z0w + (j + 0.5) * cell;
+          for(var i = i0; i <= i1; i++){
+            var px = x0w + (i + 0.5) * cell;
+            var t = L2 > 1e-12 ? ((px - ax) * dx + (pz - az) * dz) / L2 : 0;
+            if(t < 0) t = 0; else if(t > 1) t = 1;
+            var qx = ax + dx * t - px, qz = az + dz * t - pz, d = Math.sqrt(qx * qx + qz * qz);
+            if(d >= reach) continue;
+            var w = d <= full ? 1 : 1 - (d - full) / RELIEF_FEATHER;
+            w = w * w * (3 - 2 * w);
+            var v = Math.round(w * 255), o = j * N + i;
+            if(v > data[o]){ data[o] = v; any = true; }
+          }
+        }
+      }
+    }
+    return any;
+  }
+  //Per frame, from TerrainDirector.tick: re-centre (and re-rasterize) when the camera has
+  //wandered RELIEF_RECENTER from the window's centre or the roads changed, and keep the terrain
+  //materials bound to it. Free when nothing is dirty and the camera is near the centre.
+  function _reliefTick(director, camX, camZ){
+    var st = director._roadRelief, TM = ALand.runtime.TerrainMaterial;
+    if(!st || !TM || !TM.setRoadReliefField) return;
+    //Two fields, one window: the relief field and the paint UV field (_paintUVTick) re-centre
+    //together, so a camera move costs one decision and both stay on the same centre.
+    if(st.paintMiss){
+      var libN = (director.materialLibrary && director.materialLibrary.materials) ? director.materialLibrary.materials.length : 0;
+      if(libN !== st.paintLibN && _paintResolve(st, director) < (st.paintSrc || []).length) st.dirty = true;
+    }
+    var hasRelief = st.bands.length > 0, hasPaint = !!(st.paint && st.paint.length);
+    if(!hasRelief && st.bound){ TM.setRoadReliefField(null); st.bound = false; }
+    if(!hasPaint && st.uvBound && TM.setRoadUVField){ TM.setRoadUVField(null); st.uvBound = false; }
+    if(!hasRelief && !hasPaint){ st.dirty = false; return; }
+    var moved = !(Math.abs(camX - st.cx) < RELIEF_RECENTER && Math.abs(camZ - st.cz) < RELIEF_RECENTER);
+    if(!st.dirty && !moved) return;
+    var cell = 2 * RELIEF_HALF / RELIEF_N;
+    if(moved || st.cx !== st.cx){ st.cx = Math.round(camX / cell) * cell; st.cz = Math.round(camZ / cell) * cell; }
+    if(hasPaint) _paintUVTick(st, director);
+    if(!hasRelief){ st.dirty = false; return; }
+    if(!st.data) st.data = new Uint8Array(RELIEF_N * RELIEF_N);
+    var any = _reliefRasterize(st);
+    st.dirty = false;
+    if(!st.tex && typeof THREE !== "undefined" && THREE.DataTexture){
+      st.tex = new THREE.DataTexture(st.data, RELIEF_N, RELIEF_N, THREE.RedFormat, THREE.UnsignedByteType);
+      st.tex.magFilter = THREE.LinearFilter; st.tex.minFilter = THREE.LinearFilter;
+      st.tex.wrapS = st.tex.wrapT = THREE.ClampToEdgeWrapping;
+      st.tex.generateMipmaps = false;
+    }
+    if(st.tex) st.tex.needsUpdate = true;
+    st.any = any;
+    TM.setRoadReliefField(any && st.tex ? { texture: st.tex, center: { x: st.cx, z: st.cz }, halfWidth: RELIEF_HALF } : null);
+    st.bound = !!(any && st.tex);
+  }
+  //The field's weight at a world point, bilinear over the same texel centres the GPU filters —
+  //0 off every kit road or outside the window. TerrainDirector.getDisplacementAt multiplies by
+  //1 − this, so the CPU's "drawn ground" stays the drawn ground.
+  function _reliefWeightAt(director, x, z){
+    var st = director && director._roadRelief;
+    if(!st || !st.bound || !st.data) return 0;
+    var N = RELIEF_N, cell = 2 * RELIEF_HALF / N;
+    var fx = (x - (st.cx - RELIEF_HALF)) / cell - 0.5, fz = (z - (st.cz - RELIEF_HALF)) / cell - 0.5;
+    if(fx < 0 || fz < 0 || fx > N - 1 || fz > N - 1) return 0;
+    var i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    var i1 = Math.min(N - 1, i + 1), j1 = Math.min(N - 1, j + 1), d = st.data;
+    return ((d[j * N + i] * (1 - tx) + d[j * N + i1] * tx) * (1 - tz) +
+            (d[j1 * N + i] * (1 - tx) + d[j1 * N + i1] * tx) * tz) / 255;
+  }
+
+  //--- ROAD PAINT UV FIELD: painted trail textures that follow the path --------------------
+  //A route's paint goes into the terrain's splat as a plain material weight, and the terrain
+  //samples every material in WORLD X/Z (hex-tiled), so a painted trail's texture ran north-south
+  //whichever way the trail went, and Tex Rotate did nothing to it. This field gives the trail's
+  //own material PATH coordinates instead: per texel (u, v) = (across, along) the nearest route,
+  //turned by the route's uvRot, plus the frame's angle (for the normal map's tangents) and the
+  //material it applies to. terrain.frag samples that one material at these coordinates
+  //(alandMatUV / alandMatD) and every other material as before.
+  //
+  //RGBA32F at 1 m texels: u and v are SMOOTH fields (linear across, arc length along), so the
+  //shader's own bilinear over four texelFetches reconstructs them to well under a millimetre,
+  //and float32 keeps arc length exact at any route length (a half float would be centimetres
+  //out by a hundred metres). Texel = (u, v, angle of the u axis, ±(material index + 1)), the sign
+  //marking a mirrored frame (uvRot 90/270 swap the axes, as the strip does); 0 = no paint here.
+  //Opt-out per route: params.paintFollows === false (the inspector's Paint Direction: World).
+  var PAINTUV_N = 768, PAINTUV_HALF = 384, PAINTUV_MARGIN = 1.5;
+  //Stretch (as |ln f|, f = texture metres per ground metre) where a painted trail starts fading
+  //back to world tiling, and where it has fully: ~12% and ~42% squeeze or stretch.
+  var PAINTUV_FADE0 = 0.12, PAINTUV_FADE1 = 0.35;
+  //Signed curvature per centreline sample (1/m, + = turning toward `right`): the turn between
+  //the segments either side of the sample over their mean length. Ends copy their neighbour.
+  function _curvatures(sv){
+    var n = sv.n, kap = new Float32Array(n);
+    for(var k = 1; k < n - 1; k++){
+      var px = sv.x[k] - sv.x[k - 1], pz = sv.z[k] - sv.z[k - 1];
+      var qx = sv.x[k + 1] - sv.x[k], qz = sv.z[k + 1] - sv.z[k];
+      var lp = Math.sqrt(px * px + pz * pz), lq = Math.sqrt(qx * qx + qz * qz);
+      if(lp < 1e-6 || lq < 1e-6) continue;
+      //toward `right` (= (tz, −tx)) is positive: dot(q, right_p) = qx·pz − qz·px.
+      var turn = Math.atan2(qx * pz - qz * px, px * qx + pz * qz);
+      kap[k] = turn / ((lp + lq) / 2);
+    }
+    if(n > 1){ kap[0] = kap[1 < n ? 1 : 0]; kap[n - 1] = kap[n > 2 ? n - 2 : 0]; }
+    return kap;
+  }
+  function _paintUVRasterize(st){
+    var N = PAINTUV_N, cell = 2 * PAINTUV_HALF / N, data = st.uvData, dist = st.uvDist;
+    data.fill(0); dist.fill(1e9);
+    var x0w = st.cx - PAINTUV_HALF, z0w = st.cz - PAINTUV_HALF, any = false;
+    for(var b = 0; b < st.paint.length; b++){
+      var B = st.paint[b], sv = B.solve, reach = B.halfW;
+      var kap = _curvatures(sv);
+      for(var k = 0; k < sv.n - 1; k++){
+        var ax = sv.x[k], az = sv.z[k], bx = sv.x[k + 1], bz = sv.z[k + 1];
+        var i0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - x0w) / cell));
+        var i1 = Math.min(N - 1, Math.ceil((Math.max(ax, bx) + reach - x0w) / cell));
+        var j0 = Math.max(0, Math.floor((Math.min(az, bz) - reach - z0w) / cell));
+        var j1 = Math.min(N - 1, Math.ceil((Math.max(az, bz) + reach - z0w) / cell));
+        if(i1 < i0 || j1 < j0) continue;
+        var dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+        if(L2 < 1e-12) continue;
+        var L = Math.sqrt(L2), tx = dx / L, tz = dz / L, rx = tz, rz = -tx;
+        for(var j = j0; j <= j1; j++){
+          var pz = z0w + (j + 0.5) * cell;
+          for(var i = i0; i <= i1; i++){
+            var px = x0w + (i + 0.5) * cell;
+            var t = ((px - ax) * dx + (pz - az) * dz) / L2;
+            if(t < 0) t = 0; else if(t > 1) t = 1;
+            var cx = ax + dx * t, cz = az + dz * t;
+            var qx = px - cx, qz = pz - cz, d = Math.sqrt(qx * qx + qz * qz);
+            var o = j * N + i;
+            if(d >= reach || d >= dist[o]) continue;
+            dist[o] = d;
+            //Path coordinates of this texel: across = signed offset along `right`, along = arc
+            //length at the foot point plus the remainder along the tangent (exact on a straight
+            //segment, and what keeps texels past a segment's end continuous with the next one).
+            var lat = qx * rx + qz * rz;
+            var s = sv.s[k] + t * L + (qx * tx + qz * tz);
+            var u, v, ux, uz, mirror;
+            switch(B.rot){
+              case 90:  u = s;    v = lat;  ux = tx;  uz = tz;  mirror = true;  break;
+              case 180: u = -lat; v = -s;   ux = -rx; uz = -rz; mirror = false; break;
+              case 270: u = -s;   v = -lat; ux = -tx; uz = -tz; mirror = true;  break;
+              default:  u = lat;  v = s;    ux = rx;  uz = rz;  mirror = false;
+            }
+            //HOW FAR THE PATH FRAME STRETCHES HERE. Along-coordinates are arc length on the
+            //centreline, so at `lat` across a bend of curvature κ (+ = turning toward `right`)
+            //a metre of ground carries (1 − lat·κ) metres of texture: squeezed on the inside,
+            //stretched on the outside, and folded past the bend's centre. Where that passes
+            //PAINTUV_FADE0 the trail's material fades back to world tiling (terrain.frag mixes
+            //the two samples by this weight), fully by PAINTUV_FADE1.
+            var kHere = kap[k] + (kap[k + 1] - kap[k]) * t;
+            var f = 1 - lat * kHere;
+            var dist2 = f > 0.05 ? Math.abs(Math.log(f)) : Infinity;
+            var wf = dist2 <= PAINTUV_FADE0 ? 1 : (dist2 >= PAINTUV_FADE1 ? 0 : 1 - (dist2 - PAINTUV_FADE0) / (PAINTUV_FADE1 - PAINTUV_FADE0));
+            wf = wf * wf * (3 - 2 * wf);
+            //Packed beside the angle: B = angle + 8·round(100·w). The angle stays in [−π, π], so
+            //terrain.frag splits them with one floor(); and the four-texel "same trail" test
+            //(the A channel) is untouched by a weight that varies texel to texel.
+            data[o * 4] = u; data[o * 4 + 1] = v; data[o * 4 + 2] = Math.atan2(uz, ux) + 8 * Math.round(wf * 100);
+            data[o * 4 + 3] = (B.mat + 1) * (mirror ? -1 : 1);
+            any = true;
+          }
+        }
+      }
+    }
+    return any;
+  }
+  //paintSrc → paint bands with material indices. Returns how many names did not resolve yet;
+  //reliefTick re-runs this (and re-rasterizes) when the library grows while any are pending.
+  function _paintResolve(st, director){
+    var lib = director && director.materialLibrary, out = [], miss = 0;
+    var src = st.paintSrc || [];
+    for(var i = 0; i < src.length; i++){
+      var pq = src[i].params;
+      var mi = (lib && lib.getIndex) ? lib.getIndex(pq.materialId) : undefined;
+      if(mi === undefined || mi === null || mi < 0){ miss++; continue; }
+      var blendP = Math.max(pq.blendM || 0, pq.featherM || 0);
+      out.push({ solve: src[i].solve, mat: mi, rot: +pq.uvRot || 0,
+                 halfW: (pq.widthM || 3) / 2 + blendP + PAINTUV_MARGIN });
+    }
+    st.paint = out;
+    st.paintMiss = miss;
+    st.paintLibN = (lib && lib.materials) ? lib.materials.length : 0;
+    return miss;
+  }
+  function _paintUVTick(st, director){
+    var TM = ALand.runtime.TerrainMaterial;
+    if(!TM || !TM.setRoadUVField) return;
+    if(!st.paint || !st.paint.length){
+      if(st.uvBound){ TM.setRoadUVField(null); st.uvBound = false; }
+      return;
+    }
+    if(!st.uvData){ st.uvData = new Float32Array(PAINTUV_N * PAINTUV_N * 4); st.uvDist = new Float32Array(PAINTUV_N * PAINTUV_N); }
+    var any = _paintUVRasterize(st);
+    if(!st.uvTex && typeof THREE !== 'undefined' && THREE.DataTexture){
+      st.uvTex = new THREE.DataTexture(st.uvData, PAINTUV_N, PAINTUV_N, THREE.RGBAFormat, THREE.FloatType);
+      st.uvTex.magFilter = THREE.NearestFilter; st.uvTex.minFilter = THREE.NearestFilter;
+      st.uvTex.wrapS = st.uvTex.wrapT = THREE.ClampToEdgeWrapping;
+      st.uvTex.generateMipmaps = false;
+    }
+    if(st.uvTex) st.uvTex.needsUpdate = true;
+    TM.setRoadUVField(any && st.uvTex ? { texture: st.uvTex, center: { x: st.cx, z: st.cz }, halfWidth: PAINTUV_HALF } : null);
+    st.uvBound = !!(any && st.uvTex);
+  }
+
+  //WHAT IS UNDERFOOT ON A KIT ROAD: a stone, or the gap between stones? (footPiecesFor)
+  //Built from the route's placements; each piece's plan mask is measured the first time a foot
+  //lands near it and kept on the asset (`_routeFootMask`), so a model that loads after the road
+  //was set up — the normal case in a build — simply starts answering once it is there.
+  function _footPieces(route, resolveAsset){
+    var pl = (route && route.placements) || [];
+    if(!pl.length || !resolveAsset) return null;
+    var list = [];
+    for(var i = 0; i < pl.length; i++){
+      if(pl[i] && !pl[i].pier && pl[i].assetId) list.push(pl[i]);
+    }
+    if(!list.length) return null;
+    list.sort(function(a, b){ return a.s - b.s; });
+    var MV = ALand.core && ALand.core.movement;
+    function info(aid){
+      var a = resolveAsset(aid);
+      if(!a || !a.scene) return null;
+      if(a._routeFootMask && a._routeFootMask.assetRef === a) return a._routeFootMask;
+      var ent = _protosFor(a), m = _topMask(ent, TOP_COVER_GRID);
+      var tag = (a.config && a.config.surfaceType) || null;
+      var rec = { assetRef: a, mask: m, scale: (a.config && a.config.scale) || 1, tag: tag,
+                  mov: (tag && MV && MV.resolveMovement) ? MV.resolveMovement({ surfaceType: tag }) : null };
+      a._routeFootMask = rec;
+      return rec;
+    }
+    //Longest reach of any piece from its own `s`, for the candidate window (a piece's local Z
+    //can start anywhere relative to its origin). Grows as masks are measured.
+    var reach = 4;
+    return {
+      //(at, lat) → { tag, mov } on a piece, false in a gap, null when it cannot tell (a model
+      //not loaded yet) — the caller keeps the road's own answer then.
+      at: function(at, lat){
+        var lo = 0, hi = list.length - 1;
+        while(lo < hi){ var mid = (lo + hi) >> 1; if(list[mid].s < at - reach) lo = mid + 1; else hi = mid; }
+        var unknown = false;
+        for(var k = lo; k < list.length && list[k].s <= at + reach; k++){
+          var p = list[k], r = info(p.assetId);
+          if(!r){ unknown = true; continue; }
+          var M = r.mask;
+          if(!M) continue;
+          var zs = (p.scaleZ || 1) * r.scale;
+          var span = Math.max(Math.abs(M.minZ), Math.abs(M.maxZ)) * zs;
+          if(span > reach) reach = span;
+          var lz = (at - p.s) / zs, lx = lat / r.scale;
+          if(lz < M.minZ || lz > M.maxZ || lx < M.minX || lx > M.maxX) continue;
+          var gi = Math.min(M.G - 1, Math.floor((lx - M.minX) / (M.maxX - M.minX) * M.G));
+          var gj = Math.min(M.G - 1, Math.floor((lz - M.minZ) / (M.maxZ - M.minZ) * M.G));
+          if(M.grid[gj * M.G + gi]) return { tag: r.tag, mov: r.mov };
+        }
+        return unknown ? null : false;
+      }
+    };
+  }
+
   //Base-height sampler along a route's centerline, cached per quarter-metre of arc.
   //SURFACE/STAIRS spans conform to the ACTUAL terrain (director.getHeightAt — whatever
   //the fold has really produced, carve landed or not; the carve digs the stair terraces
@@ -42545,7 +47172,7 @@ ALand.runtime = ALand.runtime || {};
   //of either side, a vertex eases from the solved bed toward the ground under it — keeping its
   //height above the piece's bottom — fully on the side itself, smoothstepped to none inward. So
   //the middle of a track stays on its smooth bed and only its flanks settle into the land.
-  function _bendProto(solve, proto, placements, scale, minY, sink, groundAtS, maxY, edge){
+  function _bendProto(solve, proto, placements, scale, minY, sink, groundAtS, maxY, edge, sinkAtS){
     var PS = ALand.runtime.terrain.PathSolve;
     var src = proto.geometry;
     var pos = src.getAttribute('position');
@@ -42575,7 +47202,9 @@ ALand.runtime = ALand.runtime || {};
       var zScale = placements[p].scaleZ || 1;
       var pier = placements[p].pier ? placements[p] : null;
       var pf = pier ? PS.frameAt(solve, s0) : null;
-      var pTop = pier ? pier.topY - sink : 0, pBot = pier ? pier.baseY - PIER_BURY : 0;
+      //Per-node sink (PathSolve.nodeSinkAt) lowers the deck where it lowers it, so a pier
+      //follows the same number to the underside it holds up.
+      var pTop = pier ? pier.topY - sink - (sinkAtS ? sinkAtS(s0) : 0) : 0, pBot = pier ? pier.baseY - PIER_BURY : 0;
       var pH = Math.max(1e-3, ((maxY || 0) - minY) * scale);
       for(var i = 0; i < vertsPer; i++){
         v.fromBufferAttribute(pos, i).applyMatrix4(proto.cl).multiplyScalar(scale);
@@ -42589,7 +47218,8 @@ ALand.runtime = ALand.runtime || {};
           var sv2 = s0 + v.z * zScale;
           f = PS.frameAt(solve, sv2);
           outPos[o3]     = f.x + f.rightX * v.x;
-          outPos[o3 + 1] = groundAtS(sv2) + (v.y - minY * scale) - sink;
+          var sinkHere = sink + (sinkAtS ? sinkAtS(sv2) : 0);
+          outPos[o3 + 1] = groundAtS(sv2) + (v.y - minY * scale) - sinkHere;
           outPos[o3 + 2] = f.z + f.rightZ * v.x;
           if(edge){
             var dEdge = Math.min(v.x - edge.minX, edge.maxX - v.x);
@@ -42601,7 +47231,7 @@ ALand.runtime = ALand.runtime || {};
                 //The ground as it would be without our own trough: an edge settles onto the
                 //LAND, not into the clearance cut for the ballast.
                 gE += edge.trough(sv2, v.x < 0 ? -v.x : v.x);
-                var yE = gE + (v.y - minY * scale) - sink;
+                var yE = gE + (v.y - minY * scale) - sinkHere;
                 outPos[o3 + 1] += (yE - outPos[o3 + 1]) * we;
               }
             }
@@ -42715,7 +47345,14 @@ ALand.runtime = ALand.runtime || {};
   //`lift` is the WHOLE draw-lift from RouteMeshBuilder.surfaceLiftFor — STRIP_LIFT plus half
   //the worst relief the terrain can displace by. It is not added to here: one definition, and a
   //caller that forgets STRIP_LIFT is a road 2 cm into its own bed.
-  //params.uvRot (0|90) swaps the UV axes for materials authored across instead of along.
+  //params.uvRot: 0 | 90 | 180 | 270. 90 swaps the UV axes for materials authored across instead of
+  //along (as it always has); 180 turns the pattern round; 270 is 90 turned round.
+  function _uvRotate(u, v, deg, uvA, o2){
+    if(deg === 90){ uvA[o2] = v; uvA[o2 + 1] = u; }
+    else if(deg === 180){ uvA[o2] = -u; uvA[o2 + 1] = -v; }
+    else if(deg === 270){ uvA[o2] = -v; uvA[o2 + 1] = -u; }
+    else { uvA[o2] = u; uvA[o2 + 1] = v; }
+  }
   //`trims` are the arc-length intervals junctions swallow on this route ({s0, s1}, from
   //PathJunction.trims). The strip has to STOP at each one: the junction lays a cap over that
   //ground, and a ribbon that keeps running underneath it is the old two-roads-overlapping
@@ -42741,7 +47378,7 @@ ALand.runtime = ALand.runtime || {};
     //and meets itself at the seam (PathSolve.tilingFor); on an open route this is the
     //material's own tiling, unchanged.
     var til = PS.tilingFor(solve, tilingM);
-    var rot = params.uvRot === 90;
+    var rot = +params.uvRot || 0;
     var diveAt = PS.endDiveAt(solve, _endDiveFor(params));
     var xs = _crossSection(solve, params, lift);
     var lat = xs.lat, drop = xs.drop, buried = xs.buried || [];
@@ -42815,8 +47452,7 @@ ALand.runtime = ALand.runtime || {};
           : top - drop[c];
         posA[o3 + 2] = vz;
         o3 += 3;
-        if(rot){ uvA[o2] = at / til; uvA[o2 + 1] = lat[c] / til; }
-        else   { uvA[o2] = lat[c] / til; uvA[o2 + 1] = at / til; }
+        _uvRotate(lat[c] / til, at / til, rot, uvA, o2);
         o2 += 2;
       }
     }
@@ -43106,7 +47742,7 @@ ALand.runtime = ALand.runtime || {};
     var off = opts.surfaceOffsetM || 0;
     var groundAt = opts.groundAt || null;
     var fr = opts.frame || null;
-    var rot = opts.uvRot === 90;
+    var rot = +opts.uvRot || 0;
     var skirt = STRIP_SKIRT + sink + lift;
     var i, j2;
 
@@ -43130,7 +47766,7 @@ ALand.runtime = ALand.runtime || {};
         u = (dx * fr.rightX + dz * fr.rightZ) / til;
         v = (fr.s + dx * fr.tanX + dz * fr.tanZ) / til;
       } else { u = x / til; v = z / til; }
-      if(rot){ uvA[o2] = v; uvA[o2 + 1] = u; } else { uvA[o2] = u; uvA[o2 + 1] = v; }
+      _uvRotate(u, v, rot, uvA, o2);
     }
 
     //── the rim, in the caller's own order (it is what carries edgeOpen and the skirt) ──
@@ -43345,6 +47981,17 @@ ALand.runtime = ALand.runtime || {};
       var cache = director._routeSurfaceMats || (director._routeSurfaceMats = {});
       var cached = cache[materialId];
       if(cached && cached._srcRef === m) return cached;
+      //A stale entry (the terrain material was edited/replaced) held three full-size copies of
+      //its maps on the GPU for the rest of the session. Free them once the rebuild that asked
+      //for this replacement has swapped the strips over (dispose is never destructive: a strip
+      //still drawing the old material would just re-upload).
+      if(cached){
+        var stale = cached;
+        setTimeout(function(){
+          [stale.map, stale.normalMap, stale.roughnessMap, stale.metalnessMap].forEach(function(t){ if(t) t.dispose(); });
+          stale.dispose();
+        }, 2000);
+      }
       var s = m._sources || {};
       function tex(img, srgb){
         if(!img) return null;
@@ -43404,6 +48051,32 @@ ALand.runtime = ALand.runtime || {};
       var routeColliders = [];
       this.clear(director);
       var groundAt = (ctx && ctx.groundAt) || null;
+      //Kit roads flatten the terrain's material relief under their pieces (road relief field).
+      var rst = _reliefState(director), PSr = ALand.runtime.terrain.PathSolve;
+      rst.bands = [];
+      for(var rb = 0; rb < (routes || []).length; rb++){
+        var rr = routes[rb];
+        if(!rr || !rr.solve || !this.flattensRelief(rr.params)) continue;
+        //The band: the kit's drawn width, or the road's own width under a strip or paint.
+        var hw = (rr.placements && rr.placements.length) ? _kitHalfWidth(rr, ctx && ctx.resolveAsset) : 0;
+        if(rr.params && rr.params.materialId) hw = Math.max(hw, (rr.params.widthM || 3) / 2);
+        if(!(hw > 0)) continue;
+        rst.bands.push({ solve: rr.solve, halfW: hw, carve: PSr.bridgeWeight ? PSr.bridgeWeight(rr.solve) : null });
+      }
+      //…and painted trails whose texture follows the path (road paint UV field). The band reaches
+      //the paint's whole extent (half-width + its blend) plus a margin, so the material never
+      //switches back to world coordinates where it still shows.
+      //Material names resolve to library indices at RASTERIZE time (_paintResolve): the library
+      //can finish loading after the roads sync, and a trail must not stay world-aligned for ever
+      //because it was drawn first.
+      rst.paintSrc = [];
+      for(var rp2 = 0; rp2 < (routes || []).length; rp2++){
+        var rq = routes[rp2], pq = (rq && rq.params) || {};
+        if(!rq || !rq.solve || !pq.materialId || pq.paintFollows === false) continue;
+        rst.paintSrc.push({ solve: rq.solve, params: pq });
+      }
+      _paintResolve(rst, director);
+      rst.dirty = true;
       //Junctions, and the solves to trim against. Resolved by the caller (which knows the
       //whole world) and handed in, so this stays a builder rather than a second place that
       //decides where roads meet.
@@ -43455,7 +48128,7 @@ ALand.runtime = ALand.runtime || {};
           if(ALand.runtime.ObjectMaterial){
             ALand.runtime.ObjectMaterial.adopt(route.surface, director && director.materialExtensions);
           }
-          var stripLift = this.surfaceLiftFor(route.surface, worstRelief);
+          var stripLift = this.surfaceLiftFor(route.surface, worstRelief, route.params);
           var sgeo = _buildStrip(route.solve, route.params || {}, route.surface._tilingM || 8,
                                  groundAtS, stripLift,
                                  PJ0 ? PJ0.trims(route.pathId, junctions || []) : null,
@@ -43477,6 +48150,23 @@ ALand.runtime = ALand.runtime || {};
             var pl = route.placements[p];
             (byAsset[pl.assetId] = byAsset[pl.assetId] || []).push(pl);
           }
+          //⚠ SINK NEVER BURIES A PIECE. Sink (default 4 cm) was sized for a ballast slab: push it
+          //into its bed so no daylight shows under it. A 2-3 cm paving stone sunk 4 cm is simply
+          //underground, and the terrain's material relief covers what is left in spots. So the
+          //route sinks at most KIT_SINK_MAX_FRAC of its THINNEST piece — one number for the whole
+          //route, so mixed pieces keep their bases level and a pier still meets the deck underside.
+          var pieceSink = sink;
+          //Per-node sink on top (the node panel's Sink): an explicit override, so the thin-piece
+          //cap below does not apply to it — a negative node sink lifts a stretch proud.
+          var nodeSinkAt = ALand.runtime.terrain.PathSolve.nodeSinkAt(route.solve);
+          for(var sa in byAsset){
+            if(!byAsset.hasOwnProperty(sa) || byAsset[sa][0].pier) continue;
+            var sAsset = ctx.resolveAsset(sa);
+            if(!sAsset || !sAsset.scene) continue;
+            var sEnt = _protosFor(sAsset), sSc = (sAsset.config && sAsset.config.scale) || 1;
+            var thick = (sEnt.maxY - sEnt.minY) * sSc;
+            if(thick > 0) pieceSink = Math.min(pieceSink, KIT_SINK_MAX_FRAC * thick);
+          }
           for(var aid in byAsset){
             if(!byAsset.hasOwnProperty(aid)) continue;
             var asset = ctx.resolveAsset(aid);
@@ -43493,12 +48183,12 @@ ALand.runtime = ALand.runtime || {};
             var ownCollider = solidKit && acfg.collider === 'mesh' && asset._colliderScene ? _colliderProtosFor(asset) : null;
             if(ownCollider){
               for(var cq = 0; cq < ownCollider.length; cq++){
-                var cgeo2 = _bendProto(route.solve, ownCollider[cq], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY, null);
+                var cgeo2 = _bendProto(route.solve, ownCollider[cq], byAsset[aid], scale, entry.minY, pieceSink, kitAtS, entry.maxY, null, nodeSinkAt);
                 if(cgeo2 && cgeo2.index) routeColliders.push({ pathId: route.pathId, positions: cgeo2.attributes.position.array, indices: cgeo2.index.array, tag: acfg.surfaceType || 'default' });
               }
             }
             for(var q = 0; q < entry.protos.length; q++){
-              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, kitAtS, entry.maxY, edge);
+              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, pieceSink, kitAtS, entry.maxY, edge, nodeSinkAt);
               if(!geo) continue;
               if(solidKit && !ownCollider && geo.index && !(OCk && OCk.seeThrough && [].concat(entry.protos[q].material).every(OCk.seeThrough))){
                 routeColliders.push({ pathId: route.pathId, positions: geo.attributes.position.array, indices: geo.index.array, tag: acfg.surfaceType || 'default' });
@@ -43561,11 +48251,11 @@ ALand.runtime = ALand.runtime || {};
           //carve wrote. Without it the cap would reconstruct off the bare plane and step at every
           //mouth by (cross-slope x half-width).
           solveY: function(x, z){ return PJ.heightAt(jn, x, z); },
-          lift: this.surfaceLiftFor(owner.surface, worstRelief),
+          lift: this.surfaceLiftFor(owner.surface, worstRelief, owner.params),
           surfaceOffsetM: (oSolve.params && oSolve.params.surfaceOffsetM) || 0,
           sinkM: (owner.params && owner.params.sinkM) || 0,
           tilingM: PS0.tilingFor(oSolve, owner.surface._tilingM || 8),
-          uvRot: (owner.params && owner.params.uvRot) === 90 ? 90 : 0,
+          uvRot: +(owner.params && owner.params.uvRot) || 0,
           frame: { x: oFrame.x, z: oFrame.z, s: widest.s,
                    rightX: oFrame.rightX, rightZ: oFrame.rightZ,
                    tanX: oFrame.tanX, tanZ: oFrame.tanZ }
@@ -43637,7 +48327,12 @@ ALand.runtime = ALand.runtime || {};
     //largest relief the terrain can displace by anywhere (the director's material library max),
     //and the lift is sized for it. Omitted, it falls back to the material's own — the old
     //behaviour, for a caller that has no library to ask.
-    surfaceLiftFor: function(material, worstReliefM){
+    surfaceLiftFor: function(material, worstReliefM, params){
+      //A route that flattens the relief under itself (flattensRelief) has the plain heightfield
+      //under its strip — nothing to clear but z-fighting. Lifting it by half the worst relief
+      //anyway stood every "worn-in" trail ABOVE the grass beside it: −8 cm of carve under
+      //+9.5 cm or more of lift is a ridge, not a rut.
+      if(params && this.flattensRelief(params)) return STRIP_LIFT;
       var disp = (material && material._dispM != null) ? material._dispM : 0.15;
       if(worstReliefM > disp) disp = worstReliefM;
       return STRIP_LIFT + disp * 0.5;
@@ -43650,6 +48345,55 @@ ALand.runtime = ALand.runtime || {};
     //⚠ The whole burial depth, sink included — the outer columns and the ends tuck to the same
     //place, which is what makes the end of a road look like its edge seen end-on.
     endDiveFor: function(params){ return _endDiveFor(params); },
+
+    //WHAT A ROAD IS MADE OF UNDERFOOT — the surfaceType tags its navmesh patches carry, so a
+    //footstep on a deck sounds like the deck. Companion to surfaceLiftFor/endDiveFor, and for the
+    //same reason: the editor bake and a compiled build must hand PathNav the same answer.
+    //  tag     — the road's own strip material (params.materialId → its surfaceType), or null
+    //  deckTag — the kit's pieces (the most-laid non-pier asset with a surfaceType), else `tag`
+    //THE BUG THIS CLOSES (David, 2026-11-26): surfaceChords stamped every bridge deck 'wood' and
+    //every raised approach 'default', whatever the road was built of. Those patches sit at the
+    //drawn surface, level with or above the kit's own collider, so groundAt took THEM — and a
+    //visitor running a stone bridge heard bare earth wherever the ray slipped between planks.
+    //  movement — the strip material's resolved movement (core/movement.resolveMovement, its own
+    //            `movement` overrides honoured), or null when the material names no surface. A
+    //            road is FOOTING as well as a sound: a cobbled street over a bog must not take a
+    //            bog's sink, and the bake, the live derivation and the footprints all read this.
+    //`resolveAsset(id)` → asset | null (optional; without it there is no kit to read).
+    footTagsFor: function(director, route, resolveAsset){
+      var p = (route && route.params) || {}, tag = null, src = null;
+      var mid = p.materialId;
+      if(mid){
+        var lib = director && director.materialLibrary;
+        var idx = (lib && lib.getIndex) ? lib.getIndex(mid) : undefined;
+        var lm = (idx !== undefined && lib.materials) ? lib.materials[idx] : null;
+        if(lm && (lm.surfaceType || lm.movement)) src = lm;
+        if(!src){
+          var mats = (director && director.mapJson && director.mapJson.materials) || [];
+          for(var i = 0; i < mats.length; i++){
+            if(mats[i] && mats[i].name === mid && (mats[i].surfaceType || mats[i].movement)){ src = mats[i]; break; }
+          }
+        }
+        if(src && src.surfaceType) tag = src.surfaceType;
+      }
+      var MVf = ALand.core && ALand.core.movement;
+      var movement = (src && MVf && MVf.resolveMovement)
+        ? MVf.resolveMovement({ surfaceType: src.surfaceType, movement: src.movement }) : null;
+      var deckTag = null, pl = (route && route.placements) || [];
+      if(pl.length && resolveAsset){
+        var count = {}, best = 0;
+        for(var k = 0; k < pl.length; k++){
+          if(!pl[k] || pl[k].pier || !pl[k].assetId) continue;   //a pier is under the deck, not on it
+          count[pl[k].assetId] = (count[pl[k].assetId] || 0) + 1;
+        }
+        for(var aid in count){
+          if(!count.hasOwnProperty(aid) || count[aid] <= best) continue;
+          var a = resolveAsset(aid), st = a && a.config && a.config.surfaceType;
+          if(st){ deckTag = st; best = count[aid]; }
+        }
+      }
+      return { tag: tag, deckTag: deckTag || tag, movement: movement };
+    },
 
     //The edge-blend ground strip a BUILD ships for one route (see _edgeProfileSampler). `offs`
     //are the lateral offsets to sample (metres, ascending — compile picks the flanks' bands);
@@ -43690,6 +48434,56 @@ ALand.runtime = ALand.runtime || {};
       director._routeWorstRelief = { n: n, ref: lib, v: worst };
       return worst;
     },
+
+    //How much of a kit piece's plan rectangle its mesh actually COVERS seen from above, 0..1, or
+    //null when the model is not loaded. A ballast slab is ~1; paving stones, cobbles or
+    //stepping slabs laid with gaps are well under. The editor decides from this whether a kit
+    //earns a ballast trough (layer-bridge/routes.js _routeTrough): a trough is the right call
+    //under a slab that hides it and the wrong one under stones whose gaps show the pit — they
+    //look like they hover over it.
+    //Does this route draw its texture as a raised STRIP MESH (true), or only as paint in the
+    //terrain under it (false)? params.textureAs: 'strip' | 'paint'; unset → a Both route
+    //(kit pieces over a texture) paints only — the texture is the ground under the pieces, and
+    //a strip there is a second surface with a skirt diving into the dirt round every stone —
+    //while a Texture route keeps its strip, as it always has. The editor and RouteScene both
+    //ask this, so a build draws exactly what the editor did.
+    //Does this route flatten the terrain's material relief under itself (the road relief field)?
+    //Every route with a surface — kit pieces, a strip, or paint — unless it says Keep
+    //(params.flattenRelief === false). A worn trail is compacted ground, and a strip or a stone
+    //can only sit right on ground that is drawn where the heightfield says it is.
+    flattensRelief: function(params){
+      var p = params || {};
+      if(p.flattenRelief === false) return false;
+      return !!((p.kitId && p.surface !== 'texture') || p.materialId);
+    },
+
+    stripFor: function(params){
+      var p = params || {};
+      if(!p.materialId) return false;
+      if(p.textureAs === 'paint') return false;
+      if(p.textureAs === 'strip') return true;
+      return p.surface !== 'both';
+    },
+
+    topCoverageFor: function(asset){
+      if(!asset || !asset.scene) return null;
+      return _topCoverage(_protosFor(asset), TOP_COVER_GRID);
+    },
+    _topCoverage: _topCoverage,                    //exported for the Node checks
+    _topMask: _topMask,
+    //A kit road's per-point "stone or gap" answer for the footing (PathNav.pointSampler reads it
+    //as route.pieces). Null for a route with no kit pieces.
+    footPiecesFor: _footPieces,
+    //The road relief field (see its banner): per-frame tick, CPU weight, and the pure rasterizer
+    //for the Node checks.
+    reliefTick: _reliefTick,
+    reliefWeightAt: _reliefWeightAt,
+    _reliefRasterize: _reliefRasterize,
+    _paintUVRasterize: _paintUVRasterize,
+    _paintResolve: _paintResolve,
+    PAINTUV_N: PAINTUV_N, PAINTUV_HALF: PAINTUV_HALF, _curvatures: _curvatures,
+    _reliefState: _reliefState,
+    RELIEF_HALF: RELIEF_HALF, RELIEF_N: RELIEF_N,
 
     //Pure, so the index packing can be pinned from Node. This IS the function _bendProto calls.
     packIndicesByMaterial: _packIndicesByMaterial,
@@ -43813,15 +48607,28 @@ ALand.runtime = ALand.runtime || {};
           //`materialId` names a map.json material; the builder pulls its source images out of
           //the MaterialLibrary the terrain already loaded, so a road's texture costs no extra
           //download — it is the same material the ribbon under it was painted with.
-          surface: RMB.surfaceMaterialFor(director, (r.params && r.params.materialId) || null)
+          //…unless the route paints its texture only (RMB.stripFor): then the paint is all there is.
+          surface: (!RMB.stripFor || RMB.stripFor(r.params || solve.params))
+            ? RMB.surfaceMaterialFor(director, (r.params && r.params.materialId) || null) : null
         });
         //How far this road's surface is drawn above its bed, and how far it DIVES at an open
         //route's ends — the navmesh needs both to put the avatar on the road rather than in it,
         //and over grass rather than over a ribbon that has ducked under the terrain. Same two
         //functions the mesh lays its vertices with, so they cannot drift apart.
         list[list.length - 1].liftM = RMB.surfaceLiftFor(list[list.length - 1].surface,
-                                                        RMB.worstReliefFor(director));
+                                                        RMB.worstReliefFor(director),
+                                                        list[list.length - 1].params);
         list[list.length - 1].diveM = RMB.endDiveFor(r.params || {});
+        //...and what it is made of, so a bridge deck's footsteps are the deck's (footTagsFor).
+        if(RMB.footTagsFor){
+          var ft = RMB.footTagsFor(director, list[list.length - 1], resolve || null);
+          list[list.length - 1].tag = ft.tag;
+          list[list.length - 1].deckTag = ft.deckTag;
+          list[list.length - 1].footing = ft.movement;
+        }
+        //Stone or gap underfoot on a kit road (PathNav.pointSampler reads it). Masks are measured
+        //lazily, so pieces whose models are still loading start answering once they arrive.
+        if(RMB.footPiecesFor) list[list.length - 1].pieces = RMB.footPiecesFor(list[list.length - 1], resolve || null);
         out.routes++;
         if(list[list.length - 1].surface) out.strips++;
         out.kitPieces += (r.placements || []).length;
@@ -44012,9 +48819,10 @@ ALand.runtime = ALand.runtime || {};
 //  redrop(director)            re-seat heights after a terrain edit
 //  dispose(director)
 //opts (sticky): {
-//  resolveAttach(layerId, instanceId) → {x, y, z}|null  — world position of the
+//  resolveAttach(layerId, instanceId) → {x, y, z, rotY}|null — LIVE pose of the
 //      placed object instance a light is parented to (layer-bridge resolves it
-//      through the objects fold; the light rides at that position + its yOffset),
+//      through the objects fold; core/lights.resolveAttached turns it into the
+//      light's world position + yaw),
 //  resolveCookie(cookieId) → THREE.Texture|null          — spot cookie lookup,
 //  getCamera() → {x, y, z}|null                          — for the light budget,
 //  caps: {maxPoint, maxSpot, maxShadows}                 — default lights.DEFAULT_CAPS
@@ -44028,6 +48836,10 @@ ALand.runtime = ALand.runtime || {};
 //has moved >15 m. Physical units throughout: intensity IS candela (r155+ semantics,
 //decay locked to 2); area lights preview as an equivalent PointLight
 //(nitsToCdApprox) until the round-2 bake gives them a real path.
+//
+//Flame flicker (inst.flicker, core/lights.flickerAt) runs from a rAF loop that exists
+//only while at least one live light flickers; it scales intensity/colour around the
+//authored base values, whose long-run mean it preserves.
 //
 //`condition` is recorded but NOT evaluated here (the editor has no time-of-day/
 //weather state — same status as sound emitter conditions).
@@ -44081,17 +48893,26 @@ ALand.runtime = ALand.runtime || {};
 
   function _groundY(director, x, z){ return director.getHeightAt ? director.getHeightAt(x, z) : 0; }
 
-  //World position for a light: its own transform, or its attach parent's + lift.
+  //World position for a light: its own transform, or riding its attach parent
+  //(core/lights.resolveAttached — the same answer LightGizmos and the bake use).
   function _worldPos(director, st, e){
     var inst = e.inst;
     if(inst.attach && st.opts.resolveAttach){
-      var p = st.opts.resolveAttach(inst.attach.layerId, inst.attach.instanceId);
-      if(p) return { x: p.x, y: (p.y || 0) + (inst.yOffset || 0), z: p.z };
+      var p = _L().resolveAttached(inst, st.opts.resolveAttach(inst.attach.layerId, inst.attach.instanceId));
+      if(p) return p;
       //Parent gone (deleted/undone): fall through to the light's own transform so
       //it never vanishes silently — the gizmo still shows where it is.
     }
     var y = inst.yMode === 'absolute' ? (inst.yAbs || 0) : _groundY(director, inst.x, inst.z) + (inst.yOffset || 0);
-    return { x: inst.x, y: y, z: inst.z };
+    return { x: inst.x, y: y, z: inst.z, dYaw: 0 };
+  }
+  //The record to AIM from: an attached light turns with its parent, so its yaw gains the
+  //parent's turn since attach. A clone only when it actually differs.
+  function _aimInst(inst, pos){
+    if(!pos || !pos.dYaw) return inst;
+    var c = {}; for(var k in inst) if(inst.hasOwnProperty(k)) c[k] = inst[k];
+    c.rotationY = (inst.rotationY || 0) + pos.dYaw;
+    return c;
   }
 
   //Point a panel light so its emitting face matches the authored aim. lights.panelQuat is
@@ -44131,6 +48952,10 @@ ALand.runtime = ALand.runtime || {};
     lt.position.set(pos.x, pos.y, pos.z);
     var c = L.resolveColor(inst);
     lt.color.setRGB(c[0], c[1], c[2]);
+    //Flame flicker rides on top of these base values (see _flickerFrame). The record is
+    //kept so the frame loop reads the CURRENT authoring state, not a stale copy.
+    rec.inst = inst;
+    rec.flickers = !!(inst.flicker && inst.flicker.style !== 'off' && inst.flicker.amount > 0);
     if(isRect){
       //Physical units line up exactly: RectAreaLight.intensity IS nits (cd/m², r155+),
       //which is what the area light authors. Size is the panel itself.
@@ -44140,7 +48965,7 @@ ALand.runtime = ALand.runtime || {};
       lt.intensity = inst.intensity;
       lt.width = Math.max(0.01, inst.area.width);
       lt.height = Math.max(0.01, inst.area.height);
-      _orientPanel(lt, inst);
+      _orientPanel(lt, _aimInst(inst, pos));
     } else if(inst.kind === 'area'){
       //Fallback stand-in: π·nits·area lumens spread isotropically.
       lt.distance = inst.range;
@@ -44149,10 +48974,11 @@ ALand.runtime = ALand.runtime || {};
       lt.distance = inst.range;
       lt.intensity = inst.intensity;
     }
+    rec.baseIntensity = lt.intensity;
     if(isSpot){
       lt.angle = inst.spot.angleDeg * Math.PI / 360;
       lt.penumbra = inst.spot.penumbra;
-      var dir = L.aimDir(inst);
+      var dir = L.aimDir(_aimInst(inst, pos));
       lt.target.position.set(pos.x + dir[0] * 10, pos.y + dir[1] * 10, pos.z + dir[2] * 10);
       lt.target.updateMatrixWorld();
       var cookie = (inst.spot.cookieId && st.opts.resolveCookie) ? st.opts.resolveCookie(inst.spot.cookieId) : null;
@@ -44225,7 +49051,36 @@ ALand.runtime = ALand.runtime || {};
     if(changed) _shadowsStale(director);
   }
 
+  //--- keeping lights on the ground as it sharpens ---------------------------------
+  //Same trap ObjectInstancer documents (_sweepRedrop): a ground-relative light is placed
+  //against whatever height tile is RESIDENT when it syncs — at load that is a coarse lod
+  //whose texels are tens of metres across — and nothing re-seated it until a terrain EDIT.
+  //So lights hung in the air after a load and stayed there however far you walked. The
+  //key changes whenever getHeightAt could answer differently (residency, or a resident
+  //tile rewritten in place); on a change each light is re-resolved and, if any moved by
+  //more than 5 cm, the whole set re-seats (redrop is a handful of position writes).
+  function _groundKey(director){
+    var hc = director && director.heightCache;
+    if(!hc) return 'none';
+    return (director._ready ? 'r' : 'x') + ':' + (hc.version || 0) + ':' + (hc.contentVersion || 0);
+  }
+  function _groundTick(director, st){
+    var key = _groundKey(director);
+    if(key === st._groundKey) return;
+    st._groundKey = key;
+    for(var i = 0; i < st.flat.length; i++){
+      var e = st.flat[i], rec = st.byId[e.inst.id];
+      if(!rec || !rec.pos) continue;
+      var p = _worldPos(director, st, e);
+      if(Math.abs(p.y - rec.pos.y) > 0.05 || Math.abs(p.x - rec.pos.x) > 0.05 || Math.abs(p.z - rec.pos.z) > 0.05){
+        R.LightInstancer.redrop(director);
+        return;
+      }
+    }
+  }
+
   function _budgetTick(director, st){
+    _groundTick(director, st);
     var getCam = st.opts.getCamera;
     var cam = getCam ? getCam() : null;
     if(!cam) return;
@@ -44256,11 +49111,55 @@ ALand.runtime = ALand.runtime || {};
       _applyLight(director, st, e);
     }
     for(var id in st.byId){ if(!live[id]) _disposeRec(st, id); }
+    _flickerLoop(st);
     var getCam = st.opts.getCamera;
     _applyBudget(director, st, getCam ? getCam() : st._lastCam);
     //A sync placed, moved or removed lights — always a reason to redraw the map, whether or not
     //_applyBudget happened to change anyone's visibility.
     _shadowsStale(director);
+  }
+
+  //--- flame flicker ---------------------------------------------------------------
+  //One rAF loop per director, alive only while some light flickers. Each frame it scales
+  //the base intensity by core/lights.flickerAt's gain (mean 1, so the bake's number stays
+  //right) and cools the colour by its dK. Intensity/colour changes never recompile a
+  //shader and don't touch the shadow map, so this is a handful of multiplies per light.
+  //Hidden (budgeted-out) lights are skipped.
+  var _now = (typeof performance !== 'undefined' && performance.now)
+    ? function(){ return performance.now(); } : function(){ return Date.now(); };
+  var _raf = (typeof requestAnimationFrame !== 'undefined') ? requestAnimationFrame : null;
+  var _caf = (typeof cancelAnimationFrame !== 'undefined') ? cancelAnimationFrame : null;
+
+  function _flickerFrame(st){
+    var L = _L(), t = _now() / 1000;
+    for(var id in st.byId){
+      var rec = st.byId[id];
+      if(!rec.flickers || !rec.light.visible) continue;
+      var f = L.flickerAt(rec.inst, t);
+      if(!f) continue;
+      rec.light.intensity = rec.baseIntensity * f.gain;
+      if(rec.inst.temperature != null && f.dK){
+        var kt = L.kelvinToRGB(rec.inst.temperature + f.dK), tn = L.hexToLinearRGB(rec.inst.tint);
+        rec.light.color.setRGB(kt[0] * tn[0], kt[1] * tn[1], kt[2] * tn[2]);
+      }
+    }
+  }
+
+  function _flickerLoop(st){
+    var any = false;
+    for(var id in st.byId){ if(st.byId[id].flickers){ any = true; break; } }
+    if(!any || !_raf){
+      if(st._flickerRaf && _caf) _caf(st._flickerRaf);
+      st._flickerRaf = 0;
+      return;
+    }
+    if(st._flickerRaf) return;   //already running
+    var step = function(){
+      if(!st._flickerRaf) return;
+      _flickerFrame(st);
+      st._flickerRaf = _raf(step);
+    };
+    st._flickerRaf = _raf(step);
   }
 
   R.LightInstancer = {
@@ -44286,8 +49185,9 @@ ALand.runtime = ALand.runtime || {};
         var pos = _worldPos(director, st, e);
         rec.light.position.set(pos.x, pos.y, pos.z);
         rec.pos = pos;
+        if(rec.isRect) _orientPanel(rec.light, _aimInst(e.inst, pos));
         if(rec.light.target){
-          var dir = _L().aimDir(e.inst);
+          var dir = _L().aimDir(_aimInst(e.inst, pos));
           rec.light.target.position.set(pos.x + dir[0] * 10, pos.y + dir[1] * 10, pos.z + dir[2] * 10);
           rec.light.target.updateMatrixWorld();
         }
@@ -44298,6 +49198,8 @@ ALand.runtime = ALand.runtime || {};
       var st = director && director._lightInstancer;
       if(!st) return;
       if(st._timer) clearInterval(st._timer);
+      if(st._flickerRaf && _caf) _caf(st._flickerRaf);
+      st._flickerRaf = 0;
       for(var id in st.byId) _disposeRec(st, id);
       if(director.parentObject3D) director.parentObject3D.remove(st.group);
       director._lightInstancer = null;
@@ -45038,18 +49940,115 @@ AFRAME.registerComponent('land-terrain', {
       //           index into simulation.waterTypes) }
       //so a footstep set can pick shallow-sea slosh vs river splash vs puddle from facts, with
       //the ground under the water still in animTag / materialMask.
-      var _contactFns = [];
+      //
+      //⚠ THE WATER MUST BE UNDER THE FOOT, NOT JUST UNDER THE POINT (David, 2026-11-27). The
+      //tiles are 2-D: asked at (x, z) they answer for the river whatever stands over it, so every
+      //step across a bridge reported the river 1.5 m deep and played as wading — the hiss under
+      //the planks that outlived both deck-tag fixes. So the GROUND decides, not the contact's own
+      //`y` (whose meaning — sole or hip — is the avatar's business): where a-land's getGroundAt
+      //stands this contact on a deck or an object surface clear of the water (_waterForFoot),
+      //the step is dry, whoever filled the field in. Wading or swimming you stand on the bed or
+      //the water plane — surfaceId 'terrain' — and keep it; so does anyone walking UNDER a
+      //bridge, whose step-up never reaches the deck.
+      //
+      //contacts.recent(n): the last steps, newest first — what each one CARRIED (kind, animTag,
+      //surfaceId, water) beside what a-land's own getGroundAt says is underfoot there. When a
+      //step sounds wrong, this says which side of the bus to look on.
+      var _contactFns = [], _recent = [], RECENT_MAX = 24;
+      function _groundOf(evt){
+        try {
+          return (self.director && self.director.getGroundAt && isFinite(evt.y))
+            ? self.director.getGroundAt(evt.x, evt.z, { fromY: evt.y, profile: evt.profile || undefined }) : null;
+        } catch(e){ return null; }
+      }
+      function _logContact(evt, g){
+        _recent.unshift({
+          t: evt.t, kind: evt.kind, x: evt.x, y: evt.y, z: evt.z,
+          sent: { animTag: evt.animTag != null ? evt.animTag : null, surfaceId: evt.surfaceId != null ? evt.surfaceId : null,
+                  movementTag: (evt.movement && evt.movement.animTag) || null,
+                  water: evt.water ? { depth: evt.water.depth, level: evt.water.level, body: evt.water.body } : null },
+          aland: g ? { animTag: g.animTag, surfaceId: g.surfaceId, y: g.y } : null,
+          agree: !!(g && g.animTag === evt.animTag)
+        });
+        if(_recent.length > RECENT_MAX) _recent.length = RECENT_MAX;
+      }
       var contacts = {
         on: function(fn){ if(_contactFns.indexOf(fn) === -1) _contactFns.push(fn); },
         off: function(fn){ var i = _contactFns.indexOf(fn); if(i !== -1) _contactFns.splice(i, 1); },
+        recent: function(n){ return _recent.slice(0, n || 10); },
         emit: function(evt){
-          if(evt && evt.water === undefined && isFinite(evt.x) && isFinite(evt.z)) evt.water = self._waterUnder(evt.x, evt.z);
+          var placed = evt && isFinite(evt.x) && isFinite(evt.z);
+          if(placed && evt.water === undefined) evt.water = self._waterUnder(evt.x, evt.z);
+          var g = placed ? _groundOf(evt) : null;
+          if(placed && evt.water) evt.water = self._waterForFoot(evt.water, g);
+          if(placed) _logContact(evt, g);
           self._footprint(evt);
           for(var i = 0; i < _contactFns.length; i++){
             try { _contactFns[i](evt); } catch(e){ console.error('[a-land] contact listener failed:', e); }
           }
         }
       };
+      //ALand.debug.steps(n) — the same log from the console, beside roadFooting(): `sent` is what
+      //the avatar's step carried, `aland` what getGroundAt says is underfoot, `agree` whether the
+      //two foley tags match. A disagreeing tag is the avatar's to fix; a wrong `aland` is ours.
+      if(typeof ALand !== 'undefined'){
+        ALand.debug = ALand.debug || {};
+        ALand.debug.steps = function(n){ return contacts.recent(n); };
+        //ALand.debug.prints(n) — the last prints (soleWet: how wet the sole was, wet: the water it
+        //left, now) and the last wet steps that left NO water, with why (in water, ground wet
+        //already, sole too dry). null field: no contact has carried a print yet.
+        ALand.debug.prints = function(n){
+          var f = self._prints;
+          return f ? { recent: f.recent(n || 6), skipped: (f.skipped || []).slice(0, n || 6) } : null;
+        };
+        //ALand.debug.instance(assetId, instanceId) — one placed object, for a collider with nothing
+        //drawn where it stands (ALoveableAvatar.debug.wall() names both ids): where its record and
+        //its matrix put it, whether ANY level drew it this frame (and which levels have geometry at
+        //all), placed / ungrounded / floating, and its collision shape's world box beside the drawn
+        //bounds: `colliderOffsetM` is how far the collider's centre sits from the drawn object's.
+        ALand.debug.instance = function(assetId, instanceId){
+          var d = self.director, oi = d && d._objectInstancer, e = oi && oi._byAsset && oi._byAsset[assetId];
+          if(!e) return 'no asset "' + assetId + '" on the instancer';
+          var i = -1, r3 = function(v){ return Math.round(v * 100) / 100; };
+          for(var k = 0; k < e.insts.length; k++) if(e.insts[k].id === instanceId){ i = k; break; }
+          if(i < 0) return 'no instance "' + instanceId + '" in ' + assetId + ' (' + e.insts.length + ' instances): a collider for it is stale';
+          var inst = e.insts[i], drawn = [];
+          for(var L = 0; L < e.levels.length; L++){
+            var lv = e.levels[L];
+            for(var sI = 0; sI < lv.count; sI++) if(lv.slotInst[sI] === inst){ drawn.push(L); break; }
+          }
+          var OP = ALand.runtime.ObjectPhysics, box = OP && OP.colliderBox ? OP.colliderBox(e, i) : null;
+          var sph = e.sph ? [e.sph[i * 4], e.sph[i * 4 + 1], e.sph[i * 4 + 2], e.sph[i * 4 + 3]] : null;
+          var cc = box ? [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2] : null;
+          var a = e.assetRef || {};
+          return {
+            asset: { id: assetId, name: a.name || (a.config && a.config.name) || null, collider: (a.config && a.config.collider) || 'auto', uploadedCollisionMesh: !!a._colliderScene },
+            record: { x: r3(inst.x), z: r3(inst.z), y: inst.y != null ? r3(inst.y) : null, scale: inst.scale != null ? inst.scale : 1, scaleXYZ: inst.scaleXYZ || null },
+            matrixAt: e.xf ? [r3(e.xf[i * 16 + 12]), r3(e.xf[i * 16 + 13]), r3(e.xf[i * 16 + 14])] : null,
+            placed: !!(e._xfSrc && e._xfSrc[i]), ungrounded: !!(e._ungrounded && e._ungrounded[i]), floating: !!(e._held && e._held[i]),
+            drawnAtLevels: drawn.length ? drawn : 'NOT DRAWN this frame',
+            levelsWithGeometry: e.levels.map(function(lv){ return lv.protos.length > 0; }),
+            drawnBounds: sph ? { centre: [r3(sph[0]), r3(sph[1]), r3(sph[2])], radius: r3(sph[3]) } : null,
+            colliderBox: box ? { min: box.min.map(r3), max: box.max.map(r3), kind: box.kind, source: box.source } : null,
+            colliderOffsetM: cc && sph ? r3(Math.hypot(cc[0] - sph[0], cc[1] - sph[1], cc[2] - sph[2])) : null
+          };
+        };
+        //ALand.debug.wallAt(x, z, fromY) — what stands at a point for a walker: the ground a-land
+        //answers there (null = no navmesh data: a wall to an avatar), its zone, and whether a
+        //placed object's collider pushes a 0.3 m body out of it (which asset).
+        ALand.debug.wallAt = function(x, z, fromY){
+          var d = self.director, ZN = ['walk', 'wade', 'swim', 'BLOCKED', 'deepsink'];
+          if(!d) return null;
+          var y0 = fromY != null ? fromY : d.getHeightAt(x, z, NaN);
+          var g = d.getGroundAt ? d.getGroundAt(x, z, { fromY: y0 }) : null;
+          var rb = d.resolveBody ? d.resolveBody(x, z, { radius: 0.3, fromY: y0, height: 1.75, stepUpM: 0.45 }) : null;
+          return {
+            terrainY: d.getHeightAt(x, z, NaN),
+            ground: g ? { y: g.y, zone: ZN[g.zone] || g.zone, surfaceId: g.surfaceId, slideKind: g.slideKind } : 'NONE (no ground data: an avatar treats this as a wall)',
+            object: rb && rb.hit ? { pushedTo: { x: rb.x, z: rb.z }, assetId: rb.assetId || null, instanceId: rb.instanceId != null ? rb.instanceId : null } : null
+          };
+        };
+      }
 
       self.api = {
         isReady: function(){ return self.director.isReady(); },
@@ -45848,6 +50847,16 @@ AFRAME.registerComponent('land-terrain', {
     var pz = evt.print && isFinite(evt.print.z) ? evt.print.z : evt.z;
     f.follow(px, pz);
     f.stamp(evt);
+  },
+  //The water a footfall actually stands in: `water` (the tiles' answer at its x, z) unless a-land's
+  //ground `g` (getGroundAt) put the foot on a deck or object surface clear of the surface — a
+  //bridge over a river is dry underfoot. Terrain footing (the bed, the water plane) keeps it.
+  //See the `contacts` bus above.
+  WATER_CLEAR_M: 0.15,
+  _waterForFoot: function(water, g){
+    if(!water || !g || !g.surfaceId || g.surfaceId === 'terrain') return water || null;
+    if(!isFinite(water.level) || !isFinite(g.y)) return water;
+    return g.y > water.level + this.WATER_CLEAR_M ? null : water;
   },
   //The water under a point, in the contact bus's shape (see `contacts` above). null = dry or
   //not streamed yet.

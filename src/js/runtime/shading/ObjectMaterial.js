@@ -62,6 +62,8 @@ ALand.runtime = ALand.runtime || {};
   //sizes the uniform from what it is handed, and a short array leaves the tail at whatever the
   //driver happened to have.
   var _v2a = function(n){ var a = []; for(var i = 0; i < n; i++) a.push(_v2()); return a; };
+  //`z` keeps an unused tile's box from being a division by zero; x does the same for its slab.
+  var _v4a = function(n, z){ var a = []; for(var i = 0; i < n; i++) a.push(_v4(1, 0, z, 0)); return a; };
   var _bus = {
     u_alandTime:      {value: 0},
     //Baked probe volume (u_alandShOn = 0 until a bake lands → the fetch early-outs).
@@ -91,6 +93,15 @@ ALand.runtime = ALand.runtime || {};
     u_alandCsmTexel:  {value: new THREE.Vector3(0, 0, 0)},
     u_alandCsmSoften: {value: new THREE.Vector2(0.0093, 6.0)},
     u_alandCsmOn:     {value: 0},
+    //Mover tiles: one array layer per moving object. Held BY REFERENCE (setSunShadow), because
+    //the CSM edits them in place every frame.
+    u_alandMoverArray: {value: null},
+    u_alandMoverInfo:  {value: _v4(0, 0, 0, 0)},
+    u_alandMoverRight: {value: _v3()},
+    u_alandMoverUp:    {value: _v3()},
+    u_alandMoverFwd:   {value: _v3()},
+    u_alandMoverBox:   {value: _v4a(8, 1)},
+    u_alandMoverAux:   {value: _v4a(8, 0)},
 
     //THE WIND'S RESPONSE, baked by runtime/shading/WindBendField.js — a 2x2 atlas of drag
     //vectors, one band per plant height, remade around the camera each frame. Everything here
@@ -811,9 +822,37 @@ ALand.runtime = ALand.runtime || {};
     //shadow this fragment", the cascades answer "does anything else". That is only sound because
     //alandCsmCascades lifts his own body out of the cascade term first — read the note there
     //before changing either half, because the naive version of this silently keeps the acne.
+    //MOVER TILES, the twin of terrain.frag's moverShadow (which explains it). Keep them identical.
+    'uniform sampler2DArray u_alandMoverArray;',
+    'uniform vec4 u_alandMoverInfo;',
+    'uniform vec3 u_alandMoverRight;',
+    'uniform vec3 u_alandMoverUp;',
+    'uniform vec3 u_alandMoverFwd;',
+    'uniform vec4 u_alandMoverBox[8];',
+    'uniform vec4 u_alandMoverAux[8];',
+    '',
+    'float alandMoverShadow(vec3 wpos) {',
+    '  int n = int(u_alandMoverInfo.x + 0.5);',
+    '  if (n == 0) return 1.0;',
+    '  vec3 lp = vec3(dot(wpos, u_alandMoverRight), dot(wpos, u_alandMoverUp), dot(wpos, u_alandMoverFwd));',
+    '  float lo = u_alandMoverInfo.y;',
+    '  float vis = 1.0;',
+    '  for (int i = 0; i < 8; i++) {',
+    '    if (i >= n) break;',
+    '    vec4 b = u_alandMoverBox[i];',
+    '    vec2 uv = (lp.xy - b.xy) / (2.0 * b.z) + 0.5;',
+    '    float z = (lp.z - b.w) / u_alandMoverAux[i].x;',
+    '    if (z < 0.0 || min(uv.x, uv.y) < lo || max(uv.x, uv.y) > 1.0 - lo) continue;',
+    '    vec4 m = textureLod(u_alandMoverArray, vec3(uv, float(i)), 0.0);',
+    '    vis = min(vis, mix(1.0, alandCsmFromMoments(m, vec3(uv, min(z, 1.0))), u_alandMoverAux[i].y));',
+    '  }',
+    '  return vis;',
+    '}',
+    '',
     'float alandObjectSunShadow(vec3 wpos) {',
-    '  if (u_alandCsmOn < 0.5) return 1.0;',
-    '  float world = alandCsmCascades(wpos);',
+    '  float mover = alandMoverShadow(wpos);',
+    '  if (u_alandCsmOn < 0.5) return mover;',
+    '  float world = alandCsmCascades(wpos) * mover;',
     '#ifdef ALAND_HERO',
     '  if (u_alandHeroOn > 0.5) {',
     '    vec3 sh = (u_alandHeroMat * vec4(wpos, 1.0)).xyz;',
@@ -3815,6 +3854,16 @@ ALand.runtime = ALand.runtime || {};
 
     setSunShadow: function(s){
       var u = _bus;
+      if(s && s.movers){
+        u.u_alandMoverArray.value = s.movers.map;
+        u.u_alandMoverInfo.value = s.movers.info;
+        u.u_alandMoverRight.value = s.movers.right;
+        u.u_alandMoverUp.value = s.movers.up;
+        u.u_alandMoverFwd.value = s.movers.fwd;
+        u.u_alandMoverBox.value = s.movers.box;
+        u.u_alandMoverAux.value = s.movers.aux;
+        u.u_alandCsmParams.value.set(s.params[0], s.params[1], s.params[2], s.params[3]);
+      }
       if(!s || !s.on){ u.u_alandCsmOn.value = 0; return; }
       u.u_alandCsmArray.value = s.map;
       u.u_alandCsmMat0.value.copy(s.matrices[0]);

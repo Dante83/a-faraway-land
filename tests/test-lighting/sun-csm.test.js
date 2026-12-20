@@ -1432,7 +1432,7 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
     //a 129 m slab around a 1.25 m character in open grass.
     const padFn = csmSrc.slice(csmSrc.indexOf('SunCSM.prototype._padFor'),
                                csmSrc.indexOf('SunCSM.prototype.render'));
-    ok(/m\.isInstancedMesh && !\(m\.count > 0\)/.test(padFn),
+    ok(/m\.isInstancedMesh && !\(_castCount\(m\) > 0\)/.test(padFn),
        'an instanced caster drawing 0 instances does not size the depth slab');
     ok(/m\.visible === false/.test(padFn),
        '...nor does a hidden one');
@@ -1946,6 +1946,56 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
   for(const u of ['u_alandHeroMap', 'u_alandHeroMat', 'u_alandHeroSelfBias', 'u_alandHeroOn']){
     ok(om.indexOf(u + ':') > 0, `${u} is on the shared uniform bus`);
   }
+})();
+
+//--- MOVER TILES (2026-12-19): objects that never stop moving are in no cascade ---------------
+(function moverTiles(){
+  console.log('\nmover tiles');
+  const C = ALand.core.csm, M = C.DEFAULTS.movers;
+  const on = st => C.MOVER_CLASSES.filter(k => st[k].on).join();
+  const first = c => on(C.pickMoverClasses(Object.assign({anim: 0, float: 0, wind: 0}, c), null, 0));
+
+  //WHOLE CLASSES, dropped plants first, then floating, then animated.
+  ok(first({anim: 3, float: 3, wind: 2}) === 'anim,float,wind', 'everything fits: every class is served');
+  ok(first({anim: 3, float: 3, wind: 3}) === 'anim,float', 'one too many: the plants go first, all of them');
+  ok(first({anim: 5, float: 4}) === 'anim', 'then the floating objects, all of them');
+  ok(first({anim: 9}) === '', 'and animated last: nine animals and eight tiles is no animal served');
+  ok(first({anim: 9, float: 1}) === '', 'strict: a class is never served over one ranked above it');
+
+  //Off at once, back only once it has fitted for holdS; the weight fades in between.
+  let st = C.pickMoverClasses({anim: 8, float: 0, wind: 0}, null, 0);
+  ok(st.anim.weight === 1, 'a class present from the start does not fade in');
+  st = C.pickMoverClasses({anim: 9, float: 0, wind: 0}, st, 0.1);
+  ok(!st.anim.on && st.anim.weight > 0 && st.anim.weight < 1, 'a ninth arrives: dropped, and fading rather than cut');
+  st = C.pickMoverClasses({anim: 8, float: 0, wind: 0}, st, 0.5);
+  ok(!st.anim.on, 'a mover pacing the edge does not blink the class');
+  for(let t = 0.6; t < 2.2; t += 0.1) st = C.pickMoverClasses({anim: 8, float: 0, wind: 0}, st, t);
+  ok(st.anim.on && st.anim.weight === 1, 'it returns after holding');
+
+  ok(C.moverStrength(0) === 1 && C.moverStrength(M.rangeM) === 0, 'full strength near, none at the range');
+  const f = C.fitMover(2);
+  ok(f.half >= 2 + M.pad && C.fitMover(2.001).extent === f.extent, 'the box holds the mover, and its size is quantized');
+
+  const read = p => fs.readFileSync(path.resolve(ROOT, p), 'utf8');
+  const frag = read('src/glsl/terrain/terrain.frag'), om = read('src/js/runtime/shading/ObjectMaterial.js');
+  const src = read('src/js/runtime/terrain/TerrainSunCSM.js'), td = read('src/js/runtime/director/TerrainDirector.js');
+  const sun = new Function('return [' + om.match(/var SUN_GLSL = \[([\s\S]*?)\]\.join\('\\n'\);/)[1] + "].join('\\n');")();
+  const grab = (t, name) => { const i = t.indexOf('float ' + name + '('); return t.slice(i, t.indexOf('\n}', i)); };
+  const a = grab(frag, 'moverShadow').replace(/u_mover/g, 'U').replace(/csmFromMoments/g, 'F').replace('moverShadow', 'S');
+  const b = grab(sun, 'alandMoverShadow').replace(/u_alandMover/g, 'U').replace(/alandCsmFromMoments/g, 'F').replace('alandMoverShadow', 'S');
+  ok(a.length > 200 && a === b, 'both receivers run the same mover lookup');
+  ok(frag.indexOf('u_moverBox[' + M.tiles + ']') > 0 && sun.indexOf('u_alandMoverBox[' + M.tiles + ']') > 0 &&
+     a.indexOf('i < ' + M.tiles) > 0, 'the shader arrays are the size core/csm says');
+  ok(/vis = min\(vis,/.test(a), 'overlapping tiles take the darker, never the product');
+  ok(/sunCascadeShadow\(worldPos\) \* moverShadow\(worldPos\)/.test(frag), 'and multiply the cascades');
+
+  ok(!/animCasters/.test(td), 'animated clones are not offered to the cascades');
+  const rc = src.slice(src.indexOf('SunCSM.prototype._renderCascades'));
+  ok(/cm\.count = _castCount\(cm\)/.test(rc) && /mesh\.count = prevCounts\[i\]/.test(rc),
+     'the cascade pass stops before the movers in a shared mesh, and puts the count back');
+  const ms = src.slice(src.indexOf('_moverSetup = function'), src.indexOf('_dropMoverMaterials = function'));
+  ok(/t\.type = type;/.test(ms) && /t\.generateMipmaps = false;/.test(ms),
+     'format is set on the array texture after construction, which discards the options');
 })();
 
 console.log(`\n${pass} passed, ${fail} failed`);

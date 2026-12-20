@@ -56,6 +56,7 @@ const director = {
   getHeightAt: () => 5,
   invalidateSunShadows(){ casterCalls.full++; },
   invalidateSunShadowMaps(){},
+  invalidateLightShadows(){ casterCalls.lights = (casterCalls.lights || 0) + 1; },
   invalidateSunShadowObjects(sunOnly){ casterCalls.objects++; if(sunOnly) casterCalls.sunOnly = (casterCalls.sunOnly || 0) + 1; else casterCalls.withLights = (casterCalls.withLights || 0) + 1; }
 };
 const asset = rigAsset();
@@ -88,17 +89,57 @@ check(near(p.x, 30) && near(p.z, 40) && near(p.y, 5, 1e-4), 'clone sits on the c
 //Play: half a second of ticks swings the upper bone ~45°.
 const angle = (bone) => 2 * Math.acos(Math.min(1, Math.abs(bone.quaternion.w)));
 oi._animT = 0; oi._animTick();   //prime the clock
+casterCalls.full = casterCalls.objects = casterCalls.lights = 0;
 const t0 = Date.now(); let ticks = 0;
 while(Date.now() - t0 < 500){ const w = Date.now(); while(Date.now() - w < 16){} oi._animTick(); ticks++; }
 const a = angle(skB.bones[1]);
 check(a > 0.5 && a < 1.2, 'the clip swings the clone\'s bone (' + (a * 180 / Math.PI).toFixed(1) + '° after ~0.5 s)');
 check(angle(skSrc.bones[1]) < 1e-6, 'the asset\'s own rig is untouched');
-check(casterCalls.objects > 0 && casterCalls.objects < ticks, 'shadows refreshed while playing, throttled (' + casterCalls.objects + ' of ' + ticks + ' frames)');
-check((casterCalls.sunOnly || 0) >= 1 && (casterCalls.withLights || 0) <= 1, 'the periodic refresh is SUN-ONLY: lamps\' shadow maps are not re-rendered for a waving flag (sun-only ' + (casterCalls.sunOnly || 0) + ', with lights ' + (casterCalls.withLights || 0) + ')');
+check(casterCalls.objects === 0 && casterCalls.full === 0, 'playing never dirties a sun cascade (' + ticks + ' frames)');
+check(casterCalls.lights === 0, 'nor a lamp\'s shadow map');
 
-//Casters + picking.
-const casters = oi.animCasters([]);
-check(casters.length === 2 && casters.includes(recB.meshes[0]), 'clone meshes are offered as sun casters');
+//Movers: the clones get a shadow tile each instead.
+const cfg = { rangeM: 64, tiles: 8 };
+const mv = oi.collectMovers(new THREE.Vector3(30, 6, 40), cfg, false);
+check(mv.counts.anim === 2 && mv.counts.float === 0 && mv.list.length === 2, 'both clones are movers; the still copy is not (' + JSON.stringify(mv.counts) + ')');
+const mb = mv.list.find(m => m.key.endsWith('|b')), db = mb.draw();
+check(mb.cls === 'anim' && db.roots[0] === recB.root && db.meshes[0] === recB.meshes[0], 'a tile draws that clone and nothing else');
+check(recB.root.parent === oi.group, '…without taking it out of the instancer group');
+check(oi.collectMovers(new THREE.Vector3(500, 6, 40), cfg, false).list.length === 0, 'out of range: not a mover');
+
+//A FLOATING instance shares its InstancedMesh with ones that stand still. It must leave the sun's
+//cascades (which draw castCount slots) and still be drawn (count), then shadow from its own tile.
+{
+  const box = new THREE.Group(); box.add(new THREE.Mesh(new THREE.BoxGeometry(2, 1, 1), new THREE.MeshStandardMaterial()));
+  const dirty = { n: 0 }, d2 = Object.assign({}, director, { parentObject3D: new THREE.Group(),
+    invalidateSunShadows(){ dirty.n++; }, invalidateSunShadowMaps(){ dirty.n++; }, invalidateSunShadowObjects(){ dirty.n++; } });
+  const o2 = new OI(d2), list = [0, 1, 2].map(k => ({ id: 'f' + k, assetId: 'crate', x: k * 10, z: 0, scale: 1, rotationY: 0 }));
+  o2.sync([{ layerId: 'L', instances: list }], () => ({ id: 'crate', name: 'crate', scene: box, config: {} }));
+  const e = o2._byAsset.crate, lv = e.levels[0], im = lv.meshes[0];
+  check(lv.count === 3 && lv.castCount === 3, 'nothing floating: the cascades draw every slot');
+  e._held = [1];                       //what ObjectFloat does to the first instance
+  o2._rebin(e, null);
+  check(im.count === 3 && im.userData._alandCastCount === 2, 'floating: still drawn, but out of the cascades (' + im.count + ' drawn, ' + im.userData._alandCastCount + ' cast)');
+  check(lv.slotInst.map(i => i.id).join() === 'f1,f2,f0', 'the mover packs last and the slot→instance map follows it (' + lv.slotInst.map(i => i.id).join() + ')');
+  dirty.n = 0;
+  for(let k = 0; k < 5; k++){ e.xf[13] += 0.1; e._binPos = null; o2.tickLod(new THREE.Vector3(0, 6, 5), null); }
+  check(dirty.n === 0, 'bobbing never dirties a sun cascade');
+  const m2 = o2.collectMovers(new THREE.Vector3(0, 6, 5), cfg, false);
+  check(m2.counts.float === 1 && m2.list[0].visible, 'it is listed as a floating mover; the parked ones are not');
+  const dr = m2.list[0].draw(), got = new THREE.Matrix4(), want = new THREE.Matrix4().fromArray(e.xf, 0).multiply(lv.protos[0].cl);
+  dr.meshes[0].getMatrixAt(0, got);
+  check(dr.meshes.length === 1 && dr.meshes[0].count === 1 && got.elements.every((v, q) => near(v, want.elements[q], 1e-5)), 'its tile draws that one instance, at this frame\'s pose');
+  check(dr.meshes[0].geometry.attributes.position === im.geometry.attributes.position, '…sharing the level\'s vertex buffers');
+
+  //Plants: tiled on request, and back in the cascades when the class is dropped.
+  e._held = null;
+  o2._setWindTiled([{ entry: e, i: 1 }]);
+  o2.tickLod(new THREE.Vector3(0, 6, 5), null);
+  check(im.userData._alandCastCount === 2 && dirty.n === 1, 'a plant given a tile leaves the cascades, which refresh once');
+  o2._setWindTiled([]);
+  o2.tickLod(new THREE.Vector3(0, 6, 5), null);
+  check(im.userData._alandCastCount === 3 && dirty.n === 2, '…and returns to them when its class is dropped');
+}
 const rc = new THREE.Raycaster(new THREE.Vector3(30, 5.5, 35), new THREE.Vector3(0, 0, 1));
 const hit = oi.pickInstance(rc);
 check(hit && hit.instance.id === 'b', 'picking a clone returns its instance (' + (hit && hit.instance.id) + ')');

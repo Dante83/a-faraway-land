@@ -15,7 +15,8 @@
 //
 //WHY IT IS ALMOST ALWAYS IDLE — the part that differs from a-water, and the reason three
 //cascades at 2048² is affordable. a-water re-renders every cascade every frame because its
-//casters are waves and waves never stop moving. NOTHING in an a-land scene moves: the
+//casters are waves and waves never stop moving. NOTHING in an a-land CASCADE moves (what
+//does move — animated, floating — is kept out and shadows from _renderMovers' tiles): the
 //objects are placed, the terrain is static, and the only thing that changes is the sun (a
 //slider) and the camera. So a cascade is re-rendered only when
 //
@@ -344,6 +345,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //`.mesh` and `.material` (the bare ShaderMaterial, whose userData carries the caster twin).
     //Absent, the terrain casts nothing and the baselines below stand as they were.
     this.patchProvider = opts.patchProvider || null;
+    //fn(camPos, cfg, tiledWind) -> the objects moving on their own, in range (ObjectInstancer
+    //.collectMovers). They are NOT cascade casters; see _renderMovers.
+    this.moverProvider = opts.moverProvider || null;
 
     this.cfg = {};
     var d = C.DEFAULTS, k;
@@ -367,6 +371,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Off until a character is registered — see setHero.
     this.hero = null;
     this._heroPublish = false;
+    var _mv = this.cfg.movers || C.DEFAULTS.movers, _mk, _mc = {};
+    for(_mk in C.DEFAULTS.movers) _mc[_mk] = (_mv[_mk] != null) ? _mv[_mk] : C.DEFAULTS.movers[_mk];
+    this.cfg.movers = _mc;
+    this._movers = null;          //built when the world first has one (_moverSetup)
     this.cfg.casterBias = {k: this.cfg.casterBias.k,
                            slopeClamp: this.cfg.casterBias.slopeClamp,
                            constant: this.cfg.casterBias.constant};
@@ -637,6 +645,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       this._casters[i].mat.dispose();
     }
     this._casters.length = 0;
+    this._dropMoverMaterials();      //an asset's materials may have changed too; rebuilt on use
 
     var meshes = this.casterProvider() || [];
     for(i = 0; i < meshes.length; i++){
@@ -915,6 +924,187 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Nothing is bound to it now — mipping a texture attached to the bound FBO is undefined.
     this._buildMips(renderer, h.target.texture);
     return true;
+  };
+
+  //--- MOVER TILES -----------------------------------------------------------------------
+  //One layer per moving object, holding only that object, redrawn every frame. See
+  //core/csm.DEFAULTS.movers for why they are not in the cascades and C.pickMoverClasses for who
+  //gets one. Against the hero: no self-bias is needed, because a mover is in no cascade, and no
+  //matrix per tile, because all tiles share one light basis — a receiver projects once and then
+  //compares against a centre per tile.
+  //
+  //HALF FLOAT, NO MIPS. expC 5 is inside half's range (the ceiling is 5.54), and a tile's slab
+  //is a few metres rather than a cascade's hundred, so the lost precision is spread over far
+  //less depth. Nothing samples a wider mip: these are the sharp shadows.
+  SunCSM.prototype._moverSetup = function(){
+    if(this._movers) return this._movers;
+    var m = this.cfg.movers, sz = m.mapSize, i;
+    var type = (this.cfg.expC <= 5.5) ? THREE.HalfFloatType : THREE.FloatType;
+    var rt = new THREE.WebGLArrayRenderTarget(sz, sz, m.tiles, {depthBuffer: true, stencilBuffer: false});
+    //⚠ ON THE TEXTURE, AFTER CONSTRUCTION: the constructor discards texture options.
+    var t = rt.texture;
+    t.format = THREE.RGBAFormat;
+    t.type = type;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.colorSpace = THREE.NoColorSpace;
+    t.generateMipmaps = false;
+    var cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 100);
+    cam.matrixAutoUpdate = false;
+    cam.layers.enableAll();
+    var box = [], aux = [];
+    for(i = 0; i < m.tiles; i++){ box.push(new THREE.Vector4(0, 0, 1, 0)); aux.push(new THREE.Vector4(1, 0, 0, 0)); }
+    //A PRIVATE SCENE, so a tile does not walk the world. Objects are lent to it by writing
+    //`children` directly: add() would reparent them, and a rig taken out of its group loses the
+    //transform it is drawn with. Their own matrices are brought up to date by hand below.
+    var scene = new THREE.Scene();
+    scene.matrixWorldAutoUpdate = false;
+    this._movers = {
+      target: rt, camera: cam, scene: scene,
+      scratch: new THREE.WebGLRenderTarget(sz, sz, {
+        format: THREE.RGBAFormat, type: type, minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false}),
+      mats: new Map(),            //source material -> caster material
+      state: null, held: {},      //class state, and who had a tile last frame (for fading out)
+      sun: null, passes: 0, counts: null,
+      //HANDED OUT BY REFERENCE and edited in place every frame, so neither the object bus nor
+      //any terrain patch has to be written to as movers move.
+      info: new THREE.Vector4(0, 0, 0, 0),         //tile count, uv margin
+      right: new THREE.Vector3(1, 0, 0), up: new THREE.Vector3(0, 1, 0), fwd: new THREE.Vector3(0, 0, 1),
+      box: box,                                    //centre along right, up; half width; near depth
+      aux: aux                                     //slab metres, strength
+    };
+    return this._movers;
+  };
+
+  SunCSM.prototype._dropMoverMaterials = function(){
+    var M = this._movers;
+    if(!M) return;
+    M.mats.forEach(function(mat){ mat.dispose(); });
+    M.mats.clear();
+  };
+
+  //Returns true when a receiver must be re-published (the map now exists). `live` false (sun
+  //down, disabled) just switches the tiles off.
+  SunCSM.prototype._renderMovers = function(renderer, camPos, live){
+    var C = ALand.core.csm, cfg = this.cfg.movers, M = this._movers;
+    if(!live || !this.moverProvider){ if(M) M.info.x = 0; return false; }
+    var got = this.moverProvider(camPos, cfg, !!(M && M.state && M.state.wind && M.state.wind.on));
+    var list = got ? got.list : [];
+    if(!list.length && !M) return false;
+    var fresh = !M;
+    M = this._moverSetup();
+
+    var now = ((typeof performance !== 'undefined') ? performance.now() : Date.now()) / 1000;
+    M.counts = got.counts;
+    var st = M.state = C.pickMoverClasses(got.counts, M.state, now, cfg);
+    if(got.setWindTiled) got.setWindTiled(st.wind.on);
+
+    //Everyone in a served class; from a class fading out, only those that already had a tile.
+    var pick = [], held = {}, i, j, k;
+    for(i = 0; i < C.MOVER_CLASSES.length; i++){
+      var cls = C.MOVER_CLASSES[i], cs = st[cls];
+      if(!(cs.weight > 0)) continue;
+      for(j = 0; j < list.length && pick.length < cfg.tiles; j++){
+        var mv = list[j];
+        if(mv.cls !== cls || (!cs.on && !M.held[mv.key])) continue;
+        held[mv.key] = 1;
+        //A plant past the range is back in the cascades, so it swaps rather than dissolves.
+        mv.strength = cs.weight * (cls === 'wind' ? 1 : C.moverStrength(mv.dist, cfg));
+        if(mv.visible && mv.strength > 0) pick.push(mv);
+      }
+    }
+    M.held = held;
+    M.info.x = 0;
+    if(!pick.length) return fresh;
+
+    //Hold the sun, as the hero does: a basis turning every frame re-quantizes every tile.
+    if(!M.sun || C.sunMoved(M.sun, this._sunDir, this.cfg.sunEpsDeg)){
+      M.sun = {x: this._sunDir.x, y: this._sunDir.y, z: this._sunDir.z};
+    }
+    var cam = M.camera, s = M.sun;
+    cam.position.set(s.x, s.y, s.z);
+    //⚠ lookAt aims from matrixWorld, not from `position`, and matrixAutoUpdate is off: without
+    //this it aims from wherever the last tile left the camera, and the whole basis is wrong.
+    cam.updateMatrix();
+    cam.updateMatrixWorld(true);
+    cam.lookAt(0, 0, 0);
+    cam.updateMatrix();
+    var ce = cam.matrix.elements;
+    M.right.set(ce[0], ce[1], ce[2]);
+    M.up.set(ce[4], ce[5], ce[6]);
+    M.fwd.set(-ce[8], -ce[9], -ce[10]);
+    var stride = C.blurStrides(M.right, M.up, s, this.cfg.blurStride, this.cfg.blurMinFrac);
+
+    //The same guards _renderCascades takes, for the same reasons.
+    var prevTarget = renderer.getRenderTarget(), prevAutoClear = renderer.autoClear;
+    var prevAuto = renderer.shadowMap.autoUpdate, prevNeeds = renderer.shadowMap.needsUpdate;
+    renderer.autoClear = false;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
+    var fill = this._fillMat.uniforms.u_fillOn, prevFill = fill.value;
+    fill.value = 0;
+    var arr = this._blurMatArr.uniforms, prevSrc = arr.sourceArray.value;
+
+    var n = 0;
+    for(i = 0; i < pick.length; i++){
+      var p = pick[i], draw = p.draw();
+      if(!draw || !draw.meshes.length) continue;
+      var fit = C.fitMover(p.r, cfg), back = fit.slab * 0.5 + 10;
+      cam.left = cam.bottom = -fit.half;
+      cam.right = cam.top = fit.half;
+      cam.near = 10;
+      cam.far = 10 + fit.slab;
+      cam.position.set(p.x - M.fwd.x * back, p.y - M.fwd.y * back, p.z - M.fwd.z * back);
+      cam.updateMatrix();
+      cam.updateMatrixWorld(true);
+      cam.updateProjectionMatrix();
+
+      var prevMats = [];
+      for(k = 0; k < draw.meshes.length; k++){
+        var me = draw.meshes[k], src = draw.sources ? draw.sources[k]
+          : ((me.userData && me.userData._alandShadowSourceMat) || me.material);
+        prevMats.push(me.material);
+        var mat = M.mats.get(src);
+        if(!mat){ mat = this._casterMaterial(src); M.mats.set(src, mat); }
+        mat.uniforms.u_expC.value = this.cfg.expC;
+        me.material = mat;
+      }
+      M.scene.children = draw.roots;
+      renderer.setRenderTarget(M.target, n);
+      renderer.clear(false, true, false);
+      renderer.render(this._fillScene, this._blurCam);
+      renderer.render(M.scene, cam);
+      for(k = 0; k < draw.meshes.length; k++) draw.meshes[k].material = prevMats[k];
+
+      arr.sourceArray.value = M.target.texture;
+      arr.u_layer.value = n;
+      arr.blurDirection.value.set(stride.x / cfg.mapSize, 0);
+      renderer.setRenderTarget(M.scratch);
+      renderer.render(this._blurSceneArr, this._blurCam);
+      this._blurMat.uniforms.sourceTexture.value = M.scratch.texture;
+      this._blurMat.uniforms.blurDirection.value.set(0, stride.y / cfg.mapSize);
+      renderer.setRenderTarget(M.target, n);
+      renderer.render(this._blurScene, this._blurCam);
+
+      M.box[n].set(p.x * M.right.x + p.y * M.right.y + p.z * M.right.z,
+                   p.x * M.up.x + p.y * M.up.y + p.z * M.up.z, fit.half,
+                   p.x * M.fwd.x + p.y * M.fwd.y + p.z * M.fwd.z - fit.slab * 0.5);
+      M.aux[n].set(fit.slab, p.strength, 0, 0);
+      n++;
+      M.passes++;
+    }
+    M.scene.children = [];
+    M.info.x = n;
+    M.info.y = this.cfg.blurTexels / cfg.mapSize;
+
+    arr.sourceArray.value = prevSrc;
+    fill.value = prevFill;
+    renderer.autoClear = prevAutoClear;
+    renderer.shadowMap.autoUpdate = prevAuto;
+    renderer.shadowMap.needsUpdate = prevNeeds;
+    renderer.setRenderTarget(prevTarget);
+    return fresh;
   };
 
   SunCSM.prototype._casterMaterial = function(src){
@@ -1360,6 +1550,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return c.cfg.extent <= cap;
   };
 
+  //How many of an InstancedMesh's slots belong in the cascades. The instancer packs movers LAST
+  //and records where they start; a mesh it did not build draws everything.
+  function _castCount(m){
+    var n = m.userData && m.userData._alandCastCount;
+    return (n == null) ? m.count : Math.min(n, m.count);
+  }
+
   var C_GROUND_MAX_EXTENT = 32;   //cascade 0 (16 m) yes; 96 m and 1024 m keep the far plane
 
   SunCSM.prototype._padFor = function(extent){
@@ -1394,7 +1591,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //does not run for that.
       var m = c.mesh;
       if(m.visible === false) continue;
-      if(m.isInstancedMesh && !(m.count > 0)) continue;
+      if(m.isInstancedMesh && !(_castCount(m) > 0)) continue;
       var b = c.bounds;
       if(b && (b.maxX < minX || b.minX > maxX || b.maxZ < minZ || b.minZ > maxZ)) continue;
       if(c.height > pad) pad = c.height;
@@ -1431,11 +1628,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //has a depth slab the length of the world.
     var live = this.enabled && !!renderer && !!camera && !!this.scene && sunDir && sunDir.y > 0.02;
     if(live && this._castersDirty) this._rebuildCasters();
+    //Movers do not need a cascade caster to exist, so this comes before the test below. From the
+    //director's tick only: they were posed earlier in it, and a refresh call is someone else's.
+    var moverPub = false;
+    if(!this._refreshPending){
+      if(live) this._sunDir.set(sunDir.x, sunDir.y, sunDir.z).normalize();
+      if(camera) camera.getWorldPosition(this._tmpCam);
+      moverPub = this._renderMovers(renderer, this._tmpCam, live);
+    }
     if(live && !this._casters.length) live = false;   //nothing to cast: the map is a no-op
 
     if(!live){
       this._on = false;
-      return wasOn;   //changed only if we were on a moment ago
+      return wasOn || moverPub;   //changed only if we were on a moment ago
     }
 
     this._sunDir.set(sunDir.x, sunDir.y, sunDir.z).normalize();
@@ -1609,6 +1814,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
     var first = !this._on;   //first frame the map goes live: render everything at once, or
                              //shadows would fade in one cascade per frame
+    heroPub = heroPub || moverPub;
     if(!stale.length){ this._on = true; return heroPub || !wasOn; }
 
     var todo;
@@ -1685,7 +1891,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Swap in the caster materials for the whole pass, restore once at the end.
     var prevMats = [];
     var kUsed = null;
+    var prevCounts = [];
     for(i = 0; i < this._casters.length; i++){
+      //Movers sharing this InstancedMesh sit after _castCount: leave them to their tiles.
+      var cm = this._casters[i].mesh;
+      prevCounts.push(cm.count);
+      if(cm.isInstancedMesh) cm.count = _castCount(cm);
       prevMats.push(this._casters[i].mesh.material);
       this._casters[i].mesh.material = this._casters[i].mat;
       //The slope-scaled bias THIS pass will rasterize with, read off a real caster material
@@ -1925,7 +2136,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     renderer.setRenderTarget(prevTarget);
     //Now that nothing is bound, build the mip chain the contact hardening samples.
     if(mippedArray) this._buildMips(renderer, this._csmArray.texture, true);
-    for(i = 0; i < this._casters.length; i++) this._casters[i].mesh.material = prevMats[i];
+    for(i = 0; i < this._casters.length; i++){
+      this._casters[i].mesh.material = prevMats[i];
+      if(this._casters[i].mesh.isInstancedMesh) this._casters[i].mesh.count = prevCounts[i];
+    }
   };
 
   //--- TUNE THE EVSM CONSTANTS LIVE ------------------------------------------------------
@@ -2772,7 +2986,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       heroSelfBias: this.hero
         ? this.hero.heightM * ((this.hero.cfg.selfBiasScale == null)
             ? C.DEFAULTS.hero.selfBiasScale : this.hero.cfg.selfBiasScale)
-        : 0
+        : 0,
+      //MOVER TILES, by reference like heroMat — see _moverSetup. null until the first mover.
+      movers: this._movers ? {map: this._movers.target.texture, info: this._movers.info,
+                              right: this._movers.right, up: this._movers.up, fwd: this._movers.fwd,
+                              box: this._movers.box, aux: this._movers.aux} : null
     };
   };
 
@@ -2797,6 +3015,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       globalPad: this._casterPad,
       floatLinear: this._floatLinear !== false,
       blurTexels: this.cfg.blurTexels,
+      //Moving objects' tiles: how many are drawn, what was in range, which classes are served.
+      movers: this._movers ? {tiles: this._movers.info.x, inRange: this._movers.counts,
+                              classes: this._movers.state, passes: this._movers.passes} : null,
       cascades: []
     };
     for(var i = 0; i < this.cascades.length; i++){
@@ -2836,6 +3057,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this._casters.length = 0;
     for(var k in this._blurs) if(this._blurs.hasOwnProperty(k)) this._blurs[k].dispose();
     this._blurs = {};
+    if(this._movers){
+      this._dropMoverMaterials();
+      this._movers.target.dispose();
+      this._movers.scratch.dispose();
+      this._movers = null;
+    }
     this._blurMat.dispose();
     if(this._blurMatArr) this._blurMatArr.dispose();
     this._fillMat.dispose();

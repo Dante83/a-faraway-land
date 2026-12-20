@@ -488,6 +488,24 @@ ALand.core = ALand.core || {};
       //character) is well past his own thickness along the light at any sun angle, and the cost
       //is that an occluder he is practically touching stops shadowing him.
       selfBiasScale: 0.5
+    },
+
+    //--- MOVER TILES: one small map per moving object (2026-12-19) -----------------------
+    //The cascades are affordable because they are idle. An object that never stops moving (a
+    //boat on the swell, an animated animal) either keeps a 4096² cascade re-rendering for ever
+    //or is drawn at this frame's pose against an older one — and then wears its own old shadow.
+    //So movers are not IN the cascades: each gets a tile holding nothing but itself, redrawn
+    //every frame. See C.pickMoverClasses for who gets one.
+    movers: {
+      tiles: 8,             //⚠ the receivers declare arrays of this size; change both
+      mapSize: 1024,
+      rangeM: 64,           //camera to the mover's SURFACE, so a big ship counts from its hull
+      rangeFade: 0.15,      //the last 15% of the range dissolves the shadow
+      fadeS: 0.4,           //a class dropped or admitted fades over this long
+      holdS: 1.0,           //a dropped class must fit for this long before it returns
+      fitScale: 1.1,        //box half-width over the cull sphere: an animated limb outside it
+      pad: 0.1,             //metres, so the blur kernel is never clipped
+      extentStep: 0.25
     }
   };
 
@@ -857,6 +875,54 @@ ALand.core = ALand.core || {};
       extent: extent,
       texel: texel
     };
+  };
+
+  //--- mover tiles ------------------------------------------------------------------------
+  //WHO GETS A TILE: WHOLE CLASSES, ALL OR NOTHING. Half a herd with shadows reads as a bug, so
+  //when the movers in range outnumber the tiles whole classes are dropped, in this order:
+  //wind-blown plants first (the cascades still hold them), then floating objects, and animated
+  //objects last. It is strict: a class is only served when every class before it here is too.
+  C.MOVER_CLASSES = ['anim', 'float', 'wind'];
+
+  //`counts` {anim, float, wind} in range; `state` is kept by the caller between frames; `now`
+  //in seconds. Returns state: {<class>: {on, weight}}. `weight` is the fade; wind has none,
+  //because a plant without a tile is in the cascades and a fade would leave it in neither.
+  C.pickMoverClasses = function(counts, state, now, cfg){
+    var m = cfg || C.DEFAULTS.movers, first = !state;
+    var st = state || {t: now};
+    var dt = Math.max(0, Math.min(0.25, now - st.t));
+    st.t = now;
+    var total = 0, open = true;
+    for(var i = 0; i < C.MOVER_CLASSES.length; i++){
+      var k = C.MOVER_CLASSES[i];
+      var c = st[k] || (st[k] = {on: false, weight: 0, missAt: -Infinity});
+      total += counts[k] || 0;
+      var fits = open && total <= m.tiles;
+      open = fits;
+      if(!fits) c.missAt = now;
+      //Off at once, back only after it has fitted for a while: a mover pacing the edge of the
+      //range must not blink the whole class.
+      c.on = fits && (c.on || first || now - c.missAt >= m.holdS);
+      if(k === 'wind' || first) c.weight = c.on ? 1 : 0;
+      else c.weight = c.on ? Math.min(1, c.weight + dt / m.fadeS) : Math.max(0, c.weight - dt / m.fadeS);
+    }
+    return st;
+  };
+
+  //How strongly a mover's shadow shows at `dist` metres: 1 inside, 0 at the range.
+  C.moverStrength = function(dist, cfg){
+    var m = cfg || C.DEFAULTS.movers;
+    var s = (m.rangeM - dist) / (m.rangeM * m.rangeFade);
+    return s < 0 ? 0 : (s > 1 ? 1 : s);
+  };
+
+  //One mover's box. Centred on it and NOT snapped, for the reason fitHero gives: the grid rides
+  //with the object, so moving does not change its sub-texel phase.
+  C.fitMover = function(radius, cfg){
+    var m = cfg || C.DEFAULTS.movers;
+    var r = radius > 0 ? radius : 0.5;
+    var extent = Math.ceil((2 * (r * m.fitScale + m.pad)) / m.extentStep) * m.extentStep;
+    return {extent: extent, half: extent * 0.5, slab: extent, texel: extent / m.mapSize};
   };
 
   //--- what a cascade covers ON THE GROUND ----------------------------------------------

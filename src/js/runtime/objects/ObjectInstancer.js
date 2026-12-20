@@ -874,6 +874,8 @@ ALand.runtime.ObjectInstancer = function(director){
     return true;
   };
   P._disposeLevel = function(lv){
+    if(lv.proxies) for(var q = 0; q < lv.proxies.length; q++) if(lv.proxies[q].dispose) lv.proxies[q].dispose();
+    lv.proxies = null;
     for(var i = 0; i < lv.meshes.length; i++){
       var im = lv.meshes[i];
       if(im.parent) im.parent.remove(im);
@@ -1491,7 +1493,12 @@ ALand.runtime.ObjectInstancer = function(director){
   //the cache above, not here.
   P._rebin = function(entry, camPos, covK){
     var levels = entry.levels, insts = entry.insts, L, lv;
-    for(L = 0; L < levels.length; L++){ levels[L].count = 0; levels[L].slotInst.length = 0; }
+    for(L = 0; L < levels.length; L++){ levels[L].count = 0; levels[L].castCount = 0; levels[L].slotInst.length = 0; }
+    //MOVERS PACK LAST. A floating object (or a plant with its own shadow tile) shares its
+    //InstancedMesh with copies that stand still, and the sun's cascades must hold only those:
+    //they draw the first `castCount` slots and TerrainSunCSM's tiles draw the rest.
+    var held = entry._held, tiled = entry._tiled, late = null;
+    entry._mvLv = (held || tiled) ? [] : null;
     if(!insts.length) { this._animSweep(entry, null); this._applyCounts(entry); return; }
     //BEFORE the refresh, so anything the sweep invalidates is re-dropped in this same pass rather
     //than a frame later — a re-drop that lags the bin puts the instance in the level its OLD height
@@ -1606,7 +1613,12 @@ ALand.runtime.ObjectInstancer = function(director){
       //halves by a third quantity destroys exactly that property. An instance far enough out to
       //be dissolving is at its coarsest level anyway, where a level swap is the least visible
       //thing about it.
-      if(cut > 0 || !multi){
+      if(entry._mvLv && ((held && held[i]) || (tiled && tiled[i]))){
+        entry._mvLv[i] = lv;
+        var mp = (cut > 0 || !multi) ? null : _lodFade(levels, lvl, cov, LOD_FADE_BAND);
+        (late || (late = [])).push(mp ? {lv: levels[mp.fine], i: i, cut: mp.p} : {lv: lv, i: i, cut: cut});
+        if(mp) late.push({lv: levels[mp.coarse], i: i, cut: -mp.p});
+      } else if(cut > 0 || !multi){
         this._place(entry, lv, i, inst, cut);
       } else {
         var pair = _lodFade(levels, lvl, cov, LOD_FADE_BAND);
@@ -1620,6 +1632,8 @@ ALand.runtime.ObjectInstancer = function(director){
         }
       }
     }
+    for(L = 0; L < levels.length; L++) levels[L].castCount = levels[L].count;
+    if(late) for(var li = 0; li < late.length; li++) this._place(entry, late[li].lv, late[li].i, insts[late[li].i], late[li].cut);
     this._animSweep(entry, animAlive);
     this._applyCounts(entry);
     entry._binPos = camPos ? { x: camPos.x, y: camPos.y, z: camPos.z } : null;
@@ -1682,6 +1696,7 @@ ALand.runtime.ObjectInstancer = function(director){
       for(var i = 0; i < lv.meshes.length; i++){
         var im = lv.meshes[i];
         im.count = lv.count;
+        (im.userData || (im.userData = {}))._alandCastCount = lv.castCount;
         im.visible = lv.count > 0;
         if(lv.count) _markRange(im.instanceMatrix, 0, lv.count * 16);
       }
@@ -1765,7 +1780,7 @@ ALand.runtime.ObjectInstancer = function(director){
         if(!moved && !turned) continue;
       }
       //Which levels drew last time, so a shadow re-render is only asked for when it changed.
-      var before = _levelCounts(entry);
+      var before = _levelCounts(entry), beforeAll = _drawnCount(entry);
       this._rebin(entry, camPos, k);
       if(q) entry._binQ = { x: q.x, y: q.y, z: q.z, w: q.w };
       //The caster SET is the same objects, but which mesh each draws — or whether it draws at
@@ -1773,9 +1788,15 @@ ALand.runtime.ObjectInstancer = function(director){
       //would restage a 4096²/8192² EVSM cascade every time the mouse moved.
       //Round-robin, not all-at-once: a re-cull is content staleness, and borrowing the sun's
       //escalation re-rendered every cascade on every frame the camera swung.
-      if(_countsDiffer(before, entry) && this.director){
+      if(entry._tileSwap){
+        //A plant moved between the cascades and its own tile: swap it in every cascade at once.
+        entry._tileSwap = false;
+        if(this.director && this.director.invalidateSunShadowMaps) this.director.invalidateSunShadowMaps();
+      } else if(_countsDiffer(before, entry) && this.director){
         if(this.director.invalidateSunShadowObjects) this.director.invalidateSunShadowObjects();
         else if(this.director.invalidateSunShadowMaps) this.director.invalidateSunShadowMaps();
+      } else if(beforeAll !== _drawnCount(entry) && this.director && this.director.invalidateLightShadows){
+        this.director.invalidateLightShadows();   //only a mover came or went: no cascade holds it
       }
     }
     //ObjectScene's streamer reads the demand the re-bins just measured (see _rebin `want`).
@@ -1807,14 +1828,20 @@ ALand.runtime.ObjectInstancer = function(director){
     this._ahead = len > 1 ? {x: camPos.x + ax, y: camPos.y + ay, z: camPos.z + az} : null;
   };
 
+  //What the sun's CASCADES draw of each level — movers are not in them (see _rebin).
   function _levelCounts(entry){
     var out = [];
-    for(var L = 0; L < entry.levels.length; L++) out.push(entry.levels[L].count);
+    for(var L = 0; L < entry.levels.length; L++) out.push(entry.levels[L].castCount || 0);
     return out;
   }
   function _countsDiffer(before, entry){
-    for(var L = 0; L < entry.levels.length; L++) if(before[L] !== entry.levels[L].count) return true;
+    for(var L = 0; L < entry.levels.length; L++) if(before[L] !== (entry.levels[L].castCount || 0)) return true;
     return false;
+  }
+  function _drawnCount(entry){
+    var n = 0;
+    for(var L = 0; L < entry.levels.length; L++) n += entry.levels[L].count;
+    return n;
   }
 
   //Extract the camera frustum into the flat plane array _instanceVisible wants, ONCE per tick
@@ -2419,11 +2446,10 @@ ALand.runtime.ObjectInstancer = function(director){
   //What a clone still does NOT get: the distance-fade dither (a per-instance attribute too), so it
   //pops at the draw distance instead of dissolving.
   //
-  //SHADOWS. Each clone mesh is handed to the sun as a caster (animCasters, read by
-  //TerrainDirector's casterProvider; TerrainSunCSM's caster shader already skins — Liam). A
-  //cascade only re-renders when told to, so while any clone is visibly playing the tick asks for
-  //an object refresh at ANIM_SHADOW_HZ rather than every frame.
-  var ANIM_SHADOW_HZ = 12;
+  //SHADOWS. A clone is NOT a cascade caster: it is a mover, and gets a shadow tile of its own
+  //redrawn every frame (collectMovers below, TerrainSunCSM._renderMovers). It used to ask for a
+  //cascade refresh at 12 Hz, which was both a 4096² pass several times a second for ever and
+  //still too slow: anything quick was drawn against an older pose and wore its own old shadow.
   var ANIM_MAX_DT = 0.1;    //a background tab must not fast-forward every clip by minutes
 
   function _hashId(str){
@@ -2516,8 +2542,6 @@ ALand.runtime.ObjectInstancer = function(director){
       this.group.add(root);
       rec = st.byId[inst.id] = { root: root, rig: rig, meshes: meshes, mixer: new THREE.AnimationMixer(rig),
                                  action: null, clip: null, inst: inst, shown: false };
-      //A new mesh joined the world: the sun's caster LIST is stale, not just its maps.
-      if(this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
     }
     rec.inst = inst;
     var a = _animOf(entry, inst) || {}, speed = (a.speed != null) ? +a.speed : 1;
@@ -2548,7 +2572,6 @@ ALand.runtime.ObjectInstancer = function(director){
   P._animSweep = function(entry, alive){
     var st = entry._anim;
     if(!st) return;
-    var gone = false;
     for(var id in st.byId){
       var rec = st.byId[id];
       if(!alive || !alive[id]){
@@ -2558,19 +2581,17 @@ ALand.runtime.ObjectInstancer = function(director){
         rec.rig.traverse(function(o){ if(o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); });
         _animUnbend(rec);
         delete st.byId[id];
-        gone = true;
+        this._animVisChanged = true;
         continue;
       }
       if(!rec.shown && rec.root.visible){ rec.root.visible = false; this._animVisChanged = true; }
     }
-    if(gone && this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
   };
 
-  //Per frame: advance the visible clones; keep their shadows moving at ANIM_SHADOW_HZ.
+  //Per frame: advance the visible clones.
   P._animTick = function(){
     var t = _now(), dt = this._animT ? Math.min(ANIM_MAX_DT, (t - this._animT) / 1000) : 0;
     this._animT = t;
-    var playing = false;
     for(var aid in this._byAsset){
       var st = this._byAsset[aid]._anim;
       if(!st) continue;
@@ -2578,20 +2599,15 @@ ALand.runtime.ObjectInstancer = function(director){
         var rec = st.byId[id];
         if(!rec.root.visible) continue;
         if(dt > 0) rec.mixer.update(dt);
-        if(rec.action && rec.action.timeScale !== 0) playing = true;
       }
     }
     var d = this.director;
     if(!d) return;
     if(this._animVisChanged){
       this._animVisChanged = false;
-      if(d.invalidateSunShadowObjects) d.invalidateSunShadowObjects();
-    } else if(playing && (!this._animShadowT || t - this._animShadowT >= 1000 / ANIM_SHADOW_HZ)){
-      this._animShadowT = t;
-      //Sun cascades only: lamps' shadow maps (point lights = six faces of the whole object scene
-      //each) must not re-render at 12 Hz for a waving flag — see invalidateSunShadowObjects.
-      //They still catch the clone appearing/vanishing (_animVisChanged above).
-      if(d.invalidateSunShadowObjects) d.invalidateSunShadowObjects(true);
+      //Lamps only, and only when a clone appears or vanishes: a point light is six faces of the
+      //whole object scene, so re-rendering them while one merely PLAYS hung Firefox (2026-12-01).
+      if(d.invalidateLightShadows) d.invalidateLightShadows();
     }
   };
 
@@ -2701,18 +2717,157 @@ ALand.runtime.ObjectInstancer = function(director){
       dp.needsUpdate = true;
     }
     if(rec.action){ rec.action.time = keep; rec.mixer.update(0); }
-    if(this.director && this.director.invalidateSunShadowObjects) this.director.invalidateSunShadowObjects();
+    if(this.director && this.director.invalidateLightShadows) this.director.invalidateLightShadows();
   };
 
-  //Every mesh of every animated clone — sun shadow casters (TerrainDirector.casterProvider).
-  P.animCasters = function(out){
-    out = out || [];
-    for(var aid in this._byAsset){
-      var st = this._byAsset[aid]._anim;
-      if(!st) continue;
-      for(var id in st.byId){ var m = st.byId[id].meshes; for(var k = 0; k < m.length; k++) out.push(m[k]); }
+  //--- movers: the objects that get a sun-shadow tile of their own -----------------------
+  //
+  //Everything within cfg.rangeM that moves by itself: animated clones, floating instances, and
+  //plants the wind bends (`wind`, only worth listing when there are few — see
+  //core/csm.pickMoverClasses, which serves whole classes or none). Counted whether or not the
+  //camera can see them, so turning round cannot hand a class back its shadows; `visible` says
+  //which are worth drawing. `camPos` is WORLD space. Returns
+  //  {counts: {anim, float, wind}, list: [{key, cls, x, y, z, r, dist, visible, draw()}], setWindTiled(on)}
+  var WIND_SCAN_TICKS = 15;
+  var _mp = null;
+  P.collectMovers = function(camPos, cfg, windTiled){
+    var self = this, list = [], counts = {anim: 0, float: 0, wind: 0}, id, i, entry;
+    if(!_mp) _mp = new THREE.Vector3();
+    this.group.updateWorldMatrix(true, false);
+    var c = this._toOriginSpace(camPos), gm = this.group.matrixWorld;
+    function reach(e, k){
+      var s = e.sph, o = k * 4;
+      var dx = s[o] - c.x, dy = s[o + 1] - c.y, dz = s[o + 2] - c.z;
+      return Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - s[o + 3]);
+    }
+    function add(e, k, cls, dist){
+      var inst = e.insts[k], s = e.sph, o = k * 4, rec = null, visible;
+      if(cls === 'anim'){ rec = e._anim && e._anim.byId[inst.id]; visible = !!(rec && rec.root.visible); }
+      else visible = !!(e._mvLv && e._mvLv[k]);
+      _mp.set(s[o], s[o + 1], s[o + 2]).applyMatrix4(gm);
+      counts[cls]++;
+      list.push({key: e.assetId + '|' + (inst.id || k), cls: cls, x: _mp.x, y: _mp.y, z: _mp.z,
+                 r: s[o + 3], dist: dist, visible: visible,
+                 draw: function(){ return rec ? self._rigDraw(rec) : self._proxyDraw(e, k); }});
+    }
+    function skip(e, k){
+      return (self._hidden && self._hidden[e.insts[k].id]) || (e._ungrounded && e._ungrounded[k]);
+    }
+
+    for(id in this._byAsset){
+      entry = this._byAsset[id];
+      if(!entry.insts || !entry.insts.length || !entry.sph || !entry._xfSrc) continue;
+      var clips = !!(entry.assetRef && entry.assetRef._clips), held = entry._held;
+      if(!clips && !held) continue;
+      var n = Math.min(entry.insts.length, entry._xfSrc.length), d;
+      for(i = 0; i < n; i++){
+        var an = clips && _animClip(entry, entry.insts[i]);
+        if(!an && !(held && held[i])) continue;
+        if(skip(entry, i) || (d = reach(entry, i)) >= cfg.rangeM) continue;
+        add(entry, i, an ? 'anim' : 'float', d);
+      }
+    }
+
+    //WIND. A scatter layer is tens of thousands of instances and the answer is nearly always
+    //"too many", so look a few times a second and stop at the first one past the limit.
+    this._windScanN = (this._windScanN || 0) + 1;
+    if(!this._windNear || this._windScanN % WIND_SCAN_TICKS === 0) this._windNear = this._scanWind(c, cfg, reach, skip);
+    var wn = this._windNear;
+    for(i = 0; i < wn.length; i++){
+      entry = wn[i].entry;
+      //The list is a few frames old: the instance may have gone, or started floating.
+      if(this._byAsset[entry.assetId] !== entry || entry.insts[wn[i].i] !== wn[i].inst) continue;
+      if(entry._held && entry._held[wn[i].i]) continue;
+      add(entry, wn[i].i, 'wind', reach(entry, wn[i].i));
+    }
+    return {list: list, counts: counts, setWindTiled: function(on){ self._setWindTiled(on ? wn : []); }};
+  };
+
+  P._scanWind = function(c, cfg, reach, skip){
+    var out = [], OM = ALand.runtime.ObjectMaterial;
+    var on = OM && OM.uniforms && OM.uniforms.u_alandWindOn && OM.uniforms.u_alandWindOn.value > 0.5;
+    if(!on || !OM.windPlantOf) return out;
+    for(var id in this._byAsset){
+      var e = this._byAsset[id], windy = false, i;
+      if(!e.insts || !e.insts.length || !e.sph || !e._xfSrc || !e.protos) continue;
+      for(i = 0; i < e.protos.length && !windy; i++) windy = OM.windPlantOf(e.protos[i].material).w > 0.5;
+      if(!windy) continue;
+      var n = Math.min(e.insts.length, e._xfSrc.length), clips = !!(e.assetRef && e.assetRef._clips);
+      for(i = 0; i < n; i++){
+        if((e._held && e._held[i]) || skip(e, i) || reach(e, i) >= cfg.rangeM) continue;
+        if(clips && _animClip(e, e.insts[i])) continue;
+        out.push({entry: e, i: i, inst: e.insts[i]});
+        if(out.length > cfg.tiles) return out;
+      }
     }
     return out;
+  };
+
+  //Which plants draw from a tile rather than the cascades. Re-bins only the entries that changed.
+  P._setWindTiled = function(near){
+    var next = {}, i, id;
+    for(i = 0; i < near.length; i++){
+      id = near[i].entry.assetId;
+      (next[id] || (next[id] = {}))[near[i].i] = 1;
+    }
+    for(id in this._byAsset){
+      var e = this._byAsset[id], a = e._tiled || null, b = next[id] || null;
+      if(!a && !b) continue;
+      if(a && b && Object.keys(a).join() === Object.keys(b).join()) continue;
+      e._tiled = b;
+      e._tileSwap = true;
+      e._binPos = null;
+    }
+  };
+
+  //An animated clone, posed. Its skeleton needs SkinnedMesh's own updateMatrixWorld.
+  P._rigDraw = function(rec){
+    rec.root.updateMatrixWorld(true);
+    return {roots: [rec.root], meshes: rec.meshes, sources: null};
+  };
+
+  //ONE instance out of an InstancedMesh, which WebGL2 cannot draw by itself (there is no base
+  //instance): a one-slot copy per prototype that shares the level's vertex buffers and carries
+  //this instance's matrix and per-instance attributes.
+  P._proxyDraw = function(entry, i){
+    var lv = entry._mvLv && entry._mvLv[i], pi, p;
+    if(!lv || !lv.protos.length) return null;
+    if(!lv.proxies){
+      lv.proxies = [];
+      lv.proxySrc = [];
+      var one = {f: new THREE.InstancedBufferAttribute(new Float32Array(4), 4),
+                 h: new THREE.InstancedBufferAttribute(new Float32Array(4), 4),
+                 p: new THREE.InstancedBufferAttribute(new Float32Array(4), 4),
+                 w: new THREE.InstancedBufferAttribute(new Float32Array(4), 4)};
+      for(pi = 0; pi < lv.protos.length; pi++){
+        p = lv.protos[pi];
+        var g = new THREE.BufferGeometry(), name;
+        if(p.geo.index) g.setIndex(p.geo.index);
+        for(name in p.geo.attributes) g.setAttribute(name, p.geo.attributes[name]);
+        g.setAttribute('aAlandFadeCut', one.f);
+        if(lv.attrH){ g.setAttribute('aAlandConformH', one.h); g.setAttribute('aAlandConformP', one.p); }
+        if(lv.attrW) g.setAttribute('aAlandWater', one.w);
+        var im = _instancedMesh(g, p.material, 1);
+        im.frustumCulled = false;
+        im.matrixAutoUpdate = false;
+        lv.proxies.push(im);
+        lv.proxySrc.push(p.material);
+      }
+      lv.proxyAttr = one;
+    }
+    var at = lv.proxyAttr, k;
+    for(k = 0; k < 4; k++){
+      if(entry.cq){ at.h.array[k] = entry.cq[i * 8 + k]; at.p.array[k] = entry.cq[i * 8 + 4 + k]; }
+      if(entry.wq) at.w.array[k] = entry.wq[i * 4 + k];
+    }
+    at.h.needsUpdate = at.p.needsUpdate = at.w.needsUpdate = true;
+    _wx.fromArray(entry.xf, i * 16);
+    for(pi = 0; pi < lv.proxies.length; pi++){
+      lv.proxies[pi].setMatrixAt(0, _m.multiplyMatrices(_wx, lv.protos[pi].cl));
+      lv.proxies[pi].instanceMatrix.needsUpdate = true;
+      lv.proxies[pi].matrixWorld.copy(this.group.matrixWorld);
+    }
+    return {roots: lv.proxies, meshes: lv.proxies, sources: lv.proxySrc};
   };
 
   P._animPick = function(raycaster){

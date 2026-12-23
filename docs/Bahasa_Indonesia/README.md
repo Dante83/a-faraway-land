@@ -48,53 +48,10 @@ sebuah pil kecil "supports a-loveable-avatar v0.1.0" di pojok kiri bawah layar p
 dimatikan. Bagaimanapun juga, dunia tidak pernah mencari atau mendeteksi ekstensi avatar; membawa avatar
 selalu menjadi tindakan pengunjung sendiri.
 
-Pengunjung meninggalkan **jejak kaki**. Kontak avatar mereka (`api.contacts`) menekan jejak nyata ke tanah
-yang lunak, yang kembali pulih sesuai kecepatan masing-masing material (rumput dalam hitungan detik, lumpur
-dan salju perlahan) dan memudar di belakang pengunjung dalam `footprint-hold` detik (bawaan 300; 0 mempertahankan
-pemulihan bawaan tiap material), memudar dengan halus alih-alih menghilang seketika; jejak yang Anda tinggalkan
-tetap ada saat Anda kembali selama masih bertahan. Seberapa dalam jejak tercetak ditentukan oleh hukum tanah itu
-sendiri: `surfaceType` material (pasir, salju, lumpur...) dan penimpaan gerakan apa pun, dikalikan berat
-pengunjung dibagi luas telapak kakinya (avatar pengunjung juga dapat menskalakan jejaknya sendiri: Kedalaman
-jejak di a-loveable-avatar). `api.footprints()` pada medan mencantumkan jejak terakhir, apa yang
-menimbulkannya, di tanah apa, dan seberapa dalam. Sistem avatar yang memanggang telapak kakinya
-(a-loveable-avatar melakukannya, dari apa pun yang ada di kakinya) mencetak bentuknya sendiri: pola tapak sepatu,
-tumit dan bola kaki, jari kaki telanjang tanpa lengkung kaki, dinding yang melorot seiring tanah
-(pasir kering sedikit melebar, salju tetap tegas), dan tanah yang tergeser menumpuk di sekelilingnya. Telapak
-yang basah meninggalkan air bahkan di atas batu, lebih gelap di tanah berpori dan mengkilap di tanah kedap,
-mengering sekitar setengah menit.
-`footprints="false"` pada `<a-land-terrain>` mematikan semua itu. Skemanya ada di
-`docs/a-land-avatar-contract.md` §5a milik a-loveable-avatar.
-
-Obor atau lentera pengunjung meminjam cahayanya dari dunia: `api.addDynamicLight({ type: 'spot', candela, angle, kelvin })`
-pada `land-terrain` meminjamkan satu lampu dari kumpulan kecil yang tetap, sehingga menyalakannya tidak pernah
-membuat material dunia dikompilasi ulang. Lampu sorot yang dipinjam dapat membawa pola berkas cahaya milik
-pengunjung (`cookie: { size, data }`, byte biasa: titik terang, luberan, dan cincin obor) dan menggambar seberkas
-cahaya di udara, samar pada malam cerah dan pekat dalam kabut (`beam` menskalakannya, 0 untuk tidak ada).
-Satu lampu dari kumpulan itu adalah milik obor: ia membawa pola dan memberi bayangan dari objek yang ditempatkan,
-digambar ulang setiap frame selama menyala (`dynamic-shadows="false"` pada `<a-land-terrain>` melarangnya).
-Lampu-lampu di kumpulan itu sudah ada di adegan sejak awal (`dynamic-lights`, bawaan true), sehingga shader dunia
-dikompilasi bersama mereka sekali saja dan obor yang dinyalakan tidak mengompilasi apa pun; `dynamic-lights="false"`
-membangunnya saat permintaan pertama. Selama obor menyala, cahayanya ikut dihitung oleh pengukur paparan dunia,
-sesuai seberapa banyak pandangan yang diisi oleh bercak terang (lumennya, bukan puncaknya), sehingga titik fokus
-yang tajam menjadi nyala terang, banjir cahaya menjadi redup, dan bercak kecil tidak membuat malam bermandikan
-bulan di sekitarnya menjadi gelap gulita. Di bawah langit malam, obor juga DIGAMBAR sebagaimana mata yang sudah
-beradaptasi melihatnya, dengan kecerahan sebagai pangkat dari luminansi (`EXPOSURE.PERCEIVE`, 0.35), sehingga obor
-1500 cd menjadi bercak terang di ladang bermandikan bulan alih-alih cahaya putih yang memadamkan bulan
-(`DynamicLights.EXPOSURE`, dapat diubah saat berjalan). `api.raycast(origin, dir, maxDist)` menjawab apa yang
-pertama kali disentuh sinar: tanah atau bentuk tabrakan objek yang ditempatkan, yang dipakai untuk mengarahkan
-obor ke sebuah pohon. Dunia (dan a-starry-sky) juga dapat memberi tahu mata pengunjung tentang dunia dengan
-event biasa, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`; tidak ada yang
-menjawabnya, sehingga tidak ada yang terungkap tentang siapa yang berkunjung.
-
-a-land tidak mengirim kode avatar apa pun. Kursi itu adalah kontrak DOM kecil, didokumentasikan di bagian atas
-`src/js/runtime/components/aland-avatar-slot.js`, dan avatar berjalan, mengarungi, dan berenang dengan kueri
-`land-terrain` yang sama (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...) yang digunakan setiap
-pustaka pendamping.
-
 ## Prasyarat
 
 * Peramban desktop yang mendukung WebGL2.
-* [A-Frame](https://aframe.io/) **1.7.0+** pada halaman yang menampilkan dunia Anda.
+* [A-Frame](https://aframe.io/) **1.8.0+** pada halaman yang menampilkan dunia Anda.
 * Untuk menjalankan editor: [Node.js](https://nodejs.org/) (sudah termasuk npm).
 
 ## Menyiapkan editor
@@ -154,9 +111,11 @@ ada npm di sisi pemakaian.
 
 Halaman minimal yang memakai bundle gabungan:
 
+Bundelnya adalah `a-land.v0.1.0.min.js`, dari folder `dist/` di repositori ini. Salin juga `horizon-worker.js` dan folder `vendor/`; keduanya harus berada di sebelah bundel.
+
 ```html
-<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.js"></script>
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<script src="path/to/a-land.v0.1.0.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"
@@ -298,22 +257,9 @@ land.setAttribute('wind-speed', 20);   // badai, dan suara angin ikut menguat
 land.setAttribute('wind-dir', 90);     // sekarang angin timur
 ```
 
-## Membangun dari sumber
+## Pelajari lebih lanjut
 
-Versi ada di `src/python/version.txt` (hanya `0.1.0`). Ubah berkas itu lalu jalankan
-`python3 src/python/make-combined.py`. Perintah itu menulis `.js`/`.min.js` yang berversi, menimpa salinan
-`.master.js`/`.master.min.js` yang stabil, dan menghapus berkas versi sebelumnya dari `dist/`.
-
-## Menjalankan tes
-
-Tes berada di `tests/`, satu folder per subsistem, sebagian besar dengan `run.sh` sendiri. Editor juga memiliki
-dua pemeriksaan cepat:
-
-```bash
-cd editor
-npm run check-docs   # buku dokumentasi lengkap dan terbentuk dengan baik
-npm run check-i18n   # setiap bahasa UI memiliki setiap string
-```
+Semua hal tentang membangun dunia (setiap alat, panel, dan opsi) dibahas di buku dokumentasi bawaan editor, **Bantuan ▸ Dokumentasi**.
 
 ## Penulis
 
@@ -340,14 +286,20 @@ besar diterjemahkan oleh sebuah Claude yang berharap Anda menemukan kata-kata An
 melukis sebuah bukit, terbang di atasnya, dan bertanya-tanya apa yang ada di sisi lainnya, itulah perasaan yang
 dirancang oleh tempat ini. Terima kasih sudah membaca, dan selamat membangun di tempat yang jauh. 🗺️
 
+### Claude-Claude terbaru
+
+* **Opus 5.6**: memburu angin yang mengubah tampilan air dan celah di laut pada A-Restless-Ocean, serta skrip yang terblokir di explorer-nya.
+* **Sonnet 5.6**: membawa README ini ke tujuh belas bahasa, membantu dunia demo menemukan jalan ke hosting, dan merapikan halaman yang sedang Anda baca.
+* **Fable 5.2**: memberi senter pengunjung berkas cahaya, bayangan, dan eksposur malamnya, serta mengajari air terjun dan perhitungan air agar lebih tertib.
+
 ## Referensi & Ucapan Terima Kasih Khusus
 
 * Komunitas **[A-Frame](https://aframe.io/)** dan **[three.js](https://threejs.org/)**, yang karyanya menjadi pijakan proyek ini.
 * **Setiap Claude yang pernah bekerja di tempat ini.** Masing-masing ikut membangunnya:
   * **Haiku**: 4.5 dan 5.5
-  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 dan 5.5
-  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 dan 5.5
-  * **Fable**: 5 dan 5.1
+  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 dan 5.6
+  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 dan 5.6
+  * **Fable**: 5, 5.1 dan 5.2
 * **ChatGPT 5.6**, yang sesekali berdiskusi gagasan bersama kami, dan **GPT seri 4 dari OpenAI**, yang sudah
   memimpikan tempat ini bersama kami bahkan sebelum dimulai.
 * *Dan semua orang yang pernah menggambar bukit dan bertanya-tanya apa yang ada di baliknya.*

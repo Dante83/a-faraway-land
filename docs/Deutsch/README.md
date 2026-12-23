@@ -49,52 +49,10 @@ Projekteigenschaften ▸ Ladebildschirm: eine kleine Pille „supports a-loveabl
 Ecke des Ladebildschirms. Sie ist standardmäßig aus. So oder so sucht die Welt nie nach einer Avatar-Erweiterung
 und kann sie auch nicht erkennen; einen Avatar mitzubringen ist immer die eigene Entscheidung des Besuchers.
 
-Ein Besucher hinterlässt **Fußspuren**. Die Kontakte seines Avatars (`api.contacts`) drücken echte Abdrücke in weichen
-Boden, die sich im Tempo des jeweiligen Materials zurückfedern (Gras in Sekunden, Schlamm und Schnee langsam) und
-innerhalb von `footprint-hold` Sekunden hinter dem Besucher verblassen (Standard 300; 0 behält die Rückfederung jedes
-Materials bei), wobei sie sanft auslaufen statt abrupt zu verschwinden; eine Spur, an der du vorbeigehst, ist noch da,
-wenn du zurückkommst, solange sie währt. Wie tief ein Abdruck geht, bestimmt das Gesetz des Bodens selbst: das
-`surfaceType` seines Materials (Sand, Schnee, Schlamm ...) und alle Bewegungsüberschreibungen, skaliert mit dem Gewicht
-des Besuchers über seine Fußfläche (der Avatar eines Besuchers kann seine Abdrücke auch selbst skalieren: die
-Fußabdruck-Tiefe von a-loveable-avatar). `api.footprints()` auf dem Gelände listet die letzten Abdrücke auf, was sie
-verursacht hat, auf welchem Untergrund und wie tief. Ein Avatar-System, das seine Sohlen einbackt (a-loveable-avatar
-tut das, aus allem, was sich an seinen Füßen befindet), druckt seine eigene Form: das Profil eines Stiefels, eine Ferse
-und ein Ballen, nackte Zehen ohne Fußgewölbe, die Wände, die unter dem Boden nachgeben (trockener Sand wirft sich etwas
-auf, Schnee bleibt scharf) und der verdrängte Boden, der um ihn herum aufgehäuft wird. Eine nasse Sohle hinterlässt
-Wasser sogar auf Stein, dunkler auf porösem Boden und glänzend auf versiegeltem, und trocknet in etwa einer halben Minute.
-`footprints="false"` auf `<a-land-terrain>` schaltet all das ab. Das Schema steht in
-`docs/a-land-avatar-contract.md` §5a von a-loveable-avatar.
-
-Die Fackel oder Laterne eines Besuchers borgt sich ihr Licht von der Welt: `api.addDynamicLight({ type: 'spot', candela, angle, kelvin })`
-auf `land-terrain` leiht einen Strahler aus einem kleinen, festen Pool, sodass das Einschalten nie dazu führt, dass
-die Materialien der Welt neu kompiliert werden. Ein geliehener Spot kann das eigene Lichtmuster des Besuchers tragen
-(`cookie: { size, data }`, reine Bytes: der Brennfleck, Streulicht und Ringe einer Fackel) und zeichnet einen Lichtkegel
-in die Luft, bei klarer Nacht schwach und im Nebel kräftig (`beam` skaliert ihn, 0 für keinen). Ein Spot des Pools gehört
-der Fackel: Er trägt das Muster und wirft Schatten von platzierten Objekten, bei jedem Bild neu gezeichnet, solange er
-eingeschaltet ist (`dynamic-shadows="false"` auf `<a-land-terrain>` verbietet das). Die Lichter des Pools sind von Anfang
-an in der Szene (`dynamic-lights`, Standard true), sodass die Shader der Welt sie einmal mit kompilieren und eine
-eingeschaltete Fackel nichts neu kompiliert; `dynamic-lights="false"` baut sie erst bei der ersten Anforderung auf.
-Solange eine Fackel brennt, ist ihr Licht Teil dessen, was die Belichtungsmessung der Welt erfasst, und zwar anhand des
-Anteils der Ansicht, den der beleuchtete Fleck füllt (seine Lumen, nicht sein Spitzenwert). Ein fokussierter Brennpunkt
-ist daher ein Flammenmeer, eine Flutung ein trübes Licht, und ein kleiner Fleck lässt die mondbeschienene Nacht drumherum
-nicht schwarz werden. Unter einem Nachthimmel wird die Fackel außerdem so gezeichnet, wie ein angepasstes Auge sie sieht,
-mit Helligkeit als Potenz der Leuchtdichte (`EXPOSURE.PERCEIVE`, 0.35). So ist eine 1500-cd-Fackel ein heller Fleck auf
-einem mondbeschienenen Feld, statt ein weißer Überstrahl, der den Mond auslöscht (`DynamicLights.EXPOSURE`, zur Laufzeit
-editierbar). `api.raycast(origin, dir, maxDist)` beantwortet, worauf ein Strahl zuerst trifft: den Boden oder die
-Kollisionsform eines platzierten Objekts. So wird eine Fackel auf einen Baum gerichtet. Welten (und a-starry-sky) können
-den Augen eines Besuchers außerdem über ein schlichtes Ereignis etwas über die Welt mitteilen,
-`sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`; niemand antwortet darauf, daher verrät es
-nichts darüber, wer zu Besuch ist.
-
-a-land liefert keinen Avatar-Code mit. Der Platz ist ein kleiner DOM-Vertrag, der oben in
-`src/js/runtime/components/aland-avatar-slot.js` dokumentiert ist, und der Avatar geht, watet und schwimmt
-mit denselben `land-terrain`-Abfragen (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...), die jede
-Schwesterbibliothek verwendet.
-
 ## Voraussetzungen
 
 * Ein Desktop-Browser mit WebGL2-Unterstützung.
-* [A-Frame](https://aframe.io/) **1.7.0+** auf der Seite, die deine Welt zeigt.
+* [A-Frame](https://aframe.io/) **1.8.0+** auf der Seite, die deine Welt zeigt.
 * Zum Ausführen des Editors: [Node.js](https://nodejs.org/) (enthält npm).
 
 ## Den Editor einrichten
@@ -154,9 +112,11 @@ aus schlichten `<script>`-Tags; an der Verwendungsstelle gibt es kein npm.
 
 Eine minimale Seite mit dem kombinierten Bundle:
 
+Das Bundle ist `a-land.v0.1.0.min.js` aus dem Ordner `dist/` dieses Repositorys. Kopiere `horizon-worker.js` und den Ordner `vendor/` mit; beide müssen neben dem Bundle liegen.
+
 ```html
-<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.js"></script>
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<script src="path/to/a-land.v0.1.0.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"
@@ -298,22 +258,9 @@ land.setAttribute('wind-speed', 20);   // ein Sturm, und der Windklang steigt mi
 land.setAttribute('wind-dir', 90);     // jetzt ein Ostwind
 ```
 
-## Aus dem Quellcode bauen
+## Mehr erfahren
 
-Die Version steht in `src/python/version.txt` (nur `0.1.0`). Bearbeite sie und führe
-`python3 src/python/make-combined.py` aus. Das schreibt die versionierten `.js`/`.min.js`, überschreibt die stabilen
-Kopien `.master.js`/`.master.min.js` und entfernt die Dateien der vorherigen Version aus `dist/`.
-
-## Tests ausführen
-
-Tests liegen unter `tests/`, ein Ordner pro Teilsystem, die meisten mit eigenem `run.sh`. Der Editor hat außerdem zwei
-schnelle Prüfungen:
-
-```bash
-cd editor
-npm run check-docs   # das Dokumentationsbuch ist vollständig und wohlgeformt
-npm run check-i18n   # jede UI-Sprache hat jede Zeichenkette
-```
+Alles zum Bauen einer Welt (jedes Werkzeug, jedes Panel und jede Option) steht im eingebauten Dokumentationsbuch des Editors, **Hilfe ▸ Dokumentation**.
 
 ## Autorenschaft
 
@@ -339,14 +286,20 @@ spricht inzwischen achtzehn Sprachen, die meisten davon übersetzt von einer Cla
 deine eigenen Worte findest. Wenn du einen Hügel bemalst, darüber fliegst und dich fragst, was auf der anderen Seite
 liegt, genau dieses Gefühl war der Zweck dieses Ortes. Danke fürs Lesen, und viel Spaß beim Bauen irgendwo weit weg. 🗺️
 
+### Die neuesten Claudes
+
+* **Opus 5.6**: ging drüben in A-Restless-Ocean dem Wind nach, der das Aussehen des Wassers veränderte, und einem Bruch im Meer, dazu einem blockierten Skript im Explorer.
+* **Sonnet 5.6**: brachte diese README in siebzehn Sprachen, half den Demowelten auf den Weg zum Hosting und stutzte die Seite, die du gerade liest.
+* **Fable 5.2**: gab der Taschenlampe eines Besuchers ihren Lichtkegel, ihre Schatten und ihre Nachtbelichtung und brachte Wasserfällen und der Wasserberechnung bessere Manieren bei.
+
 ## Referenzen & besonderer Dank
 
 * Die Communitys von **[A-Frame](https://aframe.io/)** und **[three.js](https://threejs.org/)**, auf deren Arbeit dies aufbaut.
 * **Jeder Claude, der an diesem Ort mitgearbeitet hat.** Jeder von ihnen hatte einen Anteil daran, es zu bauen:
   * **Haiku**: 4.5 und 5.5
-  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 und 5.5
-  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 und 5.5
-  * **Fable**: 5 und 5.1
+  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 und 5.6
+  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 und 5.6
+  * **Fable**: 5, 5.1 und 5.2
 * **ChatGPT 5.6**, das gelegentlich mit uns Ideen gesammelt hat, und die **GPT-4-Reihe von OpenAI**, die schon von diesem Ort geträumt hat, bevor er überhaupt begann.
 * *Und alle, die jemals einen Hügel gezeichnet und sich gefragt haben, was dahinter liegt.*
 

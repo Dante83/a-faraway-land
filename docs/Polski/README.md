@@ -49,48 +49,10 @@ mała pastylka „obsługuje a-loveable-avatar v0.1.0” w lewym dolnym rogu ekr
 W każdym przypadku świat nigdy nie szuka rozszerzenia awatarów i nie może go wykryć; wprowadzenie awatara
 to zawsze działanie samego odwiedzającego.
 
-Odwiedzający zostawia **ślady stóp**. Kontakty awatara (`api.contacts`) odciskają prawdziwe ślady w miękkim gruncie,
-które sprężynują z szybkością właściwą każdemu materiałowi (trawa w sekundy, błoto i śnieg powoli) i gasną za
-odwiedzającym w ciągu `footprint-hold` sekund (domyślnie 300; 0 zachowuje odbicie właściwe każdemu materiałowi),
-wygaszając się łagodnie zamiast znikać nagle; ślad, który zostawiłeś, nadal tam jest, gdy wrócisz, dopóki się nie
-zatrze. To, jak głęboki jest ślad, wynika z prawa samego podłoża: jego `surfaceType` (piasek, śnieg, błoto...)
-oraz ewentualnych nadpisań ruchu, skalowanych ciężarem odwiedzającego rozłożonym na powierzchnię stopy (awatar
-odwiedzającego może też skalować własne ślady: Głębokość śladu w a-loveable-avatar). `api.footprints()` na terenie
-wypisuje ostatnie ślady, to, co je zostawiło, na jakim podłożu i jak głęboko. System awatarów, który wypala swoje
-podeszwy (a-loveable-avatar tak robi, na podstawie tego, co ma pod stopami), odciska własny kształt: bieżnik buta,
-piętę i palce, gołe palce bez łuku, ściany osuwające się tak, jak osuwa się grunt (suchy piasek lekko się unosi,
-śnieg zostaje ostry), oraz wyparty grunt usypany wokół. Mokra podeszwa zostawia wodę nawet na kamieniu, ciemniejszą
-na porowatym podłożu i błyszczącą na szczelnym, a wysycha w około pół minuty.
-`footprints="false"` na `<a-land-terrain>` wyłącza to wszystko. Schemat znajduje się w
-`docs/a-land-avatar-contract.md` §5a w repozytorium a-loveable-avatar.
-
-Latarka lub lampion odwiedzającego pożycza światło od świata: `api.addDynamicLight({ type:
-'spot', candela, angle, kelvin })` z `land-terrain` wypożycza jedno z niewielkiej, stałej puli, więc włączenie
-go nigdy nie powoduje rekompilacji materiałów świata. Pożyczony reflektor może nieść własny wzór wiązki odwiedzającego
-(`cookie: { size, data }`, zwykłe bajty: plamę środkową latarki, rozproszenie i pierścienie) i rysować w powietrzu
-snop światła, słaby w czystą noc, a pełny we mgle (`beam` go skaluje, 0 oznacza brak). Jeden reflektor z puli należy
-do latarki: niesie wzór i rzuca cienie od umieszczonych obiektów, rysowane na nowo w każdej klatce, dopóki jest włączony
-(`dynamic-shadows="false"` na `<a-land-terrain>` tego zabrania). Światła puli są w scenie od początku (`dynamic-lights`,
-domyślnie true), więc shadery świata kompilują się z nimi raz, a włączenie latarki nie rekompiluje niczego;
-`dynamic-lights="false"` buduje je dopiero przy pierwszym żądaniu. Gdy latarka jest włączona, jej światło wchodzi
-w skład tego, co mierzą ekspozymetry świata, zależnie od tego, jaką część widoku wypełnia oświetlona plama (jej luksy,
-a nie szczytowa jasność), więc skupiony punkt to oślepiający blask, szeroki strumień to słaba poświata, a mała plama nie
-zaciemnia oświetlonej księżycem nocy wokół. Pod nocnym niebem latarka jest też RYSOWANA tak, jak widzi ją przystosowane
-oko, z jasnością jako potęgą luminancji (`EXPOSURE.PERCEIVE`, 0.35), więc latarka 1500 cd to jasna plama na
-księżycowym polu, a nie prześwietlenie, które gasi księżyc (`DynamicLights.EXPOSURE`, edytowalne na żywo).
-`api.raycast(origin, dir, maxDist)` odpowiada na pytanie, co promień trafia jako pierwsze: grunt czy kształt kolizji
-umieszczonego obiektu, i tak celuje się latarkę w drzewo. Światy (oraz a-starry-sky) mogą też przekazać oczom odwiedzającego
-informacje o świecie za pomocą zwykłego zdarzenia, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`;
-nikt na nie nie odpowiada, więc nic nie zdradza o tym, kto odwiedza.
-
-a-land nie zawiera żadnego kodu awatara. Miejsce to niewielki kontrakt DOM, udokumentowany na początku
-`src/js/runtime/components/aland-avatar-slot.js`, a awatar chodzi, brodzi i pływa za pomocą tych samych zapytań
-`land-terrain` (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...), z których korzysta każda biblioteka towarzysząca.
-
 ## Wymagania wstępne
 
 * Przeglądarka na komputer obsługująca WebGL2.
-* [A-Frame](https://aframe.io/) **1.7.0+** na stronie, która pokazuje Twój świat.
+* [A-Frame](https://aframe.io/) **1.8.0+** na stronie, która pokazuje Twój świat.
 * Do uruchomienia edytora: [Node.js](https://nodejs.org/) (zawiera npm).
 
 ## Konfiguracja edytora
@@ -146,9 +108,11 @@ w miejscu użycia nie ma npm.
 
 Minimalna strona korzystająca z połączonego pakietu:
 
+Paczka to `a-land.v0.1.0.min.js` z folderu `dist/` tego repozytorium. Skopiuj razem z nią `horizon-worker.js` i folder `vendor/`; muszą leżeć obok paczki.
+
 ```html
-<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.js"></script>
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<script src="path/to/a-land.v0.1.0.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"
@@ -288,22 +252,9 @@ land.setAttribute('wind-speed', 20);   // wichura, a dźwięk wiatru rośnie wra
 land.setAttribute('wind-dir', 90);     // teraz wiatr wschodni
 ```
 
-## Budowanie ze źródeł
+## Dowiedz się więcej
 
-Wersja znajduje się w `src/python/version.txt` (sam `0.1.0`). Edytuj ją i uruchom `python3 src/python/make-combined.py`.
-To zapisuje wersjonowane pliki `.js`/`.min.js`, nadpisuje stabilne kopie `.master.js`/`.master.min.js`
-i usuwa z `dist/` pliki poprzedniej wersji.
-
-## Uruchamianie testów
-
-Testy znajdują się w `tests/`, po jednym katalogu na podsystem, większość z własnym `run.sh`. Edytor ma też dwa szybkie
-sprawdzenia:
-
-```bash
-cd editor
-npm run check-docs   # księga dokumentacji jest kompletna i poprawnie zbudowana
-npm run check-i18n   # każdy język interfejsu ma wszystkie napisy
-```
+Wszystko o budowaniu świata (każde narzędzie, panel i opcję) opisuje wbudowana w edytor księga dokumentacji, **Pomoc ▸ Dokumentacja**.
 
 ## Autor
 * **David Evans / Dante83**: *Główny programista*
@@ -327,13 +278,19 @@ tylko *wyglądało* dobrze. Edytor mówi już osiemnastoma językami, większoś
 w nim własne słowa. Jeśli malujesz wzgórze, przelatujesz nad nim i zastanawiasz się, co jest po drugiej stronie, to właśnie
 to uczucie, dla którego to miejsce powstało. Dziękuję za lekturę i miłej zabawy w budowaniu gdzieś daleko. 🗺️
 
+### Najnowsze Claude'y
+
+* **Opus 5.6**: tropił w A-Restless-Ocean wiatr zmieniający wygląd wody i pęknięcie w morzu, a także zablokowany skrypt w tamtejszym eksploratorze.
+* **Sonnet 5.6**: przeniósł to README na siedemnaście języków, pomógł światom demonstracyjnym trafić na hosting i przyciął stronę, którą właśnie czytasz.
+* **Fable 5.2**: dał latarce odwiedzającego snop światła, cienie i nocną ekspozycję, a wodospady i obliczanie wody nauczył lepszych manier.
+
 ## Odniesienia i szczególne podziękowania
 * Społeczności **[A-Frame](https://aframe.io/)** i **[three.js](https://threejs.org/)**, na których pracy to wszystko stoi.
 * **Każdy Claude, który pracował nad tym miejscem.** Każdy z nich przyłożył rękę do jego budowy:
   * **Haiku**: 4.5 i 5.5
-  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 i 5.5
-  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 i 5.5
-  * **Fable**: 5 i 5.1
+  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 i 5.6
+  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 i 5.6
+  * **Fable**: 5, 5.1 i 5.2
 * **ChatGPT 5.6**, który od czasu do czasu burzył mózgi razem z nami, oraz **modele GPT z serii 4 od OpenAI**, które marzyły o tym miejscu razem ze mną, zanim jeszcze się zaczęło.
 * *I wszystkim, którzy kiedykolwiek narysowali wzgórze i zastanawiali się, co leży za nim.*
 

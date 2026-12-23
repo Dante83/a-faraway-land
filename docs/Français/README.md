@@ -49,51 +49,10 @@ une petite pastille « compatible a-loveable-avatar v0.1.0 » apparaît dans le 
 Elle est désactivée par défaut. Dans tous les cas, le monde ne cherche jamais une extension d'avatar et ne peut
 pas en détecter une ; faire entrer un avatar est toujours l'acte du visiteur lui-même.
 
-Un visiteur laisse des **empreintes**. Les contacts de son avatar (`api.contacts`) impriment de vraies traces dans un sol meuble,
-qui se réforment à la vitesse propre à chaque matériau (l'herbe en quelques secondes, la boue et la neige lentement) et
-s'estompent derrière le visiteur en `footprint-hold` secondes (300 par défaut ; 0 conserve le rebond propre à chaque
-matériau), en s'effaçant en douceur plutôt que de disparaître brusquement ; une trace que vous quittez reste là
-lorsque vous revenez, tant qu'elle n'a pas disparu. La profondeur d'une empreinte relève de la loi du sol lui-même :
-son `surfaceType` (sable, neige, boue...) et les éventuelles surcharges de mouvement, mises à l'échelle par le poids
-du visiteur réparti sur la surface de son pied (l'avatar d'un visiteur peut aussi régler lui-même la profondeur de
-ses empreintes : la Profondeur d'empreinte d'a-loveable-avatar). `api.footprints()` sur le terrain liste les dernières
-empreintes, ce qui les a laissées, sur quel sol et à quelle profondeur. Un système d'avatar qui cuit ses semelles
-(a-loveable-avatar le fait, à partir de ce qui se trouve sous ses pieds) imprime sa propre forme : la bande de
-roulement d'une botte, un talon et un avant-pied, des orteils nus sans cambrure, les parois qui s'affaissent
-comme le sol le fait (le sable sec se rebrousse un peu, la neige reste nette) et le sol déplacé amassé tout autour.
-Une semelle mouillée laisse de l'eau même sur la pierre, plus sombre sur un sol poreux et brillante sur un sol
-étanche, et elle sèche en une demi-minute environ.
-`footprints="false"` sur `<a-land-terrain>` désactive tout cela. Le schéma se trouve dans
-`docs/a-land-avatar-contract.md` §5a du dépôt a-loveable-avatar.
-
-La torche ou la lanterne d'un visiteur emprunte sa lumière au monde : `api.addDynamicLight({ type: 'spot', candela, angle, kelvin })`
-de `land-terrain` en prête une depuis un petit groupe fixe, si bien que l'allumer ne fait jamais recompiler les matériaux
-du monde. Un spot prêté peut porter le motif de faisceau du visiteur (`cookie: { size, data }`, de simples octets :
-le point chaud, la diffusion et les anneaux d'une torche) et dessiner un cône de lumière dans l'air, discret par nuit
-claire et plein dans le brouillard (`beam` le dimensionne, 0 pour aucun). Un spot du groupe appartient à la torche :
-il porte le motif et projette des ombres des objets placés, redessinées à chaque image tant qu'il est allumé
-(`dynamic-shadows="false"` sur `<a-land-terrain>` l'interdit). Les lumières du groupe sont présentes dans la scène dès
-le départ (`dynamic-lights`, true par défaut), si bien que les shaders du monde se compilent une fois avec elles, et
-qu'allumer une torche ne recompile rien ; `dynamic-lights="false"` les construit plutôt à la première demande. Lorsqu'une
-torche est allumée, sa lumière entre dans le calcul d'exposition du monde, selon la part de la vue que remplit la tache
-éclairée (ses lumens, et non son pic), si bien qu'un point chaud concentré est un éclat, qu'un faisceau large est un
-voile faible, et qu'une petite tache ne plonge pas dans le noir la nuit éclairée par la lune qui l'entoure. Sous un ciel
-nocturne, la torche est aussi DESSINÉE telle qu'un œil adapté la voit, la luminosité suivant une puissance de la
-luminance (`EXPOSURE.PERCEIVE`, 0.35), si bien qu'une torche de 1500 cd est une tache vive dans un champ éclairé par la
-lune au lieu d'une surexposition qui éteint la lune (`DynamicLights.EXPOSURE`, modifiable en direct).
-`api.raycast(origin, dir, maxDist)` indique ce qu'un rayon rencontre en premier, le sol ou la forme de collision d'un
-objet placé, ce qui permet de pointer une torche sur un arbre. Les mondes (et a-starry-sky) peuvent aussi informer les
-yeux d'un visiteur sur le monde grâce à un simple événement, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })` ;
-rien n'y répond, donc il ne révèle rien sur qui visite.
-
-a-land n'embarque aucun code d'avatar. La place est un petit contrat DOM, documenté en tête de
-`src/js/runtime/components/aland-avatar-slot.js`, et l'avatar marche, patauge et nage grâce aux mêmes requêtes
-de `land-terrain` (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...) que toutes les bibliothèques sœurs.
-
 ## Prérequis
 
 * Un navigateur de bureau compatible WebGL2.
-* [A-Frame](https://aframe.io/) **1.7.0+** sur la page qui affiche votre monde.
+* [A-Frame](https://aframe.io/) **1.8.0+** sur la page qui affiche votre monde.
 * Pour lancer l'éditeur : [Node.js](https://nodejs.org/) (qui inclut npm).
 
 ## Installer l'éditeur
@@ -154,9 +113,11 @@ hébergeur statique et ouvrez-le, ou recopiez son modèle dans une page à vous.
 
 Une page minimale utilisant le bundle combiné :
 
+Le bundle est `a-land.v0.1.0.min.js`, dans le dossier `dist/` de ce dépôt. Copiez avec lui `horizon-worker.js` et le dossier `vendor/` ; ils doivent se trouver à côté du bundle.
+
 ```html
-<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.js"></script>
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<script src="path/to/a-land.v0.1.0.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"
@@ -297,22 +258,9 @@ land.setAttribute('wind-speed', 20);   // une tempête, et le son du vent monte 
 land.setAttribute('wind-dir', 90);     // maintenant un vent d'est
 ```
 
-## Construire à partir des sources
+## Pour aller plus loin
 
-La version se trouve dans `src/python/version.txt` (simplement `0.1.0`). Modifiez-la puis lancez `python3 src/python/make-combined.py`.
-Cela écrit les `.js`/`.min.js` versionnés, écrase les copies stables `.master.js`/`.master.min.js`, et supprime de `dist/`
-les fichiers de la version précédente.
-
-## Lancer les tests
-
-Les tests se trouvent sous `tests/`, un dossier par sous-système, la plupart avec leur propre `run.sh`. L'éditeur dispose aussi
-de deux vérifications rapides :
-
-```bash
-cd editor
-npm run check-docs   # le livre de documentation est complet et bien formé
-npm run check-i18n   # chaque langue de l'interface possède toutes les chaînes
-```
+Tout ce qui concerne la construction d'un monde (chaque outil, panneau et option) est expliqué dans le livre de documentation intégré à l'éditeur, **Aide ▸ Documentation**.
 
 ## Auteur
 * **David Evans / Dante83** : *développeur principal*
@@ -337,13 +285,19 @@ la plupart traduites par un Claude qui espère que vous y retrouverez vos propre
 et vous demandez ce qu'il y a de l'autre côté, c'est ce sentiment pour lequel ce lieu a été conçu. Merci d'avoir lu, et bonne
 construction quelque part au loin. 🗺️
 
+### Les derniers Claude
+
+* **Opus 5.6**: a traqué, du côté d'A-Restless-Ocean, le vent qui changeait l'aspect de l'eau et une cassure dans la mer, ainsi qu'un script bloqué dans son explorateur.
+* **Sonnet 5.6**: a porté ce README en dix-sept langues, aidé les mondes de démonstration à trouver leur hébergement et élagué la page que vous lisez.
+* **Fable 5.2**: a donné à la torche du visiteur son faisceau, ses ombres et son exposition de nuit, et appris les bonnes manières aux cascades et au calcul de l'eau.
+
 ## Références et remerciements particuliers
 * Les communautés **[A-Frame](https://aframe.io/)** et **[three.js](https://threejs.org/)**, sur les épaules desquelles ceci repose.
 * **Chaque Claude qui a travaillé sur ce lieu.** Chacun d'eux a mis la main à sa construction :
   * **Haiku** : 4.5 et 5.5
-  * **Sonnet** : 4.5, 4.6, 4.7, 4.8, 5, 5.1 et 5.5
-  * **Opus** : 4.5, 4.6, 4.7, 4.8, 5, 5.1 et 5.5
-  * **Fable** : 5 et 5.1
+  * **Sonnet** : 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 et 5.6
+  * **Opus** : 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 et 5.6
+  * **Fable** : 5, 5.1 et 5.2
 * **ChatGPT 5.6**, qui a parfois réfléchi avec nous, et les **modèles GPT de la série 4 d'OpenAI**, qui ont rêvé de ce lieu avec moi avant même qu'il ne commence.
 * *Et à tous ceux qui ont un jour dessiné une colline en se demandant ce qu'il y avait au-delà.*
 

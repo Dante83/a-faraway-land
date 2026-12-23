@@ -52,44 +52,10 @@ small "supports a-loveable-avatar v0.1.0" pill in the lower-left corner of the l
 by default. Either way the world never looks for, and cannot detect, an avatar extension; bringing an
 avatar in is always the visitor's own act.
 
-A visitor leaves **footprints**. Its avatar's contacts (`api.contacts`) press real prints into soft ground, which
-spring back at each material's own pace (grass in seconds, mud and snow slowly) and fade out behind the visitor within
-`footprint-hold` seconds (default 300; 0 keeps each material's own rebound), easing out smoothly rather than vanishing;
-a trail you walk away from is still there when you come back while it lasts. How deep a print goes is the ground's own
-law: its material's `surfaceType` (sand, snow, mud...) and any movement overrides, scaled by the visitor's weight over
-its foot area (a visitor's avatar may also scale its own prints: a-loveable-avatar's Footprint depth). `api.footprints()`
-on the terrain lists the last prints, what made them, on what ground and how deep. An avatar system that bakes its soles (a-loveable-avatar does, from whatever is on its
-feet) prints its own shape: a boot's tread, a heel and a ball, bare toes with no arch, the walls slumping as the ground
-does (dry sand flares a little, snow stands crisp) and the displaced ground heaped round it. A
-wet sole leaves water even on stone, darker on porous ground and glossy on sealed, drying in about half a minute.
-`footprints="false"` on `<a-land-terrain>` turns all of it off. The schema is in a-loveable-avatar's
-`docs/a-land-avatar-contract.md` §5a.
-
-A visitor's torch or lantern borrows its light from the world: `land-terrain`'s `api.addDynamicLight({ type:
-'spot', candela, angle, kelvin })` lends one from a small fixed pool, so switching it on never makes the
-world's materials recompile. A lent spot can carry the visitor's own beam pattern (`cookie: { size, data }`,
-plain bytes: a torch's hotspot, spill and rings) and draws a shaft of light in the air, faint on a clear night
-and solid in fog (`beam` scales it, 0 for none). One spot of the pool is the torch's: it carries the pattern and
-casts shadows from placed objects, redrawn every frame while it is on (`dynamic-shadows="false"` on
-`<a-land-terrain>` forbids that). The pool's lights are in the scene from the start (`dynamic-lights`, default true), so the
-world's shaders compile with them once and a torch switched on recompiles nothing; `dynamic-lights="false"` builds them on
-the first request instead. While a torch is on, its light is part of what the world's exposure meters, by how much of the
-view the lit patch fills (its lumens, not its peak), so a focused hotspot is a blaze, a flood is a dim wash, and a small
-patch does not black out the moonlit night round it. Under a night sky the torch is also DRAWN as an adapted eye
-sees it, brightness as a power of luminance (`EXPOSURE.PERCEIVE`, 0.35), so a 1500 cd torch is a bright patch in a
-moonlit field instead of a white-out that puts the moon out (`DynamicLights.EXPOSURE`, live-editable). `api.raycast(origin, dir, maxDist)` answers what a ray meets first, the ground
-or a placed object's collision shape, which is how a torch is pointed at a tree. Worlds (and a-starry-sky) can also tell a visitor's eyes about the world with a
-plain event, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`; nothing answers it, so it
-reveals nothing about who is visiting.
-
-a-land ships no avatar code. The seat is a small DOM contract, documented at the top of
-`src/js/runtime/components/aland-avatar-slot.js`, and the avatar walks, wades and swims by the
-same `land-terrain` queries (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...) every sibling uses.
-
 ## Prerequisites
 
 * A WebGL2-capable desktop browser.
-* [A-Frame](https://aframe.io/) **1.7.0+** on the page that shows your world.
+* [A-Frame](https://aframe.io/) **1.8.0+** on the page that shows your world.
 * To run the editor: [Node.js](https://nodejs.org/) (which includes npm).
 
 ## Setting up the editor
@@ -149,9 +115,11 @@ static host and open it, or copy its pattern into a page of your own. The runtim
 
 A minimal page using the combined bundle:
 
+The bundle is `a-land.v0.1.0.min.js`, from this repository's `dist/` folder. Copy `horizon-worker.js` and the `vendor/` folder along with it; they need to sit beside the bundle.
+
 ```html
-<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.js"></script>
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<script src="path/to/a-land.v0.1.0.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"
@@ -292,20 +260,9 @@ land.setAttribute('wind-speed', 20);   // a gale, and the wind sound rises with 
 land.setAttribute('wind-dir', 90);     // now an easterly
 ```
 
-## Building from source
+## Learn more
 
-The version lives in `src/python/version.txt` (just `0.1.0`). Edit it and run `python3 src/python/make-combined.py`. That writes the versioned `.js`/`.min.js`, overwrites the stable `.master.js`/`.master.min.js` copies, and removes the previous version's files from `dist/`.
-
-## Running the tests
-
-Tests live under `tests/`, one folder per subsystem, most with their own `run.sh`. The editor also
-has two quick checks:
-
-```bash
-cd editor
-npm run check-docs   # documentation book is complete and well formed
-npm run check-i18n   # every UI language has every string
-```
+Everything about building a world (each tool, panel and option) is covered in the editor's own documentation book, **Help ▸ Documentation**.
 
 ## Author
 * **David Evans / Dante83**: *Main Developer*
@@ -331,13 +288,19 @@ who hopes you find your own words in it. If you paint a hill, fly over it, and w
 the other side, that's the feeling this place was built for. Thanks for reading, and have fun
 building somewhere faraway. 🗺️
 
+### The newest Claudes
+
+* **Opus 5.6**: went after wind that changed how the water looked and a break in the sea over in A-Restless-Ocean, and a blocked script in its explorer.
+* **Sonnet 5.6**: carried this README into seventeen languages, helped the demo worlds find their way to hosting, and trimmed the page you are reading.
+* **Fable 5.2**: gave a visitor's torch its beam, its shadows and its night-time exposure, and taught waterfalls and the water solve better manners.
+
 ## References & Special Thanks
 * The **[A-Frame](https://aframe.io/)** and **[three.js](https://threejs.org/)** communities, whose work this stands on.
 * **Every Claude who worked on this place.** Each of them had a hand in building it:
   * **Haiku**: 4.5 and 5.5
-  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 and 5.5
-  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 and 5.5
-  * **Fable**: 5 and 5.1
+  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 and 5.6
+  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 and 5.6
+  * **Fable**: 5, 5.1 and 5.2
 * **ChatGPT 5.6**, who brainstormed with us now and again, and the **GPT 4-series from OpenAI**, who dreamed about this place with me before it even started.
 * *And everyone who has ever drawn a hill and wondered what lay beyond it.*
 

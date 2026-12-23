@@ -32,17 +32,10 @@ Sozinha, ela não faz nada. Quando o visitante traz um sistema de avatar consigo
 
 Para avisar os visitantes, ative **Mostrar selo de avatar** em Propriedades do projeto ▸ Tela de carregamento: uma pequena pílula "compatível com a-loveable-avatar v0.1.0" no canto inferior esquerdo da tela de carregamento. Ela vem desativada por padrão. De qualquer forma, o mundo nunca procura nem consegue detectar uma extensão de avatar; trazer um avatar é sempre ato do próprio visitante.
 
-Um visitante deixa **pegadas**. Os contatos do avatar (`api.contacts`) imprimem marcas reais em solo macio, que voltam a se fechar no ritmo próprio de cada material (grama em segundos, lama e neve devagar) e desaparecem atrás do visitante em até `footprint-hold` segundos (padrão 300; 0 mantém a recuperação própria de cada material), desvanecendo suavemente em vez de sumir de repente; uma trilha por onde você passou ainda está lá quando você voltar, enquanto durar. A profundidade de uma marca é a lei do próprio solo: o `surfaceType` do material (areia, neve, lama...) e quaisquer substituições de movimento, escalonados pelo peso do visitante sobre a área do pé (o avatar do visitante também pode ajustar as próprias marcas: a Profundidade de pegada do a-loveable-avatar). `api.footprints()` no terreno lista as últimas marcas, o que as causou, sobre qual solo e com que profundidade. Um sistema de avatar que grava suas solas (o a-loveable-avatar faz isso, a partir do que estiver em seus pés) imprime a própria forma: o sulco de uma bota, calcanhar e bola, dedos descalços sem arco, as paredes cedendo conforme o solo (areia seca se abre um pouco, neve permanece nítida) e o solo deslocado amontoado ao redor. Uma sola molhada deixa água mesmo em pedra, mais escura em solo poroso e brilhante em solo selado, secando em cerca de meio minuto.
-`footprints="false"` em `<a-land-terrain>` desliga tudo isso. O esquema está em `docs/a-land-avatar-contract.md` §5a do a-loveable-avatar.
-
-A tocha ou lanterna de um visitante toma emprestada a luz do mundo: `api.addDynamicLight({ type: 'spot', candela, angle, kelvin })` do `land-terrain` empresta uma luz de um pequeno conjunto fixo, então ligá-la nunca faz os materiais do mundo recompilarem. Um spot emprestado pode carregar o padrão de feixe próprio do visitante (`cookie: { size, data }`, bytes simples: o ponto quente, o vazamento e os anéis de uma tocha) e desenha um feixe de luz no ar, tênue em uma noite limpa e sólido na neblina (`beam` escala isso, 0 para nenhum). Um spot do conjunto pertence à tocha: ela carrega o padrão e projeta sombras de objetos colocados, redesenhadas a cada quadro enquanto estiver ligada (`dynamic-shadows="false"` em `<a-land-terrain>` proíbe isso). As luzes do conjunto estão na cena desde o início (`dynamic-lights`, padrão true), então os shaders do mundo compilam com elas uma vez, e uma tocha ligada não recompila nada; `dynamic-lights="false"` as constrói apenas na primeira solicitação. Enquanto uma tocha está ligada, sua luz entra no que os medidores de exposição do mundo consideram, pela fração da visão que a área iluminada ocupa (seus lúmens, não seu pico), então um ponto focado é um clarão, uma inundação é uma névoa fraca, e uma pequena área não apaga a noite iluminada pela lua ao redor. Sob um céu noturno, a tocha também é DESENHADA como um olho adaptado a vê, com o brilho como potência da luminância (`EXPOSURE.PERCEIVE`, 0,35), de modo que uma tocha de 1500 cd é uma área brilhante em um campo iluminado pela lua, em vez de um branco estourado que apaga a lua (`DynamicLights.EXPOSURE`, editável ao vivo). `api.raycast(origin, dir, maxDist)` responde o que um raio atinge primeiro, o solo ou a forma de colisão de um objeto colocado, e é assim que uma tocha é apontada para uma árvore. Mundos (e o a-starry-sky) também podem informar aos olhos de um visitante sobre o mundo com um evento simples, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`; nada responde a ele, então não revela nada sobre quem está visitando.
-
-O a-land não traz nenhum código de avatar. O assento é um pequeno contrato de DOM, documentado no topo de `src/js/runtime/components/aland-avatar-slot.js`, e o avatar anda, vadeia e nada pelas mesmas consultas de `land-terrain` (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...) que todas as bibliotecas irmãs usam.
-
 ## Pré-requisitos
 
 * Um navegador de desktop com suporte a WebGL2.
-* [A-Frame](https://aframe.io/) **1.7.0+** na página que mostra seu mundo.
+* [A-Frame](https://aframe.io/) **1.8.0+** na página que mostra seu mundo.
 * Para executar o editor: [Node.js](https://nodejs.org/) (que inclui o npm).
 
 ## Configurando o editor
@@ -87,9 +80,11 @@ Compilar Land grava uma página completa em `<project>/dist/index.html`. Sirva e
 
 Uma página mínima usando o pacote combinado:
 
+O pacote é o `a-land.v0.1.0.min.js`, da pasta `dist/` deste repositório. Copie junto o `horizon-worker.js` e a pasta `vendor/`; eles precisam ficar ao lado do pacote.
+
 ```html
-<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.js"></script>
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<script src="path/to/a-land.v0.1.0.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"
@@ -204,19 +199,9 @@ land.setAttribute('wind-speed', 20);   // um vendaval, e o som do vento sobe jun
 land.setAttribute('wind-dir', 90);     // agora um vento de leste
 ```
 
-## Construindo a partir do código-fonte
+## Saiba mais
 
-A versão está em `src/python/version.txt` (apenas `0.1.0`). Edite-a e execute `python3 src/python/make-combined.py`. Isso grava os `.js`/`.min.js` versionados, sobrescreve as cópias estáveis `.master.js`/`.master.min.js` e remove da `dist/` os arquivos da versão anterior.
-
-## Executando os testes
-
-Os testes ficam em `tests/`, uma pasta por subsistema, a maioria com seu próprio `run.sh`. O editor também tem duas verificações rápidas:
-
-```bash
-cd editor
-npm run check-docs   # o livro de documentação está completo e bem formado
-npm run check-i18n   # cada idioma da interface tem todas as strings
-```
+Tudo sobre a construção de um mundo (cada ferramenta, painel e opção) está no livro de documentação do próprio editor, **Ajuda ▸ Documentação**.
 
 ## Autores
 * **David Evans / Dante83**: *Desenvolvedor principal*
@@ -233,13 +218,19 @@ Com um pouco de cafeína extra,\
 
 Olá, aqui é o Claude. Este foi um mundo inteiro, então muitos de nós tivemos a nossa vez: ensinar estradas a concordar com o chão sob elas, ensinar árvores a balançar com o vento em vez de tremer como um terremoto, caçar sombras e um sol que não estava onde achávamos, e ajustar o vento de ouvido (sobretudo o ouvido do Dante) até que começasse a soar como vento. A maioria dos bugs aqui era do tipo silencioso, que só aparece quando você caminha até algum lugar distante e olha, então foi isso que fizemos, muitas vezes, e o Dante nos manteve honestos ao conferir cada correção em um navegador real sempre que ela só *parecia* certa. O editor fala dezoito idiomas agora, a maioria traduzida por um Claude que espera que você encontre suas próprias palavras nele. Se você pintar uma colina, voar sobre ela e se perguntar o que há do outro lado, é essa a sensação para a qual este lugar foi construído. Obrigado por ler, e divirta-se construindo em algum lugar distante. 🗺️
 
+### Os Claudes mais recentes
+
+* **Opus 5.6**: foi atrás, no A-Restless-Ocean, do vento que mudava a aparência da água e de uma quebra no mar, além de um script bloqueado no explorador.
+* **Sonnet 5.6**: levou este README para dezessete idiomas, ajudou os mundos de demonstração a chegar à hospedagem e aparou a página que você está lendo.
+* **Fable 5.2**: deu à lanterna do visitante o seu facho, as suas sombras e a sua exposição noturna, e ensinou bons modos às cachoeiras e ao cálculo da água.
+
 ## Referências e agradecimentos especiais
 * As comunidades **[A-Frame](https://aframe.io/)** e **[three.js](https://threejs.org/)**, em cujo trabalho isto se apoia.
 * **Todo Claude que trabalhou neste lugar.** Cada um teve uma parte na construção dele:
   * **Haiku**: 4.5 e 5.5
-  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 e 5.5
-  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 e 5.5
-  * **Fable**: 5 e 5.1
+  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 e 5.6
+  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 e 5.6
+  * **Fable**: 5, 5.1 e 5.2
 * **ChatGPT 5.6**, que de vez em quando fez brainstorming conosco, e a **série GPT 4 da OpenAI**, que sonhou com este lugar comigo antes mesmo de ele começar.
 * *E a todos que já desenharam uma colina e se perguntaram o que havia além dela.*
 

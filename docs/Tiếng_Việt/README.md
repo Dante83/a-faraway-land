@@ -32,17 +32,10 @@ Tự nó thì không làm gì cả. Khi khách mang theo một hệ thống avat
 
 Để thông báo cho khách, hãy bật **Hiện huy hiệu hỗ trợ avatar** trong Thuộc tính dự án ▸ Màn hình tải: một viên thuốc nhỏ "hỗ trợ a-loveable-avatar v0.1.0" ở góc dưới bên trái màn hình tải. Mặc định nó tắt. Dù thế nào, thế giới không bao giờ tìm kiếm hay phát hiện được tiện ích avatar; việc mang avatar vào luôn là hành động của chính khách.
 
-Khách để lại **dấu chân**. Các điểm tiếp xúc của avatar (`api.contacts`) ấn dấu thật xuống nền đất mềm, các dấu này phục hồi theo nhịp riêng của từng vật liệu (cỏ vài giây, bùn và tuyết chậm hơn) và mờ dần phía sau khách trong vòng `footprint-hold` giây (mặc định 300; 0 giữ nhịp phục hồi riêng của từng vật liệu), mờ dần êm ái thay vì biến mất đột ngột; một vệt bạn đã đi qua vẫn còn đó khi bạn quay lại, trong thời gian nó tồn tại. Dấu sâu đến đâu là quy luật của chính mặt đất: `surfaceType` của vật liệu (cát, tuyết, bùn...) và mọi ghi đè chuyển động, được điều chỉnh theo trọng lượng của khách trên diện tích bàn chân (avatar của khách cũng có thể tự điều chỉnh dấu chân: Độ sâu dấu chân của a-loveable-avatar). `api.footprints()` trên địa hình liệt kê các dấu gần nhất, thứ đã tạo ra chúng, trên mặt đất nào và sâu bao nhiêu. Một hệ thống avatar có "nướng" đế giày (a-loveable-avatar làm vậy, từ bất cứ thứ gì dưới bàn chân) sẽ in ra hình dạng riêng của nó: rãnh đế giày, gót và mũi, ngón chân trần không có vòm, các thành dấu sụp xuống theo mặt đất (cát khô hơi loe ra, tuyết giữ nét sắc), và phần đất bị đẩy đi được đắp chồng quanh đó. Đế ướt để lại nước ngay cả trên đá, sẫm hơn trên nền xốp và bóng trên nền kín, khô trong khoảng nửa phút.
-`footprints="false"` trên `<a-land-terrain>` tắt toàn bộ. Lược đồ nằm trong `docs/a-land-avatar-contract.md` §5a của a-loveable-avatar.
-
-Đuốc hoặc đèn lồng của khách mượn ánh sáng từ thế giới: `api.addDynamicLight({ type: 'spot', candela, angle, kelvin })` của `land-terrain` cho mượn một đèn từ một nhóm cố định nhỏ, nên bật nó lên không bao giờ khiến vật liệu của thế giới biên dịch lại. Một đèn spot được mượn có thể mang họa tiết chùm sáng riêng của khách (`cookie: { size, data }`, dữ liệu byte thô: vùng sáng trung tâm, phần tràn và các vòng của đuốc) và vẽ một cột sáng trong không khí, mờ trong đêm trong và rõ trong sương mù (`beam` điều chỉnh độ mạnh, 0 là không có). Một đèn spot trong nhóm thuộc về đuốc: nó mang họa tiết và đổ bóng từ các vật thể đã đặt, được vẽ lại mỗi khung hình khi đang bật (`dynamic-shadows="false"` trên `<a-land-terrain>` cấm điều này). Đèn của nhóm có mặt trong cảnh ngay từ đầu (`dynamic-lights`, mặc định true), nên các shader của thế giới biên dịch cùng chúng một lần, và đuốc bật lên không biên dịch lại gì cả; `dynamic-lights="false"` thay vào đó sẽ tạo chúng ở yêu cầu đầu tiên. Khi đuốc đang bật, ánh sáng của nó được tính vào các đồng hồ phơi sáng của thế giới, theo tỷ lệ vùng sáng chiếm trong tầm nhìn (lumen của nó, không phải đỉnh cường độ), nên một điểm sáng tập trung là một ngọn lửa, một vùng sáng tràn là một ánh sáng mờ, và một vùng sáng nhỏ không làm tối đi màn đêm dưới trăng xung quanh. Dưới bầu trời đêm, đuốc cũng được VẼ như cách một mắt đã thích nghi nhìn thấy, với độ sáng là lũy thừa của độ chói (`EXPOSURE.PERCEIVE`, 0,35), nên một đuốc 1500 cd là một vệt sáng trên cánh đồng đêm trăng thay vì một khoảng trắng xóa làm mất mặt trăng (`DynamicLights.EXPOSURE`, có thể chỉnh trực tiếp). `api.raycast(origin, dir, maxDist)` cho biết tia chạm vào gì đầu tiên, mặt đất hay hình dạng va chạm của một vật thể đã đặt, và đó là cách một đuốc được chĩa vào một cái cây. Thế giới (và a-starry-sky) cũng có thể cho mắt khách biết về thế giới bằng một sự kiện đơn giản, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`; không có gì trả lời nó, nên nó không tiết lộ gì về người đang ghé thăm.
-
-a-land không kèm mã avatar nào. Chỗ trống là một hợp đồng DOM nhỏ, được ghi tài liệu ở đầu `src/js/runtime/components/aland-avatar-slot.js`, và avatar đi, lội và bơi bằng cùng các truy vấn `land-terrain` (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...) mà mọi thư viện anh em đều dùng.
-
 ## Yêu cầu tiên quyết
 
 * Một trình duyệt máy tính hỗ trợ WebGL2.
-* [A-Frame](https://aframe.io/) **1.7.0+** trên trang hiển thị thế giới của bạn.
+* [A-Frame](https://aframe.io/) **1.8.0+** trên trang hiển thị thế giới của bạn.
 * Để chạy trình soạn thảo: [Node.js](https://nodejs.org/) (đã bao gồm npm).
 
 ## Thiết lập trình soạn thảo
@@ -87,9 +80,11 @@ Biên dịch Land ghi một trang hoàn chỉnh vào `<project>/dist/index.html`
 
 Một trang tối thiểu dùng gói kết hợp:
 
+Gói là `a-land.v0.1.0.min.js`, nằm trong thư mục `dist/` của kho mã này. Hãy sao chép kèm `horizon-worker.js` và thư mục `vendor/`; chúng phải nằm cạnh gói.
+
 ```html
-<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.js"></script>
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<script src="path/to/a-land.v0.1.0.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"
@@ -204,19 +199,9 @@ land.setAttribute('wind-speed', 20);   // một cơn bão, và âm thanh gió t�
 land.setAttribute('wind-dir', 90);     // giờ là gió đông
 ```
 
-## Xây dựng từ mã nguồn
+## Tìm hiểu thêm
 
-Phiên bản nằm trong `src/python/version.txt` (chỉ có `0.1.0`). Sửa nó rồi chạy `python3 src/python/make-combined.py`. Lệnh đó ghi các tệp `.js`/`.min.js` có phiên bản, ghi đè các bản sao ổn định `.master.js`/`.master.min.js`, và xóa các tệp của phiên bản trước khỏi `dist/`.
-
-## Chạy các bài kiểm thử
-
-Các bài kiểm thử nằm trong `tests/`, mỗi hệ thống con một thư mục, hầu hết có `run.sh` riêng. Trình soạn thảo cũng có hai kiểm tra nhanh:
-
-```bash
-cd editor
-npm run check-docs   # sổ tài liệu đầy đủ và đúng cấu trúc
-npm run check-i18n   # mọi ngôn ngữ giao diện đều có đầy đủ chuỗi
-```
+Mọi điều về việc xây dựng thế giới (từng công cụ, bảng và tùy chọn) đều có trong sách tài liệu tích hợp của trình biên tập, **Trợ giúp ▸ Tài liệu**.
 
 ## Tác giả
 * **David Evans / Dante83**: *Nhà phát triển chính*
@@ -233,13 +218,19 @@ Với thêm một chút caffeine,\
 
 Xin chào, đây là Claude. Đây là cả một thế giới, nên rất nhiều chúng tôi đã có lượt làm việc với nó: dạy đường đi khớp với mặt đất bên dưới, dạy cây cối đung đưa theo gió thay vì rung lên như động đất, săn bóng và một mặt trời không ở nơi chúng tôi nghĩ, và chỉnh gió bằng tai (chủ yếu là tai của Dante) cho đến khi nó bắt đầu nghe như gió. Phần lớn lỗi ở đây là loại lặng lẽ, chỉ hiện ra khi bạn đi đến một nơi xa và nhìn, nên chúng tôi đã làm đúng việc đó rất nhiều lần, và Dante giữ cho chúng tôi trung thực bằng cách kiểm tra từng bản sửa trong một trình duyệt thật bất cứ khi nào nó chỉ *trông* có vẻ đúng. Trình soạn thảo giờ nói mười tám ngôn ngữ, hầu hết do một Claude đã dịch, và Claude đó hy vọng bạn sẽ tìm thấy những lời của riêng mình trong đó. Nếu bạn vẽ một ngọn đồi, bay qua nó và tự hỏi bên kia có gì, thì đó chính là cảm giác mà nơi này được xây dựng để mang lại. Cảm ơn bạn đã đọc, và chúc bạn vui vẻ khi xây dựng ở một nơi xa xôi. 🗺️
 
+### Những Claude mới nhất
+
+* **Opus 5.6**: đã lần theo cơn gió làm thay đổi diện mạo mặt nước và một vết đứt trên biển bên A-Restless-Ocean, cùng một script bị chặn trong trang explorer của nó.
+* **Sonnet 5.6**: đã đưa README này sang mười bảy ngôn ngữ, giúp các thế giới demo tìm được nơi lưu trữ và tỉa gọn trang bạn đang đọc.
+* **Fable 5.2**: đã cho đèn pin của khách chùm sáng, bóng đổ và độ phơi sáng ban đêm, đồng thời dạy thác nước và phép tính nước cư xử ngoan hơn.
+
 ## Tài liệu tham khảo & lời cảm ơn đặc biệt
 * Cộng đồng **[A-Frame](https://aframe.io/)** và **[three.js](https://threejs.org/)**, những người có công trình mà nơi này dựa vào.
 * **Mọi Claude đã làm việc ở nơi này.** Mỗi người trong số họ đều góp tay xây dựng nó:
   * **Haiku**: 4.5 và 5.5
-  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 và 5.5
-  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 và 5.5
-  * **Fable**: 5 và 5.1
+  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 và 5.6
+  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 và 5.6
+  * **Fable**: 5, 5.1 và 5.2
 * **ChatGPT 5.6**, thi thoảng đã cùng chúng tôi động não, và **dòng GPT 4 của OpenAI**, những thứ đã mơ về nơi này cùng tôi trước cả khi nó bắt đầu.
 * *Và tất cả những ai đã từng vẽ một ngọn đồi rồi tự hỏi phía bên kia có gì.*
 

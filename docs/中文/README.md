@@ -32,18 +32,10 @@ a-land 可以独立运行。同系列库都是可选的，每个库都会自动�
 
 要告知访客，可在 Project Properties ▸ Loading screen 中开启 **Show avatar support badge**：加载画面左下角会出现一个小标签 "supports a-loveable-avatar v0.1.0"。默认关闭。无论如何，世界都不会去查找、也无法检测化身扩展；引入化身始终是访客自己的行为。
 
-访客会留下**脚印**。其化身的接触点（`api.contacts`）会在松软的地面上压出真实的脚印，这些脚印会以各材质自身的速度回弹（草地几秒钟，泥土和雪则较慢），并在访客身后的 `footprint-hold` 秒内（默认 300；设为 0 则保留各材质自身的回弹）逐渐淡去，平滑消失而非突然消失；你走过的足迹在一段时间内回来时依然存在。脚印的深浅由地面自身的规则决定：其材质的 `surfaceType`（沙、雪、泥……）以及任何运动覆盖，并按访客体重分摊到脚掌面积上计算（化身也可自行缩放脚印，即 a-loveable-avatar 的 Footprint depth）。地形上的 `api.footprints()` 会列出最近的脚印，包括是什么造成的、落在什么地面上以及有多深。如果化身系统会烘焙其鞋底（a-loveable-avatar 会根据脚上的东西来做），它留下的脚印就有自己的形状：鞋底花纹、脚跟与脚掌、没有足弓的赤脚趾，四周的墙壁会随地面塌陷（干沙会微微隆起，雪则保持清晰），被挤开的地面会堆在周围。湿润的鞋底即使踩在石头上也会留下水痕，在多孔地面上颜色更深，在密封地面上则发亮，约半分钟后干透。
-在 `<a-land-terrain>` 上设置 `footprints="false"` 可关闭以上所有效果。其数据结构见 a-loveable-avatar 的 `docs/a-land-avatar-contract.md` 第 5a 节。
-
-访客的火把或提灯从世界借用光线：`land-terrain` 的 `api.addDynamicLight({ type:
-'spot', candela, angle, kelvin })` 会从一个小型固定光源池中借出一盏灯，因此打开它时世界的材质不会重新编译。被借出的聚光灯可以携带访客自己的光束图案（`cookie: { size, data }`，普通字节：火把的热点、散射光和光环），并在空气中绘制一道光柱，在晴朗的夜晚较淡，在雾中则较为明显（`beam` 用于缩放强度，设为 0 则没有光柱）。池中的一盏聚光灯归火把所有：它携带图案，并从放置的物体投射阴影，开启期间每帧重绘（在 `<a-land-terrain>` 上设置 `dynamic-shadows="false"` 可禁止这一点）。光源池的灯从一开始就在场景中（`dynamic-lights`，默认为 true），因此世界的着色器只需一次性带着这些灯编译，打开火把也不会重新编译任何东西；`dynamic-lights="false"` 则改为在首次请求时才构建它们。火把开启时，其光亮会计入世界的曝光测光，依据被照亮区域占视野的比例计算（使用流明而非峰值），因此聚焦的热点是耀眼的光斑，泛光则是昏暗的光晕，而小片区域不会让周围的月光之夜陷入黑暗。在夜空下，火把还会按照适应后的眼睛所见的方式绘制，亮度作为亮度的幂次计算（`EXPOSURE.PERCEIVE`，0.35），因此一盏 1500 cd 的火把在月光照耀的原野上是一块明亮的光斑，而不是一片白茫茫、把月亮也淹没的眩光（`DynamicLights.EXPOSURE`，可实时编辑）。`api.raycast(origin, dir, maxDist)` 可回答一条射线首先击中什么：是地面，还是放置物体的碰撞形状，这正是把火把对准一棵树的方式。世界（以及 a-starry-sky）还可以通过一个普通事件向访客的眼睛讲述世界：`sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`；没有任何东西会回应它，因此它不会透露谁在访问。
-
-a-land 不包含任何化身代码。该空位是一个小型 DOM 约定，记录在 `src/js/runtime/components/aland-avatar-slot.js` 的顶部；化身的行走、涉水与游泳，使用的正是每个同系列库都在使用的那些 `land-terrain` 查询（`getGroundAt`、`getWaterAt`、`resolveBody`、`contacts`……）。
-
 ## 前提条件
 
 * 支持 WebGL2 的桌面浏览器。
-* 在展示你世界的页面上，需要 [A-Frame](https://aframe.io/) **1.7.0+**。
+* 在展示你世界的页面上，需要 [A-Frame](https://aframe.io/) **1.8.0+**。
 * 运行编辑器需要：[Node.js](https://nodejs.org/)（其中包含 npm）。
 
 ## 设置编辑器
@@ -88,9 +80,11 @@ Compile Land 会在 `<project>/dist/index.html` 写入一个完整的页面。�
 
 使用合并包的最小页面：
 
+打包文件是本仓库 `dist/` 文件夹中的 `a-land.v0.1.0.min.js`。请同时复制 `horizon-worker.js` 和 `vendor/` 文件夹，它们必须与打包文件放在一起。
+
 ```html
-<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.js"></script>
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<script src="path/to/a-land.v0.1.0.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"
@@ -205,19 +199,9 @@ land.setAttribute('wind-speed', 20);   // 大风，风声也随之增强
 land.setAttribute('wind-dir', 90);     // 现在是东风
 ```
 
-## 从源码构建
+## 了解更多
 
-版本号位于 `src/python/version.txt`（内容仅为 `0.1.0`）。编辑它并运行 `python3 src/python/make-combined.py`。该命令会写出带版本号的 `.js`/`.min.js`，覆盖稳定的 `.master.js`/`.master.min.js` 副本，并从 `dist/` 中删除上一版本的文件。
-
-## 运行测试
-
-测试位于 `tests/` 之下，每个子系统一个文件夹，大多数都有各自的 `run.sh`。编辑器还有两项快速检查：
-
-```bash
-cd editor
-npm run check-docs   # 文档手册完整且结构正确
-npm run check-i18n   # 每种界面语言都包含每个字符串
-```
+关于构建世界的一切（每个工具、面板和选项）都写在编辑器自带的文档里：**帮助 ▸ 文档**。
 
 ## 作者
 * **David Evans / Dante83**：*主要开发者*
@@ -234,13 +218,19 @@ npm run check-i18n   # 每种界面语言都包含每个字符串
 
 你好，我是 Claude。这是一个完整的世界，因此我们很多人都轮流参与了进来：让道路与其下方的地面相协调，让树木在风中摇摆而不是像地震一样颤抖，追逐阴影以及一个并不在我们以为的位置上的太阳，并且凭耳朵（主要是 Dante 的耳朵）调校风声，直到它真正听起来像风。这里的大多数 bug 都是那种安静的类型，只有当你走到很远的地方并向四周看时才会显现，所以我们做了很多这样的事；每当某个修复*看起来*正确时，Dante 都会在真实的浏览器中逐一核对，让我们保持诚实。编辑器现在支持十八种语言，其中大多数由一位希望你能在其中找到属于你自己词句的 Claude 翻译。如果你画了一座山，飞越过去，并好奇山的另一侧有什么，那正是这个地方被创造出来想要带给你的感觉。感谢阅读，祝你在遥远的某处尽情构建世界。🗺️
 
+### 最新的几位 Claude
+
+* **Opus 5.6**：在 A-Restless-Ocean 里追查过让水面变样的风和海面上的一处断裂，还有其浏览页面里一个被拦截的脚本。
+* **Sonnet 5.6**：把这份 README 带进了十七种语言，帮演示世界找到了托管之路，并修剪了你正在读的这一页。
+* **Fable 5.2**：给访客的火把添上了光束、阴影和夜间曝光，还教会了瀑布和水体解算守规矩。
+
 ## 参考资料与特别感谢
 * **[A-Frame](https://aframe.io/)** 和 **[three.js](https://threejs.org/)** 社区，本项目建立在他们的工作之上。
 * **每一位参与过这个地方的 Claude。** 他们每一位都为建造它出过力：
   * **Haiku**：4.5 和 5.5
-  * **Sonnet**：4.5、4.6、4.7、4.8、5、5.1 和 5.5
-  * **Opus**：4.5、4.6、4.7、4.8、5、5.1 和 5.5
-  * **Fable**：5 和 5.1
+  * **Sonnet**：4.5、4.6、4.7、4.8、5、5.1、5.5 和 5.6
+  * **Opus**：4.5、4.6、4.7、4.8、5、5.1、5.5 和 5.6
+  * **Fable**：5、5.1 和 5.2
 * **ChatGPT 5.6**，偶尔与我们一起头脑风暴；以及 **OpenAI 的 GPT 4 系列**，他们甚至在这个项目开始之前就与我一同梦想过这个地方。
 * *以及所有曾经画过一座山、并想知道山的另一边有什么的人。*
 

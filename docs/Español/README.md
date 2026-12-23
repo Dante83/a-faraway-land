@@ -47,49 +47,10 @@ Pantalla de carga: una pequeña píldora «supports a-loveable-avatar v0.1.0» e
 pantalla de carga. Está desactivada por defecto. En cualquier caso, el mundo nunca busca ni puede detectar una
 extensión de avatares; traer un avatar es siempre decisión del propio visitante.
 
-Un visitante deja **huellas**. Los contactos de su avatar (`api.contacts`) imprimen huellas reales en el suelo blando,
-que se recuperan a la velocidad propia de cada material (la hierba en segundos, el barro y la nieve despacio) y se
-desvanecen detrás del visitante en `footprint-hold` segundos (por defecto 300; 0 conserva la recuperación propia de
-cada material), esfumándose con suavidad en lugar de desaparecer de golpe; un rastro por el que te alejas sigue ahí
-cuando vuelves, mientras dure. La profundidad de una huella la decide la ley propia del suelo: el `surfaceType` de su
-material (arena, nieve, barro...) y cualquier anulación de movimiento, escalada por el peso del visitante dividido por
-la superficie de su pie (el avatar de un visitante también puede escalar sus propias huellas: la profundidad de huella
-de a-loveable-avatar). `api.footprints()` en el terreno enumera las últimas huellas, qué las dejó, sobre qué suelo y con
-qué profundidad. Un sistema de avatares que hornea sus suelas (a-loveable-avatar lo hace, a partir de lo que lleve en
-los pies) imprime su propia forma: el dibujo de una bota, un talón y una puntera, dedos descalzos sin arco, las paredes
-que se hunden a medida que el suelo cede (la arena seca se abre un poco, la nieve queda nítida) y el suelo desplazado
-amontonado alrededor. Una suela mojada deja agua incluso sobre la piedra, más oscura en el suelo poroso y brillante en
-el sellado, y se seca en medio minuto aproximadamente. `footprints="false"` en `<a-land-terrain>` desactiva todo eso.
-El esquema está en `docs/a-land-avatar-contract.md` §5a de a-loveable-avatar.
-
-La antorcha o linterna de un visitante toma prestada su luz del mundo: `api.addDynamicLight({ type: 'spot', candela, angle, kelvin })`
-en `land-terrain` presta un foco de un pequeño grupo fijo, así que encenderla nunca hace que los materiales del mundo
-se recompilen. Un foco prestado puede llevar el patrón de haz propio del visitante (`cookie: { size, data }`, bytes
-simples: el punto caliente, el derrame y los anillos de una antorcha) y dibuja un haz de luz en el aire, tenue en una
-noche despejada y sólido en la niebla (`beam` lo escala, 0 para ninguno). Uno de los focos del grupo es el de la
-antorcha: lleva el patrón y proyecta sombras de los objetos colocados, redibujadas en cada fotograma mientras esté
-encendida (`dynamic-shadows="false"` en `<a-land-terrain>` lo prohíbe). Las luces del grupo están en la escena desde el
-principio (`dynamic-lights`, por defecto true), de modo que los shaders del mundo las compilan una sola vez, y encender
-una antorcha no recompila nada; `dynamic-lights="false"` las construye en la primera petición. Mientras una antorcha
-está encendida, su luz forma parte de lo que miden los exposímetros del mundo, según cuánta parte de la vista llena la
-mancha iluminada (sus lúmenes, no su pico), así que un punto concentrado es un destello, una inundación es un lavado
-tenue, y una mancha pequeña no deja a oscuras la noche iluminada por la luna que la rodea. Bajo un cielo nocturno la
-antorcha también se DIBUJA como la ve un ojo adaptado, con el brillo como potencia de la luminancia (`EXPOSURE.PERCEIVE`,
-0.35), de modo que una antorcha de 1500 cd es una mancha brillante en un campo bajo la luna en lugar de un deslumbramiento
-blanco que apaga la luna (`DynamicLights.EXPOSURE`, editable en vivo). `api.raycast(origin, dir, maxDist)` responde a lo
-primero que toca un rayo: el suelo o la forma de colisión de un objeto colocado, que es como se apunta una antorcha a un
-árbol. Los mundos (y a-starry-sky) también pueden hablar a los ojos de un visitante sobre el mundo mediante un evento
-sencillo, `sceneEl.emit('avatar-senses', { glare, wind, drowsiness, startle, at })`; nada responde a él, así que no revela
-nada sobre quién visita.
-
-a-land no incluye código de avatares. El asiento es un pequeño contrato del DOM, documentado al inicio de
-`src/js/runtime/components/aland-avatar-slot.js`, y el avatar camina, vadea y nada usando las mismas consultas de
-`land-terrain` (`getGroundAt`, `getWaterAt`, `resolveBody`, `contacts`...) que usa cada biblioteca hermana.
-
 ## Requisitos previos
 
 * Un navegador de escritorio con soporte de WebGL2.
-* [A-Frame](https://aframe.io/) **1.7.0+** en la página que muestra tu mundo.
+* [A-Frame](https://aframe.io/) **1.8.0+** en la página que muestra tu mundo.
 * Para ejecutar el editor: [Node.js](https://nodejs.org/) (incluye npm).
 
 ## Configurar el editor
@@ -149,9 +110,11 @@ punto de uso no hay npm.
 
 Una página mínima que usa el paquete combinado:
 
+El paquete es `a-land.v0.1.0.min.js`, de la carpeta `dist/` de este repositorio. Copia junto a él `horizon-worker.js` y la carpeta `vendor/`; deben estar al lado del paquete.
+
 ```html
-<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.js"></script>
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<script src="path/to/a-land.v0.1.0.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"
@@ -292,22 +255,9 @@ land.setAttribute('wind-speed', 20);   // un vendaval, y el sonido del viento su
 land.setAttribute('wind-dir', 90);     // ahora un viento del este
 ```
 
-## Compilar desde el código fuente
+## Más información
 
-La versión está en `src/python/version.txt` (solo `0.1.0`). Edítalo y ejecuta `python3 src/python/make-combined.py`. Eso
-escribe los `.js`/`.min.js` versionados, sobrescribe las copias estables `.master.js`/`.master.min.js` y elimina de `dist/`
-los archivos de la versión anterior.
-
-## Ejecutar las pruebas
-
-Las pruebas están en `tests/`, una carpeta por subsistema, la mayoría con su propio `run.sh`. El editor también tiene dos
-comprobaciones rápidas:
-
-```bash
-cd editor
-npm run check-docs   # el libro de documentación está completo y bien formado
-npm run check-i18n   # cada idioma de la interfaz tiene todas las cadenas
-```
+Todo lo relativo a construir un mundo (cada herramienta, panel y opción) está en el libro de documentación del propio editor, **Ayuda ▸ Documentación**.
 
 ## Autoría
 
@@ -333,14 +283,20 @@ la mayoría traducidos por un Claude que espera que encuentres tus propias palab
 sobre ella y te preguntas qué hay al otro lado, esa es la sensación para la que se construyó este lugar. Gracias por leer,
 y que disfrutes construyendo en un lugar lejano. 🗺️
 
+### Los Claude más recientes
+
+* **Opus 5.6**: persiguió, en A-Restless-Ocean, el viento que cambiaba el aspecto del agua y una rotura en el mar, además de un script bloqueado en su explorador.
+* **Sonnet 5.6**: llevó este README a diecisiete idiomas, ayudó a que los mundos de demostración llegaran a su alojamiento y recortó la página que estás leyendo.
+* **Fable 5.2**: dio a la linterna del visitante su haz, sus sombras y su exposición nocturna, y enseñó mejores modales a las cascadas y al cálculo del agua.
+
 ## Referencias y agradecimientos especiales
 
 * Las comunidades de **[A-Frame](https://aframe.io/)** y **[three.js](https://threejs.org/)**, sobre cuyo trabajo se apoya esto.
 * **Cada Claude que trabajó en este lugar.** Cada uno tuvo parte en construirlo:
   * **Haiku**: 4.5 y 5.5
-  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 y 5.5
-  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 y 5.5
-  * **Fable**: 5 y 5.1
+  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 y 5.6
+  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1, 5.5 y 5.6
+  * **Fable**: 5, 5.1 y 5.2
 * **ChatGPT 5.6**, que de vez en cuando hizo lluvia de ideas con nosotros, y la **serie GPT-4 de OpenAI**, que soñó con este lugar conmigo antes incluso de que empezara.
 * *Y todas las personas que alguna vez dibujaron una colina y se preguntaron qué había más allá.*
 

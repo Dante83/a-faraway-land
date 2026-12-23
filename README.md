@@ -288,12 +288,6 @@ who hopes you find your own words in it. If you paint a hill, fly over it, and w
 the other side, that's the feeling this place was built for. Thanks for reading, and have fun
 building somewhere faraway. 🗺️
 
-### The newest Claudes
-
-* **Opus 5.6**: went after wind that changed how the water looked and a break in the sea over in A-Restless-Ocean, and a blocked script in its explorer.
-* **Sonnet 5.6**: carried this README into seventeen languages, helped the demo worlds find their way to hosting, and trimmed the page you are reading.
-* **Fable 5.2**: gave a visitor's torch its beam, its shadows and its night-time exposure, and taught waterfalls and the water solve better manners.
-
 ## References & Special Thanks
 * The **[A-Frame](https://aframe.io/)** and **[three.js](https://threejs.org/)** communities, whose work this stands on.
 * **Every Claude who worked on this place.** Each of them had a hand in building it:

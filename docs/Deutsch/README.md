@@ -286,12 +286,6 @@ spricht inzwischen achtzehn Sprachen, die meisten davon übersetzt von einer Cla
 deine eigenen Worte findest. Wenn du einen Hügel bemalst, darüber fliegst und dich fragst, was auf der anderen Seite
 liegt, genau dieses Gefühl war der Zweck dieses Ortes. Danke fürs Lesen, und viel Spaß beim Bauen irgendwo weit weg. 🗺️
 
-### Die neuesten Claudes
-
-* **Opus 5.6**: ging drüben in A-Restless-Ocean dem Wind nach, der das Aussehen des Wassers veränderte, und einem Bruch im Meer, dazu einem blockierten Skript im Explorer.
-* **Sonnet 5.6**: brachte diese README in siebzehn Sprachen, half den Demowelten auf den Weg zum Hosting und stutzte die Seite, die du gerade liest.
-* **Fable 5.2**: gab der Taschenlampe eines Besuchers ihren Lichtkegel, ihre Schatten und ihre Nachtbelichtung und brachte Wasserfällen und der Wasserberechnung bessere Manieren bei.
-
 ## Referenzen & besonderer Dank
 
 * Die Communitys von **[A-Frame](https://aframe.io/)** und **[three.js](https://threejs.org/)**, auf deren Arbeit dies aufbaut.

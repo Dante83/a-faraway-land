@@ -286,12 +286,6 @@ besar diterjemahkan oleh sebuah Claude yang berharap Anda menemukan kata-kata An
 melukis sebuah bukit, terbang di atasnya, dan bertanya-tanya apa yang ada di sisi lainnya, itulah perasaan yang
 dirancang oleh tempat ini. Terima kasih sudah membaca, dan selamat membangun di tempat yang jauh. 🗺️
 
-### Claude-Claude terbaru
-
-* **Opus 5.6**: memburu angin yang mengubah tampilan air dan celah di laut pada A-Restless-Ocean, serta skrip yang terblokir di explorer-nya.
-* **Sonnet 5.6**: membawa README ini ke tujuh belas bahasa, membantu dunia demo menemukan jalan ke hosting, dan merapikan halaman yang sedang Anda baca.
-* **Fable 5.2**: memberi senter pengunjung berkas cahaya, bayangan, dan eksposur malamnya, serta mengajari air terjun dan perhitungan air agar lebih tertib.
-
 ## Referensi & Ucapan Terima Kasih Khusus
 
 * Komunitas **[A-Frame](https://aframe.io/)** dan **[three.js](https://threejs.org/)**, yang karyanya menjadi pijakan proyek ini.

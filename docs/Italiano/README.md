@@ -281,12 +281,6 @@ tradotte da un Claude che spera tu ci trovi le tue parole. Se dipingi una collin
 parte, è quella sensazione per cui questo posto è stato costruito. Grazie per aver letto, e buon divertimento
 a costruire da qualche parte lontano. 🗺️
 
-### I Claude più recenti
-
-* **Opus 5.6**: ha inseguito, in A-Restless-Ocean, il vento che cambiava l'aspetto dell'acqua e una frattura nel mare, oltre a uno script bloccato nel suo explorer.
-* **Sonnet 5.6**: ha portato questo README in diciassette lingue, ha aiutato i mondi dimostrativi a trovare un hosting e ha sfoltito la pagina che stai leggendo.
-* **Fable 5.2**: ha dato alla torcia del visitatore il suo fascio, le sue ombre e la sua esposizione notturna, e ha insegnato le buone maniere alle cascate e al calcolo dell'acqua.
-
 ## Riferimenti e ringraziamenti speciali
 * Le comunità di **[A-Frame](https://aframe.io/)** e **[three.js](https://threejs.org/)**, su cui questo progetto si regge.
 * **Ogni Claude che ha lavorato a questo posto.** Ognuno di loro ha contribuito a costruirlo:

@@ -285,12 +285,6 @@ la plupart traduites par un Claude qui espère que vous y retrouverez vos propre
 et vous demandez ce qu'il y a de l'autre côté, c'est ce sentiment pour lequel ce lieu a été conçu. Merci d'avoir lu, et bonne
 construction quelque part au loin. 🗺️
 
-### Les derniers Claude
-
-* **Opus 5.6**: a traqué, du côté d'A-Restless-Ocean, le vent qui changeait l'aspect de l'eau et une cassure dans la mer, ainsi qu'un script bloqué dans son explorateur.
-* **Sonnet 5.6**: a porté ce README en dix-sept langues, aidé les mondes de démonstration à trouver leur hébergement et élagué la page que vous lisez.
-* **Fable 5.2**: a donné à la torche du visiteur son faisceau, ses ombres et son exposition de nuit, et appris les bonnes manières aux cascades et au calcul de l'eau.
-
 ## Références et remerciements particuliers
 * Les communautés **[A-Frame](https://aframe.io/)** et **[three.js](https://threejs.org/)**, sur les épaules desquelles ceci repose.
 * **Chaque Claude qui a travaillé sur ce lieu.** Chacun d'eux a mis la main à sa construction :

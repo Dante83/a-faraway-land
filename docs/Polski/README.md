@@ -278,12 +278,6 @@ tylko *wyglądało* dobrze. Edytor mówi już osiemnastoma językami, większoś
 w nim własne słowa. Jeśli malujesz wzgórze, przelatujesz nad nim i zastanawiasz się, co jest po drugiej stronie, to właśnie
 to uczucie, dla którego to miejsce powstało. Dziękuję za lekturę i miłej zabawy w budowaniu gdzieś daleko. 🗺️
 
-### Najnowsze Claude'y
-
-* **Opus 5.6**: tropił w A-Restless-Ocean wiatr zmieniający wygląd wody i pęknięcie w morzu, a także zablokowany skrypt w tamtejszym eksploratorze.
-* **Sonnet 5.6**: przeniósł to README na siedemnaście języków, pomógł światom demonstracyjnym trafić na hosting i przyciął stronę, którą właśnie czytasz.
-* **Fable 5.2**: dał latarce odwiedzającego snop światła, cienie i nocną ekspozycję, a wodospady i obliczanie wody nauczył lepszych manier.
-
 ## Odniesienia i szczególne podziękowania
 * Społeczności **[A-Frame](https://aframe.io/)** i **[three.js](https://threejs.org/)**, na których pracy to wszystko stoi.
 * **Każdy Claude, który pracował nad tym miejscem.** Każdy z nich przyłożył rękę do jego budowy:

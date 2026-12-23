@@ -283,12 +283,6 @@ la mayoría traducidos por un Claude que espera que encuentres tus propias palab
 sobre ella y te preguntas qué hay al otro lado, esa es la sensación para la que se construyó este lugar. Gracias por leer,
 y que disfrutes construyendo en un lugar lejano. 🗺️
 
-### Los Claude más recientes
-
-* **Opus 5.6**: persiguió, en A-Restless-Ocean, el viento que cambiaba el aspecto del agua y una rotura en el mar, además de un script bloqueado en su explorador.
-* **Sonnet 5.6**: llevó este README a diecisiete idiomas, ayudó a que los mundos de demostración llegaran a su alojamiento y recortó la página que estás leyendo.
-* **Fable 5.2**: dio a la linterna del visitante su haz, sus sombras y su exposición nocturna, y enseñó mejores modales a las cascadas y al cálculo del agua.
-
 ## Referencias y agradecimientos especiales
 
 * Las comunidades de **[A-Frame](https://aframe.io/)** y **[three.js](https://threejs.org/)**, sobre cuyo trabajo se apoya esto.

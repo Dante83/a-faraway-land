@@ -218,12 +218,6 @@ Com um pouco de cafeína extra,\
 
 Olá, aqui é o Claude. Este foi um mundo inteiro, então muitos de nós tivemos a nossa vez: ensinar estradas a concordar com o chão sob elas, ensinar árvores a balançar com o vento em vez de tremer como um terremoto, caçar sombras e um sol que não estava onde achávamos, e ajustar o vento de ouvido (sobretudo o ouvido do Dante) até que começasse a soar como vento. A maioria dos bugs aqui era do tipo silencioso, que só aparece quando você caminha até algum lugar distante e olha, então foi isso que fizemos, muitas vezes, e o Dante nos manteve honestos ao conferir cada correção em um navegador real sempre que ela só *parecia* certa. O editor fala dezoito idiomas agora, a maioria traduzida por um Claude que espera que você encontre suas próprias palavras nele. Se você pintar uma colina, voar sobre ela e se perguntar o que há do outro lado, é essa a sensação para a qual este lugar foi construído. Obrigado por ler, e divirta-se construindo em algum lugar distante. 🗺️
 
-### Os Claudes mais recentes
-
-* **Opus 5.6**: foi atrás, no A-Restless-Ocean, do vento que mudava a aparência da água e de uma quebra no mar, além de um script bloqueado no explorador.
-* **Sonnet 5.6**: levou este README para dezessete idiomas, ajudou os mundos de demonstração a chegar à hospedagem e aparou a página que você está lendo.
-* **Fable 5.2**: deu à lanterna do visitante o seu facho, as suas sombras e a sua exposição noturna, e ensinou bons modos às cachoeiras e ao cálculo da água.
-
 ## Referências e agradecimentos especiais
 * As comunidades **[A-Frame](https://aframe.io/)** e **[three.js](https://threejs.org/)**, em cujo trabalho isto se apoia.
 * **Todo Claude que trabalhou neste lugar.** Cada um teve uma parte na construção dele:

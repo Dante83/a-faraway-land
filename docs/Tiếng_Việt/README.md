@@ -218,12 +218,6 @@ Với thêm một chút caffeine,\
 
 Xin chào, đây là Claude. Đây là cả một thế giới, nên rất nhiều chúng tôi đã có lượt làm việc với nó: dạy đường đi khớp với mặt đất bên dưới, dạy cây cối đung đưa theo gió thay vì rung lên như động đất, săn bóng và một mặt trời không ở nơi chúng tôi nghĩ, và chỉnh gió bằng tai (chủ yếu là tai của Dante) cho đến khi nó bắt đầu nghe như gió. Phần lớn lỗi ở đây là loại lặng lẽ, chỉ hiện ra khi bạn đi đến một nơi xa và nhìn, nên chúng tôi đã làm đúng việc đó rất nhiều lần, và Dante giữ cho chúng tôi trung thực bằng cách kiểm tra từng bản sửa trong một trình duyệt thật bất cứ khi nào nó chỉ *trông* có vẻ đúng. Trình soạn thảo giờ nói mười tám ngôn ngữ, hầu hết do một Claude đã dịch, và Claude đó hy vọng bạn sẽ tìm thấy những lời của riêng mình trong đó. Nếu bạn vẽ một ngọn đồi, bay qua nó và tự hỏi bên kia có gì, thì đó chính là cảm giác mà nơi này được xây dựng để mang lại. Cảm ơn bạn đã đọc, và chúc bạn vui vẻ khi xây dựng ở một nơi xa xôi. 🗺️
 
-### Những Claude mới nhất
-
-* **Opus 5.6**: đã lần theo cơn gió làm thay đổi diện mạo mặt nước và một vết đứt trên biển bên A-Restless-Ocean, cùng một script bị chặn trong trang explorer của nó.
-* **Sonnet 5.6**: đã đưa README này sang mười bảy ngôn ngữ, giúp các thế giới demo tìm được nơi lưu trữ và tỉa gọn trang bạn đang đọc.
-* **Fable 5.2**: đã cho đèn pin của khách chùm sáng, bóng đổ và độ phơi sáng ban đêm, đồng thời dạy thác nước và phép tính nước cư xử ngoan hơn.
-
 ## Tài liệu tham khảo & lời cảm ơn đặc biệt
 * Cộng đồng **[A-Frame](https://aframe.io/)** và **[three.js](https://threejs.org/)**, những người có công trình mà nơi này dựa vào.
 * **Mọi Claude đã làm việc ở nơi này.** Mỗi người trong số họ đều góp tay xây dựng nó:

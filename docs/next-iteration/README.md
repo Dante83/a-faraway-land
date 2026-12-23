@@ -62,3 +62,16 @@ In rough order of value for effort:
 10. **Scripting: TypeScript in a sandboxed QuickJS worker, with one schema driving everything**
     (scripting doc). The schema generates the typings, validates the DSL, builds the editor
     panels and defines the MCP tools, so the four never drift apart.
+
+## To check: two changes that never reached main
+
+As of 2026-12-22 neither of these is in `main`. Check whether each is still needed before porting it.
+
+* **Visitor light budget** (`560fd3d`, 2026-11-13, was `claude/epic-franklin-3maqbp`): a world sets
+  how many dynamic point and spot lights visitors can borrow (`dynamic-points`, `dynamic-spots`).
+* **Broad footing for bodies** (`e623fce`, 2026-11-09, was `claude/epic-ramanujan-o91hn9`): stops a
+  walking body popping up onto a rail head (`supportM`).
+
+Their branches were deleted. A copy is kept outside the repo, on Dante's machine only:
+`/home/david/Documents/webland/a-faraway-land-deleted-branches-2026-12-22.bundle`, under
+`refs/rescue/heads/claude/...`. Port the source and tests by hand, then rebuild `dist`.

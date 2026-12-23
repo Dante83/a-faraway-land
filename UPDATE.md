@@ -720,11 +720,6 @@
 
 **Tests and checks**
 
-* Added **28 test suites** under `tests/` covering bake idempotence, erosion, gizmo, height
-  encoding, hotkeys, i18n, insolation, lighting, LOD coherence, masks, navmesh, noise
-  generation (with a GPU parity check), objects, paths, project files, the sampler budget,
-  shore, sound, splat indices, terrain import, texture coverage, transforms, undo, water,
-  the shallow-water solver, water sound, wind and wind sound.
 * Added `check-compile`, which validates a Compile Land build: `map.json` against the
   contract, relative URLs, sparse tiles planned only from their index, and the shipped file
   list resolved against itself.

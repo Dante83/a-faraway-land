@@ -202,7 +202,7 @@ function isPrivateAddress(ip) {
 }
 
 //Serve the entire repo root so editor/index.html can <script>-include
-///dist/a-land.v0.1.0.js and the runtime sources by absolute path. Worlds themselves
+///dist/a-land.master.js and the runtime sources by absolute path. Worlds themselves
 //are NOT here — they live under the projects root and are served read-only at
 ///projects/* by projectsPlugin below. Same files the hello-world example uses; the
 //editor dogfoods the runtime instead of running a separate three.js viewport.

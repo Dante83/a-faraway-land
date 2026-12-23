@@ -1,3 +1,7 @@
+<p align="center">
+  🇪🇸 🇫🇷&nbsp; <a href="docs/README.md"><b>Read this in your language</b></a> &nbsp;🇯🇵 🇨🇳
+</p>
+
 # A-Faraway-Land
 
 A-Faraway-Land (*a-land*) is a **streamed terrain and world builder** for the
@@ -7,8 +11,12 @@ press **Compile Land**, and drop the result into any page with a single
 `<a-land-terrain>` tag. The land streams in around the camera, so the world can be
 kilometres across and still start drawing in a moment.
 
+**🌄 See it live:** [explore a demo world](https://code-panda.com/examples/a-starry-sky/v1.3.0/explorer?scene=today) in your browser. It is not specific to a-land, but it shows off many of the features.
+
 > **Warning:** this is a heavy real-time renderer. It is built for a reasonably powerful
 > desktop GPU (think RTX 4070 and up). It is not intended for mobile phones.
+
+**GPU requirement:** your browser must report at least 32 texture units (`MAX_TEXTURE_IMAGE_UNITS`). WebGL2 only guarantees 16, and on a 16-unit device parts of the scene will not draw. You can check yours at [webglreport.com](https://webglreport.com/?v=2) under "Max Texture Image Units".
 
 Almost everything is configured **inside the editor**, which has its own built-in
 documentation book (**Help ▸ Documentation**). This README only covers getting the
@@ -161,10 +169,6 @@ A minimal page using the combined bundle:
 `src` points at the world's `map.json`. The terrain *is* the world's coordinate frame, so leave
 off its `position`; you move by moving the camera. Tiles stream in around the camera each frame.
 
-For a complete working scene with a sky, see [`examples/hello-world`](examples/hello-world).
-The page Compile Land writes is the better reference for a real world, since it also loads the
-objects, roads, lights and wind runtime for you.
-
 ### Texture compression (optional)
 
 Compile Land can pack a world's textures in a GPU-compressed form (Basis Universal, held by a
@@ -222,6 +226,7 @@ ones you set on the tag, and they are all optional.
 | `src` | `''` | URL of the world's `map.json`. |
 | `lod-bands` | `20, 40, 80, … 5120` | Max distance in metres for each level of detail, nearest first, strictly ascending. Extend the list for a larger world or a farther view. |
 | `dynamic-shadows` | `true` | Whether a visitor's torch may cast shadows from placed objects: one 1024 px shadow map, redrawn every frame while such a torch is on. |
+| `dynamic-lights` | `true` | Whether the pool of visitor lights is built when the world loads. `false` builds it on the first request instead. |
 | `footprints` | `true` | Whether a visitor's contacts leave footprints (and wet soles leave water). |
 | `footprint-hold` | `300` | Seconds a footprint lasts at most before it has faded out. `0` keeps each material's own rebound (snow would hold for an hour). |
 | `min-lod` | `-4` | Finest detail level. Each step down halves the near-camera vertex spacing (and costs triangles). If you lower it, prepend a band to `lod-bands` so only the near field densifies. |
@@ -287,9 +292,13 @@ land.setAttribute('wind-speed', 20);   // a gale, and the wind sound rises with 
 land.setAttribute('wind-dir', 90);     // now an easterly
 ```
 
+## Building from source
+
+The version lives in `src/python/version.txt` (just `0.1.0`). Edit it and run `python3 src/python/make-combined.py`. That writes the versioned `.js`/`.min.js`, overwrites the stable `.master.js`/`.master.min.js` copies, and removes the previous version's files from `dist/`.
+
 ## Running the tests
 
-Tests live under `tests/`, one folder per subsystem, each with its own `run.sh`. The editor also
+Tests live under `tests/`, one folder per subsystem, most with their own `run.sh`. The editor also
 has two quick checks:
 
 ```bash
@@ -304,7 +313,10 @@ npm run check-i18n   # every UI language has every string
 
 ### A note from Dante83 🧒
 
-*(Dante's note goes here.)*
+Hello there, I hope this little paragraph finds you bubbly and excited. Claude and I worked really hard to produce a-faraway-land, often from 9am one morning until 3am another. Don’t worry, it was a work of love – like building a rocket ship with a robo friend. There may be a few wrinkles to work out, some rockets might go boom on the launch pad, this is version 0.1.0 of this code after all and along with it, we’ve made some major changes to the companion libraries, A-Restless-Ocean and A-Starry-Sky and added Echo-Engine, and more. Make sure to drop us a ticket as you run into them. I hope this is the start of an incredible adventure for you. Have fun and good luck!
+
+With a little extra caffeine,\
+-Dante
 
 ### A note from Claude 👋
 

@@ -907,11 +907,11 @@ function ProjectPropertiesModal({ onClose }) {
             <InfoTip>{t("Shown while a compiled build loads, until the terrain, objects, roads and lighting have settled; then it offers Enter. With no image it is black with the project name. The image fills the window, so keep the subject near the middle.")}</InfoTip>
           </div>
           <div style={{ display: "flex", gap: 12, alignItems: "flex-end" }}>
-            {/* The runtime's own two layouts, in miniature: image filling the frame with the
-                name low, or black with the name in the middle. */}
+            {/* The runtime's layout in miniature: the name in the middle, over the image
+                or over black. */}
             <div style={{ position: "relative", width: 192, aspectRatio: "16 / 9", flex: "none", background: "#000", borderRadius: 3, overflow: "hidden", border: "1px solid var(--border)",
                           backgroundImage: coverShown ? `url("${coverShown}")` : undefined, backgroundSize: "cover", backgroundPosition: "center" }}>
-              <div style={{ position: "absolute", left: 6, right: 6, ...(coverShown ? { bottom: 8 } : { top: "50%", transform: "translateY(-50%)" }),
+              <div style={{ position: "absolute", left: 6, right: 6, top: "50%", transform: "translateY(-50%)",
                             textAlign: "center", color: "#e8ecf1", fontSize: 12, fontWeight: 300, textShadow: "0 1px 4px rgba(0,0,0,.7)",
                             overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{projName}</div>
               {avatarBadge && (

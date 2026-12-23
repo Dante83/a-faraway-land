@@ -63,14 +63,15 @@ window.ALand = window.ALand || {};
     '.aland-loader .al-img{position:absolute;inset:0;background:center/cover no-repeat;',
     '  opacity:0;transition:opacity .6s ease;}',
     '.aland-loader.has-img .al-img{opacity:1;}',
-    //A scrim under the panel, so the name and the bar read over any picture.
-    '.aland-loader .al-scrim{position:absolute;left:0;right:0;bottom:0;height:55%;opacity:0;',
-    '  background:linear-gradient(to top,rgba(0,0,0,.85),rgba(0,0,0,.5) 45%,rgba(0,0,0,0));',
+    //A scrim behind the panel, so the name and the bar read over any picture: a soft band through
+    //the middle, where the panel sits with or without an image.
+    '.aland-loader .al-scrim{position:absolute;inset:0;opacity:0;',
+    '  background:radial-gradient(ellipse 70% 38% at 50% 50%,rgba(0,0,0,.7),rgba(0,0,0,.4) 55%,rgba(0,0,0,0));',
     '  transition:opacity .6s ease;pointer-events:none;}',
     '.aland-loader.has-img .al-scrim{opacity:1;}',
-    '.aland-loader .al-panel{position:absolute;left:16px;right:16px;bottom:12vh;z-index:1;',
+    //Centred whether or not there is a picture, so the panel never jumps when the image arrives.
+    '.aland-loader .al-panel{position:absolute;left:16px;right:16px;top:50%;transform:translateY(-50%);z-index:1;',
     '  display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;}',
-    '.aland-loader:not(.has-img) .al-panel{bottom:auto;top:50%;transform:translateY(-50%);}',
     '.aland-loader .al-title{font-size:clamp(22px,4vw,40px);font-weight:300;letter-spacing:.02em;',
     '  text-shadow:0 1px 6px rgba(0,0,0,.5);overflow-wrap:anywhere;}',
     //While loading, the button is only a hairline: a 2 px track and its fill, centred in the

@@ -663,8 +663,7 @@ delete global.window;
 (function(){
   var fs = require('fs');
   var root = path.join(__dirname, '..', '..');
-  [['examples/hello-world/index.html', 'the example page'],
-   ['editor/index.html', 'the editor'],
+  [['editor/index.html', 'the editor'],
    ['editor/src/compile.js', "the compiled build's runtime list"]].forEach(function(pair){
     var txt = fs.readFileSync(path.join(root, pair[0]), 'utf8');
     ok(txt.indexOf('SkyPhotometry.js') !== -1, pair[1] + ' loads SkyPhotometry.js');

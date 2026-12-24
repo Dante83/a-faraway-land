@@ -939,14 +939,13 @@ ALand.core = ALand.core || {};
   //reaching 32 m up-sun and down-sun of it.
   //
   //`right` is horizontal by construction (basis() builds it as worldUp x fwd), so the ALONG
-  //axis is the horizontal part of `up`; where that degenerates — a sun directly overhead —
-  //fwd's horizontal part stands in, and the two half-lengths are equal anyway.
+  //axis is the horizontal part of `up`; where that degenerates — a sun exactly on the horizon,
+  //whose `up` is straight up — fwd, then horizontal itself, stands in.
   C.groundFootprint = function(extent, basis, sunY){
     var ax = basis.up.x, az = basis.up.z, al = Math.sqrt(ax * ax + az * az);
     if(al < 1e-6){
       ax = basis.fwd.x; az = basis.fwd.z;
       al = Math.sqrt(ax * ax + az * az) || 1;
-      ax = 1; az = 0; al = 1;
     }
     var sinA = Math.max(Math.abs(sunY), 0.02);
     return {

@@ -1017,6 +1017,13 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
     const top = C.groundFootprint(16, C.basis({x: 0, y: 1, z: 0}), 1);
     near(top.halfA, 8, 1e-9, 'a sun overhead makes the footprint square');
     near(Math.hypot(top.ax, top.az), 1, 1e-9, '...with a usable along axis, not a zero vector');
+    //A sun exactly on the horizon: `up` has no horizontal part, so the along axis is fwd's. It used to
+    //be world +X whatever the sun, which for a sun along Z is the ACROSS axis: a footprint with no width.
+    for(const az of [0, 30, 90, 200]){
+      const flat = C.groundFootprint(16, C.basis({x: Math.sin(az * R), y: 0, z: Math.cos(az * R)}), 0);
+      near(flat.rx * flat.ax + flat.rz * flat.az, 0, 1e-9, `sun on the horizon at azimuth ${az}: the axes stay perpendicular`);
+      near(Math.hypot(flat.ax, flat.az), 1, 1e-9, '...and the along axis is a unit vector');
+    }
     //The number that made the near cascade unrecognisable on screen.
     near(C.groundFootprint(16, C.basis({x: 0, y: Math.sin(14.4 * R), z: -Math.cos(14.4 * R)}),
                            Math.sin(14.4 * R)).stretch, 4.02, 0.01,

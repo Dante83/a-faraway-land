@@ -374,6 +374,7 @@ const atToe = (deg) => BODY.stepUpM / Math.tan(deg * Math.PI / 180);
   check(OP.describe(D._byAsset.deck).kind === 'mesh', 'a 160 m deck collides as its exact mesh');
   const gIn = OP.groundAt(D, 0, 0, 0 + 0.45);
   check(!gIn, 'from the ground (feet 0, Step Up 0.45 inside the slab): no footing on its underside (' + JSON.stringify(gIn && gIn.y) + ')');
+  check(!OP.groundAt(D, 0, 0, 0 + 0.45, { supportM: 0.15 }), '...nor for a body asking for broad footing');
   const gTop = OP.groundAt(D, 0, 0, 0.6 + 0.45);
   check(gTop && near(gTop.y, 0.6, 1e-3), 'standing on it: its top carries (' + (gTop && gTop.y.toFixed(3)) + ')');
   const gLow = OP.groundAt(world([asset('deck2', [[-80, 80, 0.1, 0.4, -2, 2]].concat(rails(0.1)))]), 0, 0, 0.45);
@@ -412,6 +413,56 @@ const atToe = (deg) => BODY.stepUpM / Math.tan(deg * Math.PI / 180);
     check(w && w.hit && w.z < 52.75, `...and its 1 m wall pushes a body out (${w && w.z.toFixed(3)})`);
     check(!OP.resolve(null, 50, 50, { ...BODY, fromY: 0.4 }).hit, '...while standing on the ballast pushes nothing');
   }
+  //A BODY IS NOT CARRIED BY A RAIL HEAD (2026-11-09: walking the track, a visitor popped up onto the rails).
+  //0.4 m of ballast, sleepers 5 cm proud of it, two rails 7 cm wide on top at 0.6
+  const B = { supportM: 0.15 }, up = 0.45 + 0.45;
+  for(const flip of [false, true]){
+    const boxes = [[40, 60, 0, 0.4, 48.8, 51.2], [40, 60, 0.38, 0.6, 49.215, 49.285], [40, 60, 0.38, 0.6, 50.715, 50.785]];
+    for(let x = 40; x < 60; x += 0.6) boxes.push([x, x + 0.25, 0.3, 0.45, 49, 51]);
+    const t = tris(boxes, flip);
+    OP.setRouteMeshes([{ pathId: 'track', positions: t.positions, indices: t.indices, tag: 'gravel' }]);
+    const foot = OP.groundAt(null, 50, 49.25, up);
+    check(foot && near(foot.y, 0.6, 0.01), `a foot still stands on the rail (y ${foot && foot.y.toFixed(3)})`);
+    for(const sup of [0.15, 0.05]){                       //a grown body, and a small child
+      let top = -1, low = 9, none = 0;
+      for(let x = 48; x < 52; x += 0.037) for(let z = 49; z <= 51; z += 0.0171){
+        const g = OP.groundAt(null, x, z, up, { supportM: sup });
+        if(!g){ none++; continue; }
+        top = Math.max(top, g.y); low = Math.min(low, g.y);
+      }
+      check(!none && top < 0.47 && low > 0.36, `a body (support ${sup}) crossing and following the track stays on ballast and sleepers (${low.toFixed(3)}..${top.toFixed(3)}, ${none} holes)`);
+    }
+  }
+  //BROAD GROUND CARRIES A BODY EXACTLY AS BEFORE: slopes, steps, a rock's shoulder, a deck up to its edge
+  {
+    //a closed wedge rising along x, both windings met elsewhere
+    const wedge = (deg) => { const h = 4 * Math.tan(deg * Math.PI / 180);
+      return { positions: Float32Array.from([0,0,-2, 0,0,2, 4,0,-2, 4,0,2, 4,h,-2, 4,h,2]),
+               indices: Uint32Array.from([0,2,3, 0,3,1,  0,1,5, 0,5,4,  2,4,5, 2,5,3,  0,4,2,  1,3,5]) }; };
+    for(const deg of [15, 30, 40]){
+      const w = wedge(deg); OP.setRouteMeshes([{ pathId: 'ramp', positions: w.positions, indices: w.indices }]);
+      let bad = 0, asked = 0;
+      for(let x = 0.5; x < 3.5; x += 0.13) for(let z = -1.7; z < 1.7; z += 0.31){
+        const a = OP.groundAt(null, x, z, 9), b = OP.groundAt(null, x, z, 9, B); asked++;
+        if(!a || !b || !near(a.y, b.y, 1e-6)) bad++;
+      }
+      check(!bad, `a ${deg} degree ramp carries a body everywhere (${asked - bad}/${asked})`);
+    }
+    const steps = []; for(let k = 0; k < 8; k++) steps.push([40 + k * 0.3, 44, 0, 0.17 * (k + 1), 49, 51]);
+    const st = tris(steps); OP.setRouteMeshes([{ pathId: 'stairs', positions: st.positions, indices: st.indices }]);
+    let bad = 0;
+    for(let x = 40.01; x < 42.3; x += 0.013){ const a = OP.groundAt(null, x, 50.03, 9), b = OP.groundAt(null, x, 50.03, 9, B); if(!a || !b || !near(a.y, b.y, 1e-5)) bad++; }
+    check(!bad, `every tread of a staircase carries a body, lip included (${bad} misses)`);
+    const slab = tris([[40, 60, 1.0, 1.3, 49, 51]]); OP.setRouteMeshes([{ pathId: 'deck', positions: slab.positions, indices: slab.indices }]);
+    const e1 = OP.groundAt(null, 50, 50.98, 1.75, B), e2 = OP.groundAt(null, 50, 51.02, 1.75, B);
+    check(e1 && near(e1.y, 1.3, 1e-3), 'a deck carries a body right up to its edge');
+    check(!e2, '...and not one whose centre is past it');
+  }
+  const seen = [];
+  const QC = ALand.runtime.terrain.NavmeshQueryCore, base = { getHeightAt: () => 0, getNormalAt: () => ({ x: 0, y: 1, z: 0 }), surfaces: [],
+    navAt: () => null, refProfile: { stepUpM: 0.45 }, objectGroundAt: (x, z, lim, sup) => { seen.push(sup); return null; } };
+  QC.groundAt(base, 0, 0, { fromY: 0, supportM: 0.15 }); QC.groundAt(base, 0, 0, { fromY: 0 });
+  check(seen[0] === 0.15 && !seen[1], 'getGroundAt hands a body\'s supportM to the object footing, and nothing for a foot');
   OP.setRouteMeshes([]);
   check(OP.groundAt(null, 50, 50, 0.85) === null && OP.routeMeshCount() === 0, 'cleared: the route is gone');
 }

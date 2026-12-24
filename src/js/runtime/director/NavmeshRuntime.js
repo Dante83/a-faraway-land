@@ -319,10 +319,10 @@ ALand.runtime.director = ALand.runtime.director || {};
       surfaces: this.surfaces,
       //Walkable object shapes as footing (ObjectPhysics). Null until its engine is up — the
       //resolveBody fallback still keeps bodies out of objects meanwhile.
-      objectGroundAt: function(x, z, limit){
+      objectGroundAt: function(x, z, limit, supportM){
         var OP = ALand.runtime.ObjectPhysics;
         if(!OP || !OP.enabled || !OP.isReady()) return null;   //(route kits answer even with no placed objects)
-        return OP.groundAt(d._objectInstancer || null, x, z, limit);
+        return OP.groundAt(d._objectInstancer || null, x, z, limit, supportM > 0 ? { supportM: supportM } : null);
       },
       refProfile: ref
     };

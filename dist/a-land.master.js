@@ -4243,14 +4243,13 @@ ALand.core = ALand.core || {};
   //reaching 32 m up-sun and down-sun of it.
   //
   //`right` is horizontal by construction (basis() builds it as worldUp x fwd), so the ALONG
-  //axis is the horizontal part of `up`; where that degenerates — a sun directly overhead —
-  //fwd's horizontal part stands in, and the two half-lengths are equal anyway.
+  //axis is the horizontal part of `up`; where that degenerates — a sun exactly on the horizon,
+  //whose `up` is straight up — fwd, then horizontal itself, stands in.
   C.groundFootprint = function(extent, basis, sunY){
     var ax = basis.up.x, az = basis.up.z, al = Math.sqrt(ax * ax + az * az);
     if(al < 1e-6){
       ax = basis.fwd.x; az = basis.fwd.z;
       al = Math.sqrt(ax * ax + az * az) || 1;
-      ax = 1; az = 0; al = 1;
     }
     var sinA = Math.max(Math.abs(sunY), 0.02);
     return {
@@ -26607,9 +26606,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return out;
   }
 
-  //THE ground query. opts = { profile?, fromY? }: candidates are the terrain plus every
+  //THE ground query. opts = { profile?, fromY?, supportM? }: candidates are the terrain plus every
   //walkable surface patch covering (x,z); pick the HIGHEST whose y is reachable from
   //fromY (y ≤ fromY + stepUp). fromY omitted → topmost surface (you are dropped in).
+  //supportM: a BODY asking, with its support radius: a placed object's face then carries it only where
+  //it is broad enough (ObjectPhysics.groundAt: a rail head carries a foot, not a body). A foot omits it.
+  //
   //How far above the terrain a road's drawn surface may be and still be treated as footing you
   //stand on rather than a structure you walk under.
   //
@@ -26646,7 +26648,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //(workers, bakes).
     var objNormal = null;
     if(ctx.objectGroundAt && opts.fromY != null){
-      var og = ctx.objectGroundAt(x, z, limit);
+      var og = ctx.objectGroundAt(x, z, limit, opts.supportM > 0 ? opts.supportM : 0);
       if(og && og.y > bestY){
         bestY = og.y; bestId = 'object:' + og.assetId;
         bestSurf = { tag: og.tag, flags: 0, traction: 1 };
@@ -27886,10 +27888,10 @@ ALand.runtime.director = ALand.runtime.director || {};
       surfaces: this.surfaces,
       //Walkable object shapes as footing (ObjectPhysics). Null until its engine is up — the
       //resolveBody fallback still keeps bodies out of objects meanwhile.
-      objectGroundAt: function(x, z, limit){
+      objectGroundAt: function(x, z, limit, supportM){
         var OP = ALand.runtime.ObjectPhysics;
         if(!OP || !OP.enabled || !OP.isReady()) return null;   //(route kits answer even with no placed objects)
-        return OP.groundAt(d._objectInstancer || null, x, z, limit);
+        return OP.groundAt(d._objectInstancer || null, x, z, limit, supportM > 0 ? { supportM: supportM } : null);
       },
       refProfile: ref
     };
@@ -39453,10 +39455,62 @@ ALand.runtime.ObjectPhysics = (function(){
     return (n & 1) === 1;
   }
 
+  //WITH A SUPPORT RADIUS (opts.supportM: a BODY asking, not a foot) the footing must be broad enough
+  //to carry it. A rail head is 7 cm wide, flat and within Step Up, so a visitor walking the track
+  //popped up onto it wherever the body's centre passed over a rail (2026-11-09). The centre still
+  //decides which surfaces there are (a body is not hung on something beside it); a ring of rays at
+  //that radius decides whether one is broad: a ray agrees when it finds object ground no more than
+  //SUPPORT_DROP_M below the surface's own PLANE there (so a slope, a step up or a rock's shoulder is
+  //as broad as it looks), or starts inside something. Fewer than SUPPORT_NEED of the nine: too narrow,
+  //and the next surface down is tried. A straight edge passing just outside the centre keeps five.
+  //SUPPORT_MIN_M: a small child's ring would fit along a rail head.
+  var SUPPORT_RING = 8, SUPPORT_NEED = 5, SUPPORT_DROP_M = 0.06, SUPPORT_MIN_M = 0.12, SUPPORT_HITS = 8;
+  //Every walkable face of one collider below `top` at (x,z), into ray.hits; ray.inside when it starts in it.
+  function _facesBelow(col, entry, i, P, x, z, top, ray){
+    var y0 = top, solid = true, hollow = !!col._alandHollow;
+    _ray.origin.x = x; _ray.origin.z = z;
+    for(var k = 0; k < SUPPORT_HITS; k++){
+      _ray.origin.y = y0;
+      var h = col.castRayAndGetNormal(_ray, 1e4, solid);
+      if(!h) return;
+      if(k === 0 && (!(h.timeOfImpact > 0) || (hollow && _insideHollow(col, x, top, z)))){ ray.inside = true; return; }
+      var y = y0 - h.timeOfImpact, s = hollow && h.normal.y < 0 ? -1 : 1;   //(a hollow mesh's winding says nothing)
+      if(h.normal.y * s >= P.desc.cosWalk)
+        ray.hits.push({ y: y, nx: h.normal.x * s, ny: h.normal.y * s, nz: h.normal.z * s, entry: entry, i: i });
+      y0 = y - 0.003; solid = false;          //on below it: a rail does not hide the sleeper under it
+    }
+  }
+  function _broadGroundAt(instancer, x, z, limit, sup){
+    var r = Math.max(sup, SUPPORT_MIN_M), rays = [{ dx: 0, dz: 0, hits: [], inside: false }];
+    for(var a = 0; a < SUPPORT_RING; a++){
+      var th = a / SUPPORT_RING * Math.PI * 2;
+      rays.push({ dx: Math.cos(th) * r, dz: Math.sin(th) * r, hits: [], inside: false });
+    }
+    _each(instancer, x - r, z - r, x + r, z + r, 0, function(col, entry, i, P){
+      for(var q = 0; q < rays.length; q++) _facesBelow(col, entry, i, P, x + rays[q].dx, z + rays[q].dz, limit, rays[q]);
+    });
+    var own = rays[0].hits.sort(function(p, q){ return q.y - p.y; });
+    for(var c = 0; c < own.length; c++){
+      var f = own[c], n = 1;
+      for(var k = 1; k < rays.length; k++){
+        var ray = rays[k], floor = f.y - (f.nx * ray.dx + f.nz * ray.dz) / f.ny - SUPPORT_DROP_M;
+        if(ray.inside || ray.hits.some(function(h){ return h.y >= floor; })) n++;
+      }
+      if(n >= SUPPORT_NEED) return _footing(f.y, { x: f.nx, y: f.ny, z: f.nz }, f.entry, f.i);
+    }
+    return null;
+  }
+  function _footing(y, normal, entry, i){
+    var inst = entry.insts[i], cfg = (entry.assetRef && entry.assetRef.config) || {};
+    return { y: y, normal: normal, assetId: entry.assetId,
+             instanceId: inst && inst.id != null ? inst.id : null, tag: cfg.surfaceType || 'default' };
+  }
+
   var _ray = null;
-  function groundAt(instancer, x, z, limit){
+  function groundAt(instancer, x, z, limit, opts){
     if(!R || !(limit > -Infinity) || !isFinite(limit)) return null;
     _ray = _ray || new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+    if(opts && opts.supportM > 0) return _broadGroundAt(instancer, x, z, limit, opts.supportM);
     _ray.origin.x = x; _ray.origin.y = limit; _ray.origin.z = z;
     var best = null;
     _each(instancer, x, z, x, z, 0, function(col, entry, i, P){
@@ -39469,9 +39523,7 @@ ALand.runtime.ObjectPhysics = (function(){
       if(h.normal.y < P.desc.cosWalk) return;
       var y = limit - h.timeOfImpact;
       if(best && y <= best.y) return;
-      var inst = entry.insts[i], cfg = (entry.assetRef && entry.assetRef.config) || {};
-      best = { y: y, normal: { x: h.normal.x, y: h.normal.y, z: h.normal.z }, assetId: entry.assetId,
-               instanceId: inst && inst.id != null ? inst.id : null, tag: cfg.surfaceType || 'default' };
+      best = _footing(y, { x: h.normal.x, y: h.normal.y, z: h.normal.z }, entry, i);
     });
     return best;
   }

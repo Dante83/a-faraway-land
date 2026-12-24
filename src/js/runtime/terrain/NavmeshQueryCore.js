@@ -272,9 +272,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return out;
   }
 
-  //THE ground query. opts = { profile?, fromY? }: candidates are the terrain plus every
+  //THE ground query. opts = { profile?, fromY?, supportM? }: candidates are the terrain plus every
   //walkable surface patch covering (x,z); pick the HIGHEST whose y is reachable from
   //fromY (y ≤ fromY + stepUp). fromY omitted → topmost surface (you are dropped in).
+  //supportM: a BODY asking, with its support radius: a placed object's face then carries it only where
+  //it is broad enough (ObjectPhysics.groundAt: a rail head carries a foot, not a body). A foot omits it.
+  //
   //How far above the terrain a road's drawn surface may be and still be treated as footing you
   //stand on rather than a structure you walk under.
   //
@@ -311,7 +314,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //(workers, bakes).
     var objNormal = null;
     if(ctx.objectGroundAt && opts.fromY != null){
-      var og = ctx.objectGroundAt(x, z, limit);
+      var og = ctx.objectGroundAt(x, z, limit, opts.supportM > 0 ? opts.supportM : 0);
       if(og && og.y > bestY){
         bestY = og.y; bestId = 'object:' + og.assetId;
         bestSurf = { tag: og.tag, flags: 0, traction: 1 };

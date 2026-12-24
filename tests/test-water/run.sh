@@ -41,5 +41,9 @@ echo "=== check-lake-preview ==="
 node check-lake-preview.js
 
 echo
+echo "=== check-channels-strokes ==="
+node check-channels-strokes.js
+
+echo
 echo "=== check-water-selection-ops ==="
 node check-water-selection-ops.js

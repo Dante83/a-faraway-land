@@ -1315,9 +1315,21 @@
       }
       return [];
     }
-    //Replace the Channels layer with this solve's carve and re-fold the terrain.
+    //Replace the Channels carve with this solve's and re-fold the terrain. Only the old CARVE goes:
+    //strokes painted on the Channels layer (or a layer it was merged into) are the user's work and
+    //stay, in their own layer under the new carve. The whole layer used to be deleted, strokes and all.
     function _commitChannels(delta, stats, fallSites, spillForks){
-      for(var k = 0; k < channelLayers.length; k++) B.layers.deleteLayer(channelLayers[k].layer.id);
+      var isCarve = function(op){ return !!op && op.kind === 'bake' && op.toolId === 'channels'; };
+      var wasActive = B.layers.activeId(), keptActive = false, seen = {};
+      //(asked again: a stroke or an undo can land while the solve runs)
+      B.channelLayers().forEach(function(cl){
+        var id = cl.layer.id;
+        if(seen[id]) return;
+        seen[id] = true;
+        if(!B.layers.dropOps(id, isCarve)) return;
+        if(cl.layer.name === 'Channels') B.layers.rename(id, 'Channels (painted)');
+        if(id === wasActive) keptActive = true;
+      });
       var bakeId = LBP._storeBakeAsset(delta, n, size);
       //Creases, not a smooth field: the 1 m ground reads it at the texel (LayerReplay._gridRadius).
       if(B._bakeAssets[bakeId]) B._bakeAssets[bakeId].sharp = true;
@@ -1338,6 +1350,7 @@
                      spillForks: spillForks || [] }
         });
       }, terrainRoot);
+      if(keptActive) B.layers.select(wasActive);     //go on painting where you were
       if(stats) console.log('[a-faraway-land editor] channels carved: ' + stats.carvedCells + ' cut / ' + stats.raisedCells +
         ' raised cells, deepest cut ' + stats.maxCutM.toFixed(2) + ' m, highest fill ' + stats.maxFillM.toFixed(2) + ' m');
       LBP._afterDeltaCommit();

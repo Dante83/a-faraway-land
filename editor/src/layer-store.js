@@ -274,6 +274,17 @@ window.ALandEditor = window.ALandEditor || {};
       if(removed.indexOf(this._activeId) >= 0){ var f = this._firstContent(); this._activeId = f ? f.id : null; }
       this._bump(); this._recompose();
     },
+    //Take the ops `drop(op)` names out of a layer for good (its redo stack too), keeping the layer
+    //and everything else in it. A layer left with nothing worth keeping (no ops, or only 'clear's)
+    //is deleted. Returns true when the layer stayed. The caller schedules the re-fold.
+    dropOps: function(id, drop){
+      var l = this._stack.find(id); if(!l || !l.opLog) return false;
+      l.opLog.ops.filter(drop).forEach(function(op){ l.opLog.deleteByAction(op.action); });
+      if(this._redo[id]) this._redo[id] = this._redo[id].filter(function(op){ return !drop(op); });
+      if(!l.opLog.ops.some(function(op){ return op.kind !== 'clear'; })){ this.deleteLayer(id); return false; }
+      this._bump();
+      return true;
+    },
     duplicate: function(id){
       id = id || this._activeId;
       var copy = this._stack.duplicate(id);

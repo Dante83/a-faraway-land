@@ -23,6 +23,9 @@
   LBP._spansSig = _spansSig;
   LBP._syncJunctionCarves = _syncJunctionCarves;
 
+  //True while a road change is being filed (route-filing.js sets it, _syncJunctionCarves' drain clears it).
+  LBP._routeChange = false;
+
   //--- route solve cache -------------------------------------------------------
   //PathSolve runs are cached per pathId keyed by a geometry+params signature, so plan
   //building (texture fold), the overlay, and node drags don't re-solve unchanged routes.

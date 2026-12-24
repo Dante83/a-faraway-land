@@ -1064,12 +1064,92 @@ ALand.runtime.ObjectPhysics = (function(){
       for(var i = 0; i < P.length; i += 3){ if(P[i] < lo[0]) lo[0] = P[i]; if(P[i] > hi[0]) hi[0] = P[i]; if(P[i + 2] < lo[1]) lo[1] = P[i + 2]; if(P[i + 2] > hi[1]) hi[1] = P[i + 2]; }
       var cd = R.ColliderDesc.trimesh(Float32Array.from(P), Uint32Array.from(I));
       if(!cd) return;
-      routeMeshes.built.push({ col: world.createCollider(cd), lo: lo, hi: hi,
+      var col = world.createCollider(cd);
+      col._alandHollow = true;                    //a surface, not a solid...
+      col._alandShells = _shellsOf(P, I, lo, hi); //...and which parts of it close over themselves
+      routeMeshes.built.push({ col: col, lo: lo, hi: hi,
         entry: { assetId: 'route:' + m.pathId, insts: [{ id: m.pathId }], assetRef: { config: { surfaceType: m.tag || 'default' } } },
         P: { desc: { cosWalk: cosWalkDefault } } });
     });
     routeMeshes.dirty = false;
   }
+  //WHICH PARTS OF A ROUTE'S MESH HAVE AN INSIDE. A kit deck a little over Step Up stood the body on its
+  //UNDERSIDE, as placed decks did before _insideHollow (found 2026-12-24). Counting every face overhead
+  //does not work here: one mesh holds many pieces, which overlap, and some are one-sided (a plank with no
+  //bottom), under which everything would read as inside. So the mesh is split into connected parts
+  //(triangles sharing a corner position), and a part counts only when a vertical line meets it an even
+  //number of times (sampled through its own triangles): it has a bottom for every top. Missing END faces
+  //do not matter, and neither does the winding. A part that fails behaves as it did: footing from above
+  //and from below.
+  var SHELL_SAMPLES = 16, SHELL_CELL_M = 2, SHELL_CELLS_MAX = 512;
+  function _shellsOf(P, I, lo, hi){
+    var nT = (I.length / 3) | 0, nV = (P.length / 3) | 0, up = new Int32Array(nV), at = new Map(), i, t;
+    var find = function(v){ while(up[v] !== v){ up[v] = up[up[v]]; v = up[v]; } return v; };
+    for(i = 0; i < nV; i++){
+      var key = Math.round(P[i * 3] * 1000) + ',' + Math.round(P[i * 3 + 1] * 1000) + ',' + Math.round(P[i * 3 + 2] * 1000);
+      var same = at.get(key);
+      if(same === undefined){ at.set(key, i); up[i] = i; } else up[i] = same;
+    }
+    for(t = 0; t < nT; t++){
+      var ra = find(I[t * 3]);
+      up[find(I[t * 3 + 1])] = ra; up[find(I[t * 3 + 2])] = ra;
+    }
+    var S = { P: P, I: I, part: new Int32Array(nT), closed: [], cells: new Map(), x0: lo[0], z0: lo[1],
+              cell: Math.max(SHELL_CELL_M, (hi[0] - lo[0]) / SHELL_CELLS_MAX, (hi[1] - lo[1]) / SHELL_CELLS_MAX) };
+    var ids = new Map(), flat = [];                //flat[part]: its triangles with a plan area
+    for(t = 0; t < nT; t++){
+      var root = find(I[t * 3]), id = ids.get(root);
+      if(id === undefined){ id = flat.length; ids.set(root, id); flat.push([]); }
+      S.part[t] = id;
+      var a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+      if(Math.abs((P[b] - P[a]) * (P[c + 2] - P[a + 2]) - (P[c] - P[a]) * (P[b + 2] - P[a + 2])) < 1e-7) continue;   //upright
+      flat[id].push(t);
+      var cx1 = Math.floor((Math.max(P[a], P[b], P[c]) - S.x0) / S.cell), cz1 = Math.floor((Math.max(P[a + 2], P[b + 2], P[c + 2]) - S.z0) / S.cell);
+      for(var cx = Math.floor((Math.min(P[a], P[b], P[c]) - S.x0) / S.cell); cx <= cx1; cx++)
+        for(var cz = Math.floor((Math.min(P[a + 2], P[b + 2], P[c + 2]) - S.z0) / S.cell); cz <= cz1; cz++){
+          var k = cx * 65536 + cz, list = S.cells.get(k);
+          if(list) list.push(t); else S.cells.set(k, [t]);
+        }
+    }
+    for(var p = 0; p < flat.length; p++){
+      var f = flat[p], step = Math.max(1, f.length / SHELL_SAMPLES), n = 0, odd = 0;
+      for(var q = 0; q < f.length; q += step){
+        t = f[Math.floor(q)] * 3; n++;
+        var va = I[t] * 3, vb = I[t + 1] * 3, vc = I[t + 2] * 3;
+        //(off-centre weights: a centroid can fall on another triangle's edge)
+        if(_overhead(S, P[va] * 0.41 + P[vb] * 0.33 + P[vc] * 0.26, -Infinity, P[va + 2] * 0.41 + P[vb + 2] * 0.33 + P[vc + 2] * 0.26, p)) odd++;
+      }
+      S.closed[p] = n > 0 && odd <= n * 0.1;
+    }
+    return S;
+  }
+  //Is the number of a part's faces above (x, y, z) odd? `only`: that part; omitted, any CLOSED part
+  //(= the point is inside one). Even-odd edge crossings, so an edge two triangles share counts once.
+  function _overhead(S, x, y, z, only){
+    var list = S.cells.get(Math.floor((x - S.x0) / S.cell) * 65536 + Math.floor((z - S.z0) / S.cell));
+    if(!list) return false;
+    var P = S.P, I = S.I, odd = {};
+    for(var i = 0; i < list.length; i++){
+      var t = list[i], part = S.part[t];
+      if(only !== undefined ? part !== only : !S.closed[part]) continue;
+      var a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+      var ax = P[a], az = P[a + 2], bx = P[b], bz = P[b + 2], cx = P[c], cz = P[c + 2], hit = false;
+      if((az > z) !== (bz > z) && x < _edgeX(ax, az, bx, bz, z)) hit = !hit;
+      if((bz > z) !== (cz > z) && x < _edgeX(bx, bz, cx, cz, z)) hit = !hit;
+      if((cz > z) !== (az > z) && x < _edgeX(cx, cz, ax, az, z)) hit = !hit;
+      if(!hit) continue;
+      var det = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+      var u = ((x - ax) * (cz - az) - (cx - ax) * (z - az)) / det, v = ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / det;
+      if(P[a + 1] + u * (P[b + 1] - P[a + 1]) + v * (P[c + 1] - P[a + 1]) > y) odd[part] = !odd[part];
+    }
+    for(var k in odd) if(odd[k]) return true;
+    return false;
+  }
+  //Where the edge crosses z: the same number whichever way round the two triangles sharing it name it.
+  function _edgeX(ax, az, bx, bz, z){
+    return az < bz ? ax + (z - az) * (bx - ax) / (bz - az) : bx + (z - bz) * (ax - bx) / (az - bz);
+  }
+
   function _eachRoute(x0, z0, x1, z1, pad, cb){
     _ensureRoutes();
     for(var k = 0; k < routeMeshes.built.length; k++){
@@ -1210,6 +1290,7 @@ ALand.runtime.ObjectPhysics = (function(){
   //winding (asset meshes are not reliably oriented, which Rapier's ORIENTED flag would need).
   var _rayUp = null, HOLLOW_PROBE_M = 500, HOLLOW_MAX_HITS = 64;
   function _insideHollow(col, x, y, z){
+    if(col._alandShells) return _overhead(col._alandShells, x, y, z);   //a route's merged pieces
     _rayUp = _rayUp || new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     var oy = y + HOLLOW_PROBE_M, n = 0;
     for(var k = 0; k < HOLLOW_MAX_HITS; k++){

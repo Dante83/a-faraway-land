@@ -458,6 +458,35 @@ const atToe = (deg) => BODY.stepUpM / Math.tan(deg * Math.PI / 180);
     check(e1 && near(e1.y, 1.3, 1e-3), 'a deck carries a body right up to its edge');
     check(!e2, '...and not one whose centre is past it');
   }
+  //A KIT DECK TOO HIGH TO STEP ONTO (its top 1.3, its underside 1.0, the body reaching 1.2): its
+  //underside is not footing. One-sided pieces have no inside, and carry exactly as before.
+  {
+    const ask = (t, y, o, x, z) => { OP.setRouteMeshes([{ pathId: 'k', positions: t.positions, indices: t.indices }]); return OP.groundAt(null, x ?? 50.1, z ?? 50.3, y, o); };
+    const drop = (t, faces) => ({ positions: t.positions, indices: t.indices.filter((_, i) => !faces.includes(Math.floor(i / 6) % 6)) });
+    for(const flip of [false, true]) for(const o of [undefined, B]){
+      const who = (o ? 'a body' : 'a foot') + (flip ? ', reversed winding' : '');
+      const deck = tris([[40, 50, 1, 1.3, 49, 51], [50, 60, 1, 1.3, 49, 51]], flip);      //two pieces end to end
+      check(!ask(deck, 1.2, o) && !ask(deck, 1.2, o, 50, 50), `${who}: not stood on a kit deck's underside`);
+      check(near(ask(deck, 1.75, o)?.y ?? 0, 1.3, 1e-3), '...and carried by its top');
+      check(!ask(drop(deck, [0, 1]), 1.2, o), '...nor with its end faces missing');
+      const lapped = tris([[40, 50.5, 1, 1.3, 49, 51], [49.5, 60, 1, 1.3, 49, 51]], flip);
+      check(!ask(lapped, 1.2, o), '...nor where two pieces overlap');
+      //faces 3 (y1) and 2 (y0) of tris' box list: a plank with no underside, over ballast
+      const both = tris([[40, 60, 0, 0.4, 48.8, 51.2], [40, 60, 2, 2.1, 49, 51]], flip);
+      const plank = { positions: both.positions, indices: both.indices.filter((_, i) => !(i >= 36 && Math.floor((i - 36) / 6) !== 3)) };
+      check(near(ask(plank, 0.85, o)?.y ?? 0, 0.4, 1e-3), 'under a one-sided plank, the ballast still carries');
+      check(near(ask(plank, 2.5, o)?.y ?? 0, 2.1, 1e-3), '...and the plank carries from above');
+      const under = tris([[40, 60, 0, 0.4, 48.8, 51.2], [40, 60, 3, 3.3, 49, 51]], flip);
+      check(near(ask(under, 0.85, o)?.y ?? 0, 0.4, 1e-3), 'under a high closed deck, too');
+    }
+    //cost: a 2 km line of 4 000 pieces
+    const many = []; for(let k = 0; k < 4000; k++) many.push([k * 0.5, k * 0.5 + 0.45, 0, 0.3, -1, 1]);
+    const line = tris(many); OP.setRouteMeshes([{ pathId: 'long', positions: line.positions, indices: line.indices }]);
+    const b0 = performance.now(); OP.routeMeshCount(); const build = performance.now() - b0;
+    const q0 = performance.now(); for(let k = 0; k < 2000; k++) OP.groundAt(null, k * 0.9 + 0.1, 0.2, 0.7, B);
+    const per = (performance.now() - q0) / 2000;
+    check(per < 0.2, `a 48 000 triangle route: built in ${build.toFixed(0)} ms, ${per.toFixed(4)} ms per body query`);
+  }
   const seen = [];
   const QC = ALand.runtime.terrain.NavmeshQueryCore, base = { getHeightAt: () => 0, getNormalAt: () => ({ x: 0, y: 1, z: 0 }), surfaces: [],
     navAt: () => null, refProfile: { stepUpM: 0.45 }, objectGroundAt: (x, z, lim, sup) => { seen.push(sup); return null; } };

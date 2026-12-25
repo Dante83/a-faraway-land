@@ -77,11 +77,11 @@ ALAND_PROJECTS_ROOT=/path/to/my/worlds ./run.sh
 
 結合バンドルを使った最小限のページは次のとおりです。
 
-バンドルは、このリポジトリの `dist/` フォルダにある `a-land.v0.1.1.min.js` です。`horizon-worker.js` と `vendor/` フォルダも一緒にコピーし、バンドルと同じ場所に置いてください。
+バンドルは、このリポジトリの `dist/` フォルダにある `a-land.v0.1.2.min.js` です。`horizon-worker.js` と `vendor/` フォルダも一緒にコピーし、バンドルと同じ場所に置いてください。
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.1.min.js"></script>
+<script src="path/to/a-land.v0.1.2.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

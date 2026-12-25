@@ -77,11 +77,11 @@ ALAND_PROJECTS_ROOT=/path/to/my/worlds ./run.sh
 
 결합 번들을 쓰는 최소한의 페이지는 다음과 같아요.
 
-번들은 이 저장소의 `dist/` 폴더에 있는 `a-land.v0.1.1.min.js`예요. `horizon-worker.js`와 `vendor/` 폴더도 함께 복사해서 번들 옆에 두어야 해요.
+번들은 이 저장소의 `dist/` 폴더에 있는 `a-land.v0.1.2.min.js`예요. `horizon-worker.js`와 `vendor/` 폴더도 함께 복사해서 번들 옆에 두어야 해요.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.1.min.js"></script>
+<script src="path/to/a-land.v0.1.2.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

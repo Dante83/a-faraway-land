@@ -78,11 +78,11 @@ ALAND_PROJECTS_ROOT=/path/to/my/worlds ./run.sh
 
 بنڈل شدہ پیکج استعمال کرنے والا ایک کم سے کم صفحہ:
 
-بنڈل `a-land.v0.1.1.min.js` ہے جو اس ریپوزٹری کے `dist/` فولڈر میں ہے۔ اس کے ساتھ `horizon-worker.js` اور `vendor/` فولڈر بھی کاپی کریں؛ انہیں بنڈل کے ساتھ ہی ہونا چاہیے۔
+بنڈل `a-land.v0.1.2.min.js` ہے جو اس ریپوزٹری کے `dist/` فولڈر میں ہے۔ اس کے ساتھ `horizon-worker.js` اور `vendor/` فولڈر بھی کاپی کریں؛ انہیں بنڈل کے ساتھ ہی ہونا چاہیے۔
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.1.min.js"></script>
+<script src="path/to/a-land.v0.1.2.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

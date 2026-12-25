@@ -23,7 +23,7 @@
     },
     {
       "t": "code",
-      "text": "dist/\n  index.html          हर बार Compile इसे फिर से लिखता है\n  world.html          आपकी कॉपी: इसे संपादित करें\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   दुनिया (Compile की)\n  lib/                a-land का अपना रनटाइम (Compile का)\n  vendor/             आपका: Compile इसे कभी नहीं छूता\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, और .wasm फ़ाइलें\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         फ़ोम की बनावटें और caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+      "text": "dist/\n  index.html          हर बार Compile इसे फिर से लिखता है\n  world.html          आपकी कॉपी: इसे संपादित करें\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   दुनिया (Compile की)\n  lib/                a-land का अपना रनटाइम (Compile का)\n  vendor/             आपका: Compile इसे कभी नहीं छूता\n    starry-sky/\n      a-starry-sky.v1.3.2.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, और .wasm फ़ाइलें\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.2.min.js\n      assets/         फ़ोम की बनावटें और caustic-map.webp\n    echo/\n      echo-engine.v0.1.1.min.js"
     },
     {
       "t": "p",
@@ -39,7 +39,7 @@
     },
     {
       "t": "code",
-      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- आसमान। wasm फ़ाइल उसके बाद आती है। -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- पानी। आसमान के बाद, ताकि वह उसे ढूँढ सके। -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land स्वयं: index.html की हर <script src=\"./lib/...\"> टैग, जैसी है वैसी ही कॉपी की गई। -->\n\n<!-- ध्वनि। -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- आसमान। wasm फ़ाइल उसके बाद आती है। -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.2.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- पानी। आसमान के बाद, ताकि वह उसे ढूँढ सके। -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.2.min.js\"></script>\n\n<!-- a-land स्वयं: index.html की हर <script src=\"./lib/...\"> टैग, जैसी है वैसी ही कॉपी की गई। -->\n\n<!-- ध्वनि। -->\n<script src=\"./vendor/echo/echo-engine.v0.1.1.min.js\"></script>"
     },
     {
       "t": "h",

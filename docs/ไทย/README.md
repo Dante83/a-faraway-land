@@ -78,11 +78,11 @@ Compile Land เขียนหน้าเว็บที่สมบูรณ�
 
 หน้าขั้นต่ำที่ใช้ชุดรวม (combined bundle):
 
-บันเดิลคือ `a-land.v0.1.1.min.js` จากโฟลเดอร์ `dist/` ของรีโพซิทอรีนี้ ให้คัดลอก `horizon-worker.js` และโฟลเดอร์ `vendor/` ไปด้วย โดยต้องอยู่ข้างบันเดิล
+บันเดิลคือ `a-land.v0.1.2.min.js` จากโฟลเดอร์ `dist/` ของรีโพซิทอรีนี้ ให้คัดลอก `horizon-worker.js` และโฟลเดอร์ `vendor/` ไปด้วย โดยต้องอยู่ข้างบันเดิล
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.1.min.js"></script>
+<script src="path/to/a-land.v0.1.2.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

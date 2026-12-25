@@ -109,11 +109,11 @@ ada npm di sisi pemakaian.
 
 Halaman minimal yang memakai bundle gabungan:
 
-Bundelnya adalah `a-land.v0.1.1.min.js`, dari folder `dist/` di repositori ini. Salin juga `horizon-worker.js` dan folder `vendor/`; keduanya harus berada di sebelah bundel.
+Bundelnya adalah `a-land.v0.1.2.min.js`, dari folder `dist/` di repositori ini. Salin juga `horizon-worker.js` dan folder `vendor/`; keduanya harus berada di sebelah bundel.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.1.min.js"></script>
+<script src="path/to/a-land.v0.1.2.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

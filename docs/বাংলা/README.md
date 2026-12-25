@@ -78,11 +78,11 @@ Compile Land `<project>/dist/index.html`-এ একটি সম্পূর্�
 
 সম্মিলিত বান্ডল ব্যবহার করে একটি ন্যূনতম পেজ:
 
-বান্ডলটি হলো এই রিপোজিটরির `dist/` ফোল্ডারের `a-land.v0.1.1.min.js`। এর সঙ্গে `horizon-worker.js` এবং `vendor/` ফোল্ডারও কপি করুন; এগুলো বান্ডলের পাশেই থাকতে হবে।
+বান্ডলটি হলো এই রিপোজিটরির `dist/` ফোল্ডারের `a-land.v0.1.2.min.js`। এর সঙ্গে `horizon-worker.js` এবং `vendor/` ফোল্ডারও কপি করুন; এগুলো বান্ডলের পাশেই থাকতে হবে।
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.1.min.js"></script>
+<script src="path/to/a-land.v0.1.2.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

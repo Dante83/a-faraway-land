@@ -23,7 +23,7 @@
     },
     {
       "t": "code",
-      "text": "dist/\n  index.html          Compiler réécrit ceci à chaque fois\n  world.html          votre copie : modifiez celle-ci\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   le monde (géré par Compiler)\n  lib/                le moteur d'exécution de a-land (géré par Compiler)\n  vendor/             à vous : Compiler n'y touche jamais\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, et les fichiers .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         les textures d'écume et caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+      "text": "dist/\n  index.html          Compiler réécrit ceci à chaque fois\n  world.html          votre copie : modifiez celle-ci\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   le monde (géré par Compiler)\n  lib/                le moteur d'exécution de a-land (géré par Compiler)\n  vendor/             à vous : Compiler n'y touche jamais\n    starry-sky/\n      a-starry-sky.v1.3.2.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, et les fichiers .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.2.min.js\n      assets/         les textures d'écume et caustic-map.webp\n    echo/\n      echo-engine.v0.1.1.min.js"
     },
     {
       "t": "p",
@@ -39,7 +39,7 @@
     },
     {
       "t": "code",
-      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- Le ciel. Le fichier wasm vient après. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- L'eau. Après le ciel, pour pouvoir le trouver. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land lui-même : chaque balise <script src=\"./lib/...\"> de index.html,\n     recopiée exactement telle quelle. -->\n\n<!-- Le son. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- Le ciel. Le fichier wasm vient après. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.2.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- L'eau. Après le ciel, pour pouvoir le trouver. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.2.min.js\"></script>\n\n<!-- a-land lui-même : chaque balise <script src=\"./lib/...\"> de index.html,\n     recopiée exactement telle quelle. -->\n\n<!-- Le son. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.1.min.js\"></script>"
     },
     {
       "t": "h",

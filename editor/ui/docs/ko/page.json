@@ -23,7 +23,7 @@
     },
     {
       "t": "code",
-      "text": "dist/\n  index.html          지형 컴파일이 매번 다시 써요\n  world.html          여러분의 복사본: 이 파일을 편집하세요\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   세계 (지형 컴파일 담당)\n  lib/                a-land 자체 런타임 (지형 컴파일 담당)\n  vendor/             여러분의 것: 지형 컴파일은 절대 건드리지 않아요\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, 그리고 .wasm 파일들\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         거품 텍스처와 caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+      "text": "dist/\n  index.html          지형 컴파일이 매번 다시 써요\n  world.html          여러분의 복사본: 이 파일을 편집하세요\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   세계 (지형 컴파일 담당)\n  lib/                a-land 자체 런타임 (지형 컴파일 담당)\n  vendor/             여러분의 것: 지형 컴파일은 절대 건드리지 않아요\n    starry-sky/\n      a-starry-sky.v1.3.2.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, 그리고 .wasm 파일들\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.2.min.js\n      assets/         거품 텍스처와 caustic-map.webp\n    echo/\n      echo-engine.v0.1.1.min.js"
     },
     {
       "t": "p",
@@ -39,7 +39,7 @@
     },
     {
       "t": "code",
-      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- 하늘. wasm 파일은 그 뒤에 와요. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- 물. 하늘 뒤에 와서 하늘을 찾을 수 있어요. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land 자체: index.html에 있는 모든 <script src=\"./lib/...\"> 태그를 있는 그대로 복사해 오세요. -->\n\n<!-- 소리. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- 하늘. wasm 파일은 그 뒤에 와요. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.2.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- 물. 하늘 뒤에 와서 하늘을 찾을 수 있어요. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.2.min.js\"></script>\n\n<!-- a-land 자체: index.html에 있는 모든 <script src=\"./lib/...\"> 태그를 있는 그대로 복사해 오세요. -->\n\n<!-- 소리. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.1.min.js\"></script>"
     },
     {
       "t": "h",

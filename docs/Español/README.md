@@ -108,11 +108,11 @@ punto de uso no hay npm.
 
 Una página mínima que usa el paquete combinado:
 
-El paquete es `a-land.v0.1.1.min.js`, de la carpeta `dist/` de este repositorio. Copia junto a él `horizon-worker.js` y la carpeta `vendor/`; deben estar al lado del paquete.
+El paquete es `a-land.v0.1.2.min.js`, de la carpeta `dist/` de este repositorio. Copia junto a él `horizon-worker.js` y la carpeta `vendor/`; deben estar al lado del paquete.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.1.min.js"></script>
+<script src="path/to/a-land.v0.1.2.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

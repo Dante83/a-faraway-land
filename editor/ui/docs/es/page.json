@@ -23,7 +23,7 @@
     },
     {
       "t": "code",
-      "text": "dist/\n  index.html          Compilar lo reescribe cada vez\n  world.html          tu copia: edita esta\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   el mundo (de Compilar)\n  lib/                el entorno de ejecución de a-land (de Compilar)\n  vendor/             tuya: Compilar nunca la toca\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, y los archivos .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         las texturas de espuma y caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+      "text": "dist/\n  index.html          Compilar lo reescribe cada vez\n  world.html          tu copia: edita esta\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   el mundo (de Compilar)\n  lib/                el entorno de ejecución de a-land (de Compilar)\n  vendor/             tuya: Compilar nunca la toca\n    starry-sky/\n      a-starry-sky.v1.3.2.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, y los archivos .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.2.min.js\n      assets/         las texturas de espuma y caustic-map.webp\n    echo/\n      echo-engine.v0.1.1.min.js"
     },
     {
       "t": "p",
@@ -39,7 +39,7 @@
     },
     {
       "t": "code",
-      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- El cielo. El archivo wasm va después. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- El agua. Después del cielo, para que pueda encontrarlo. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land en sí: cada etiqueta <script src=\"./lib/...\"> de index.html,\n     copiada tal cual. -->\n\n<!-- El sonido. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- El cielo. El archivo wasm va después. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.2.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- El agua. Después del cielo, para que pueda encontrarlo. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.2.min.js\"></script>\n\n<!-- a-land en sí: cada etiqueta <script src=\"./lib/...\"> de index.html,\n     copiada tal cual. -->\n\n<!-- El sonido. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.1.min.js\"></script>"
     },
     {
       "t": "h",

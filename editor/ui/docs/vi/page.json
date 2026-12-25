@@ -23,7 +23,7 @@
     },
     {
       "t": "code",
-      "text": "dist/\n  index.html          Biên dịch ghi lại mục này mỗi lần\n  world.html          bản sao của bạn: hãy sửa tệp này\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   thế giới (của Biên dịch)\n  lib/                thời gian chạy của a-land (của Biên dịch)\n  vendor/             của bạn: Biên dịch không bao giờ chạm vào\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, và các tệp .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         các texture bọt và caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+      "text": "dist/\n  index.html          Biên dịch ghi lại mục này mỗi lần\n  world.html          bản sao của bạn: hãy sửa tệp này\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   thế giới (của Biên dịch)\n  lib/                thời gian chạy của a-land (của Biên dịch)\n  vendor/             của bạn: Biên dịch không bao giờ chạm vào\n    starry-sky/\n      a-starry-sky.v1.3.2.min.js\n      wasm/           interpolation-engine.js, starry-sky-web-worker.js, và các tệp .wasm\n      assets/         moon, star_data, blue_noise, solar_eclipse, lunar_eclipse, aurora_maps, milky_way\n    ocean/\n      a-restless-ocean.v0.3.2.min.js\n      assets/         các texture bọt và caustic-map.webp\n    echo/\n      echo-engine.v0.1.1.min.js"
     },
     {
       "t": "p",
@@ -39,7 +39,7 @@
     },
     {
       "t": "code",
-      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- Bầu trời. Tệp wasm đi sau nó. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- Nước. Đặt sau bầu trời, để nó tìm thấy bầu trời. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- Chính a-land: mọi thẻ <script src=\"./lib/...\"> từ index.html,\n     sao chép nguyên văn như chúng vẫn là. -->\n\n<!-- Âm thanh. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- Bầu trời. Tệp wasm đi sau nó. -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.2.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- Nước. Đặt sau bầu trời, để nó tìm thấy bầu trời. -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.2.min.js\"></script>\n\n<!-- Chính a-land: mọi thẻ <script src=\"./lib/...\"> từ index.html,\n     sao chép nguyên văn như chúng vẫn là. -->\n\n<!-- Âm thanh. -->\n<script src=\"./vendor/echo/echo-engine.v0.1.1.min.js\"></script>"
     },
     {
       "t": "h",

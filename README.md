@@ -113,11 +113,11 @@ static host and open it, or copy its pattern into a page of your own. The runtim
 
 A minimal page using the combined bundle:
 
-The bundle is `a-land.v0.1.1.min.js`, from this repository's `dist/` folder. Copy `horizon-worker.js` and the `vendor/` folder along with it; they need to sit beside the bundle.
+The bundle is `a-land.v0.1.2.min.js`, from this repository's `dist/` folder. Copy `horizon-worker.js` and the `vendor/` folder along with it; they need to sit beside the bundle.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.1.min.js"></script>
+<script src="path/to/a-land.v0.1.2.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

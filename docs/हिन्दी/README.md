@@ -78,11 +78,11 @@ Land कंपाइल करें `<project>/dist/index.html` में ए�
 
 बंडल किए गए पैकेज का उपयोग करने वाला एक न्यूनतम पेज:
 
-बंडल `a-land.v0.1.1.min.js` है, जो इस रिपॉज़िटरी के `dist/` फ़ोल्डर में है। इसके साथ `horizon-worker.js` और `vendor/` फ़ोल्डर भी कॉपी करें; इन्हें बंडल के बगल में होना चाहिए।
+बंडल `a-land.v0.1.2.min.js` है, जो इस रिपॉज़िटरी के `dist/` फ़ोल्डर में है। इसके साथ `horizon-worker.js` और `vendor/` फ़ोल्डर भी कॉपी करें; इन्हें बंडल के बगल में होना चाहिए।
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.1.min.js"></script>
+<script src="path/to/a-land.v0.1.2.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

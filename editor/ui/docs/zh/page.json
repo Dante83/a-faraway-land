@@ -23,7 +23,7 @@
     },
     {
       "t": "code",
-      "text": "dist/\n  index.html          每次编译都会重写\n  world.html          你的副本：请编辑这个\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   世界本身（由编译生成）\n  lib/                a-land 自身的运行时（由编译生成）\n  vendor/             由你管理：编译从不改动\n    starry-sky/\n      a-starry-sky.v1.3.0.min.js\n      wasm/           interpolation-engine.js、starry-sky-web-worker.js，以及 .wasm 文件\n      assets/         moon、star_data、blue_noise、solar_eclipse、lunar_eclipse、aurora_maps、milky_way\n    ocean/\n      a-restless-ocean.v0.3.0.min.js\n      assets/         泡沫纹理与 caustic-map.webp\n    echo/\n      echo-engine.v0.1.0.min.js"
+      "text": "dist/\n  index.html          每次编译都会重写\n  world.html          你的副本：请编辑这个\n  map.json  tiles/  objects/  sounds/  soundscape.json ...   世界本身（由编译生成）\n  lib/                a-land 自身的运行时（由编译生成）\n  vendor/             由你管理：编译从不改动\n    starry-sky/\n      a-starry-sky.v1.3.2.min.js\n      wasm/           interpolation-engine.js、starry-sky-web-worker.js，以及 .wasm 文件\n      assets/         moon、star_data、blue_noise、solar_eclipse、lunar_eclipse、aurora_maps、milky_way\n    ocean/\n      a-restless-ocean.v0.3.2.min.js\n      assets/         泡沫纹理与 caustic-map.webp\n    echo/\n      echo-engine.v0.1.1.min.js"
     },
     {
       "t": "p",
@@ -39,7 +39,7 @@
     },
     {
       "t": "code",
-      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- 天空。wasm 文件紧随其后。 -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.0.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- 水体。位于天空之后，以便它能找到天空。 -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.0.min.js\"></script>\n\n<!-- a-land 本身：把 index.html 中每一个 <script src=\"./lib/...\"> 标签原样复制过来。 -->\n\n<!-- 声音。 -->\n<script src=\"./vendor/echo/echo-engine.v0.1.0.min.js\"></script>"
+      "text": "<script src=\"https://aframe.io/releases/1.8.0/aframe.min.js\"></script>\n\n<!-- 天空。wasm 文件紧随其后。 -->\n<script src=\"./vendor/starry-sky/a-starry-sky.v1.3.2.min.js\"></script>\n<script src=\"./vendor/starry-sky/wasm/interpolation-engine.js\"></script>\n\n<!-- 水体。位于天空之后，以便它能找到天空。 -->\n<script src=\"./vendor/ocean/a-restless-ocean.v0.3.2.min.js\"></script>\n\n<!-- a-land 本身：把 index.html 中每一个 <script src=\"./lib/...\"> 标签原样复制过来。 -->\n\n<!-- 声音。 -->\n<script src=\"./vendor/echo/echo-engine.v0.1.1.min.js\"></script>"
     },
     {
       "t": "h",

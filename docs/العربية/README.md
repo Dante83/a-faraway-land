@@ -80,11 +80,11 @@ ALAND_PROJECTS_ROOT=/path/to/my/worlds ./run.sh
 
 صفحة بسيطة تستخدم الحزمة المدمجة:
 
-الحزمة هي `a-land.v0.1.0.min.js` من مجلد `dist/` في هذا المستودع. انسخ معها `horizon-worker.js` ومجلد `vendor/`، فيجب أن يكونا بجانب الحزمة.
+الحزمة هي `a-land.v0.1.1.min.js` من مجلد `dist/` في هذا المستودع. انسخ معها `horizon-worker.js` ومجلد `vendor/`، فيجب أن يكونا بجانب الحزمة.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.min.js"></script>
+<script src="path/to/a-land.v0.1.1.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

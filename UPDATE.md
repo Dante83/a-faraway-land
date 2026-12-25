@@ -1,3 +1,34 @@
+**Version 0.1.1**
+
+**Terrain and water**
+
+* Fixed **Solve Water deleting strokes painted on the Channels layer**. Each solve now replaces
+  only its own carve, and your strokes are kept in their own layer, **Channels (painted)**,
+  under the new carve. The same goes for a layer that Channels was merged into.
+
+**Walking on railways and bridges**
+
+* Fixed walkers **popping up onto the rails** of a railway. An object or route kit now carries a
+  body only where its surface is broad enough to stand on; slopes, stairs and deck edges
+  carry as before, and a foot can still rest on a rail. The avatar must pass its support radius
+  (`supportM`) to `getGroundAt`, so this needs an a-loveable-avatar version that does.
+* Fixed walkers standing on the **underside of a kit bridge** when its deck was a little above
+  step height.
+
+**Sun shadows**
+
+* Fixed terrain that should cast a shadow being skipped when the sun is exactly on the horizon.
+
+**Tests and checks**
+
+* Fixed `check-bridge-parts` failing 5 checks over an undeclared road-change flag. The editor
+  behaves the same.
+* Added checks for painted Channels strokes, rail heads, kit bridge undersides and the sun on
+  the horizon.
+* The build now stamps `version.txt` into `ALand.VERSION`, the editor's `package.json` and the
+  READMEs' script tags, so a release is one edit and one rebuild.
+
+
 **Version 0.1.0**
 
 **The editor: projects and workspace**

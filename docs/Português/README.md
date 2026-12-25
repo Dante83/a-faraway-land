@@ -80,11 +80,11 @@ Compilar Land grava uma página completa em `<project>/dist/index.html`. Sirva e
 
 Uma página mínima usando o pacote combinado:
 
-O pacote é o `a-land.v0.1.0.min.js`, da pasta `dist/` deste repositório. Copie junto o `horizon-worker.js` e a pasta `vendor/`; eles precisam ficar ao lado do pacote.
+O pacote é o `a-land.v0.1.1.min.js`, da pasta `dist/` deste repositório. Copie junto o `horizon-worker.js` e a pasta `vendor/`; eles precisam ficar ao lado do pacote.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.min.js"></script>
+<script src="path/to/a-land.v0.1.1.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

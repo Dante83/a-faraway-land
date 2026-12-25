@@ -108,11 +108,11 @@ w miejscu użycia nie ma npm.
 
 Minimalna strona korzystająca z połączonego pakietu:
 
-Paczka to `a-land.v0.1.0.min.js` z folderu `dist/` tego repozytorium. Skopiuj razem z nią `horizon-worker.js` i folder `vendor/`; muszą leżeć obok paczki.
+Paczka to `a-land.v0.1.1.min.js` z folderu `dist/` tego repozytorium. Skopiuj razem z nią `horizon-worker.js` i folder `vendor/`; muszą leżeć obok paczki.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.min.js"></script>
+<script src="path/to/a-land.v0.1.1.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

@@ -1,4 +1,4 @@
-import os, re, shutil, subprocess
+import glob, os, re, shutil, subprocess
 
 #Builds the page bundle of a-land's RUNTIME: what a compiled world loads, as one file.
 #
@@ -7,7 +7,8 @@ import os, re, shutil, subprocess
 #  dist/a-land.master.js / .master.min.js  the same, under a stable name (overwritten)
 #                                Older dist/a-land.v*.js / .v*.min.js are removed. The version
 #                                lives in version.txt beside this script (just "0.1.0"):
-#                                to release, edit it and rerun.
+#                                to release, edit it and rerun. The build also stamps it into
+#                                ALand.VERSION, editor/package.json and the READMEs' script tags.
 #  dist/horizon-worker.js        the sun-shadow worker (minified when terser is present), with
 #                                HorizonBake.js folded in. It must sit
 #                                BESIDE the bundle: HorizonRuntime resolves './horizon-worker.js'
@@ -57,6 +58,27 @@ def read_version():
         raise SystemExit('version.txt must hold major.minor.patch, e.g. 1.3.0 (got %r)' % version)
     return version
 
+def stamp_version(version):
+    #Copies version.txt's number to the other places that name this release. The '0.1.0' in
+    #map.json and in the soundscape manifest are FORMAT versions and are left alone.
+    bundle_name = (r'(\ba-land\.v)\d+\.\d+\.\d+(?=(?:\.min)?\.js\b)', None)
+    targets = [
+        (os.path.join(JS_DIR, 'ALand.js'), (r"(\bVERSION: ')\d+\.\d+\.\d+(?=')", 1)),
+        (os.path.join(ROOT, 'editor', 'package.json'), (r'(?m)^(  "version": ")\d+\.\d+\.\d+(?=")', 1)),
+        (os.path.join(ROOT, 'README.md'), bundle_name),
+    ]
+    targets += [(p, bundle_name) for p in sorted(glob.glob(os.path.join(ROOT, 'docs', '*', 'README.md')))]
+    for path, (pattern, expected) in targets:
+        with open(path, encoding='utf-8', newline='') as f:
+            old = f.read()
+        new, n = re.subn(pattern, lambda m: m.group(1) + version, old)
+        if expected is not None and n != expected:
+            raise SystemExit('%s: expected %d version to stamp, found %d' % (path, expected, n))
+        if new != old:
+            with open(path, 'w', encoding='utf-8', newline='') as w:
+                w.write(new)
+            print('Stamped %s into %s' % (version, os.path.relpath(path, ROOT)))
+
 def publish(out_dir, lib, version, readable, minified=None):
     #Writes lib.vX.js (+ .min.js when minified is given), overwrites lib.master.js (+ .min.js),
     #then deletes every OTHER version's lib.v*.js / .v*.min.js. Deletion runs only after the
@@ -82,6 +104,7 @@ def publish(out_dir, lib, version, readable, minified=None):
 
 def main():
     version = read_version()
+    stamp_version(version)
     scripts = list_from_compile('RUNTIME_JS')
     extras = list_from_compile('RUNTIME_COPY')
     os.makedirs(os.path.join(OUT_DIR, 'vendor'), exist_ok=True)

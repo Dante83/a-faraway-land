@@ -80,11 +80,11 @@ Compile Land 会在 `<project>/dist/index.html` 写入一个完整的页面。�
 
 使用合并包的最小页面：
 
-打包文件是本仓库 `dist/` 文件夹中的 `a-land.v0.1.0.min.js`。请同时复制 `horizon-worker.js` 和 `vendor/` 文件夹，它们必须与打包文件放在一起。
+打包文件是本仓库 `dist/` 文件夹中的 `a-land.v0.1.1.min.js`。请同时复制 `horizon-worker.js` 和 `vendor/` 文件夹，它们必须与打包文件放在一起。
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.min.js"></script>
+<script src="path/to/a-land.v0.1.1.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

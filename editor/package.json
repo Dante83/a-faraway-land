@@ -1,6 +1,6 @@
 {
   "name": "a-land-editor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "a-land paint + bake editor (standalone Vite app; Electron shell ships in Phase F).",
   "type": "module",
   "private": true,

@@ -113,11 +113,11 @@ hébergeur statique et ouvrez-le, ou recopiez son modèle dans une page à vous.
 
 Une page minimale utilisant le bundle combiné :
 
-Le bundle est `a-land.v0.1.0.min.js`, dans le dossier `dist/` de ce dépôt. Copiez avec lui `horizon-worker.js` et le dossier `vendor/` ; ils doivent se trouver à côté du bundle.
+Le bundle est `a-land.v0.1.1.min.js`, dans le dossier `dist/` de ce dépôt. Copiez avec lui `horizon-worker.js` et le dossier `vendor/` ; ils doivent se trouver à côté du bundle.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.min.js"></script>
+<script src="path/to/a-land.v0.1.1.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

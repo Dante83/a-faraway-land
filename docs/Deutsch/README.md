@@ -112,11 +112,11 @@ aus schlichten `<script>`-Tags; an der Verwendungsstelle gibt es kein npm.
 
 Eine minimale Seite mit dem kombinierten Bundle:
 
-Das Bundle ist `a-land.v0.1.0.min.js` aus dem Ordner `dist/` dieses Repositorys. Kopiere `horizon-worker.js` und den Ordner `vendor/` mit; beide müssen neben dem Bundle liegen.
+Das Bundle ist `a-land.v0.1.1.min.js` aus dem Ordner `dist/` dieses Repositorys. Kopiere `horizon-worker.js` und den Ordner `vendor/` mit; beide müssen neben dem Bundle liegen.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.min.js"></script>
+<script src="path/to/a-land.v0.1.1.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

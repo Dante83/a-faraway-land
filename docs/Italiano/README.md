@@ -111,11 +111,11 @@ nel punto d'uso non c'è npm.
 
 Una pagina minima che usa il bundle combinato:
 
-Il bundle è `a-land.v0.1.0.min.js`, nella cartella `dist/` di questo repository. Copia insieme anche `horizon-worker.js` e la cartella `vendor/`; devono stare accanto al bundle.
+Il bundle è `a-land.v0.1.1.min.js`, nella cartella `dist/` di questo repository. Copia insieme anche `horizon-worker.js` e la cartella `vendor/`; devono stare accanto al bundle.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.min.js"></script>
+<script src="path/to/a-land.v0.1.1.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

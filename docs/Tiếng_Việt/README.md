@@ -80,11 +80,11 @@ Biên dịch Land ghi một trang hoàn chỉnh vào `<project>/dist/index.html`
 
 Một trang tối thiểu dùng gói kết hợp:
 
-Gói là `a-land.v0.1.0.min.js`, nằm trong thư mục `dist/` của kho mã này. Hãy sao chép kèm `horizon-worker.js` và thư mục `vendor/`; chúng phải nằm cạnh gói.
+Gói là `a-land.v0.1.1.min.js`, nằm trong thư mục `dist/` của kho mã này. Hãy sao chép kèm `horizon-worker.js` và thư mục `vendor/`; chúng phải nằm cạnh gói.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.min.js"></script>
+<script src="path/to/a-land.v0.1.1.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

@@ -80,11 +80,11 @@ ALAND_PROJECTS_ROOT=/путь/к/моим/мирам ./run.sh
 
 Минимальная страница с объединённым пакетом:
 
-Сборка — это `a-land.v0.1.0.min.js` из папки `dist/` этого репозитория. Скопируйте вместе с ней `horizon-worker.js` и папку `vendor/`: они должны лежать рядом со сборкой.
+Сборка — это `a-land.v0.1.1.min.js` из папки `dist/` этого репозитория. Скопируйте вместе с ней `horizon-worker.js` и папку `vendor/`: они должны лежать рядом со сборкой.
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="path/to/a-land.v0.1.0.min.js"></script>
+<script src="path/to/a-land.v0.1.1.min.js"></script>
 
 <a-scene light="defaultLightsEnabled: false"
          shadow="type: pcfsoft"

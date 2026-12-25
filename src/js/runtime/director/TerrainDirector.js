@@ -326,32 +326,35 @@ ALand.runtime.director.TerrainDirector.prototype._legacyIndexTextures = function
 
 //--- THE TILE ARRAYS ------------------------------------------------------------------------
 //
-//Three sampler2DArrays replace eleven sampler2Ds: heights (self/parent/grandparent), splat
-//WEIGHTS (this tile's two halves and its parent's two) and splat INDICES (the same four).
+//Two sampler2DArrays replace eleven sampler2Ds: heights (self/parent/grandparent), and splats:
+//WEIGHTS (this tile's two halves and its parent's two) beside INDICES (the same four). Weights and
+//ids are both RGBA8 at one size, and the shader reads ids with texelFetch alone, which ignores the
+//array's filter, so they share one array and one texture unit.
 //Read TileTextureArray.js for why. What matters here is the ownership:
 //
 //  heightCache                        -> the height array
-//  splatCache    + splat2Cache        -> ONE weights array, SHARED
-//  splatIdxCache + splatIdx2Cache     -> ONE index array, SHARED
+//  splatCache + splat2Cache + splatIdxCache + splatIdx2Cache -> ONE splat array, SHARED
 //
 //⚠ THE SHARING IS NOT AN OPTIMISATION, IT IS THE REQUIREMENT. The shader gathers slots 0-3
 //and 4-7 of the same texel in one function; they have to be two layers of ONE array or they
-//would be two samplers again and the whole exercise buys nothing. So the second-half caches
-//allocate out of their first half's array.
+//would be two samplers again and the whole exercise buys nothing. So all four caches allocate
+//out of one array, each clearing a recycled layer to its OWN empty (TileCache.emptyFill).
 //
 //Reserved layers stand in for what used to be a null or 1x1 binding:
-//  weights 0 -> all zero. "This patch has no splat tile", which still sums to zero weight and
+//  0         -> all zero. "This patch has no splat tile", which still sums to zero weight and
 //               still drives terrain.frag's u_fallbackColor path, exactly as an unbound
 //               sampler used to.
-//  index 0   -> all 255. Every slot empty, so the shader's `id >= u_materialCount` guard
+//  1         -> all 255. Every slot empty, so the shader's `id >= u_materialCount` guard
 //               fires. Reading an UNBOUND index sampler gives zero, which is material 0 --
 //               a real material, painted over the whole tile. That is why this exists.
-//  index 1,2 -> the legacy constant pair from layers[0].channelMap, for maps written before
+//  2, 3      -> the legacy constant pair from layers[0].channelMap, for maps written before
 //               per-texel indices. A 1x1 source blitted into a full-size layer IS the
 //               constant expansion; no special case needed (see TileTextureArray.blit).
-var TILE_LAYER_EMPTY = 0;        //weights: zero, index: 255
-var TILE_LAYER_LEGACY = 1;       //index array only
-var TILE_LAYER_LEGACY2 = 2;      //index array only
+var TILE_LAYER_EMPTY = 0;        //heights and weights: zero
+var TILE_LAYER_NO_IDS = 1;       //ids: 255, every slot empty
+var TILE_LAYER_LEGACY = 2;
+var TILE_LAYER_LEGACY2 = 3;
+var TILE_LAYERS_RESERVED = 4;    //of the splat array
 
 ALand.runtime.director.TerrainDirector.prototype._ensureTileArrays = function(){
   if(this._tileArrays) return this._tileArrays;
@@ -414,27 +417,21 @@ ALand.runtime.director.TerrainDirector.prototype._ensureTileArrays = function(){
     format: THREE.RedFormat, type: THREE.FloatType,
     minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
   });
-  //LinearFilter on the weights: the shader reconstructs bilinear itself with texelFetch, but
+  //LinearFilter for the weights: the shader reconstructs bilinear itself with texelFetch, but
   //it also takes ONE filtered tap as an early-out for the empty upper half, and that tap
   //wants real filtering.
-  var weights = new TTA({
-    renderer: renderer, name: 'splat-weights', width: sN, height: sN,
-    capacity: cap * 2, reserved: 1, emptyFill: [0, 0, 0, 0],
+  //⚠ THE IDS IN THE SAME ARRAY MUST NEVER BE FILTERED, AND NOT NEGOTIABLE. mix(id 3, id 7, 0.5)
+  //is 5, an unrelated material. texelFetch bypasses the filter outright, so the shader reads id
+  //layers with nothing else; tests/test-splat-index/check-invariants.js holds it to that.
+  var splats = new TTA({
+    renderer: renderer, name: 'splat', width: sN, height: sN,
+    capacity: cap * 4, reserved: TILE_LAYERS_RESERVED, emptyFill: [0, 0, 0, 0],
     format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
     minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
   });
-  //⚠ NEAREST, AND NOT NEGOTIABLE. These bytes are material IDS. mix(id 3, id 7, 0.5) is 5,
-  //an unrelated material -- so nothing may ever filter them. The shader reads them with
-  //texelFetch, which bypasses filtering outright; this is the belt to that's braces.
-  var indices = new TTA({
-    renderer: renderer, name: 'splat-index', width: sN, height: sN,
-    capacity: cap * 2, reserved: 3, emptyFill: [1, 1, 1, 1],   //255 = every slot empty
-    format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
-    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter
-  });
 
-  //⚠ A DEVICE MAY OFFER FEWER LAYERS THAN WE ASKED FOR (ES3 guarantees only 256, and the
-  //two shared arrays want 385). TileTextureArray clamps; if it did, bring the caches down to
+  //⚠ A DEVICE MAY OFFER FEWER LAYERS THAN WE ASKED FOR (ES3 guarantees only 256; the shared
+  //splat array wants 772, and Direct3D 11 and every desktop driver offer 2048). TileTextureArray clamps; if it did, bring the caches down to
   //match, or the LRU would keep asking for a layer that cannot exist and thrash every frame
   //on a full working set.
   function fit(arr, caches, reserved){
@@ -445,15 +442,15 @@ ALand.runtime.director.TerrainDirector.prototype._ensureTileArrays = function(){
     }
   }
   fit(heights, [this.heightCache], 1);
-  fit(weights, [this.splatCache, this.splat2Cache], 1);
-  fit(indices, [this.splatIdxCache, this.splatIdx2Cache], 3);
+  fit(splats, [this.splatCache, this.splat2Cache, this.splatIdxCache, this.splatIdx2Cache], TILE_LAYERS_RESERVED);
+  this.splatIdxCache.emptyFill = this.splatIdx2Cache.emptyFill = [1, 1, 1, 1];   //255 = every slot empty
 
-  //The reserved constants. Weights zero; index all-255.
-  weights.fill(TILE_LAYER_EMPTY, 0, 0, 0, 0);
+  //The reserved constants. Weights zero; ids all-255.
   heights.fill(TILE_LAYER_EMPTY, 0, 0, 0, 0);
-  indices.fill(TILE_LAYER_EMPTY, 1, 1, 1, 1);
+  splats.fill(TILE_LAYER_EMPTY, 0, 0, 0, 0);
+  splats.fill(TILE_LAYER_NO_IDS, 1, 1, 1, 1);
 
-  this._tileArrays = {height: heights, weights: weights, index: indices};
+  this._tileArrays = {height: heights, splat: splats};
   this._legacyLayersWritten = false;
 
   //⚠⚠ TILES ALREADY IN THE CACHES GET LAYERS NOW. Streaming begins at map load; this cannot,
@@ -461,10 +458,10 @@ ALand.runtime.director.TerrainDirector.prototype._ensureTileArrays = function(){
   //layer, which reads as the reserved ZERO layer -- flat ground, at full CPU-side accuracy,
   //so the navmesh is right and only the picture is wrong. See TileCache.adoptArray.
   var adopted = this.heightCache.adoptArray(heights)
-              + this.splatCache.adoptArray(weights)
-              + this.splat2Cache.adoptArray(weights)
-              + this.splatIdxCache.adoptArray(indices)
-              + this.splatIdx2Cache.adoptArray(indices);
+              + this.splatCache.adoptArray(splats)
+              + this.splat2Cache.adoptArray(splats)
+              + this.splatIdxCache.adoptArray(splats)
+              + this.splatIdx2Cache.adoptArray(splats);
   if(adopted) console.info('[a-land] tile arrays built after ' + adopted
                          + ' tiles were already resident; adopted them.');
   } catch(e){
@@ -489,8 +486,8 @@ ALand.runtime.director.TerrainDirector.prototype._ensureLegacyLayers = function(
   if(!a || this._legacyLayersWritten) return;
   var legacy = this._legacyIndexTextures();
   if(!legacy) return;
-  a.index.blit(TILE_LAYER_LEGACY,  legacy.idx);
-  a.index.blit(TILE_LAYER_LEGACY2, legacy.idx2);
+  a.splat.blit(TILE_LAYER_LEGACY,  legacy.idx);
+  a.splat.blit(TILE_LAYER_LEGACY2, legacy.idx2);
   this._legacyLayersWritten = true;
 };
 
@@ -499,15 +496,15 @@ ALand.runtime.director.TerrainDirector.prototype._ensureLegacyLayers = function(
 //mapping, else all-empty. The EDITOR authors real per-texel indices into these caches even
 //for a project that has none on disk, which is why "has its own" is asked first.
 ALand.runtime.director.TerrainDirector.prototype._idxLayersFor = function(tileIdInt){
-  if(!this._tileArrays || !this.splatIdxCache) return {idx: TILE_LAYER_EMPTY, idx2: TILE_LAYER_EMPTY};
+  if(!this._tileArrays || !this.splatIdxCache) return {idx: TILE_LAYER_NO_IDS, idx2: TILE_LAYER_NO_IDS};
   var a = this.splatIdxCache.get(tileIdInt);
   if(a && a.layer >= 0){
     var b = this.splatIdx2Cache.get(tileIdInt);
-    return {idx: a.layer, idx2: (b && b.layer >= 0) ? b.layer : TILE_LAYER_EMPTY};
+    return {idx: a.layer, idx2: (b && b.layer >= 0) ? b.layer : TILE_LAYER_NO_IDS};
   }
   this._ensureLegacyLayers();
   if(this._legacyLayersWritten) return {idx: TILE_LAYER_LEGACY, idx2: TILE_LAYER_LEGACY2};
-  return {idx: TILE_LAYER_EMPTY, idx2: TILE_LAYER_EMPTY};
+  return {idx: TILE_LAYER_NO_IDS, idx2: TILE_LAYER_NO_IDS};
 };
 
 //Index textures are only ever read with texelFetch, so filtering is moot — but Nearest is
@@ -1299,7 +1296,6 @@ ALand.runtime.director.TerrainDirector.prototype._applyCsmUniforms = function(ma
   //Before the early return: a world can have a moving object and no cascade caster at all. All
   //of it BY REFERENCE — the CSM edits these in place every frame, so no patch is touched again.
   if(s.movers && u.u_moverInfo){
-    u.u_moverArray.value = s.movers.map;
     u.u_moverInfo.value = s.movers.info;
     u.u_moverRight.value = s.movers.right;
     u.u_moverUp.value = s.movers.up;
@@ -1669,6 +1665,9 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   //Same lazy-retry shape, for the same reason: adoptExportedLighting runs at map load and a
   //standalone runtime may not have a renderer yet, which would leave the bake uploaded to two
   //DataTextures that nothing samples.
+  //This is the world's renderer: the small fields the shaders read are packed on it. (Each material
+  //checks again as it draws, for a sibling that writes a field after this.)
+  if(ALand.runtime.FieldAtlas) ALand.runtime.FieldAtlas.flush(this.sceneEl && this.sceneEl.renderer, true);
   //Residency changed under a patch that kept its node? Re-resolve its layers. See the banner.
   this._refreshTileLayers();
   if(this._lightTex && !this._lightArray){
@@ -2608,16 +2607,12 @@ ALand.runtime.director.TerrainDirector.prototype._applyImpressionUniforms = func
   //the field draws its windows on the GPU (once per change, however many patches ask)
   var tex = f ? f.ensureTextures(this.sceneEl && this.sceneEl.renderer) : null;
   if(!tex || !tex.near){ u.u_impressionOn.value = 0; return; }
-  u.u_impressionTex.value = tex.near;
   u.u_impressionOrigin.value.set(f.originX, f.originZ);
   u.u_impressionExtent.value.set(f.extentM, f.extentM);
-  var far = !!(tex.far && u.u_impressionFarTex);
+  var far = !!tex.far;
   if(far){
-    u.u_impressionFarTex.value = tex.far;
     u.u_impressionFarOrigin.value.set(f.farOriginX, f.farOriginZ);
     u.u_impressionFarExtent.value.set(f.farExtentM, f.farExtentM);
-  } else if(u.u_impressionFarTex){
-    u.u_impressionFarTex.value = tex.near;        //never an unbound sampler
   }
   u.u_impressionOn.value = far ? 2 : 1;
 };

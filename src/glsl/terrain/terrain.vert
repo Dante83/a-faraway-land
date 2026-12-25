@@ -1,10 +1,79 @@
 // GLSL ES 3.00 gives sampler2D and samplerCube a DEFAULT precision and gives the array
 // sampler types NONE, so an explicit qualifier is the only thing that pins what these are
-// read at. It matters here beyond pedantry: u_splatIdxArray carries material IDS, and what
+// read at. It matters here beyond pedantry: u_splatArray carries material IDS beside the weights, and what
 // decides whether (b/255)*255 comes back as b is the SAMPLER's precision, not the storage
 // type -- at fp16, 254 of the 256 byte values fail to round-trip and floor() lands on an
 // unrelated material. terrain.frag declares the same line for the same reason.
 precision highp sampler2DArray;
+
+// THE FIELD ATLAS (runtime/shading/FieldAtlas.js: read its banner). The small clamped maps this
+// shader reads live in two array textures, one RGBA32F and one RGBA16F, because a fragment shader
+// may bind only 16 textures on Windows and this one wanted 25 by itself. Each map is a SLOT: a
+// rectangle (texels) in one layer. Read them only through these functions, which hold the lookup
+// inside the slot as ClampToEdge held it inside the texture. An empty slot reads zero.
+//
+// COPIED from FieldAtlas.GLSL, which the object materials splice; tests/test-sampler-budget/
+// check-fields.js compares the two. Change it there first.
+// @aland-fields-begin
+uniform sampler2DArray u_fieldF;
+uniform vec4 u_fieldFRect[10];
+uniform float u_fieldFLayer[10];
+#define FF_WATER0 0
+#define FF_WATER1 1
+#define FF_WATER2 2
+#define FF_SWASH 3
+#define FF_SWASH_FAR 4
+#define FF_FLOW 5
+#define FF_ROADUV 6
+#define FF_MATPARAMS 7
+#define FF_LTC1 8
+#define FF_LTC2 9
+vec4 alandFieldF(int slot, vec2 uv) {
+  vec4 r = u_fieldFRect[slot];
+  vec2 p = r.xy + clamp(uv * r.zw, vec2(0.5), r.zw - 0.5);
+  return textureLod(u_fieldF, vec3(p / vec2(textureSize(u_fieldF, 0).xy), u_fieldFLayer[slot]), 0.0);
+}
+vec4 alandFieldFTexel(int slot, ivec2 p) {
+  return texelFetch(u_fieldF, ivec3(ivec2(u_fieldFRect[slot].xy) + p, int(u_fieldFLayer[slot])), 0);
+}
+uniform sampler2DArray u_fieldH;
+uniform vec4 u_fieldHRect[15];
+uniform float u_fieldHLayer[15];
+#define FH_IMP_NEAR 0
+#define FH_IMP_FAR 1
+#define FH_MOVER0 2
+#define FH_MOVER1 3
+#define FH_MOVER2 4
+#define FH_MOVER3 5
+#define FH_MOVER4 6
+#define FH_MOVER5 7
+#define FH_MOVER6 8
+#define FH_MOVER7 9
+#define FH_ENV 10
+#define FH_WATERLIGHT 11
+#define FH_UWVOL 12
+#define FH_ROADFLAT 13
+#define FH_BED 14
+vec4 alandFieldH(int slot, vec2 uv) {
+  vec4 r = u_fieldHRect[slot];
+  vec2 p = r.xy + clamp(uv * r.zw, vec2(0.5), r.zw - 0.5);
+  return textureLod(u_fieldH, vec3(p / vec2(textureSize(u_fieldH, 0).xy), u_fieldHLayer[slot]), 0.0);
+}
+vec4 alandFieldHLevel(int slot, vec2 uv, float level) {
+  vec4 r = u_fieldHRect[slot];
+  float n = r.w * exp2(-level);
+  vec2 o = level < 0.5 ? vec2(0.0) : vec2(r.w, r.w - 2.0 * n);
+  vec2 p = r.xy + o + clamp(uv * n, vec2(0.5), vec2(max(n - 0.5, 0.5)));
+  return textureLod(u_fieldH, vec3(p / vec2(textureSize(u_fieldH, 0).xy), u_fieldHLayer[slot]), 0.0);
+}
+vec4 alandFieldHMip(int slot, vec2 uv, float lod) {
+  float top = log2(max(u_fieldHRect[slot].w, 1.0));
+  float l = clamp(lod, 0.0, top);
+  float l0 = floor(l);
+  vec4 a = alandFieldHLevel(slot, uv, l0);
+  return l > l0 ? mix(a, alandFieldHLevel(slot, uv, l0 + 1.0), l - l0) : a;
+}
+// @aland-fields-end
 
 in float skirt;
 
@@ -89,18 +158,17 @@ uniform float u_grandDisplacementScale;
 // contract as the fragment stage — see the long note in terrain.frag; the resolve
 // below is a stripped mirror of resolveSplat there, so geometry displaces with the
 // same materials POM and shading render.
-// (self 0-3, self 4-7, parent 0-3, parent 4-7) into each array. Layer 0 of the weights is
-// the reserved zero constant; layer 0 of the indices is all-255, every slot empty.
+// (self 0-3, self 4-7, parent 0-3, parent 4-7), weights and ids both layers of the one array.
+// Layer 0 is the reserved zero weight; layer 1 is all-255 ids, every slot empty.
 uniform sampler2DArray u_splatArray;
 uniform vec4 u_splatLayers;
-uniform sampler2DArray u_splatIdxArray;
 uniform vec4 u_splatIdxLayers;
 uniform sampler2DArray u_heightArray;
 // Per-material parameter table — r = 1/tiling, g = heightBlend, b = relief depth in
 // world metres (displacementScale), a = hasHeight. u_displacementScale /
 // u_parentDisplacementScale are the director's LOD gate (0 or 1), morph-blended so
 // displacement fades where the parent node has none.
-uniform sampler2D u_matParams;
+// (FieldAtlas slot FF_MATPARAMS: matParams() and friends below.)
 uniform int u_materialCount;
 uniform float u_displacementScale;
 uniform float u_parentDisplacementScale;
@@ -115,10 +183,10 @@ uniform float u_parentDisplacementScale;
 // surface, .b = the rim heaped round it (m, added where nothing is dented); .g, the water a
 // wet sole left, is the fragment stage's. u_impressionOn gates the whole path (0 = costs
 // nothing). The same helpers are in terrain.frag.
-uniform sampler2D u_impressionTex;      // near window (ImpressionField: 1 cm)
+// near window (ImpressionField: 1 cm): FieldAtlas slot FH_IMP_NEAR
 uniform vec2 u_impressionOrigin;
 uniform vec2 u_impressionExtent;
-uniform sampler2D u_impressionFarTex;   // far window (4 cm): the trail behind
+// far window (4 cm), the trail behind: FieldAtlas slot FH_IMP_FAR
 uniform vec2 u_impressionFarOrigin;
 uniform vec2 u_impressionFarExtent;
 uniform float u_impressionOn;           // 0 off, 1 the near window, 2 near + far
@@ -136,11 +204,11 @@ bool alandImpInside(vec2 uv) {
 vec3 alandImpression(vec2 xz) {
   vec2 un = (xz - u_impressionOrigin) / u_impressionExtent;
   float kn = alandImpInside(un) ? alandImpFeather(un) : 0.0;
-  vec3 n = kn > 0.0 ? textureLod(u_impressionTex, un, 0.0).rgb : vec3(0.0);
+  vec3 n = kn > 0.0 ? alandFieldH(FH_IMP_NEAR, un).rgb : vec3(0.0);
   vec3 f = vec3(0.0);
   if (u_impressionOn > 1.5 && kn < 1.0) {
     vec2 uf = (xz - u_impressionFarOrigin) / u_impressionFarExtent;
-    if (alandImpInside(uf)) f = textureLod(u_impressionFarTex, uf, 0.0).rgb * alandImpFeather(uf);
+    if (alandImpInside(uf)) f = alandFieldH(FH_IMP_FAR, uf).rgb * alandImpFeather(uf);
   }
   return mix(f, n, kn);
 }
@@ -161,14 +229,14 @@ float alandImpressionDrop(vec3 v) {
 // and the relief is what makes that shoreline look natural.
 //
 // Cascade 0 only (1 m texels, +-256 m around the camera, fading over its outer tenth): the
-// vertex stage has 16 texture units and uses 15 with this one, and displacement itself
+// far cascades are too coarse to place a creek's bank, and displacement itself
 // is gated off by the lod-0 morph ring not far past it. RT0 layout (a-water
 // WaterFieldPass): .b = shore distance in metres (+ over water), .a = packed flow weight
 // (-w wet, 1 + w_nearest known dry, 0 unknown). The weight is decoded per texel BEFORE
 // interpolating: a bilinear read between a creek (-1) and its bank (2) passes through
 // (0, 1), which decodes as still water. u_waterDispFlattenBandM = 0 turns this off (and
 // is 0 whenever no field is bound).
-uniform sampler2D u_waterFieldCascade0;
+// (FieldAtlas slot FF_WATER0)
 uniform vec2  u_waterFieldCenter[3];
 uniform float u_waterFieldHalfWidth[3];
 uniform float u_waterDispFlattenBandM;
@@ -183,16 +251,16 @@ float alandWaterDispKeep(vec2 worldXZ) {
   float hw = u_waterFieldHalfWidth[0];
   float m = max(abs(rel.x), abs(rel.y));
   if (m >= hw) return 1.0;
-  ivec2 size = textureSize(u_waterFieldCascade0, 0);
+  ivec2 size = ivec2(u_fieldFRect[FF_WATER0].zw);
   vec2 p = (rel / (2.0 * hw) + 0.5) * vec2(size) - 0.5;
   vec2 i = floor(p);
   vec2 f = p - i;
   ivec2 lo = clamp(ivec2(i), ivec2(0), size - 1);
   ivec2 hi = clamp(ivec2(i) + 1, ivec2(0), size - 1);
-  vec4 t00 = texelFetch(u_waterFieldCascade0, lo, 0);
-  vec4 t10 = texelFetch(u_waterFieldCascade0, ivec2(hi.x, lo.y), 0);
-  vec4 t01 = texelFetch(u_waterFieldCascade0, ivec2(lo.x, hi.y), 0);
-  vec4 t11 = texelFetch(u_waterFieldCascade0, hi, 0);
+  vec4 t00 = alandFieldFTexel(FF_WATER0, lo);
+  vec4 t10 = alandFieldFTexel(FF_WATER0, ivec2(hi.x, lo.y));
+  vec4 t01 = alandFieldFTexel(FF_WATER0, ivec2(lo.x, hi.y));
+  vec4 t11 = alandFieldFTexel(FF_WATER0, hi);
   float w = mix(mix(alandFlowWeightDecode(t00.a), alandFlowWeightDecode(t10.a), f.x),
                 mix(alandFlowWeightDecode(t01.a), alandFlowWeightDecode(t11.a), f.x), f.y);
   if (w <= 0.0) return 1.0;
@@ -209,7 +277,7 @@ float alandWaterDispKeep(vec2 worldXZ) {
 // where pieces lie (R8, 1 = under a piece, feathered at the sides), centred on the camera like
 // the water cascade, and the relief fades out under it. TerrainDirector.getDisplacementAt reads
 // the same bytes so feet plant on what is drawn. u_roadFlatOn = 0 whenever no field is bound.
-uniform sampler2D u_roadFlatTex;
+// (FieldAtlas slot FH_ROADFLAT)
 uniform vec2  u_roadFlatCenter;
 uniform float u_roadFlatHalfWidth;
 uniform float u_roadFlatOn;
@@ -218,7 +286,7 @@ float alandRoadDispKeep(vec2 worldXZ) {
   if (u_roadFlatOn < 0.5) return 1.0;
   vec2 rel = worldXZ - u_roadFlatCenter;
   if (max(abs(rel.x), abs(rel.y)) >= u_roadFlatHalfWidth) return 1.0;
-  return 1.0 - textureLod(u_roadFlatTex, rel / (2.0 * u_roadFlatHalfWidth) + 0.5, 0.0).r;
+  return 1.0 - alandFieldH(FH_ROADFLAT, rel / (2.0 * u_roadFlatHalfWidth) + 0.5).r;
 }
 
 out vec3 v_worldPos;
@@ -255,11 +323,11 @@ float tileHeight(float layer, vec2 uv) {
 }
 
 vec4 matParams(int id) {
-  return texelFetch(u_matParams, ivec2(id, 0), 0);
+  return alandFieldFTexel(FF_MATPARAMS, ivec2(id, 0));
 }
 // Row 3 r: stochastic tiling on (1, the default) or off (0). See terrain.frag matStochastic.
 bool matStochastic(int id) {
-  return texelFetch(u_matParams, ivec2(id, 3), 0).r > 0.5;
+  return alandFieldFTexel(FF_MATPARAMS, ivec2(id, 3)).r > 0.5;
 }
 
 // ---- Splat resolve — vertex-stage mirror of terrain.frag ---------------------
@@ -295,22 +363,19 @@ void gatherSplatTile(float wLayer, float wLayer2, float iLayer, float iLayer2,
   // textureLod: the vertex stage has no derivatives to pick a mip from. Splat tiles
   // carry no mipmaps, so lod 0 is the only level.
   bool hi = dot(textureLod(u_splatArray, vec3(uv, wLayer2), 0.0), vec4(1.0)) > 0.002;
-  ivec2 iSize = textureSize(u_splatIdxArray, 0).xy;
-  vec2 iScale = vec2(iSize) / vec2(wSize);
   for (int t = 0; t < 4; t++) {
     float kw = kernel[t] * lodW;
     if (kw <= 0.0005) continue;
     ivec2 p = clamp(base + ivec2(t & 1, t >> 1), ivec2(0), wSize - ivec2(1));
-    ivec2 q = min(ivec2(vec2(p) * iScale), iSize - ivec2(1));
     vec4 w0 = texelFetch(u_splatArray, ivec3(p, wL), 0);
-    vec4 d0 = texelFetch(u_splatIdxArray, ivec3(q, iL), 0) * 255.0 + 0.5;
+    vec4 d0 = texelFetch(u_splatArray, ivec3(p, iL), 0) * 255.0 + 0.5;
     splatAccum(int(d0.r), w0.r * kw, ids, wts);
     splatAccum(int(d0.g), w0.g * kw, ids, wts);
     splatAccum(int(d0.b), w0.b * kw, ids, wts);
     splatAccum(int(d0.a), w0.a * kw, ids, wts);
     if (hi) {
       vec4 w1 = texelFetch(u_splatArray, ivec3(p, wL2), 0);
-      vec4 d1 = texelFetch(u_splatIdxArray, ivec3(q, iL2), 0) * 255.0 + 0.5;
+      vec4 d1 = texelFetch(u_splatArray, ivec3(p, iL2), 0) * 255.0 + 0.5;
       splatAccum(int(d1.r), w1.r * kw, ids, wts);
       splatAccum(int(d1.g), w1.g * kw, ids, wts);
       splatAccum(int(d1.b), w1.b * kw, ids, wts);

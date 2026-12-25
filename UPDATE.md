@@ -1,5 +1,20 @@
 **Version 0.1.1**
 
+**Windows**
+
+* Cut every shader to **16 textures or fewer**. Browsers on Windows allow 16 per shader whatever
+  the GPU, and the terrain wanted 25, so the ground could not draw there. The small maps
+  (footprints, water, sky reflection, trails, moving shadows) now share two texture atlases
+  (`FieldAtlas.js`), and splat weights and material ids share one array. The READMEs no longer
+  ask for 32 texture units. Tested against a simulated 16-texture limit, not yet on Windows.
+* On a 16-texture device, **some placed lights lose their shadow or cookie** when there are more
+  than fit: 4 in total, 2 under a-starry-sky's clouds, fewer with the torch lit. The console says
+  so once. Devices with 32 are not affected.
+* A page that loads the source files one by one must now load `runtime/shading/FieldAtlas.js`
+  before `TerrainMaterial.js`. The `dist` builds already include it.
+* `test-sampler-budget` now fails above 16, and checks the worst case: fog, clouds, a torch, an
+  area light and an object with every map.
+
 **Terrain and water**
 
 * Fixed **Solve Water deleting strokes painted on the Channels layer**. Each solve now replaces

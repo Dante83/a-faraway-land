@@ -14,8 +14,6 @@ i mimo to zacząć się rysować po chwili.
 > **Ostrzeżenie:** to ciężki renderer czasu rzeczywistego. Jest przeznaczony dla dość mocnej karty graficznej
 > komputera (myśl o RTX 4070 i mocniejszych). Nie jest przeznaczony dla telefonów komórkowych.
 
-**Wymagania GPU:** przeglądarka musi zgłaszać co najmniej 32 jednostki teksturujące (`MAX_TEXTURE_IMAGE_UNITS`). WebGL2 gwarantuje tylko 16, a na urządzeniu z 16 jednostkami części sceny się nie narysują. Sprawdzisz to na [webglreport.com](https://webglreport.com/?v=2) w pozycji „Max Texture Image Units”.
-
 Prawie wszystko konfiguruje się **w edytorze**, który ma własną wbudowaną książkę dokumentacji
 (**Pomoc ▸ Dokumentacja**). Ten README obejmuje tylko uruchomienie edytora, umieszczenie świata na stronie
 i kilka pokręteł, które znajdują się w HTML.

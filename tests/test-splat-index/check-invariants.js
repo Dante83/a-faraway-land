@@ -53,23 +53,24 @@ const mipgen = C.readSrc('src/js/core/mip-generator.js');
   //materials — the single most damaging regression available in this file.
   [['terrain.frag', frag], ['terrain.vert', vert]].forEach(function(pair){
     const name = pair[0], src = pair[1];
-    //⚠ ONE ARRAY, FOUR LAYERS, since the sampler-budget pass: the four index halves are
-    //u_splatIdxArray layers (self, self2, parent, parent2) and the four weight halves are
-    //u_splatArray's. The rule is unchanged and so is what breaks it — a filtering fetch on
-    //the INDEX array lerps material ids into unrelated materials.
-    const filtered = new RegExp('\\btexture(Lod|Grad)?\\s*\\(\\s*u_splatIdxArray\\b');
-    ok(!filtered.test(src), name + ': u_splatIdxArray is never sampled with a filtering fetch');
+    //⚠ ONE ARRAY FOR WEIGHTS AND IDS: ids are the layers u_splatIdxLayers names, weights the
+    //layers u_splatLayers names, both in u_splatArray, which has a linear filter for the weights'
+    //one gating tap. So the rule is about the LAYER: a filtering fetch may never be handed an id
+    //layer.
+    const calls = src.match(/\btexture(Lod|Grad)?\s*\(\s*u_splatArray\b[^;]*;/g) || [];
+    ok(calls.length > 0 && calls.every(c => /,\s*wLayer2?\)/.test(c)),
+       name + ': every filtering fetch of u_splatArray names a weight layer (' + calls.length + ' weight taps)');
     //And the precision qualifier is what actually protects a packed byte: at mediump,
     //254 of the 256 values fail to round-trip through (b/255)*255 and floor() lands on an
     //unrelated material. Storage type does not save you; this line does.
     ok(/precision\s+highp\s+sampler2DArray\s*;/.test(src),
        name + ': declares precision highp sampler2DArray (index bytes are DATA)');
 
-    const idxFetch = (src.match(/texelFetch\s*\(\s*u_splatIdxArray\b/g) || []).length;
+    const idxFetch = (src.match(/texelFetch\s*\(\s*u_splatArray\s*,\s*ivec3\(p, iL2?\)/g) || []).length;
     ok(idxFetch >= 2, name + ': both index halves are read with texelFetch (' + idxFetch + ')');
     //The weight halves must be point-fetched at the SAME texels, or a slot's weight would
     //come from a different place than the id it belongs to.
-    const wFetch = (src.match(/texelFetch\s*\(\s*u_splatArray\b/g) || []).length;
+    const wFetch = (src.match(/texelFetch\s*\(\s*u_splatArray\b/g) || []).length - idxFetch;
     ok(wFetch >= 2, name + ': both weight halves are fetched at the same texels as the ids ('
        + wFetch + ')');
   });
@@ -118,8 +119,8 @@ const mipgen = C.readSrc('src/js/core/mip-generator.js');
     ok(frag.indexOf(u) === -1, 'terrain.frag: ' + u + ' is gone');
     ok(vert.indexOf(u) === -1, 'terrain.vert: ' + u + ' is gone');
   });
-  ok(/uniform sampler2D u_matParams/.test(frag) && /uniform sampler2D u_matParams/.test(vert),
-     'both stages read per-material scalars from u_matParams instead');
+  ok(/alandFieldFTexel\(FF_MATPARAMS,/.test(frag) && /alandFieldFTexel\(FF_MATPARAMS,/.test(vert),
+     'both stages read per-material scalars from the material table instead');
 }
 
 //--- 7: the parameter table's channel meanings agree with the library -------------

@@ -14,8 +14,6 @@ in einem Augenblick mit dem Zeichnen beginnt.
 > **Warnung:** Dies ist ein aufwendiger Echtzeit-Renderer. Er ist für eine halbwegs leistungsstarke
 > Desktop-GPU gedacht (etwa RTX 4070 und höher). Er ist nicht für Mobiltelefone gedacht.
 
-**GPU-Anforderung:** Dein Browser muss mindestens 32 Textureinheiten melden (`MAX_TEXTURE_IMAGE_UNITS`). WebGL2 garantiert nur 16, und auf einem Gerät mit 16 Einheiten werden Teile der Szene nicht gezeichnet. Deinen Wert findest du auf [webglreport.com](https://webglreport.com/?v=2) unter „Max Texture Image Units“.
-
 Fast alles wird **im Editor** konfiguriert, der sein eigenes eingebautes Dokumentationsbuch hat
 (**Hilfe ▸ Dokumentation**). Diese README behandelt nur das Starten des Editors, das Bringen einer Welt auf
 eine Seite und die wenigen Stellschrauben, die im HTML liegen.

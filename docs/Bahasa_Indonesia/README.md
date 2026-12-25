@@ -13,8 +13,6 @@ kamera, sehingga dunia bisa selebar beberapa kilometer dan tetap mulai tergambar
 > **Peringatan:** ini adalah renderer real-time yang berat. Dibuat untuk GPU desktop yang cukup bertenaga
 > (kira-kira RTX 4070 ke atas). Tidak dimaksudkan untuk ponsel.
 
-**Persyaratan GPU:** peramban Anda harus melaporkan minimal 32 unit tekstur (`MAX_TEXTURE_IMAGE_UNITS`). WebGL2 hanya menjamin 16, dan pada perangkat dengan 16 unit sebagian adegan tidak akan tergambar. Anda bisa memeriksanya di [webglreport.com](https://webglreport.com/?v=2) pada bagian "Max Texture Image Units".
-
 Hampir semua hal dikonfigurasi **di dalam editor**, yang memiliki buku dokumentasi bawaan sendiri
 (**Bantuan ▸ Dokumentasi**). README ini hanya membahas cara menjalankan editor, cara menampilkan dunia di
 halaman, dan beberapa pengaturan yang ada di HTML.

@@ -729,6 +729,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(renderer.xr) renderer.xr.enabled = xr;
       gpu.drawnRev = this._rev; gpu.drawnAt = this.now;
     }
+    //The shaders read both windows out of the field atlas (shading/FieldAtlas.js).
+    var FA = ALand.runtime.FieldAtlas;
+    if(FA){
+      FA.H.put('IMP_NEAR', gpu.near.texture, {dirty: changed || fade});
+      FA.H.put('IMP_FAR', gpu.far ? gpu.far.texture : null, {dirty: changed || fade});
+    }
     return { near: gpu.near.texture, far: gpu.far ? gpu.far.texture : null };
   };
   //Back-compat: the near window alone.
@@ -738,8 +744,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   };
 
   ImpressionField.prototype.dispose = function(){
-    var gpu = this._gpu;
+    var gpu = this._gpu, FA = ALand.runtime.FieldAtlas;
     if(!gpu) return;
+    if(FA){ FA.H.put('IMP_NEAR', null); FA.H.put('IMP_FAR', null); }
     gpu.groups.forEach(function(g){ g.mesh.geometry.dispose(); g.mesh.material.dispose(); });
     gpu.soleTex.forEach(function(t){ t.dispose(); });
     gpu.near.dispose(); if(gpu.far) gpu.far.dispose();

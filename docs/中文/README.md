@@ -8,8 +8,6 @@ A-Faraway-Land（*a-land*）是一个面向 [A-Frame Web Framework](https://afra
 
 > **警告：** 这是一个高负载的实时渲染器。它面向性能相当强的桌面 GPU（RTX 4070 及以上）设计，并不适用于手机。
 
-**显卡要求：**你的浏览器必须报告至少 32 个纹理单元（`MAX_TEXTURE_IMAGE_UNITS`）。WebGL2 只保证 16 个，在只有 16 个单元的设备上，场景的部分内容将无法绘制。可在 [webglreport.com](https://webglreport.com/?v=2) 的“Max Texture Image Units”一项查看。
-
 几乎所有内容都在**编辑器内**配置，编辑器自带一本内置文档（**帮助 ▸ 文档**）。本 README 只涵盖如何让编辑器运行起来、如何把世界放到页面上，以及少数只能在 HTML 中设置的选项。
 
 ## 与其他库协同工作

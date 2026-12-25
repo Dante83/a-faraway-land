@@ -163,8 +163,9 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
   };
 
   //Reset a layer to this family's "nothing here" constant. See emptyFill.
-  P.clearLayer = function(layer){
-    var f = this.emptyFill;
+  //`fill` overrides it for one family of a shared array.
+  P.clearLayer = function(layer, fill){
+    var f = fill || this.emptyFill;
     return this.fill(layer, f[0], f[1], f[2], f[3]);
   };
 

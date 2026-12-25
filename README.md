@@ -16,8 +16,6 @@ kilometres across and still start drawing in a moment.
 > **Warning:** this is a heavy real-time renderer. It is built for a reasonably powerful
 > desktop GPU (think RTX 4070 and up). It is not intended for mobile phones.
 
-**GPU requirement:** your browser must report at least 32 texture units (`MAX_TEXTURE_IMAGE_UNITS`). WebGL2 only guarantees 16, and on a 16-unit device parts of the scene will not draw. You can check yours at [webglreport.com](https://webglreport.com/?v=2) under "Max Texture Image Units".
-
 Almost everything is configured **inside the editor**, which has its own built-in
 documentation book (**Help ▸ Documentation**). This README only covers getting the
 editor running, getting a world onto a page, and the few knobs that live in HTML.

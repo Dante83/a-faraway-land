@@ -13,8 +13,6 @@ alrededor de la cámara, así que el mundo puede tener kilómetros de extensión
 > **Advertencia:** este es un renderizador en tiempo real muy exigente. Está pensado para una GPU de escritorio
 > razonablemente potente (piensa en una RTX 4070 o superior). No está pensado para teléfonos móviles.
 
-**Requisito de GPU:** tu navegador debe informar al menos 32 unidades de textura (`MAX_TEXTURE_IMAGE_UNITS`). WebGL2 solo garantiza 16, y en un dispositivo de 16 unidades partes de la escena no se dibujarán. Puedes consultar las tuyas en [webglreport.com](https://webglreport.com/?v=2), en «Max Texture Image Units».
-
 Casi todo se configura **dentro del editor**, que tiene su propio libro de documentación integrado
 (**Ayuda ▸ Documentación**). Este README solo cubre cómo poner en marcha el editor, cómo llevar un mundo a una página
 y las pocas opciones que viven en HTML.

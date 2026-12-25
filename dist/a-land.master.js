@@ -6728,11 +6728,80 @@ ALand.runtime.shaders = ALand.runtime.shaders || {};
 ALand.runtime.shaders.terrainVert = [
     '// GLSL ES 3.00 gives sampler2D and samplerCube a DEFAULT precision and gives the array',
     '// sampler types NONE, so an explicit qualifier is the only thing that pins what these are',
-    '// read at. It matters here beyond pedantry: u_splatIdxArray carries material IDS, and what',
+    '// read at. It matters here beyond pedantry: u_splatArray carries material IDS beside the weights, and what',
     '// decides whether (b/255)*255 comes back as b is the SAMPLER\'s precision, not the storage',
     '// type -- at fp16, 254 of the 256 byte values fail to round-trip and floor() lands on an',
     '// unrelated material. terrain.frag declares the same line for the same reason.',
     'precision highp sampler2DArray;',
+
+    '// THE FIELD ATLAS (runtime/shading/FieldAtlas.js: read its banner). The small clamped maps this',
+    '// shader reads live in two array textures, one RGBA32F and one RGBA16F, because a fragment shader',
+    '// may bind only 16 textures on Windows and this one wanted 25 by itself. Each map is a SLOT: a',
+    '// rectangle (texels) in one layer. Read them only through these functions, which hold the lookup',
+    '// inside the slot as ClampToEdge held it inside the texture. An empty slot reads zero.',
+    '//',
+    '// COPIED from FieldAtlas.GLSL, which the object materials splice; tests/test-sampler-budget/',
+    '// check-fields.js compares the two. Change it there first.',
+    '// @aland-fields-begin',
+    'uniform sampler2DArray u_fieldF;',
+    'uniform vec4 u_fieldFRect[10];',
+    'uniform float u_fieldFLayer[10];',
+    '#define FF_WATER0 0',
+    '#define FF_WATER1 1',
+    '#define FF_WATER2 2',
+    '#define FF_SWASH 3',
+    '#define FF_SWASH_FAR 4',
+    '#define FF_FLOW 5',
+    '#define FF_ROADUV 6',
+    '#define FF_MATPARAMS 7',
+    '#define FF_LTC1 8',
+    '#define FF_LTC2 9',
+    'vec4 alandFieldF(int slot, vec2 uv) {',
+      'vec4 r = u_fieldFRect[slot];',
+      'vec2 p = r.xy + clamp(uv * r.zw, vec2(0.5), r.zw - 0.5);',
+      'return textureLod(u_fieldF, vec3(p / vec2(textureSize(u_fieldF, 0).xy), u_fieldFLayer[slot]), 0.0);',
+    '}',
+    'vec4 alandFieldFTexel(int slot, ivec2 p) {',
+      'return texelFetch(u_fieldF, ivec3(ivec2(u_fieldFRect[slot].xy) + p, int(u_fieldFLayer[slot])), 0);',
+    '}',
+    'uniform sampler2DArray u_fieldH;',
+    'uniform vec4 u_fieldHRect[15];',
+    'uniform float u_fieldHLayer[15];',
+    '#define FH_IMP_NEAR 0',
+    '#define FH_IMP_FAR 1',
+    '#define FH_MOVER0 2',
+    '#define FH_MOVER1 3',
+    '#define FH_MOVER2 4',
+    '#define FH_MOVER3 5',
+    '#define FH_MOVER4 6',
+    '#define FH_MOVER5 7',
+    '#define FH_MOVER6 8',
+    '#define FH_MOVER7 9',
+    '#define FH_ENV 10',
+    '#define FH_WATERLIGHT 11',
+    '#define FH_UWVOL 12',
+    '#define FH_ROADFLAT 13',
+    '#define FH_BED 14',
+    'vec4 alandFieldH(int slot, vec2 uv) {',
+      'vec4 r = u_fieldHRect[slot];',
+      'vec2 p = r.xy + clamp(uv * r.zw, vec2(0.5), r.zw - 0.5);',
+      'return textureLod(u_fieldH, vec3(p / vec2(textureSize(u_fieldH, 0).xy), u_fieldHLayer[slot]), 0.0);',
+    '}',
+    'vec4 alandFieldHLevel(int slot, vec2 uv, float level) {',
+      'vec4 r = u_fieldHRect[slot];',
+      'float n = r.w * exp2(-level);',
+      'vec2 o = level < 0.5 ? vec2(0.0) : vec2(r.w, r.w - 2.0 * n);',
+      'vec2 p = r.xy + o + clamp(uv * n, vec2(0.5), vec2(max(n - 0.5, 0.5)));',
+      'return textureLod(u_fieldH, vec3(p / vec2(textureSize(u_fieldH, 0).xy), u_fieldHLayer[slot]), 0.0);',
+    '}',
+    'vec4 alandFieldHMip(int slot, vec2 uv, float lod) {',
+      'float top = log2(max(u_fieldHRect[slot].w, 1.0));',
+      'float l = clamp(lod, 0.0, top);',
+      'float l0 = floor(l);',
+      'vec4 a = alandFieldHLevel(slot, uv, l0);',
+      'return l > l0 ? mix(a, alandFieldHLevel(slot, uv, l0 + 1.0), l - l0) : a;',
+    '}',
+    '// @aland-fields-end',
 
     'in float skirt;',
 
@@ -6817,18 +6886,17 @@ ALand.runtime.shaders.terrainVert = [
     '// contract as the fragment stage — see the long note in terrain.frag; the resolve',
     '// below is a stripped mirror of resolveSplat there, so geometry displaces with the',
     '// same materials POM and shading render.',
-    '// (self 0-3, self 4-7, parent 0-3, parent 4-7) into each array. Layer 0 of the weights is',
-    '// the reserved zero constant; layer 0 of the indices is all-255, every slot empty.',
+    '// (self 0-3, self 4-7, parent 0-3, parent 4-7), weights and ids both layers of the one array.',
+    '// Layer 0 is the reserved zero weight; layer 1 is all-255 ids, every slot empty.',
     'uniform sampler2DArray u_splatArray;',
     'uniform vec4 u_splatLayers;',
-    'uniform sampler2DArray u_splatIdxArray;',
     'uniform vec4 u_splatIdxLayers;',
     'uniform sampler2DArray u_heightArray;',
     '// Per-material parameter table — r = 1/tiling, g = heightBlend, b = relief depth in',
     '// world metres (displacementScale), a = hasHeight. u_displacementScale /',
     '// u_parentDisplacementScale are the director\'s LOD gate (0 or 1), morph-blended so',
     '// displacement fades where the parent node has none.',
-    'uniform sampler2D u_matParams;',
+    '// (FieldAtlas slot FF_MATPARAMS: matParams() and friends below.)',
     'uniform int u_materialCount;',
     'uniform float u_displacementScale;',
     'uniform float u_parentDisplacementScale;',
@@ -6843,10 +6911,10 @@ ALand.runtime.shaders.terrainVert = [
     '// surface, .b = the rim heaped round it (m, added where nothing is dented); .g, the water a',
     '// wet sole left, is the fragment stage\'s. u_impressionOn gates the whole path (0 = costs',
     '// nothing). The same helpers are in terrain.frag.',
-    'uniform sampler2D u_impressionTex;      // near window (ImpressionField: 1 cm)',
+    '// near window (ImpressionField: 1 cm): FieldAtlas slot FH_IMP_NEAR',
     'uniform vec2 u_impressionOrigin;',
     'uniform vec2 u_impressionExtent;',
-    'uniform sampler2D u_impressionFarTex;   // far window (4 cm): the trail behind',
+    '// far window (4 cm), the trail behind: FieldAtlas slot FH_IMP_FAR',
     'uniform vec2 u_impressionFarOrigin;',
     'uniform vec2 u_impressionFarExtent;',
     'uniform float u_impressionOn;           // 0 off, 1 the near window, 2 near + far',
@@ -6864,11 +6932,11 @@ ALand.runtime.shaders.terrainVert = [
     'vec3 alandImpression(vec2 xz) {',
       'vec2 un = (xz - u_impressionOrigin) / u_impressionExtent;',
       'float kn = alandImpInside(un) ? alandImpFeather(un) : 0.0;',
-      'vec3 n = kn > 0.0 ? textureLod(u_impressionTex, un, 0.0).rgb : vec3(0.0);',
+      'vec3 n = kn > 0.0 ? alandFieldH(FH_IMP_NEAR, un).rgb : vec3(0.0);',
       'vec3 f = vec3(0.0);',
       'if (u_impressionOn > 1.5 && kn < 1.0) {',
         'vec2 uf = (xz - u_impressionFarOrigin) / u_impressionFarExtent;',
-        'if (alandImpInside(uf)) f = textureLod(u_impressionFarTex, uf, 0.0).rgb * alandImpFeather(uf);',
+        'if (alandImpInside(uf)) f = alandFieldH(FH_IMP_FAR, uf).rgb * alandImpFeather(uf);',
       '}',
       'return mix(f, n, kn);',
     '}',
@@ -6889,14 +6957,14 @@ ALand.runtime.shaders.terrainVert = [
     '// and the relief is what makes that shoreline look natural.',
     '//',
     '// Cascade 0 only (1 m texels, +-256 m around the camera, fading over its outer tenth): the',
-    '// vertex stage has 16 texture units and uses 15 with this one, and displacement itself',
+    '// far cascades are too coarse to place a creek\'s bank, and displacement itself',
     '// is gated off by the lod-0 morph ring not far past it. RT0 layout (a-water',
     '// WaterFieldPass): .b = shore distance in metres (+ over water), .a = packed flow weight',
     '// (-w wet, 1 + w_nearest known dry, 0 unknown). The weight is decoded per texel BEFORE',
     '// interpolating: a bilinear read between a creek (-1) and its bank (2) passes through',
     '// (0, 1), which decodes as still water. u_waterDispFlattenBandM = 0 turns this off (and',
     '// is 0 whenever no field is bound).',
-    'uniform sampler2D u_waterFieldCascade0;',
+    '// (FieldAtlas slot FF_WATER0)',
     'uniform vec2  u_waterFieldCenter[3];',
     'uniform float u_waterFieldHalfWidth[3];',
     'uniform float u_waterDispFlattenBandM;',
@@ -6911,16 +6979,16 @@ ALand.runtime.shaders.terrainVert = [
       'float hw = u_waterFieldHalfWidth[0];',
       'float m = max(abs(rel.x), abs(rel.y));',
       'if (m >= hw) return 1.0;',
-      'ivec2 size = textureSize(u_waterFieldCascade0, 0);',
+      'ivec2 size = ivec2(u_fieldFRect[FF_WATER0].zw);',
       'vec2 p = (rel / (2.0 * hw) + 0.5) * vec2(size) - 0.5;',
       'vec2 i = floor(p);',
       'vec2 f = p - i;',
       'ivec2 lo = clamp(ivec2(i), ivec2(0), size - 1);',
       'ivec2 hi = clamp(ivec2(i) + 1, ivec2(0), size - 1);',
-      'vec4 t00 = texelFetch(u_waterFieldCascade0, lo, 0);',
-      'vec4 t10 = texelFetch(u_waterFieldCascade0, ivec2(hi.x, lo.y), 0);',
-      'vec4 t01 = texelFetch(u_waterFieldCascade0, ivec2(lo.x, hi.y), 0);',
-      'vec4 t11 = texelFetch(u_waterFieldCascade0, hi, 0);',
+      'vec4 t00 = alandFieldFTexel(FF_WATER0, lo);',
+      'vec4 t10 = alandFieldFTexel(FF_WATER0, ivec2(hi.x, lo.y));',
+      'vec4 t01 = alandFieldFTexel(FF_WATER0, ivec2(lo.x, hi.y));',
+      'vec4 t11 = alandFieldFTexel(FF_WATER0, hi);',
       'float w = mix(mix(alandFlowWeightDecode(t00.a), alandFlowWeightDecode(t10.a), f.x),',
                     'mix(alandFlowWeightDecode(t01.a), alandFlowWeightDecode(t11.a), f.x), f.y);',
       'if (w <= 0.0) return 1.0;',
@@ -6937,7 +7005,7 @@ ALand.runtime.shaders.terrainVert = [
     '// where pieces lie (R8, 1 = under a piece, feathered at the sides), centred on the camera like',
     '// the water cascade, and the relief fades out under it. TerrainDirector.getDisplacementAt reads',
     '// the same bytes so feet plant on what is drawn. u_roadFlatOn = 0 whenever no field is bound.',
-    'uniform sampler2D u_roadFlatTex;',
+    '// (FieldAtlas slot FH_ROADFLAT)',
     'uniform vec2  u_roadFlatCenter;',
     'uniform float u_roadFlatHalfWidth;',
     'uniform float u_roadFlatOn;',
@@ -6946,7 +7014,7 @@ ALand.runtime.shaders.terrainVert = [
       'if (u_roadFlatOn < 0.5) return 1.0;',
       'vec2 rel = worldXZ - u_roadFlatCenter;',
       'if (max(abs(rel.x), abs(rel.y)) >= u_roadFlatHalfWidth) return 1.0;',
-      'return 1.0 - textureLod(u_roadFlatTex, rel / (2.0 * u_roadFlatHalfWidth) + 0.5, 0.0).r;',
+      'return 1.0 - alandFieldH(FH_ROADFLAT, rel / (2.0 * u_roadFlatHalfWidth) + 0.5).r;',
     '}',
 
     'out vec3 v_worldPos;',
@@ -6983,11 +7051,11 @@ ALand.runtime.shaders.terrainVert = [
     '}',
 
     'vec4 matParams(int id) {',
-      'return texelFetch(u_matParams, ivec2(id, 0), 0);',
+      'return alandFieldFTexel(FF_MATPARAMS, ivec2(id, 0));',
     '}',
     '// Row 3 r: stochastic tiling on (1, the default) or off (0). See terrain.frag matStochastic.',
     'bool matStochastic(int id) {',
-      'return texelFetch(u_matParams, ivec2(id, 3), 0).r > 0.5;',
+      'return alandFieldFTexel(FF_MATPARAMS, ivec2(id, 3)).r > 0.5;',
     '}',
 
     '// ---- Splat resolve — vertex-stage mirror of terrain.frag ---------------------',
@@ -7023,22 +7091,19 @@ ALand.runtime.shaders.terrainVert = [
       '// textureLod: the vertex stage has no derivatives to pick a mip from. Splat tiles',
       '// carry no mipmaps, so lod 0 is the only level.',
       'bool hi = dot(textureLod(u_splatArray, vec3(uv, wLayer2), 0.0), vec4(1.0)) > 0.002;',
-      'ivec2 iSize = textureSize(u_splatIdxArray, 0).xy;',
-      'vec2 iScale = vec2(iSize) / vec2(wSize);',
       'for (int t = 0; t < 4; t++) {',
         'float kw = kernel[t] * lodW;',
         'if (kw <= 0.0005) continue;',
         'ivec2 p = clamp(base + ivec2(t & 1, t >> 1), ivec2(0), wSize - ivec2(1));',
-        'ivec2 q = min(ivec2(vec2(p) * iScale), iSize - ivec2(1));',
         'vec4 w0 = texelFetch(u_splatArray, ivec3(p, wL), 0);',
-        'vec4 d0 = texelFetch(u_splatIdxArray, ivec3(q, iL), 0) * 255.0 + 0.5;',
+        'vec4 d0 = texelFetch(u_splatArray, ivec3(p, iL), 0) * 255.0 + 0.5;',
         'splatAccum(int(d0.r), w0.r * kw, ids, wts);',
         'splatAccum(int(d0.g), w0.g * kw, ids, wts);',
         'splatAccum(int(d0.b), w0.b * kw, ids, wts);',
         'splatAccum(int(d0.a), w0.a * kw, ids, wts);',
         'if (hi) {',
           'vec4 w1 = texelFetch(u_splatArray, ivec3(p, wL2), 0);',
-          'vec4 d1 = texelFetch(u_splatIdxArray, ivec3(q, iL2), 0) * 255.0 + 0.5;',
+          'vec4 d1 = texelFetch(u_splatArray, ivec3(p, iL2), 0) * 255.0 + 0.5;',
           'splatAccum(int(d1.r), w1.r * kw, ids, wts);',
           'splatAccum(int(d1.g), w1.g * kw, ids, wts);',
           'splatAccum(int(d1.b), w1.b * kw, ids, wts);',
@@ -7307,6 +7372,75 @@ ALand.runtime.shaders.terrainFrag = [
     'precision highp float;',
     'precision highp sampler2DArray;',
 
+    '// THE FIELD ATLAS (runtime/shading/FieldAtlas.js: read its banner). The small clamped maps this',
+    '// shader reads live in two array textures, one RGBA32F and one RGBA16F, because a fragment shader',
+    '// may bind only 16 textures on Windows and this one wanted 25 by itself. Each map is a SLOT: a',
+    '// rectangle (texels) in one layer. Read them only through these functions, which hold the lookup',
+    '// inside the slot as ClampToEdge held it inside the texture. An empty slot reads zero.',
+    '//',
+    '// COPIED from FieldAtlas.GLSL, which the object materials splice; tests/test-sampler-budget/',
+    '// check-fields.js compares the two. Change it there first.',
+    '// @aland-fields-begin',
+    'uniform sampler2DArray u_fieldF;',
+    'uniform vec4 u_fieldFRect[10];',
+    'uniform float u_fieldFLayer[10];',
+    '#define FF_WATER0 0',
+    '#define FF_WATER1 1',
+    '#define FF_WATER2 2',
+    '#define FF_SWASH 3',
+    '#define FF_SWASH_FAR 4',
+    '#define FF_FLOW 5',
+    '#define FF_ROADUV 6',
+    '#define FF_MATPARAMS 7',
+    '#define FF_LTC1 8',
+    '#define FF_LTC2 9',
+    'vec4 alandFieldF(int slot, vec2 uv) {',
+      'vec4 r = u_fieldFRect[slot];',
+      'vec2 p = r.xy + clamp(uv * r.zw, vec2(0.5), r.zw - 0.5);',
+      'return textureLod(u_fieldF, vec3(p / vec2(textureSize(u_fieldF, 0).xy), u_fieldFLayer[slot]), 0.0);',
+    '}',
+    'vec4 alandFieldFTexel(int slot, ivec2 p) {',
+      'return texelFetch(u_fieldF, ivec3(ivec2(u_fieldFRect[slot].xy) + p, int(u_fieldFLayer[slot])), 0);',
+    '}',
+    'uniform sampler2DArray u_fieldH;',
+    'uniform vec4 u_fieldHRect[15];',
+    'uniform float u_fieldHLayer[15];',
+    '#define FH_IMP_NEAR 0',
+    '#define FH_IMP_FAR 1',
+    '#define FH_MOVER0 2',
+    '#define FH_MOVER1 3',
+    '#define FH_MOVER2 4',
+    '#define FH_MOVER3 5',
+    '#define FH_MOVER4 6',
+    '#define FH_MOVER5 7',
+    '#define FH_MOVER6 8',
+    '#define FH_MOVER7 9',
+    '#define FH_ENV 10',
+    '#define FH_WATERLIGHT 11',
+    '#define FH_UWVOL 12',
+    '#define FH_ROADFLAT 13',
+    '#define FH_BED 14',
+    'vec4 alandFieldH(int slot, vec2 uv) {',
+      'vec4 r = u_fieldHRect[slot];',
+      'vec2 p = r.xy + clamp(uv * r.zw, vec2(0.5), r.zw - 0.5);',
+      'return textureLod(u_fieldH, vec3(p / vec2(textureSize(u_fieldH, 0).xy), u_fieldHLayer[slot]), 0.0);',
+    '}',
+    'vec4 alandFieldHLevel(int slot, vec2 uv, float level) {',
+      'vec4 r = u_fieldHRect[slot];',
+      'float n = r.w * exp2(-level);',
+      'vec2 o = level < 0.5 ? vec2(0.0) : vec2(r.w, r.w - 2.0 * n);',
+      'vec2 p = r.xy + o + clamp(uv * n, vec2(0.5), vec2(max(n - 0.5, 0.5)));',
+      'return textureLod(u_fieldH, vec3(p / vec2(textureSize(u_fieldH, 0).xy), u_fieldHLayer[slot]), 0.0);',
+    '}',
+    'vec4 alandFieldHMip(int slot, vec2 uv, float lod) {',
+      'float top = log2(max(u_fieldHRect[slot].w, 1.0));',
+      'float l = clamp(lod, 0.0, top);',
+      'float l0 = floor(l);',
+      'vec4 a = alandFieldHLevel(slot, uv, l0);',
+      'return l > l0 ? mix(a, alandFieldHLevel(slot, uv, l0 + 1.0), l - l0) : a;',
+    '}',
+    '// @aland-fields-end',
+
     'in vec3 v_worldPos;',
     'in vec2 v_worldXZ;',
     'in float v_morphT;',
@@ -7370,10 +7504,9 @@ ALand.runtime.shaders.terrainFrag = [
     '// eight-materials-per-WORLD behaviour exactly. (It is built by blitting the 1x1 constant',
     '// across a whole reserved layer -- an array has one size for all its layers, so the old',
     '// "a 1x1 tile answers every fragment identically" trick becomes an actual constant layer.)',
-    '// Same four layers again, in their own array because these are DATA and must never be',
-    '// filtered. Layer 0 is all-255 (every slot empty); layers 1 and 2 are the legacy constant',
-    '// pair a pre-index map falls back to.',
-    'uniform sampler2DArray u_splatIdxArray;',
+    '// Four more layers of u_splatArray, whose filter is there for the weights\' one gating tap and',
+    '// which texelFetch ignores. Layer 1 is all-255 (every slot empty); layers 2 and 3 are the legacy',
+    '// constant pair a pre-index map falls back to.',
     'uniform vec4 u_splatIdxLayers;',
     'uniform sampler2DArray u_albedoArray;',
     'uniform sampler2DArray u_normalArray;',
@@ -7393,7 +7526,7 @@ ALand.runtime.shaders.terrainFrag = [
     '//   b = displacementScale (world metres, vertex stage)   a = 1 if it has a height map',
     '// A texture rather than uniform arrays because MaterialLibrary grows at runtime and a',
     '// statically-sized array would force a recompile on every material import.',
-    'uniform sampler2D u_matParams;',
+    '// (FieldAtlas slot FF_MATPARAMS: matParams() and friends below.)',
     'uniform int u_materialCount;',
 
     '// How many materials can blend at ONE texel. Eight is what the old shader blended',
@@ -7447,10 +7580,10 @@ ALand.runtime.shaders.terrainFrag = [
     '// couple of dead multiplies.',
     '// Runtime body impressions (ImpressionField, the same windows and helpers as terrain.vert):',
     '// fragment-side shade of the prints — see the FOOTPRINTS block after alandWetState in main().',
-    'uniform sampler2D u_impressionTex;      // near window (ImpressionField: 1 cm)',
+    '// near window (ImpressionField: 1 cm): FieldAtlas slot FH_IMP_NEAR',
     'uniform vec2 u_impressionOrigin;',
     'uniform vec2 u_impressionExtent;',
-    'uniform sampler2D u_impressionFarTex;   // far window (4 cm): the trail behind',
+    '// far window (4 cm), the trail behind: FieldAtlas slot FH_IMP_FAR',
     'uniform vec2 u_impressionFarOrigin;',
     'uniform vec2 u_impressionFarExtent;',
     'uniform float u_impressionOn;           // 0 off, 1 the near window, 2 near + far',
@@ -7468,11 +7601,11 @@ ALand.runtime.shaders.terrainFrag = [
     'vec3 alandImpression(vec2 xz) {',
       'vec2 un = (xz - u_impressionOrigin) / u_impressionExtent;',
       'float kn = alandImpInside(un) ? alandImpFeather(un) : 0.0;',
-      'vec3 n = kn > 0.0 ? textureLod(u_impressionTex, un, 0.0).rgb : vec3(0.0);',
+      'vec3 n = kn > 0.0 ? alandFieldH(FH_IMP_NEAR, un).rgb : vec3(0.0);',
       'vec3 f = vec3(0.0);',
       'if (u_impressionOn > 1.5 && kn < 1.0) {',
         'vec2 uf = (xz - u_impressionFarOrigin) / u_impressionFarExtent;',
-        'if (alandImpInside(uf)) f = textureLod(u_impressionFarTex, uf, 0.0).rgb * alandImpFeather(uf);',
+        'if (alandImpInside(uf)) f = alandFieldH(FH_IMP_FAR, uf).rgb * alandImpFeather(uf);',
       '}',
       'return mix(f, n, kn);',
     '}',
@@ -7493,12 +7626,9 @@ ALand.runtime.shaders.terrainFrag = [
     '//               reads as a soundscape map with nothing else competing for attention.',
     '//',
     '// ⚠ COMPILED OUT UNLESS ALAND_BED_OVERLAY IS DEFINED, and the define is the EDITOR\'s. This',
-    '// is an authoring surface: a shipped world never paints one, u_bedTex is null there, and a',
-    '// sampler that is only ever null still costs a texture unit. That unit is the difference',
-    '// between a runtime program that links on a 16-unit device and one that does not, which is',
-    '// a strictly better use for it than a feature nobody outside the editor can reach.',
+    '// is an authoring surface: a shipped world never paints one, so its program does not carry it.',
     '#ifdef ALAND_BED_OVERLAY',
-    'uniform sampler2D u_bedTex;',
+    '// (the map is FieldAtlas slot FH_BED)',
     'uniform vec2 u_bedOrigin;',
     'uniform vec2 u_bedExtent;',
     'uniform float u_bedOn;',
@@ -7516,9 +7646,9 @@ ALand.runtime.shaders.terrainFrag = [
     'uniform float u_lightRange;',
     'uniform float u_lightBake;',
 
-    '// The sky, PMREM-filtered into a CubeUV atlas by SkyEnvironment. sampler2D, not',
-    '// samplerCube: a PMREM result is a 2D atlas with the six faces and every roughness mip',
-    '// packed into it, which is what textureCubeUV() above knows how to address.',
+    '// The sky, PMREM-filtered into a CubeUV atlas by SkyEnvironment: a flat sheet with the six faces',
+    '// and every roughness mip packed into it, held in the field atlas (slot FH_ENV) and read by',
+    '// alandEnvAt() below.',
     '//',
     '// BOTH HALVES — specular below, and the diffuse irradiance a few hundred lines down.',
     '//',
@@ -7546,7 +7676,7 @@ ALand.runtime.shaders.terrainFrag = [
     '// No mip-count uniform here on purpose: textureCubeUV() derives the roughness->mip walk',
     '// from the CUBEUV_MAX_MIP define, so a uniform would be a second source of truth for the',
     '// same number and the two could disagree.',
-    'uniform sampler2D u_envMap;',
+    '// (FieldAtlas slot FH_ENV, read by alandEnvAt() below)',
     'uniform float u_envOn;',
     '// The captured dome describes the sky\'s DISTRIBUTION honestly and its MAGNITUDE not at all —',
     '// that half is downstream of whatever grading the sky library chose for its own appearance.',
@@ -7824,8 +7954,8 @@ ALand.runtime.shaders.terrainFrag = [
       'return clamp(d / (u_csmParams.w * (0.5 - margin)), 0.0, 1.0);',
     '}',
 
-    '// MOVER TILES: objects that never stop moving are in no cascade. Each has a layer of its own',
-    '// here, redrawn every frame (TerrainSunCSM._renderMovers). All layers share one light basis, so',
+    '// MOVER TILES: objects that never stop moving are in no cascade. Each has a tile of its own',
+    '// in the field atlas, redrawn every frame (TerrainSunCSM._renderMovers). All tiles share one light basis, so',
     '// the position is projected once and compared with a centre per tile.',
     '//   u_moverInfo    (tile count, uv margin)    u_moverRight/Up/Fwd  the light basis',
     '//   u_moverBox[i]  (centre along right, along up, half width, near depth), metres',
@@ -7833,7 +7963,7 @@ ALand.runtime.shaders.terrainFrag = [
     '// A receiver past the far plane clamps to it, so ground well below a mover is still shadowed and',
     '// the slab stays shallow. MIN across tiles, not a product: two tiles can hold the same overlap.',
     '// alandMoverShadow in ObjectMaterial is the same function; sun-csm.test.js compares them.',
-    'uniform sampler2DArray u_moverArray;',
+    '// (the tiles are FieldAtlas slots FH_MOVER0 .. FH_MOVER7)',
     'uniform vec4 u_moverInfo;',
     'uniform vec3 u_moverRight;',
     'uniform vec3 u_moverUp;',
@@ -7853,7 +7983,7 @@ ALand.runtime.shaders.terrainFrag = [
         'vec2 uv = (lp.xy - b.xy) / (2.0 * b.z) + 0.5;',
         'float z = (lp.z - b.w) / u_moverAux[i].x;',
         'if (z < 0.0 || min(uv.x, uv.y) < lo || max(uv.x, uv.y) > 1.0 - lo) continue;',
-        'vec4 m = textureLod(u_moverArray, vec3(uv, float(i)), 0.0);',
+        'vec4 m = alandFieldH(FH_MOVER0 + i, uv);',
         'vis = min(vis, mix(1.0, csmFromMoments(m, vec3(uv, min(z, 1.0))), u_moverAux[i].y));',
       '}',
       'return vis;',
@@ -8007,15 +8137,17 @@ ALand.runtime.shaders.terrainFrag = [
     '// surface. Parameters only, like the rest of the block; a-water owns the model. Hand copy of',
     '// a-water\'s UnderwaterVolumePass.CONSUMER_GLSL: keep in step.',
     'uniform float u_uwVolOn;       // 0 off, 1 on, 2 = debug: the volume\'s light only',
-    'uniform sampler2D u_uwVolAtlas;',
+    '// (the sheet of slices is FieldAtlas slot FH_UWVOL, re-tiled there to fit a layer)',
     'uniform mat4  u_uwVolViewProj;',
     'uniform vec4  u_uwVolCam;      // (the volume\'s camera xyz, range m)',
     'uniform vec4  u_uwVolGrid;     // (froxels across, down, slices, tiles across)',
     'uniform vec4  u_uwVolShape;    // (slice power, atlas w, atlas h, 0)',
     'vec3 alandUwVolSlice(vec2 px, float k) {',
-      'float ty = floor(k / u_uwVolGrid.w);',
-      'float tx = k - ty * u_uwVolGrid.w;',
-      'return texture(u_uwVolAtlas, (vec2(tx, ty) * u_uwVolGrid.xy + px) / u_uwVolShape.yz).rgb;',
+      'vec2 sheet = u_fieldHRect[FH_UWVOL].zw;',
+      'float across = floor(sheet.x / u_uwVolGrid.x + 0.5);',
+      'float ty = floor(k / across);',
+      'float tx = k - ty * across;',
+      'return alandFieldH(FH_UWVOL, (vec2(tx, ty) * u_uwVolGrid.xy + px) / sheet).rgb;',
     '}',
     '// rgb = in-scattered light between the camera and worldPos; w = 1 valid, 0 = use u_uwMurk',
     '// (off, or this pass is not the volume\'s camera: a mirror or capture).',
@@ -8038,8 +8170,8 @@ ALand.runtime.shaders.terrainFrag = [
     '// placed objects, so this block is the ONE copy of the math: ObjectMaterial cuts the span',
     '// between the two @aland-caustics markers out of this file (ALand.runtime.shaders.terrainFrag)',
     '// and splices it into every adopted object material. Keep it self-contained: it may use only',
-    '// its own uniforms, GLSL built-ins, and the three lookups each consumer defines (prototypes',
-    '// at the top of the span).',
+    '// its own uniforms, GLSL built-ins, the field atlas lookups (@aland-fields, which every consumer',
+    '// has), and the lookups each consumer defines (prototypes at the top of the span).',
     '//',
     '// Two effects, both of a-water\'s one caustic model, whose numbers a-water writes every frame',
     '// through TerrainMaterial.setCaustics (pattern texture, clock, sun, shape, scale):',
@@ -8064,12 +8196,12 @@ ALand.runtime.shaders.terrainFrag = [
     'uniform vec3  u_causticFlow;        // xz: the current the viewer is in (m/s); z: advect period s, 0 = still',
     '// The current PER POINT (supersedes u_causticFlow while bound): a-water\'s FlowFoamPass window,',
     '// gb = the current in m/s, the same field its flowing surface\'s ripples ride.',
-    'uniform sampler2D u_causticFlowMap;',
+    '// (FieldAtlas slot FF_FLOW)',
     'uniform vec4  u_causticFlowFrame;   // (centre x, centre z, half-width m, advect period s); half-width 0 = none',
     'uniform vec4  u_causticFlowTune;    // (flowing from m/s, fully by m/s, min tile still m, min tile flowing m)',
     'uniform vec3  u_causticShimmer;     // (on, strength: fraction of the sun at the waterline, reach m)',
     'uniform vec3  u_causticGlow;        // (falloff r0 m, shadow radius m, pattern depth m)',
-    'uniform sampler2D u_waterLight;     // the sunlit water, top-down, mip-mapped (WaterLightField)',
+    '// the sunlit water, top-down, with its mips (WaterLightField): FieldAtlas slot FH_WATERLIGHT',
     'uniform vec3  u_waterLightFrame;    // (centre x, centre z, half-width m); half-width 0 = none yet',
 
     '// Defined by each consumer: the STILL water level at a point (never the wave-displaced surface:',
@@ -8085,8 +8217,8 @@ ALand.runtime.shaders.terrainFrag = [
       'if (u_waterLightFrame.z <= 0.0) return vec2(0.0);',
       'vec2 uv = (xz - u_waterLightFrame.xy) / (2.0 * u_waterLightFrame.z) + 0.5;',
       'if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec2(0.0);',
-      'float texelM = 2.0 * u_waterLightFrame.z / float(textureSize(u_waterLight, 0).x);',
-      'return textureLod(u_waterLight, uv, log2(max(radiusM / texelM, 1.0))).rg;',
+      'float texelM = 2.0 * u_waterLightFrame.z / u_fieldHRect[FH_WATERLIGHT].w;',
+      'return alandFieldHMip(FH_WATERLIGHT, uv, log2(max(radiusM / texelM, 1.0))).rg;',
     '}',
 
     '// One tap pair of the pattern: two scrolls at non-parallel speeds, min of the two webs',
@@ -8131,7 +8263,7 @@ ALand.runtime.shaders.terrainFrag = [
       'vec2 d = abs(off);',
       'float inside = 1.0 - smoothstep(0.9 * u_causticFlowFrame.z, u_causticFlowFrame.z, max(d.x, d.y));',
       'if (inside <= 0.0) return vec3(0.0);             // beyond the window: still (faint by then)',
-      'vec2 v = textureLod(u_causticFlowMap, off / (2.0 * u_causticFlowFrame.z) + 0.5, 0.0).gb * inside;',
+      'vec2 v = alandFieldF(FF_FLOW, off / (2.0 * u_causticFlowFrame.z) + 0.5).gb * inside;',
       'return vec3(v, smoothstep(u_causticFlowTune.x, u_causticFlowTune.y, length(v)));',
     '}',
     'vec3 alandCausticPattern(vec2 pxz, float path, bool disperse){',
@@ -8292,9 +8424,7 @@ ALand.runtime.shaders.terrainFrag = [
     '// waterFieldLevelAt in a-water\'s water-shader.glsl and WaterFieldPass\'s own',
     '// cascadeIndexFor on the CPU; all three must agree on which cascade owns a',
     '// point. Kept unrolled, like the original, rather than looping over the arrays.',
-    'uniform sampler2D u_waterFieldCascade0;',
-    'uniform sampler2D u_waterFieldCascade1;',
-    'uniform sampler2D u_waterFieldCascade2;',
+    '// (the cascades are FieldAtlas slots FF_WATER0 .. FF_WATER2)',
     'uniform vec2  u_waterFieldCenter[3];',
     'uniform float u_waterFieldHalfWidth[3];',
     'uniform float u_waterClipOn;   // 1 while a sibling ocean wants above-water fragments cut',
@@ -8308,11 +8438,11 @@ ALand.runtime.shaders.terrainFrag = [
       'float m0 = max(d0.x, d0.y);',
       'if (m0 < hw0) {',
         'vec2 uv0 = (worldXZ - u_waterFieldCenter[0]) / (2.0 * hw0) + 0.5;',
-        'vec4 f = texture(u_waterFieldCascade0, uv0);',
+        'vec4 f = alandFieldF(FF_WATER0, uv0);',
         'float edgeT = smoothstep(hw0 * 0.9, hw0, m0);',
         'if (edgeT > 0.0) {',
           'vec2 uv1 = (worldXZ - u_waterFieldCenter[1]) / (2.0 * u_waterFieldHalfWidth[1]) + 0.5;',
-          'f = mix(f, texture(u_waterFieldCascade1, uv1), edgeT);',
+          'f = mix(f, alandFieldF(FF_WATER1, uv1), edgeT);',
         '}',
         'return f;',
       '}',
@@ -8321,18 +8451,18 @@ ALand.runtime.shaders.terrainFrag = [
       'float m1 = max(d1.x, d1.y);',
       'if (m1 < hw1) {',
         'vec2 uv1 = (worldXZ - u_waterFieldCenter[1]) / (2.0 * hw1) + 0.5;',
-        'vec4 f = texture(u_waterFieldCascade1, uv1);',
+        'vec4 f = alandFieldF(FF_WATER1, uv1);',
         'float edgeT = smoothstep(hw1 * 0.9, hw1, m1);',
         'if (edgeT > 0.0) {',
           'vec2 uv2 = (worldXZ - u_waterFieldCenter[2]) / (2.0 * u_waterFieldHalfWidth[2]) + 0.5;',
-          'f = mix(f, texture(u_waterFieldCascade2, uv2), edgeT);',
+          'f = mix(f, alandFieldF(FF_WATER2, uv2), edgeT);',
         '}',
         'return f;',
       '}',
       '// Inside cascade 2, or beyond every cascade — clamp to the coarsest rather',
       '// than falling back to a flat plane, so the field\'s reach has no hard edge.',
       'vec2 uv2 = (worldXZ - u_waterFieldCenter[2]) / (2.0 * u_waterFieldHalfWidth[2]) + 0.5;',
-      'return texture(u_waterFieldCascade2, uv2);',
+      'return alandFieldF(FF_WATER2, uv2);',
     '}',
     'float alandWaterFieldLevelAt(vec2 worldXZ) {',
       'return alandWaterFieldAt(worldXZ).r;',
@@ -8351,12 +8481,45 @@ ALand.runtime.shaders.terrainFrag = [
     '}',
     '#include <lights_pars_begin>',
     '#include <shadowmap_pars_fragment>',
-    '// textureCubeUV(sampler2D, vec3 dir, float roughness) — the roughness-filtered fetch into',
-    '// a PMREM atlas. Safe to #include (unlike lights_physical_pars_fragment): it declares one',
+    '// The roughness-filtered fetch into a PMREM atlas, three\'s version. Safe to #include (unlike lights_physical_pars_fragment): it declares one',
     '// sampling helper and no material structs, so nothing collides with our ggxBRDF pipeline.',
     '// Guarded internally on ENVMAP_TYPE_CUBE_UV, which TerrainMaterial defines unconditionally',
     '// along with the CUBEUV_TEXEL_* sizes the atlas layout depends on.',
     '#include <cube_uv_reflection_fragment>',
+    '#ifdef ENVMAP_TYPE_CUBE_UV',
+    '// three\'s bilinearCubeUV and textureCubeUV (r173), reading the sky out of the field atlas instead',
+    '// of a sampler of its own. The face, UV and roughness helpers are three\'s, from the chunk above.',
+    '// COPIED from FieldAtlas.ENV_GLSL, which object materials under our own sky use too.',
+    '// check-fields.js compares these with the chunk, so a three upgrade that moves the layout fails',
+    '// there and not in the look of the ground.',
+    '// @aland-env-begin',
+    'vec3 alandEnvBilinear(vec3 direction, float mipInt) {',
+      'float face = getFace(direction);',
+      'float filterInt = max(cubeUV_minMipLevel - mipInt, 0.0);',
+      'mipInt = max(mipInt, cubeUV_minMipLevel);',
+      'float faceSize = exp2(mipInt);',
+      'highp vec2 uv = getUV(direction, face) * (faceSize - 2.0) + 1.0;',
+      'if (face > 2.0) {',
+        'uv.y += faceSize;',
+        'face -= 3.0;',
+      '}',
+      'uv.x += face * faceSize;',
+      'uv.x += filterInt * 3.0 * cubeUV_minTileSize;',
+      'uv.y += 4.0 * (exp2(CUBEUV_MAX_MIP) - faceSize);',
+      'uv.x *= CUBEUV_TEXEL_WIDTH;',
+      'uv.y *= CUBEUV_TEXEL_HEIGHT;',
+      'return alandFieldH(FH_ENV, uv).rgb;',
+    '}',
+    'vec4 alandEnvAt(vec3 sampleDir, float roughness) {',
+      'float mip = clamp(roughnessToMip(roughness), cubeUV_m0, CUBEUV_MAX_MIP);',
+      'float mipF = fract(mip);',
+      'float mipInt = floor(mip);',
+      'vec3 color0 = alandEnvBilinear(sampleDir, mipInt);',
+      'if (mipF == 0.0) return vec4(color0, 1.0);',
+      'return vec4(mix(color0, alandEnvBilinear(sampleDir, mipInt + 1.0), mipF), 1.0);',
+    '}',
+    '// @aland-env-end',
+    '#endif',
 
     '// Tile textures (heightmap, splatmap) are baked EDGE-ALIGNED: texel 0 sits',
     '// exactly ON the tile\'s min edge and texel N-1 ON the max edge, so adjacent',
@@ -8383,18 +8546,18 @@ ALand.runtime.shaders.terrainFrag = [
     '//   row 0: r = 1/tiling, g = heightBlend, b = displacementScale (m), a = hasHeight',
     '//   row 1: r = heightLo, g = height gain (1/(hi-lo))   — see MaterialLibrary._heightRange',
     'vec4 matParams(int id) {',
-      'return texelFetch(u_matParams, ivec2(id, 0), 0);',
+      'return alandFieldFTexel(FF_MATPARAMS, ivec2(id, 0));',
     '}',
     'vec4 matParams2(int id) {',
-      'return texelFetch(u_matParams, ivec2(id, 1), 0);',
+      'return alandFieldFTexel(FF_MATPARAMS, ivec2(id, 1));',
     '}',
     '//   row 2: rgb = emissive tint, a = emissive strength in nits (0 = no emissive map)',
     'vec4 matParams3(int id) {',
-      'return texelFetch(u_matParams, ivec2(id, 2), 0);',
+      'return alandFieldFTexel(FF_MATPARAMS, ivec2(id, 2));',
     '}',
     '//   row 3: r = stochastic tiling, 1 = on (default), 0 = plain periodic tiling (MaterialLibrary.stochasticOf)',
     'bool matStochastic(int id) {',
-      'return texelFetch(u_matParams, ivec2(id, 3), 0).r > 0.5;',
+      'return alandFieldFTexel(FF_MATPARAMS, ivec2(id, 3)).r > 0.5;',
     '}',
 
     '// ---- Wet ground beside a sibling\'s water (a-water WATER-TYPES Phase 9a) ----------------------',
@@ -8423,13 +8586,13 @@ ALand.runtime.shaders.terrainFrag = [
     '// backwash uncovered a dark, glossy "submerged" strip below it (Dante, 2026-09-30). Where this map',
     '// is bound: r = the live level (still + breaker + swash), g = the recent high water (falls back at',
     '// a drying rate). Lakes and rivers carry their still level in r, so nothing changes there.',
-    'uniform sampler2D u_swashMap;',
+    '// (FieldAtlas slot FF_SWASH)',
     'uniform vec4  u_swashFrame;  // (centre x, centre z, half-width m, 1 = bound)',
     'uniform vec4  u_swashLook;   // (memory wetness, memory film, memory fade m, 0)',
     '// The same map again, wider and coarser (a-water: ±896 m at 1.75 m against the near ±512 m at',
     '// 0.5 m). Both are one closed-form function of the waves, so they agree where they overlap, and',
     '// the far one takes over as the near one fades out. Past it, the still-level band.',
-    'uniform sampler2D u_swashFarMap;',
+    '// (FieldAtlas slot FF_SWASH_FAR)',
     'uniform vec4  u_swashFarFrame;  // (centre x, centre z, half-width m, 1 = bound)',
     '// Debug view 14: (territory, memory wetness, the far map\'s share).',
     'vec3 g_dbgSwash = vec3(0.0);',
@@ -8495,8 +8658,8 @@ ALand.runtime.shaders.terrainFrag = [
       'float k = kN + kF;',
       'if (k > 0.0) {',
         'vec4 sw = vec4(0.0);',
-        'if (kN > 0.0) sw += kN * texture(u_swashMap, nUV);',
-        'if (kF > 0.0) sw += kF * texture(u_swashFarMap, fUV);',
+        'if (kN > 0.0) sw += kN * alandFieldF(FF_SWASH, nUV);',
+        'if (kF > 0.0) sw += kF * alandFieldF(FF_SWASH_FAR, fUV);',
         'sw /= k;',
         'level = mix(wf.r, sw.r, k);',
         '// Only where the swash can reach (b, a-water\'s SwashSurfacePass): beyond it the surf rule\'s',
@@ -8608,26 +8771,21 @@ ALand.runtime.shaders.terrainFrag = [
       '// an implicit-LOD fetch is undefined. Splat tiles carry no mipmaps, so lod 0 is the',
       '// only level and the two are otherwise identical.',
       'bool hi = dot(textureLod(u_splatArray, vec3(uv, wLayer2), 0.0), vec4(1.0)) > 0.002;',
-      '// Index tiles may be coarser than the weight tiles, so map weight texels into index',
-      '// texels by relative size. With both families in arrays of the same size this is the',
-      '// identity — but it costs nothing and it is still the honest expression of the rule, so',
-      '// a world that ever bakes coarser index tiles keeps working.',
-      'ivec2 iSize = textureSize(u_splatIdxArray, 0).xy;',
-      'vec2 iScale = vec2(iSize) / vec2(wSize);',
+      '// Weights and ids are layers of ONE array, so one texel coordinate addresses both. (A coarser',
+      '// id tile is nearest-upscaled into its layer as it is copied in: TerrainDirector.)',
       'for (int t = 0; t < 4; t++) {',
         'float kw = kernel[t] * lodW;',
         'if (kw <= 0.0005) continue;',
         'ivec2 p = clamp(base + ivec2(t & 1, t >> 1), ivec2(0), wSize - ivec2(1));',
-        'ivec2 q = min(ivec2(vec2(p) * iScale), iSize - ivec2(1));',
         'vec4 w0 = texelFetch(u_splatArray, ivec3(p, wL), 0);',
-        'vec4 d0 = texelFetch(u_splatIdxArray, ivec3(q, iL), 0) * 255.0 + 0.5;',
+        'vec4 d0 = texelFetch(u_splatArray, ivec3(p, iL), 0) * 255.0 + 0.5;',
         'splatAccum(int(d0.r), w0.r * kw, ids, wts);',
         'splatAccum(int(d0.g), w0.g * kw, ids, wts);',
         'splatAccum(int(d0.b), w0.b * kw, ids, wts);',
         'splatAccum(int(d0.a), w0.a * kw, ids, wts);',
         'if (hi) {',
           'vec4 w1 = texelFetch(u_splatArray, ivec3(p, wL2), 0);',
-          'vec4 d1 = texelFetch(u_splatIdxArray, ivec3(q, iL2), 0) * 255.0 + 0.5;',
+          'vec4 d1 = texelFetch(u_splatArray, ivec3(p, iL2), 0) * 255.0 + 0.5;',
           'splatAccum(int(d1.r), w1.r * kw, ids, wts);',
           'splatAccum(int(d1.g), w1.g * kw, ids, wts);',
           'splatAccum(int(d1.b), w1.b * kw, ids, wts);',
@@ -8707,7 +8865,7 @@ ALand.runtime.shaders.terrainFrag = [
     '// material changes; every other one keeps world X/Z exactly as before. The map is the frame\'s',
     '// linearisation around this fragment, so POM\'s marched points and the height blend read the',
     '// same texture position the albedo does.',
-    'uniform sampler2D u_roadUVTex;',
+    '// (FieldAtlas slot FF_ROADUV)',
     'uniform vec2  u_roadUVCenter;',
     'uniform float u_roadUVHalfWidth;',
     'uniform float u_roadUVOn;',
@@ -8728,16 +8886,16 @@ ALand.runtime.shaders.terrainFrag = [
       'vec2 rel = xz - u_roadUVCenter;',
       'float hw = u_roadUVHalfWidth;',
       'if (max(abs(rel.x), abs(rel.y)) >= hw * 0.99) return;',
-      'ivec2 size = textureSize(u_roadUVTex, 0);',
+      'ivec2 size = ivec2(u_fieldFRect[FF_ROADUV].zw);',
       'vec2 p = (rel / (2.0 * hw) + 0.5) * vec2(size) - 0.5;',
       'vec2 i = floor(p);',
       'vec2 f = p - i;',
       'ivec2 lo = clamp(ivec2(i), ivec2(0), size - 1);',
       'ivec2 hi = clamp(ivec2(i) + 1, ivec2(0), size - 1);',
-      'vec4 t00 = texelFetch(u_roadUVTex, lo, 0);',
-      'vec4 t10 = texelFetch(u_roadUVTex, ivec2(hi.x, lo.y), 0);',
-      'vec4 t01 = texelFetch(u_roadUVTex, ivec2(lo.x, hi.y), 0);',
-      'vec4 t11 = texelFetch(u_roadUVTex, hi, 0);',
+      'vec4 t00 = alandFieldFTexel(FF_ROADUV, lo);',
+      'vec4 t10 = alandFieldFTexel(FF_ROADUV, ivec2(hi.x, lo.y));',
+      'vec4 t01 = alandFieldFTexel(FF_ROADUV, ivec2(lo.x, hi.y));',
+      'vec4 t11 = alandFieldFTexel(FF_ROADUV, hi);',
       '// All four must be the same trail: same material + mirror code, and coordinates that agree',
       '// (two routes meeting, or a loop\'s seam, put unrelated (u, v) side by side — interpolating',
       '// those would smear the texture, so the fragment keeps world coordinates instead).',
@@ -9594,7 +9752,7 @@ ALand.runtime.shaders.terrainFrag = [
         'if (slotW[i] <= 0.001) continue;',
         'float uvScaleI = matParams(slotId[i]).r;',
         '// ⚠ ONE blendChannel PER SLOT, AND IT MUST STAY ONE. blendChannel inlines nine-tap triplanar',
-        '// samplers for three maps, and this loop is unrolled by most compilers (D3D\'s always, via',
+        '// lookups for three maps, and this loop is unrolled by most compilers (D3D\'s always, via',
         '// ANGLE) — so every extra call here costs eight copies of all that. Calling it twice or three',
         '// times in the loop for the trail fade made the program several times larger, and Firefox\'s',
         '// GPU process died compiling it. A painted trail fading back to world tiling takes its',
@@ -9664,8 +9822,8 @@ ALand.runtime.shaders.terrainFrag = [
         'if (imp.x + imp.y + imp.z > 0.0) {',
           'vec2 impUn = (v_worldXZ - u_impressionOrigin) / u_impressionExtent;',
           'float impE = alandImpInside(impUn) && alandImpFeather(impUn) > 0.5',
-            '? u_impressionExtent.x / float(textureSize(u_impressionTex, 0).x)',
-            ': u_impressionFarExtent.x / float(textureSize(u_impressionFarTex, 0).x);',
+            '? u_impressionExtent.x / u_fieldHRect[FH_IMP_NEAR].z',
+            ': u_impressionFarExtent.x / u_fieldHRect[FH_IMP_FAR].z;',
           'vec2 impG = vec2(',
             'alandImpressionDrop(alandImpression(v_worldXZ + vec2(impE, 0.0))) - alandImpressionDrop(alandImpression(v_worldXZ - vec2(impE, 0.0))),',
             'alandImpressionDrop(alandImpression(v_worldXZ + vec2(0.0, impE))) - alandImpressionDrop(alandImpression(v_worldXZ - vec2(0.0, impE)))) / (2.0 * impE);',
@@ -9842,7 +10000,7 @@ ALand.runtime.shaders.terrainFrag = [
       '// response with its own PI already divided out. Adding a 1/PI would under-light by 3.14x.',
       '#ifdef ENVMAP_TYPE_CUBE_UV',
         'if (u_envOn > 0.5) {',
-          'lit += textureCubeUV(u_envMap, N, 1.0).rgb * u_envScale * ao * skyOcc * albedo * cloudSkyRel;',
+          'lit += alandEnvAt(N, 1.0).rgb * u_envScale * ao * skyOcc * albedo * cloudSkyRel;',
         '}',
       '#endif',
 
@@ -10099,8 +10257,8 @@ ALand.runtime.shaders.terrainFrag = [
           'ralCoords[2] = ral.position - ral.halfWidth + ral.halfHeight;',
           'ralCoords[3] = ral.position + ral.halfWidth + ral.halfHeight;',
           'ralUv = LTC_Uv(ralN, ralV, roughness);',
-          'ralT1 = texture2D(ltc_1, ralUv);',
-          'ralT2 = texture2D(ltc_2, ralUv);',
+          'ralT1 = alandFieldF(FF_LTC1, ralUv);',
+          'ralT2 = alandFieldF(FF_LTC2, ralUv);',
           'ralMInv = mat3(vec3(ralT1.x, 0, ralT1.y), vec3(0, 1, 0), vec3(ralT1.z, 0, ralT1.w));',
           '// LTC Fresnel approximation (Stephen Hill)',
           'ralFresnel = ralSpecColor * ralT2.x + (vec3(1.0) - ralSpecColor) * ralT2.y;',
@@ -10131,7 +10289,7 @@ ALand.runtime.shaders.terrainFrag = [
         'if (u_envOn > 0.5) {',
           'vec3 envF0 = mix(vec3(g_dielectricF0), albedo, metalness);',
           'vec2 envAB = envDFGApprox(N, V, roughness);',
-          'vec3 envPre = textureCubeUV(u_envMap, reflect(-V, N), roughness).rgb * u_envScale;',
+          'vec3 envPre = alandEnvAt(reflect(-V, N), roughness).rgb * u_envScale;',
           'lit += envPre * (envF0 * envAB.x + envAB.y) * skyVis * ao * cloudSkyRel;',
         '}',
       '#endif',
@@ -10412,7 +10570,7 @@ ALand.runtime.shaders.terrainFrag = [
       'if (u_bedOn > 0.5) {',
         'vec2 bedUV = (v_worldXZ - u_bedOrigin) / u_bedExtent;',
         'if (all(greaterThan(bedUV, vec2(0.0))) && all(lessThan(bedUV, vec2(1.0)))) {',
-          'vec4 bed = texture(u_bedTex, bedUV);',
+          'vec4 bed = alandFieldH(FH_BED, bedUV);',
           'if (u_bedOn > 1.5) {',
             '// Map view: the same fixed key light the clay view uses (u_debugView == 9), so the',
             '// relief still reads, over a neutral grey wherever nothing is painted.',
@@ -11494,6 +11652,426 @@ ALand.runtime = ALand.runtime || {};
 })();
 
 ;
+//FIELD ATLAS: the small world-space fields the shaders read, packed into TWO array textures.
+//
+//WHY. A fragment shader may bind 16 textures on Windows: Chrome, Edge and Firefox run WebGL
+//through ANGLE on Direct3D 11, which reports MAX_TEXTURE_IMAGE_UNITS = 16 whatever the GPU is. A
+//program that wants more does not link, and the ground is simply not there. The lit terrain wanted
+//25 before the scene's own lights and clouds added theirs. Most of those were small, clamped,
+//un-mipped maps with nothing in common but their pixel format, which is all an array texture asks.
+//
+//  F  RGBA32F  a-water's level field (3 cascades), its live surf (near, far), its current, the
+//              painted trails' UV field, the per-material parameter table, three's two area-light
+//              tables
+//  H  RGBA16F  footprints (near, far), the moving objects' sun shadows (8), the sky's reflection,
+//              the sunlit water, a-water's underwater light volume, the road relief mask, the
+//              editor's painted-region overlay
+//
+//HOW. Each field has a SLOT: a rectangle in one layer. Its owner still renders or uploads its own
+//texture; this copies that into the slot (a texelFetch per texel, so nothing is resampled) before
+//the next draw that reads it. The cost is the copy, and the memory: a field in here exists twice.
+//
+//⚠ SAMPLING IS CLAMPED PER SLOT. alandFieldF/H hold the lookup half a texel inside the slot's own
+//rectangle, which is exactly what ClampToEdge + bilinear gave each separate texture. Never sample
+//the array directly: the neighbouring texels belong to another field.
+//
+//⚠ AN EMPTY SLOT READS ZERO, as an unbound sampler does: it points at a reserved zero texel.
+//
+//WHO WRITES. put(slot, texture, opts) binds a source; opts.dirty says its pixels changed. Say it
+//for every render target you redraw, because a render target carries no version. A DataTexture's
+//needsUpdate is noticed by itself. flush(renderer) does the copying: the director calls it each
+//tick, and every material that reads the atlas calls it as it is about to draw, so a sibling that
+//hands a field over in its own tick, or renders us in its own pass, is covered whatever the order.
+//
+//⚠ GLSL below is the source of truth for the lookups. terrain.vert and terrain.frag carry a
+//commented copy between their @aland-fields markers; tests/test-sampler-budget/check-fields.js
+//compares them.
+
+ALand.runtime = ALand.runtime || {};
+
+(function(){
+  var F_SLOTS = ['WATER0', 'WATER1', 'WATER2', 'SWASH', 'SWASH_FAR', 'FLOW', 'ROADUV', 'MATPARAMS', 'LTC1', 'LTC2'];
+  var H_SLOTS = ['IMP_NEAR', 'IMP_FAR', 'MOVER0', 'MOVER1', 'MOVER2', 'MOVER3', 'MOVER4', 'MOVER5', 'MOVER6',
+                 'MOVER7', 'ENV', 'WATERLIGHT', 'UWVOL', 'ROADFLAT', 'BED'];
+  //Small layers would only mean more of them; and a table that grows a row should not re-pack.
+  var MIN_LAYER = 512, GRAIN = 64;
+  //The underwater volume is re-tiled to fit a layer this wide (a-water's own atlas is 2560).
+  var VOLUME_ACROSS = 2048;
+
+  function names(slots){
+    var o = {};
+    for(var i = 0; i < slots.length; i++) o[slots[i]] = i;
+    return o;
+  }
+
+  function glslFor(letter, slots){
+    var U = 'u_field' + letter, out = [
+      'uniform sampler2DArray ' + U + ';',
+      'uniform vec4 ' + U + 'Rect[' + slots.length + '];',
+      'uniform float ' + U + 'Layer[' + slots.length + '];'
+    ];
+    for(var i = 0; i < slots.length; i++) out.push('#define F' + letter + '_' + slots[i] + ' ' + i);
+    return out.concat([
+      'vec4 alandField' + letter + '(int slot, vec2 uv) {',
+      '  vec4 r = ' + U + 'Rect[slot];',
+      '  vec2 p = r.xy + clamp(uv * r.zw, vec2(0.5), r.zw - 0.5);',
+      '  return textureLod(' + U + ', vec3(p / vec2(textureSize(' + U + ', 0).xy), ' + U + 'Layer[slot]), 0.0);',
+      '}'
+    ]);
+  }
+  var GLSL = ['precision highp sampler2DArray;'].concat(glslFor('F', F_SLOTS), [
+    'vec4 alandFieldFTexel(int slot, ivec2 p) {',
+    '  return texelFetch(u_fieldF, ivec3(ivec2(u_fieldFRect[slot].xy) + p, int(u_fieldFLayer[slot])), 0);',
+    '}'
+  ], glslFor('H', H_SLOTS), [
+    'vec4 alandFieldHLevel(int slot, vec2 uv, float level) {',
+    '  vec4 r = u_fieldHRect[slot];',
+    '  float n = r.w * exp2(-level);',
+    '  vec2 o = level < 0.5 ? vec2(0.0) : vec2(r.w, r.w - 2.0 * n);',
+    '  vec2 p = r.xy + o + clamp(uv * n, vec2(0.5), vec2(max(n - 0.5, 0.5)));',
+    '  return textureLod(u_fieldH, vec3(p / vec2(textureSize(u_fieldH, 0).xy), u_fieldHLayer[slot]), 0.0);',
+    '}',
+    'vec4 alandFieldHMip(int slot, vec2 uv, float lod) {',
+    '  float top = log2(max(u_fieldHRect[slot].w, 1.0));',
+    '  float l = clamp(lod, 0.0, top);',
+    '  float l0 = floor(l);',
+    '  vec4 a = alandFieldHLevel(slot, uv, l0);',
+    '  return l > l0 ? mix(a, alandFieldHLevel(slot, uv, l0 + 1.0), l - l0) : a;',
+    '}'
+  ]).join('\n');
+
+  //three's bilinearCubeUV / textureCubeUV (r173) over the ENV slot. Goes in after three's
+  //cube_uv_reflection_fragment, whose helpers and CUBEUV_* defines it uses.
+  var ENV_GLSL = [
+    'vec3 alandEnvBilinear(vec3 direction, float mipInt) {',
+    '  float face = getFace(direction);',
+    '  float filterInt = max(cubeUV_minMipLevel - mipInt, 0.0);',
+    '  mipInt = max(mipInt, cubeUV_minMipLevel);',
+    '  float faceSize = exp2(mipInt);',
+    '  highp vec2 uv = getUV(direction, face) * (faceSize - 2.0) + 1.0;',
+    '  if (face > 2.0) {',
+    '    uv.y += faceSize;',
+    '    face -= 3.0;',
+    '  }',
+    '  uv.x += face * faceSize;',
+    '  uv.x += filterInt * 3.0 * cubeUV_minTileSize;',
+    '  uv.y += 4.0 * (exp2(CUBEUV_MAX_MIP) - faceSize);',
+    '  uv.x *= CUBEUV_TEXEL_WIDTH;',
+    '  uv.y *= CUBEUV_TEXEL_HEIGHT;',
+    '  return alandFieldH(FH_ENV, uv).rgb;',
+    '}',
+    'vec4 alandEnvAt(vec3 sampleDir, float roughness) {',
+    '  float mip = clamp(roughnessToMip(roughness), cubeUV_m0, CUBEUV_MAX_MIP);',
+    '  float mipF = fract(mip);',
+    '  float mipInt = floor(mip);',
+    '  vec3 color0 = alandEnvBilinear(sampleDir, mipInt);',
+    '  if (mipF == 0.0) return vec4(color0, 1.0);',
+    '  return vec4(mix(color0, alandEnvBilinear(sampleDir, mipInt + 1.0), mipF), 1.0);',
+    '}'
+  ].join('\n');
+
+  //--- the copy ---------------------------------------------------------------------------------
+  var _scene = null, _cam = null, _mesh = null, _mats = {};
+  function copyMaterial(array, half){
+    var key = (array ? 'a' : 't') + (half ? 'h' : 'f');
+    if(_mats[key]) return _mats[key];
+    return (_mats[key] = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, toneMapped: false,
+      blending: THREE.NoBlending,             //alpha is data here (a flow weight, a material id)
+      uniforms: {u_src: {value: null}, u_layer: {value: 0}, u_lod: {value: 0}, u_org: {value: new THREE.Vector2()},
+                 u_tile: {value: new THREE.Vector4()}},
+      vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: [
+        'precision highp float; precision highp int;',
+        'precision highp sampler2D; precision highp sampler2DArray;',
+        'uniform ' + (array ? 'sampler2DArray' : 'sampler2D') + ' u_src;',
+        'uniform int u_layer; uniform int u_lod;',
+        'uniform vec2 u_org;',
+        'uniform vec4 u_tile;',               //re-tiling: cell w, cell h, cells across in the source, and here
+        'out vec4 o;',
+        'void main(){',
+        '  ivec2 p = ivec2(gl_FragCoord.xy) - ivec2(u_org);',
+        '  if (u_tile.x > 0.0) {',
+        '    ivec2 cell = ivec2(u_tile.xy), c = p / cell;',
+        '    int k = c.y * int(u_tile.w) + c.x, across = int(u_tile.z);',
+        '    p = p - c * cell + ivec2(k % across, k / across) * cell;',
+        '  }',
+        '  o = texelFetch(u_src, ' + (array ? 'ivec3(p, u_layer)' : 'p') + ', u_lod);',
+        half ? '  o = clamp(o, -65504.0, 65504.0);' : '',
+        '}'
+      ].join('\n')
+    }));
+  }
+  function quad(){
+    if(_scene) return;
+    _cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    _scene = new THREE.Scene();
+    _mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);
+    _mesh.frustumCulled = false;
+    _scene.add(_mesh);
+  }
+
+  //--- one array --------------------------------------------------------------------------------
+  function Atlas(letter, slots, half){
+    this.letter = letter;
+    this.half = half;
+    this.names = slots;
+    this.index = names(slots);
+    this.rt = null;
+    this.copies = 0;                          //texels copied since load, for a console or a test
+    this._stale = false;                      //something needs flushing
+    this._slots = [];
+    var rects = [], layers = [];
+    for(var i = 0; i < slots.length; i++){
+      this._slots.push({src: null, dirty: false, version: -1, w: 0, h: 0, rw: 0, rh: 0,
+                        x: 0, y: 0, layer: 0, srcLayer: 0, mips: false, tile: null});
+      rects.push(new THREE.Vector4(0, 0, 1, 1));
+      layers.push(0);
+    }
+    var self = this, U = this.uniforms = {};
+    //A getter, so a re-pack (a new texture) reaches every material without being written to each.
+    U['u_field' + letter] = {get value(){ return self.rt ? self.rt.texture : null; }, set value(v){}};
+    U['u_field' + letter + 'Rect'] = {value: rects};
+    U['u_field' + letter + 'Layer'] = {value: layers};
+  }
+
+  //Bind `tex` to a slot, or empty the slot with null. opts:
+  //  dirty   its pixels changed (a render target that was redrawn)
+  //  layer   which layer, when `tex` is an array texture
+  //  mips    keep its whole mip chain (square power-of-two sources), for alandFieldHMip
+  //  tile    {w, h, count, across}: a sheet of cells, re-tiled to fit (the underwater volume)
+  Atlas.prototype.put = function(slot, tex, opts){
+    var s = this._slots[this.index[slot]];
+    if(!s) throw new Error('FieldAtlas ' + this.letter + ': no slot "' + slot + '"');
+    tex = tex || null;
+    if(!tex){
+      if(s.src){ s.src = null; s.dirty = false; this._stale = true; }
+      return;
+    }
+    var img = tex.image, w = img ? img.width : 0, h = img ? img.height : 0, t = opts && opts.tile, tile = null;
+    if(t){
+      var across = Math.max(1, Math.min(t.count, Math.floor(VOLUME_ACROSS / t.w)));
+      tile = [t.w, t.h, t.across, across];
+      w = across * t.w; h = Math.ceil(t.count / across) * t.h;
+    }
+    var mips = !!(opts && opts.mips), srcLayer = (opts && opts.layer) || 0;
+    if(mips) w = h + Math.ceil(h / 2);        //level 0, then the smaller levels stacked beside it
+    if(!(w > 0 && h > 0)){ this.put(slot, null); return; }
+    if(s.src !== tex || s.w !== w || s.h !== h || s.srcLayer !== srcLayer || s.mips !== mips ||
+       (tile ? tile.join() : '') !== (s.tile ? s.tile.join() : '')){
+      s.src = tex; s.w = w; s.h = h; s.srcLayer = srcLayer; s.mips = mips; s.tile = tile;
+      s.dirty = true;
+    }
+    if(opts && opts.dirty) s.dirty = true;
+    if(s.dirty) this._stale = true;
+  };
+
+  //Shelf-pack every slot that has ever been filled. A slot keeps its place when emptied, so a
+  //field that comes and goes (the viewer surfacing) does not re-pack everything each time.
+  Atlas.prototype._pack = function(){
+    var W = MIN_LAYER, H = MIN_LAYER, list = [], i, s;
+    for(i = 0; i < this._slots.length; i++){
+      s = this._slots[i];
+      if(s.rw > 0){ list.push(s); W = Math.max(W, s.rw); H = Math.max(H, s.rh); }
+    }
+    list.sort(function(a, b){ return b.rh - a.rh || b.rw - a.rw; });
+    //The zero texel empty slots read goes first, in a corner of its own.
+    var shelves = [{layer: 0, y: 0, h: 1, x: 1}], tops = [1];
+    for(i = 0; i < list.length; i++){
+      s = list[i];
+      var put = null, j;
+      for(j = 0; j < shelves.length && !put; j++) if(s.rh <= shelves[j].h && shelves[j].x + s.rw <= W) put = shelves[j];
+      for(j = 0; j < tops.length && !put; j++) if(tops[j] + s.rh <= H){
+        put = {layer: j, y: tops[j], h: s.rh, x: 0}; tops[j] += s.rh; shelves.push(put);
+      }
+      if(!put){ put = {layer: tops.length, y: 0, h: s.rh, x: 0}; tops.push(s.rh); shelves.push(put); }
+      s.x = put.x; s.y = put.y; s.layer = put.layer;
+      put.x += s.rw;
+    }
+    return {w: W, h: H, layers: tops.length};
+  };
+
+  Atlas.prototype._allocate = function(renderer, size){
+    if(this.rt) this.rt.dispose();
+    this.rt = new THREE.WebGLArrayRenderTarget(size.w, size.h, size.layers, {depthBuffer: false, stencilBuffer: false});
+    //⚠ On the texture, afterwards: the constructor throws the options away (TileTextureArray.js).
+    var t = this.rt.texture;
+    t.format = THREE.RGBAFormat;
+    t.type = this.half ? THREE.HalfFloatType : THREE.FloatType;
+    var f = (this.half || renderer.extensions.has('OES_texture_float_linear')) ? THREE.LinearFilter : THREE.NearestFilter;
+    t.minFilter = f; t.magFilter = f;
+    t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+    t.colorSpace = THREE.NoColorSpace;
+    t.generateMipmaps = false;
+    this.rt.viewport.set(0, 0, size.w, size.h);
+    this.rt.scissorTest = false;
+    for(var i = 0; i < size.layers; i++){ renderer.setRenderTarget(this.rt, i); renderer.clear(true, false, false); }
+  };
+
+  Atlas.prototype._copy = function(renderer, s){
+    var mat = copyMaterial(!!s.src.isDataArrayTexture, this.half), u = mat.uniforms, vp = this.rt.viewport;
+    _mesh.material = mat;
+    u.u_src.value = s.src;
+    u.u_layer.value = s.srcLayer;
+    if(s.tile) u.u_tile.value.fromArray(s.tile); else u.u_tile.value.set(0, 0, 0, 0);
+    var n = s.h, x = s.x, y = s.y;
+    for(var lod = 0; ; lod++){
+      var w = s.mips ? n : s.w;
+      //⚠ On the TARGET, never renderer.setViewport(), which scales by the pixel ratio.
+      vp.set(x, y, w, n);
+      u.u_org.value.set(x, y);
+      u.u_lod.value = lod;
+      renderer.setRenderTarget(this.rt, s.layer);
+      renderer.render(_scene, _cam);
+      this.copies += w * n;
+      if(!s.mips || n <= 1) break;
+      if(lod === 0) x += s.h; else y += n;
+      n >>= 1;
+    }
+    u.u_src.value = null;
+  };
+
+  Atlas.prototype.source = function(slot){ return this._slots[this.index[slot]].src; };
+
+  Atlas.prototype.pending = function(){
+    if(this._stale) return true;
+    for(var i = 0; i < this._slots.length; i++){
+      var s = this._slots[i];
+      if(s.src && !s.src.isRenderTargetTexture && s.src.version !== s.version) return true;
+    }
+    return false;
+  };
+
+  //The GL half of flush(), with the renderer's state already put aside.
+  Atlas.prototype._flush = function(renderer){
+    var i, s, live = false, grew = false;
+    for(i = 0; i < this._slots.length; i++){
+      s = this._slots[i];
+      if(!s.src) continue;
+      live = true;
+      if(!s.src.isRenderTargetTexture && s.src.version !== s.version) s.dirty = true;
+      if(s.w > s.rw || s.h > s.rh){
+        s.rw = Math.max(s.rw, Math.ceil(s.w / GRAIN) * GRAIN);
+        s.rh = Math.max(s.rh, s.h);
+        grew = true;
+      }
+    }
+    if(live && (grew || !this.rt)){
+      this._allocate(renderer, this._pack());
+      for(i = 0; i < this._slots.length; i++) if(this._slots[i].src) this._slots[i].dirty = true;
+    }
+    var rects = this.uniforms['u_field' + this.letter + 'Rect'].value;
+    var layers = this.uniforms['u_field' + this.letter + 'Layer'].value;
+    for(i = 0; i < this._slots.length; i++){
+      s = this._slots[i];
+      if(s.src && s.dirty){ this._copy(renderer, s); s.dirty = false; s.version = s.src.version; }
+      if(s.src){ rects[i].set(s.x, s.y, s.w, s.h); layers[i] = s.layer; }
+      else { rects[i].set(0, 0, 1, 1); layers[i] = 0; }
+    }
+    this._stale = false;
+  };
+
+  Atlas.prototype.dispose = function(){
+    if(this.rt) this.rt.dispose();
+    this.rt = null;
+    this._stale = true;
+  };
+
+  //What is in here and what it costs, for a console: ALand.runtime.FieldAtlas.report().
+  Atlas.prototype.report = function(){
+    var out = {size: null, megabytes: 0, slots: {}}, i, s;
+    if(this.rt){
+      out.size = [this.rt.width, this.rt.height, this.rt.depth];
+      out.megabytes = Math.round(this.rt.width * this.rt.height * this.rt.depth * (this.half ? 8 : 16) / 1048576);
+    }
+    for(i = 0; i < this._slots.length; i++){
+      s = this._slots[i];
+      if(s.src) out.slots[this.names[i]] = {x: s.x, y: s.y, w: s.w, h: s.h, layer: s.layer};
+    }
+    return out;
+  };
+
+  //--- the pair ---------------------------------------------------------------------------------
+  var F = new Atlas('F', F_SLOTS, false), H = new Atlas('H', H_SLOTS, true);
+  var _owner = null, _busy = false, _vp = new THREE.Vector4(), _clear = new THREE.Color();
+
+  //three keeps the area-light tables on UniformsLib once something has initialised them.
+  function ltc(){
+    var L = THREE.UniformsLib;
+    if(!L || F._slots[F.index.LTC1].src) return;
+    var a = L.LTC_FLOAT_1 || L.LTC_HALF_1, b = L.LTC_FLOAT_2 || L.LTC_HALF_2;
+    if(a && b){ F.put('LTC1', a); F.put('LTC2', b); }
+  }
+
+  var api = ALand.runtime.FieldAtlas = {
+    F: F,
+    H: H,
+    GLSL: GLSL,
+    ENV_GLSL: ENV_GLSL,
+    //Every uniform the GLSL needs, to splice into a material BY REFERENCE.
+    uniforms: Object.assign({}, F.uniforms, H.uniforms),
+
+    //Copy whatever changed. Cheap when nothing did. Safe in the middle of a render: three stacks
+    //nested renders, and the target and viewport in force are put back.
+    //`claim`: this is the world's renderer. An array lives in one GL context, so a preview's
+    //renderer drawing an object must not take it over.
+    flush: function(renderer, claim){
+      if(_busy || !renderer) return false;
+      if(_owner && _owner !== renderer){
+        if(!claim) return false;
+        F.dispose(); H.dispose();
+        _owner = null;
+      }
+      ltc();
+      var f = F.pending(), h = H.pending();
+      if(!f && !h) return false;
+      _owner = renderer;
+      _busy = true;
+      quad();
+      var target = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+      var auto = renderer.autoClear, xr = renderer.xr && renderer.xr.enabled;
+      var sm = renderer.shadowMap, smAuto = sm && sm.autoUpdate, smNeeds = sm && sm.needsUpdate;
+      var alpha = renderer.getClearAlpha();
+      renderer.getClearColor(_clear);
+      renderer.getCurrentViewport(_vp);
+      try {
+        if(renderer.xr) renderer.xr.enabled = false;
+        if(sm){ sm.autoUpdate = false; sm.needsUpdate = false; }
+        renderer.autoClear = false;
+        renderer.setClearColor(0x000000, 0);
+        if(f) F._flush(renderer);
+        if(h) H._flush(renderer);
+      } finally {
+        renderer.setClearColor(_clear, alpha);
+        renderer.autoClear = auto;
+        if(sm){ sm.autoUpdate = smAuto; sm.needsUpdate = smNeeds; }
+        if(renderer.xr) renderer.xr.enabled = xr;
+        renderer.setRenderTarget(target, face, mip);
+        //One eye's viewport, mid-render in XR, is narrower than its target's: hand it back.
+        if(renderer.state && renderer.state.viewport) renderer.state.viewport(_vp);
+        _busy = false;
+      }
+      return true;
+    },
+
+    //The moving objects' shadow tiles: `n` layers of one array texture, redrawn this frame.
+    //Room is taken four at a time (one 2048 layer), so a flock arriving re-packs twice, not eight times.
+    putMovers: function(tex, n){
+      var room = n ? Math.min(8, Math.ceil(n / 4) * 4) : 0;
+      for(var i = 0; i < 8; i++){
+        if(i < n) H.put('MOVER' + i, tex, {layer: i, dirty: true});
+        else if(!tex || i >= room) H.put('MOVER' + i, null);
+        else {
+          H.put('MOVER' + i, tex, {layer: i});     //holds its place; its stale tile is never read
+        }
+      }
+    },
+
+    report: function(){ return {F: F.report(), H: H.report()}; }
+  };
+})();
+
+;
 //TerrainMaterial wraps a THREE.ShaderMaterial built from the GLSL3 shaders
 //in shading/shaders.js. Each CDLODPatch instance gets its own material so it
 //can hold per-patch heightmap/splatmap textures and per-LOD morph distances.
@@ -11756,6 +12334,15 @@ function _moverVecs(z){
   return a;
 }
 
+//Bind a field to its slot in the shared atlas the shaders read it from (FieldAtlas.js: why). The
+//u_* texture entries above stay the record of what was handed over, for WaterLightField and the
+//siblings; the terrain and object programs no longer sample them. Every put here is `dirty`: these
+//are render targets their owner redraws, and a render target carries no version to compare.
+function _field(kind, slot, tex, opts){
+  var A = ALand.runtime.FieldAtlas;
+  if(A) A[kind].put(slot, tex, Object.assign({dirty: true}, opts || {}));
+}
+
 ALand.runtime.TerrainMaterial = function(opts){
   opts = opts || {};
 
@@ -11876,11 +12463,10 @@ ALand.runtime.TerrainMaterial = function(opts){
       //--- body impressions (ImpressionField; null until an avatar walks) -------
       //Two world-space RGBA16F windows following the visitor (near 1 cm, far 4 cm), drawn
       //on the GPU from the field's prints: dent / water / rim. u_impressionOn: 0 off, 1 the
-      //near window only, 2 both (TerrainDirector._applyImpressionUniforms).
-      u_impressionTex:      {value: null},
+      //near window only, 2 both (TerrainDirector._applyImpressionUniforms). The windows
+      //themselves are in the field atlas; ImpressionField puts them there as it draws them.
       u_impressionOrigin:   {value: new THREE.Vector2(0, 0)},
       u_impressionExtent:   {value: new THREE.Vector2(1, 1)},
-      u_impressionFarTex:   {value: null},
       u_impressionFarOrigin:{value: new THREE.Vector2(0, 0)},
       u_impressionFarExtent:{value: new THREE.Vector2(1, 1)},
       u_impressionOn:       {value: 0.0},
@@ -11891,7 +12477,6 @@ ALand.runtime.TerrainMaterial = function(opts){
       //only exists in the vertex shader. 0 = off, 1 = composite over, 2 = replace with a
       //neutral soundscape map view. Like u_impression* above, harmless to a pre-regen
       //shader: the editor writes them only when it finds them.
-      u_bedTex:             {value: null},
       u_bedOrigin:          {value: new THREE.Vector2(0, 0)},
       u_bedExtent:          {value: new THREE.Vector2(1, 1)},
       u_bedOn:              {value: 0.0},
@@ -11934,9 +12519,8 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_csmSlab:            {value: new THREE.Vector3(0, 0, 0)},
       u_csmTexel:           {value: new THREE.Vector3(0, 0, 0)},
       u_csmSoften:          {value: new THREE.Vector2(0.0093, 6.0)},
-      //Mover tiles (core/csm.DEFAULTS.movers): one array layer per moving object. The director
-      //points these at the CSM's own live vectors once the first mover exists.
-      u_moverArray:         {value: null},
+      //Mover tiles (core/csm.DEFAULTS.movers): one field atlas slot per moving object. The
+      //director points these at the CSM's own live vectors once the first mover exists.
       u_moverInfo:          {value: new THREE.Vector4(0, 0, 0, 0)},
       u_moverRight:         {value: new THREE.Vector3(1, 0, 0)},
       u_moverUp:            {value: new THREE.Vector3(0, 1, 0)},
@@ -11956,15 +12540,15 @@ ALand.runtime.TerrainMaterial = function(opts){
       //to eight-per-TEXEL: the id is the DataArrayTexture layer directly. Sampled
       //with texelFetch (never filtered — a lerped id is an unrelated material), so
       //the shader reconstructs bilinear by merging the 2x2 neighbourhood BY ID.
-      u_splatIdxArray:      {value: null},
-      u_splatIdxLayers:     {value: new THREE.Vector4(0, 0, 0, 0)},
+      //They are layers of the SAME array as the weights: one sampler for both.
+      u_splatIdxLayers:     {value: new THREE.Vector4(1, 1, 1, 1)},
       u_albedoArray:        {value: null},
       u_normalArray:        {value: null},
       u_ormArray:           {value: null},
       u_heightArray:        {value: null},
 
       //Per-material parameter table (MaterialLibrary.paramsTex), N x 4 RGBA32F, read as
-      //texelFetch(u_matParams, ivec2(id, row), 0):
+      //alandFieldFTexel(FF_MATPARAMS, ivec2(id, row)):
       //  row 0: r = 1/tiling  g = heightBlend strength  b = displacementScale (m)  a = hasHeight
       //  row 1: r = heightLo  g = height gain 1/(hi-lo)  — the measured span of this
       //         material's height map, which the height blend normalizes by so a narrow
@@ -11973,8 +12557,8 @@ ALand.runtime.TerrainMaterial = function(opts){
       //  row 3: r = stochastic tiling, 1 on / 0 plain (MaterialLibrary.stochasticOf)
       //A texture rather than uniform arrays because the library grows at runtime and a
       //statically-sized array would force a shader recompile on every material import.
-      u_matParams:          {value: null},
-      //Number of valid rows in u_matParams. Any slot id >= this is treated as empty,
+      //It lives in the field atlas, slot FF_MATPARAMS (CDLODPatch.setMaterials puts it there).
+      //Number of valid columns in that table. Any slot id >= this is treated as empty,
       //which is what makes a stale/baked splat referencing a deleted material harmless.
       u_materialCount:      {value: 0},
 
@@ -12130,6 +12714,11 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_swashFarMap   = _waterFieldUniforms.u_swashFarMap;
   this.uniforms.u_swashFarFrame = _waterFieldUniforms.u_swashFarFrame;
   this.uniforms.u_swashLook  = _waterFieldUniforms.u_swashLook;
+  //...and the field atlas those textures are read out of. See _field above.
+  var FA = ALand.runtime.FieldAtlas;
+  if(FA) for(var fk in FA.uniforms) this.uniforms[fk] = FA.uniforms[fk];
+  else console.error('[a-land] FieldAtlas.js was not loaded: the terrain has no materials table, '
+                   + 'water, sky or footprints. Check the page\'s <script> list.');
 
   var vertexSrc = ALand.runtime.shaders.terrainVert;
   var fragmentSrc = ALand.runtime.shaders.terrainFrag;
@@ -12205,9 +12794,14 @@ ALand.runtime.TerrainMaterial = function(opts){
   //this uniform only steers the one that three left unhandled. Writing a #define here instead
   //would rebuild every patch material twice a frame.
   //
-  //⚠ THE CASTER TWIN DELIBERATELY HAS NO HOOK. It shares this.uniforms by identity but never
+  //⚠ THE CASTER TWIN DELIBERATELY SETS NO TONE. It shares this.uniforms by identity but never
   //shades — it rasterizes EVSM moments — so a tone map there would corrupt the moments.
+  //
+  //The field atlas is brought up to date first, here and in both twins: a sibling hands its fields
+  //over in its own tick and may draw us before ours comes round.
+  function flushFields(renderer){ if(FA) FA.flush(renderer); }
   this.material.onBeforeRender = function(renderer){
+    flushFields(renderer);
     var t = _envUniforms.u_offscreenTone.value;
     if(!t) return;
     var r = ALand.runtime.TerrainMaterial.resolveOffscreenTone(renderer);
@@ -12252,6 +12846,7 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.casterMaterial.customProgramCacheKey = function(){
     return ALand.runtime.TerrainMaterial.starryFogVariant();
   };
+  this.casterMaterial.onBeforeRender = flushFields;
   //⚠ THE ONLY WAY BACK TO THE TWIN. TerrainDirector's patch factory returns `m.material` and
   //drops this wrapper on the floor, so CDLODPatch never sees a TerrainMaterial — it holds the
   //bare ShaderMaterial. userData is how TerrainSunCSM finds the caster for a patch it is handed.
@@ -12288,6 +12883,7 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.surfaceCaptureMaterial.customProgramCacheKey = function(){
     return 'capture|' + ALand.runtime.TerrainMaterial.starryFogVariant();
   };
+  this.surfaceCaptureMaterial.onBeforeRender = flushFields;
   //Same reachability problem as the caster — the director hands out `m.material`
   //and drops this wrapper, so userData is the only way back.
   this.material.userData.alandSurfaceCaptureMaterial = this.surfaceCaptureMaterial;
@@ -12305,6 +12901,7 @@ ALand.runtime.TerrainMaterial.ENV_CUBE_SIZE = ENV_CUBE_SIZE;
 //— it would sample the wrong rows and paint the terrain with smeared garbage. Failing loudly
 //and staying off is the only honest option.
 ALand.runtime.TerrainMaterial.setEnvironment = function(tex){
+  _field('H', 'ENV', null);
   if(!tex){ _envUniforms.u_envMap.value = null; _envUniforms.u_envOn.value = 0; return false; }
   var want = 4 * ENV_CUBE_SIZE;
   var got = tex.image && tex.image.height;
@@ -12315,6 +12912,7 @@ ALand.runtime.TerrainMaterial.setEnvironment = function(tex){
     return false;
   }
   _envUniforms.u_envMap.value = tex;
+  _field('H', 'ENV', tex);
   _envUniforms.u_envOn.value = 1;
   return true;
 };
@@ -12338,6 +12936,8 @@ ALand.runtime.TerrainMaterial.setOceanFog = function(params){
   var V = params.volume, F = _oceanFogUniforms;
   if(V && V.atlas && F.u_uwVolViewProj.value){
     F.u_uwVolAtlas.value = V.atlas;
+    //(froxels across, down, slices, tiles across): the sheet is re-tiled to fit an atlas layer.
+    _field('H', 'UWVOL', V.atlas, {tile: {w: V.grid.x, h: V.grid.y, count: V.grid.z, across: V.grid.w}});
     F.u_uwVolViewProj.value.copy(V.viewProj);
     F.u_uwVolCam.value.copy(V.cam);
     F.u_uwVolGrid.value.copy(V.grid);
@@ -12449,10 +13049,12 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
   var ff = params.flowField;
   if(ff && ff.map && ff.halfWidth > 0){
     U.u_causticFlowMap.value = ff.map;
+    _field('F', 'FLOW', ff.map);
     U.u_causticFlowFrame.value.set(ff.centerX, ff.centerZ, ff.halfWidth, ff.period || 0);
     U.u_causticFlowTune.value.set(ff.flowLo, Math.max(ff.flowHi, ff.flowLo + 1e-3), ff.minTileM, ff.minTileFlowingM);
   } else {
     U.u_causticFlowMap.value = null;
+    _field('F', 'FLOW', null);
     U.u_causticFlowFrame.value.set(0, 0, 0, 0);
   }
   U.u_causticsOn.value = 1.0;
@@ -12542,11 +13144,13 @@ ALand.runtime.TerrainMaterial.setBedOverlayEnabled = function(on){
 ALand.runtime.TerrainMaterial.setRoadReliefField = function(params){
   if(!params || !params.texture){
     _roadReliefUniforms.u_roadFlatTex.value = null;
+    _field('H', 'ROADFLAT', null);
     _roadReliefUniforms.u_roadFlatOn.value = 0.0;
     return false;
   }
   if(!_roadReliefUniforms.u_roadFlatCenter.value) _roadReliefUniforms.u_roadFlatCenter.value = new THREE.Vector2();
   _roadReliefUniforms.u_roadFlatTex.value = params.texture;
+  _field('H', 'ROADFLAT', params.texture, {dirty: false});    //uploaded data: it carries a version
   _roadReliefUniforms.u_roadFlatCenter.value.set(params.center.x, params.center.z);
   _roadReliefUniforms.u_roadFlatHalfWidth.value = params.halfWidth;
   _roadReliefUniforms.u_roadFlatOn.value = 1.0;
@@ -12558,11 +13162,13 @@ ALand.runtime.TerrainMaterial.setRoadReliefField = function(params){
 ALand.runtime.TerrainMaterial.setRoadUVField = function(params){
   if(!params || !params.texture){
     _roadReliefUniforms.u_roadUVTex.value = null;
+    _field('F', 'ROADUV', null);
     _roadReliefUniforms.u_roadUVOn.value = 0.0;
     return false;
   }
   if(!_roadReliefUniforms.u_roadUVCenter.value) _roadReliefUniforms.u_roadUVCenter.value = new THREE.Vector2();
   _roadReliefUniforms.u_roadUVTex.value = params.texture;
+  _field('F', 'ROADUV', params.texture, {dirty: false});
   _roadReliefUniforms.u_roadUVCenter.value.set(params.center.x, params.center.z);
   _roadReliefUniforms.u_roadUVHalfWidth.value = params.halfWidth;
   _roadReliefUniforms.u_roadUVOn.value = 1.0;
@@ -12574,6 +13180,7 @@ ALand.runtime.TerrainMaterial.setWaterField = function(params){
     _waterFieldUniforms.u_waterFieldCascade0.value = null;
     _waterFieldUniforms.u_waterFieldCascade1.value = null;
     _waterFieldUniforms.u_waterFieldCascade2.value = null;
+    for(var nc = 0; nc < 3; nc++) _field('F', 'WATER' + nc, null);
     _waterFieldUniforms.u_waterClipOn.value = 0.0;
     _waterFieldUniforms.u_waterDispFlattenBandM.value = 0.0;
     _waterFieldUniforms.u_wetOn.value = 0.0;
@@ -12590,6 +13197,7 @@ ALand.runtime.TerrainMaterial.setWaterField = function(params){
   _waterFieldUniforms.u_waterFieldCascade0.value = params.cascades[0] || null;
   _waterFieldUniforms.u_waterFieldCascade1.value = params.cascades[1] || null;
   _waterFieldUniforms.u_waterFieldCascade2.value = params.cascades[2] || null;
+  for(var wc = 0; wc < 3; wc++) _field('F', 'WATER' + wc, params.cascades[wc] || null);
   for(var i = 0; i < 3; i++){
     if(params.centers && params.centers[i]){
       _waterFieldUniforms.u_waterFieldCenter.value[i].set(params.centers[i].x, params.centers[i].y);
@@ -12629,10 +13237,12 @@ ALand.runtime.TerrainMaterial.setSwashSurface = function(params){
   var sw = ALand.runtime.TerrainMaterial.swash;
   var on = !!(params && params.map && sw && sw.enabled);
   U.u_swashMap.value = on ? params.map : null;
+  _field('F', 'SWASH', U.u_swashMap.value);
   if(on) U.u_swashFrame.value.set(params.center.x, params.center.y, params.halfWidth, 1.0);
   else U.u_swashFrame.value.w = 0.0;
   var far = on && params.far && params.far.map && sw.far !== false ? params.far : null;
   U.u_swashFarMap.value = far ? far.map : null;
+  _field('F', 'SWASH_FAR', U.u_swashFarMap.value);
   if(far) U.u_swashFarFrame.value.set(far.center.x, far.center.y, far.halfWidth, 1.0);
   else U.u_swashFarFrame.value.w = 0.0;
   if(sw) U.u_swashLook.value.set(+sw.memoryWetness, +sw.memoryFilm, +sw.memoryFadeM, 0.0);
@@ -12807,6 +13417,21 @@ ALand.runtime.TerrainMaterial.casterParams = function(){
           k: b ? b.x : null, slopeClamp: b ? b.y : null, constant: b ? b.z : null};
 };
 
+//HOW MANY TEXTURES A PLACED LIGHT MAY STILL ADD on this device. The lit terrain binds
+//SAMPLERS_USED by itself and a-starry-sky's clouds two more; every light that casts a shadow and
+//every spot with a cookie adds one to EVERY lit program. Past the limit the program does not link
+//and the ground disappears, so LightInstancer spends only what this returns. Infinity where the
+//device has room to spare (32 on most Linux and Mac drivers; 16 on Windows, through Direct3D).
+//Objects are kept at or under the same number (ObjectMaterial).
+//tests/test-sampler-budget/check-shader-compiles.mjs holds SAMPLERS_USED to the linked program.
+ALand.runtime.TerrainMaterial.SAMPLERS_USED = 12;
+ALand.runtime.TerrainMaterial.freeTextureUnits = function(renderer){
+  var max = renderer && renderer.capabilities && renderer.capabilities.maxTextures;
+  if(!max || max >= 32) return Infinity;
+  return Math.max(0, max - ALand.runtime.TerrainMaterial.SAMPLERS_USED -
+                     (ALand.runtime.TerrainMaterial.starryWorldLighting() ? 2 : 0));
+};
+
 ALand.runtime.TerrainMaterial.starryFogActive = function(){
   return typeof THREE.ShaderChunk.fog_pars_fragment === 'string' &&
          THREE.ShaderChunk.fog_pars_fragment.indexOf('atmosphericFogMethod') !== -1;
@@ -12937,7 +13562,7 @@ ALand.runtime.MaterialLibrary = function(materials, baseUrl, opts){
     this.dispScale[j]   = (mj.displacementScale !== undefined) ? mj.displacementScale : 0.15;
   }
 
-  //Per-material parameter table, sampled by the terrain shader as texelFetch(u_matParams,
+  //Per-material parameter table, sampled by the terrain shader as alandFieldFTexel(FF_MATPARAMS,
   //ivec2(id,0),0) — see _buildParamsTex. A texture rather than a uniform array because
   //addMaterial grows the library at runtime and a statically-sized uniform array would
   //force a shader recompile on every import.
@@ -14715,7 +15340,6 @@ ALand.runtime = ALand.runtime || {};
     u_alandCsmOn:     {value: 0},
     //Mover tiles: one array layer per moving object. Held BY REFERENCE (setSunShadow), because
     //the CSM edits them in place every frame.
-    u_alandMoverArray: {value: null},
     u_alandMoverInfo:  {value: _v4(0, 0, 0, 0)},
     u_alandMoverRight: {value: _v3()},
     u_alandMoverUp:    {value: _v3()},
@@ -14816,7 +15440,6 @@ ALand.runtime = ALand.runtime || {};
     //(setPrintWindows); 0 = off. The NEAR window only (5 mm, ~10 m round the visitor): one
     //texture unit on every object, where texture units are already counted (see GLSL3 below),
     //and near is where a wet print on a plank is looked at.
-    u_alandPrintTex:       {value: null},
     u_alandPrintOrigin:    {value: _v2()},
     u_alandPrintExtent:    {value: _v2(1, 1)},
     u_alandPrintOn:        {value: 0}
@@ -14891,6 +15514,52 @@ ALand.runtime = ALand.runtime || {};
   //removes its SpotLight projector (which recompiles them anyway and gives the two units back).
   var _causticsArmed = false;
   var _photometryCaustics = [];   //materials that asked ensurePhotometry for the caustics (recompiled on arming)
+  //THE FIELD ATLAS (FieldAtlas.js): its uniforms ride the bus, by reference, and its lookups go in
+  //ahead of every chunk that reads it (PRINT_GLSL, SUN_GLSL, the caustic span).
+  var FA = R.FieldAtlas || null;
+  if(FA) for(var _fk in FA.uniforms) _bus[_fk] = FA.uniforms[_fk];
+  function _fieldGlsl(){ return FA ? FA.GLSL : ''; }
+
+  //FEWER TEXTURES FOR THREE'S OWN CHUNKS, so an object with every map still fits in 16 with ours.
+  //(1) glTF packs occlusion, roughness and metalness into ONE image, and three binds it once per
+  //slot. Where the slots hold the same texture object its UVs are the same too, so read it once.
+  //(2) The area lights' two tables are in the field atlas.
+  //(3) scene.environment, where it is the sky SkyEnvironment captured, is in there too. A material
+  //with an envMap of its own (a reflection probe), or a scene lit by somebody else's, keeps three's.
+  //What a material shares is decided as it is about to draw (_wantShare, from the hook below),
+  //because only then is its scene known; three builds the program right after. The key names it.
+  var _shareWant = new WeakMap();
+  function _wantShare(m, scene){
+    var r = m.roughnessMap, was = _shareWant.get(m), env = was & 4;
+    if(m.envMap || !FA) env = 0;
+    //(a pass that stands the environment down does not decide it: no recompile there and back)
+    else if(scene && scene.environment) env = scene.environment === FA.H.source('ENV') ? 4 : 0;
+    return (r && m.metalnessMap === r ? 1 : 0) + (r && m.aoMap === r ? 2 : 0) + env;
+  }
+  function _shareOf(m){ return _shareWant.has(m) ? _shareWant.get(m) : _wantShare(m, null); }
+  function _shareKey(m){ return '-sh' + _shareOf(m); }
+  function _shareSamplers(shader, m, withFields){
+    var C = THREE.ShaderChunk, share = m ? _shareOf(m) : 0;
+    var swap = function(chunk, pairs){
+      var src = C && C[chunk], inc = '#include <' + chunk + '>';
+      if(typeof src !== 'string' || shader.fragmentShader.indexOf(inc) === -1) return;
+      for(var i = 0; i < pairs.length; i++) src = src.split(pairs[i][0]).join(pairs[i][1]);
+      shader.fragmentShader = shader.fragmentShader.replace(inc, function(){ return src; });
+    };
+    var ORM = 'texture2D( roughnessMap, vRoughnessMapUv )';
+    if(share & 1) swap('metalnessmap_fragment', [['texture2D( metalnessMap, vMetalnessMapUv )', ORM]]);
+    if(share & 2) swap('aomap_fragment', [['texture2D( aoMap, vAoMapUv )', ORM]]);
+    if(withFields && FA) swap('lights_physical_pars_fragment', [
+      ['texture2D( ltc_1, uv )', 'alandFieldF(FF_LTC1, uv)'], ['texture2D( ltc_2, uv )', 'alandFieldF(FF_LTC2, uv)']]);
+    if(withFields && FA && (share & 4)){
+      swap('envmap_physical_pars_fragment', [['textureCubeUV( envMap, ', 'alandEnvAt( ']]);
+      var CUBE = '#include <cube_uv_reflection_fragment>';
+      shader.fragmentShader = shader.fragmentShader.replace(CUBE, function(){
+        return [CUBE, '#ifdef ENVMAP_TYPE_CUBE_UV', FA.ENV_GLSL, '#endif'].join('\n');
+      });
+    }
+  }
+
   var _causticSpanCache = null;
   function _causticSpan(){
     if(_causticSpanCache !== null) return _causticSpanCache || null;
@@ -14975,8 +15644,17 @@ ALand.runtime = ALand.runtime || {};
     if(_offscreenToneHooked.has(m)) return;
     _offscreenToneHooked.add(m);
     var prev = m.onBeforeRender;
-    m.onBeforeRender = function(renderer){
+    m.onBeforeRender = function(renderer, scene){
       if(prev) prev.apply(this, arguments);
+      if(FA) FA.flush(renderer);
+      //What it can share is a program choice (_shareSamplers). It changes when the sky's capture
+      //arrives, or when a map is swapped without needsUpdate (three allows that; here it can
+      //split an ORM set).
+      var share = _wantShare(m, scene);
+      if(_shareWant.get(m) !== share){
+        _shareWant.set(m, share);
+        m.needsUpdate = true;
+      }
       var TM = ALand.runtime.TerrainMaterial;
       var r = TM && TM.resolveOffscreenTone ? TM.resolveOffscreenTone(renderer) : {exposure: 1, mode: 0};
       _offscreenToneUniform.value.set(r.exposure, r.mode);
@@ -14987,15 +15665,13 @@ ALand.runtime = ALand.runtime || {};
   //which covers anything seen underwater or beside a bank); beyond it there is no water.
   //highp: the level is a world Y, and a default-precision sampler reads it at ~fp16.
   var OBJ_CAUSTIC_LOOKUPS = [
-    'precision highp sampler2D;',
-    'uniform sampler2D u_waterFieldCascade0;',
     'uniform vec2  u_waterFieldCenter[3];',
     'uniform float u_waterFieldHalfWidth[3];',
     'uniform float u_waterFieldOn;',
     'vec4 alandObjWaterField(vec2 xz, out float inside) {',
     '  vec2 uv = (xz - u_waterFieldCenter[0]) / (2.0 * u_waterFieldHalfWidth[0]) + 0.5;',
     '  inside = (u_waterFieldOn > 0.5 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) ? 1.0 : 0.0;',
-    '  return texture(u_waterFieldCascade0, uv);',
+    '  return alandFieldF(FF_WATER0, uv);',
     '}',
     'float alandCausticLevelAt(vec2 xz) {',
     '  float inside; vec4 f = alandObjWaterField(xz, inside);',
@@ -15220,7 +15896,6 @@ ALand.runtime = ALand.runtime || {};
   //rock's shoulder take it, a wall or a deck's underside never does. Wet wood and stone darken
   //(water fills the grain) and gloss a little.
   var PRINT_GLSL = [
-    'uniform sampler2D u_alandPrintTex;',
     'uniform vec2 u_alandPrintOrigin;',
     'uniform vec2 u_alandPrintExtent;',
     'uniform float u_alandPrintOn;',
@@ -15232,7 +15907,7 @@ ALand.runtime = ALand.runtime || {};
     '  // faded out over the window\'s last 10 %: no hard edge where it recentres',
     '  vec2 e = min(un, 1.0 - un);',
     '  float edge = smoothstep(0.0, 0.1, min(e.x, e.y));',
-    '  return smoothstep(0.6, 0.85, wn.y) * edge * clamp(textureLod(u_alandPrintTex, un, 0.0).a, 0.0, 1.0);',
+    '  return smoothstep(0.6, 0.85, wn.y) * edge * clamp(alandFieldH(FH_IMP_NEAR, un).a, 0.0, 1.0);',
     '}'
   ].join('\n');
 
@@ -15443,7 +16118,6 @@ ALand.runtime = ALand.runtime || {};
     //alandCsmCascades lifts his own body out of the cascade term first — read the note there
     //before changing either half, because the naive version of this silently keeps the acne.
     //MOVER TILES, the twin of terrain.frag's moverShadow (which explains it). Keep them identical.
-    'uniform sampler2DArray u_alandMoverArray;',
     'uniform vec4 u_alandMoverInfo;',
     'uniform vec3 u_alandMoverRight;',
     'uniform vec3 u_alandMoverUp;',
@@ -15463,7 +16137,7 @@ ALand.runtime = ALand.runtime || {};
     '    vec2 uv = (lp.xy - b.xy) / (2.0 * b.z) + 0.5;',
     '    float z = (lp.z - b.w) / u_alandMoverAux[i].x;',
     '    if (z < 0.0 || min(uv.x, uv.y) < lo || max(uv.x, uv.y) > 1.0 - lo) continue;',
-    '    vec4 m = textureLod(u_alandMoverArray, vec3(uv, float(i)), 0.0);',
+    '    vec4 m = alandFieldH(FH_MOVER0 + i, uv);',
     '    vis = min(vis, mix(1.0, alandCsmFromMoments(m, vec3(uv, min(z, 1.0))), u_alandMoverAux[i].y));',
     '  }',
     '  return vis;',
@@ -17460,7 +18134,6 @@ ALand.runtime = ALand.runtime || {};
         if(causticsOn){
           var W = ALand.runtime.TerrainMaterial.sharedWaterUniforms();
           for(k in W.caustics) shader.uniforms[k] = W.caustics[k];
-          shader.uniforms.u_waterFieldCascade0  = W.field.u_waterFieldCascade0;
           shader.uniforms.u_waterFieldCenter    = W.field.u_waterFieldCenter;
           shader.uniforms.u_waterFieldHalfWidth = W.field.u_waterFieldHalfWidth;
           shader.uniforms.u_waterFieldOn        = W.field.u_waterFieldOn;
@@ -17470,6 +18143,8 @@ ALand.runtime = ALand.runtime || {};
           shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>',
             MIP_ALPHA_FRAGMENT + '\n#include <alphatest_fragment>');
         }
+
+        _shareSamplers(shader, m, true);
 
         //--- the GLSL3 output shim -------------------------------------------------
         //⚠⚠ THREE DOES NOT SUPPLY pc_fragColor WHEN glslVersion IS SET EXPLICITLY. Its GLSL3
@@ -17577,6 +18252,7 @@ ALand.runtime = ALand.runtime || {};
             'varying vec3 vAlandWorldNormal;',
             SKY_VARYINGS,
             'uniform float u_alandTime;',
+            _fieldGlsl(),
             PROBE_GLSL,
             GROUND_GLSL,
             PRINT_GLSL,
@@ -17798,7 +18474,7 @@ ALand.runtime = ALand.runtime || {};
         //names all three cases and is the single source of truth for both halves.
         var TM = ALand.runtime.TerrainMaterial;
         var fog = TM && TM.starryFogVariant ? TM.starryFogVariant() : 'aland-std-fog';
-        return 'aland-object-' + _generation + '-' + fog + (_mipAlphaWanted(m) ? '-mipa' : '');
+        return 'aland-object-' + _generation + '-' + fog + (_mipAlphaWanted(m) ? '-mipa' : '') + _shareKey(m);
       };
       _hookOffscreenTone(m);
       m.needsUpdate = true;
@@ -17944,12 +18620,11 @@ ALand.runtime = ALand.runtime || {};
     },
 
     //The footprint windows (ImpressionField.ensureTextures' { near, far }: objects read the
-    //near one) and the field for its placement, or null: off. The director calls it every
+    //near one, out of the field atlas) and the field for its placement, or null: off. The director calls it every
     //frame a field lives.
     setPrintWindows: function(tex, f){
       var u = _bus;
-      if(!tex || !tex.near || !f){ u.u_alandPrintOn.value = 0; u.u_alandPrintTex.value = null; return; }
-      u.u_alandPrintTex.value = tex.near;
+      if(!tex || !tex.near || !f){ u.u_alandPrintOn.value = 0; return; }
       u.u_alandPrintOrigin.value.set(f.originX, f.originZ);
       u.u_alandPrintExtent.value.set(f.extentM, f.extentM);
       u.u_alandPrintOn.value = 1;
@@ -18011,7 +18686,9 @@ ALand.runtime = ALand.runtime || {};
         //avatar's reflection probe) keeps it un-occluded; read at compile, keyed below.
         var o2 = opts;
         if(this.userData && this.userData.alandLocalReflection) o2 = Object.assign({}, opts || {}, {localReflection: true});
-        if(self.applyPhotometry(shader, o2)){
+        var landed = self.applyPhotometry(shader, o2);
+        if(landed) _shareSamplers(shader, m, !!(o2 && o2.sunShadow));
+        if(landed){
           _photometryLanded.add(m);
           _photometrySrc.set(m, shader.fragmentShader);
           _photometryShader.set(m, shader);
@@ -18025,7 +18702,7 @@ ALand.runtime = ALand.runtime || {};
       var prevKey = m.customProgramCacheKey;
       //⚠ THE KEY HAS TO NAME THE VARIANT, not just the fact of patching. three hands two
       //materials with matching parameters the SAME compiled program, and a shadowed and an
-      //unshadowed patch are different programs — one carries SUN_GLSL and three samplers, the
+      //unshadowed patch are different programs — one carries SUN_GLSL and its samplers, the
       //other does not. Sharing a key between them means whichever compiled first wins, and the
       //other silently renders with the wrong one.
       var keyTag = '-alandsi' + (opts && opts.sunShadow ? '-sunshadow' : '');
@@ -18033,7 +18710,7 @@ ALand.runtime = ALand.runtime || {};
       if(wantsCaustics) _photometryCaustics.push(m);
       m.customProgramCacheKey = function(){
         return (prevKey ? prevKey.call(this) : 'stock') + keyTag + (wantsCaustics && _causticsArmed ? '-caustics' : '') +
-               (this.userData && this.userData.alandLocalReflection ? '-lrefl' : '');
+               (this.userData && this.userData.alandLocalReflection ? '-lrefl' : '') + _shareKey(m);
       };
       _hookOffscreenTone(m);
       _photometrySet.add(m);
@@ -18338,7 +19015,7 @@ ALand.runtime = ALand.runtime || {};
       //The caustics: the very span adopt() splices (cut from terrain.frag) and its lookups, after SUN_GLSL.
       var caustics = wantSun && !!(opts && opts.caustics) && _causticsArmed && !!_causticSpan();
 
-      shader.fragmentShader = heroDef + (wantSun ? SUN_GLSL + '\n' + SKYVOL_GLSL : [
+      shader.fragmentShader = heroDef + (wantSun ? _fieldGlsl() + '\n' + SUN_GLSL + '\n' + SKYVOL_GLSL : [
         'uniform vec3 u_alandSunLuxRGB;',
         'uniform float u_alandSunLuxOn;',
         'uniform vec3 u_alandEnvScale;'
@@ -18362,7 +19039,6 @@ ALand.runtime = ALand.runtime || {};
       if(caustics){
         var Wc = ALand.runtime.TerrainMaterial.sharedWaterUniforms();
         for(var ck in Wc.caustics) shader.uniforms[ck] = Wc.caustics[ck];
-        shader.uniforms.u_waterFieldCascade0  = Wc.field.u_waterFieldCascade0;
         shader.uniforms.u_waterFieldCenter    = Wc.field.u_waterFieldCenter;
         shader.uniforms.u_waterFieldHalfWidth = Wc.field.u_waterFieldHalfWidth;
         shader.uniforms.u_waterFieldOn        = Wc.field.u_waterFieldOn;
@@ -18475,7 +19151,6 @@ ALand.runtime = ALand.runtime || {};
     setSunShadow: function(s){
       var u = _bus;
       if(s && s.movers){
-        u.u_alandMoverArray.value = s.movers.map;
         u.u_alandMoverInfo.value = s.movers.info;
         u.u_alandMoverRight.value = s.movers.right;
         u.u_alandMoverUp.value = s.movers.up;
@@ -18667,6 +19342,7 @@ ALand.runtime = ALand.runtime || {};
         fragmentShader: [
           'precision highp sampler2D;',
           'layout(location = 0) out highp vec4 wlOut;',
+          _fieldGlsl(),
           SUN_GLSL,
           'uniform sampler2D u_waterFieldCascade0;',
           'uniform vec2  u_waterFieldCenter[3];',
@@ -18705,6 +19381,7 @@ ALand.runtime = ALand.runtime || {};
       //Render through the target's own viewport and restore the host's from getViewport(): see
       //WindBendField.update for the pixel-ratio bug the other ways of doing this bought.
       var r = this.renderer;
+      if(FA) FA.flush(r, true);                    //the moving objects' shadow tiles, for SUN_GLSL
       var prevTarget = r.getRenderTarget();
       var prevScissor = r.getScissorTest();
       r.getViewport(this._savedViewport);
@@ -18716,11 +19393,13 @@ ALand.runtime = ALand.runtime || {};
       r.setScissor(this._savedScissor);
       r.setScissorTest(prevScissor);
       W.caustics.u_waterLight.value = this.target.texture;
+      if(FA) FA.H.put('WATERLIGHT', this.target.texture, {dirty: true, mips: true});
       W.caustics.u_waterLightFrame.value.set(c.x, c.y, hw);
       return true;
     };
 
     P.dispose = function(){
+      if(FA) FA.H.put('WATERLIGHT', null);
       if(this.target) this.target.dispose();
       if(this._mat) this._mat.dispose();
       var W = ALand.runtime.TerrainMaterial && ALand.runtime.TerrainMaterial.sharedWaterUniforms
@@ -21419,6 +22098,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     M.scene.children = [];
     M.info.x = n;
     M.info.y = this.cfg.blurTexels / cfg.mapSize;
+    //The receivers read the tiles out of the field atlas (shading/FieldAtlas.js).
+    if(ALand.runtime.FieldAtlas) ALand.runtime.FieldAtlas.putMovers(M.target.texture, n);
 
     arr.sourceArray.value = prevSrc;
     fill.value = prevFill;
@@ -23381,6 +24062,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this._blurs = {};
     if(this._movers){
       this._dropMoverMaterials();
+      if(ALand.runtime.FieldAtlas) ALand.runtime.FieldAtlas.putMovers(null, 0);
       this._movers.target.dispose();
       this._movers.scratch.dispose();
       this._movers = null;
@@ -24578,12 +25260,12 @@ function _layerOr(layer, fallback){
   return (layer >= 0) ? layer : fallback;
 }
 
-//Layer 0 is the reserved constant in both splat arrays, which is what a patch with no splat
-//tile binds. Nothing may be left unset: patches are POOLED, so a reused one would otherwise
+//The splat array's reserved constants, which is what a patch with no splat tile binds: layer 0 is
+//zero weight, layer 1 all-255 ids (TerrainDirector's TILE_LAYER_EMPTY and TILE_LAYER_NO_IDS). Nothing may be left unset: patches are POOLED, so a reused one would otherwise
 //inherit the previous tenant's layers and draw its materials.
 function _setSplatLayers(u, w, w2, i, i2){
   u.u_splatLayers.value.set(_layerOr(w, 0), _layerOr(w2, 0), _layerOr(w, 0), _layerOr(w2, 0));
-  u.u_splatIdxLayers.value.set(_layerOr(i, 0), _layerOr(i2, 0), _layerOr(i, 0), _layerOr(i2, 0));
+  u.u_splatIdxLayers.value.set(_layerOr(i, 1), _layerOr(i2, 1), _layerOr(i, 1), _layerOr(i2, 1));
 }
 
 //Per-node uniform update. Called when the director assigns this patch to a
@@ -24701,7 +25383,7 @@ ALand.runtime.CDLODPatch.prototype.setMaterials = function(library){
   u.u_normalArray.value = library.normalArray;
   u.u_ormArray.value    = library.ormArray;
   u.u_heightArray.value = library.heightArray;
-  u.u_matParams.value   = library.paramsTex;
+  if(ALand.runtime.FieldAtlas) ALand.runtime.FieldAtlas.F.put('MATPARAMS', library.paramsTex);
   u.u_materialCount.value = library.materials ? library.materials.length : 0;
 };
 
@@ -24717,7 +25399,7 @@ ALand.runtime.CDLODPatch.prototype.refreshHeightLayers = function(self, parent, 
   u.u_heightLayers.value.z = _layerOr(grand, u.u_heightLayers.value.y);
 };
 
-//The three streamed-tile arrays (TileTextureArray), bound once per patch. Deliberately
+//The two streamed-tile arrays (TileTextureArray), bound once per patch. Deliberately
 //separate from setTile: the ARRAYS are shared by every patch and never change for the life
 //of a world, while the LAYERS change on every LOD reassignment. Splitting them is what makes
 //a morph re-point cost three integers instead of eleven texture bindings.
@@ -24725,8 +25407,7 @@ ALand.runtime.CDLODPatch.prototype.setTileArrays = function(arrays){
   if(!arrays) return;
   var u = this.material.uniforms;
   u.u_tileHeightArray.value = arrays.height.texture;
-  u.u_splatArray.value      = arrays.weights.texture;
-  u.u_splatIdxArray.value   = arrays.index.texture;
+  u.u_splatArray.value      = arrays.splat.texture;       //weights and ids both
 };
 
 //Editor (Phase E). Re-point just the splat uniforms at the given textures, keeping
@@ -25140,8 +25821,9 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
   };
 
   //Reset a layer to this family's "nothing here" constant. See emptyFill.
-  P.clearLayer = function(layer){
-    var f = this.emptyFill;
+  //`fill` overrides it for one family of a shared array.
+  P.clearLayer = function(layer, fill){
+    var f = fill || this.emptyFill;
     return this.fill(layer, f[0], f[1], f[2], f[3]);
   };
 
@@ -25282,6 +25964,9 @@ ALand.runtime.streaming.TileCache = function(maxEntries, array){
   //Optional TileTextureArray. Without one the cache behaves exactly as it always did, which
   //is what keeps a pre-array caller (and every test) working unchanged.
   this.array = array || null;
+  //What an empty layer of THIS cache holds, when its array is shared with a family that means
+  //something else by empty (splat weights: 0, splat ids: 255). null = the array's own.
+  this.emptyFill = null;
 };
 
 //Retro-fit layers onto tiles that were ALREADY RESIDENT when the array appeared.
@@ -25303,7 +25988,7 @@ ALand.runtime.streaming.TileCache.prototype.adoptArray = function(array){
     tile.layer = self.array.allocate();
     if(tile.layer < 0) return;              //full; the LRU will sort it out on the next set
     tile._array = self.array;
-    if(!self.array.blit(tile.layer, tile.texture)) self.array.clearLayer(tile.layer);
+    if(!self.array.blit(tile.layer, tile.texture)) self.array.clearLayer(tile.layer, self.emptyFill);
     adopted++;
   });
   if(adopted) this.version = (this.version || 0) + 1;
@@ -25420,7 +26105,7 @@ ALand.runtime.streaming.TileCache.prototype.set = function(tileId, tile){
     //{data: null, texture: null} and fills them on the first fold, so there is genuinely
     //nothing to copy — and a layer is RECYCLED, so leaving it alone would render the
     //previous tenant's ground under this tile. Clear it to the family's empty constant.
-    if(!this.array.blit(tile.layer, tile.texture)) this.array.clearLayer(tile.layer);
+    if(!this.array.blit(tile.layer, tile.texture)) this.array.clearLayer(tile.layer, this.emptyFill);
   }
   this.map.set(tileId, {tile: tile, lastUsed: ++this._tick});
   tile._cache = this;     //so tileTouched can bump THIS cache's contentVersion (below)
@@ -27543,6 +28228,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(renderer.xr) renderer.xr.enabled = xr;
       gpu.drawnRev = this._rev; gpu.drawnAt = this.now;
     }
+    //The shaders read both windows out of the field atlas (shading/FieldAtlas.js).
+    var FA = ALand.runtime.FieldAtlas;
+    if(FA){
+      FA.H.put('IMP_NEAR', gpu.near.texture, {dirty: changed || fade});
+      FA.H.put('IMP_FAR', gpu.far ? gpu.far.texture : null, {dirty: changed || fade});
+    }
     return { near: gpu.near.texture, far: gpu.far ? gpu.far.texture : null };
   };
   //Back-compat: the near window alone.
@@ -27552,8 +28243,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   };
 
   ImpressionField.prototype.dispose = function(){
-    var gpu = this._gpu;
+    var gpu = this._gpu, FA = ALand.runtime.FieldAtlas;
     if(!gpu) return;
+    if(FA){ FA.H.put('IMP_NEAR', null); FA.H.put('IMP_FAR', null); }
     gpu.groups.forEach(function(g){ g.mesh.geometry.dispose(); g.mesh.material.dispose(); });
     gpu.soleTex.forEach(function(t){ t.dispose(); });
     gpu.near.dispose(); if(gpu.far) gpu.far.dispose();
@@ -28598,32 +29290,35 @@ ALand.runtime.director.TerrainDirector.prototype._legacyIndexTextures = function
 
 //--- THE TILE ARRAYS ------------------------------------------------------------------------
 //
-//Three sampler2DArrays replace eleven sampler2Ds: heights (self/parent/grandparent), splat
-//WEIGHTS (this tile's two halves and its parent's two) and splat INDICES (the same four).
+//Two sampler2DArrays replace eleven sampler2Ds: heights (self/parent/grandparent), and splats:
+//WEIGHTS (this tile's two halves and its parent's two) beside INDICES (the same four). Weights and
+//ids are both RGBA8 at one size, and the shader reads ids with texelFetch alone, which ignores the
+//array's filter, so they share one array and one texture unit.
 //Read TileTextureArray.js for why. What matters here is the ownership:
 //
 //  heightCache                        -> the height array
-//  splatCache    + splat2Cache        -> ONE weights array, SHARED
-//  splatIdxCache + splatIdx2Cache     -> ONE index array, SHARED
+//  splatCache + splat2Cache + splatIdxCache + splatIdx2Cache -> ONE splat array, SHARED
 //
 //⚠ THE SHARING IS NOT AN OPTIMISATION, IT IS THE REQUIREMENT. The shader gathers slots 0-3
 //and 4-7 of the same texel in one function; they have to be two layers of ONE array or they
-//would be two samplers again and the whole exercise buys nothing. So the second-half caches
-//allocate out of their first half's array.
+//would be two samplers again and the whole exercise buys nothing. So all four caches allocate
+//out of one array, each clearing a recycled layer to its OWN empty (TileCache.emptyFill).
 //
 //Reserved layers stand in for what used to be a null or 1x1 binding:
-//  weights 0 -> all zero. "This patch has no splat tile", which still sums to zero weight and
+//  0         -> all zero. "This patch has no splat tile", which still sums to zero weight and
 //               still drives terrain.frag's u_fallbackColor path, exactly as an unbound
 //               sampler used to.
-//  index 0   -> all 255. Every slot empty, so the shader's `id >= u_materialCount` guard
+//  1         -> all 255. Every slot empty, so the shader's `id >= u_materialCount` guard
 //               fires. Reading an UNBOUND index sampler gives zero, which is material 0 --
 //               a real material, painted over the whole tile. That is why this exists.
-//  index 1,2 -> the legacy constant pair from layers[0].channelMap, for maps written before
+//  2, 3      -> the legacy constant pair from layers[0].channelMap, for maps written before
 //               per-texel indices. A 1x1 source blitted into a full-size layer IS the
 //               constant expansion; no special case needed (see TileTextureArray.blit).
-var TILE_LAYER_EMPTY = 0;        //weights: zero, index: 255
-var TILE_LAYER_LEGACY = 1;       //index array only
-var TILE_LAYER_LEGACY2 = 2;      //index array only
+var TILE_LAYER_EMPTY = 0;        //heights and weights: zero
+var TILE_LAYER_NO_IDS = 1;       //ids: 255, every slot empty
+var TILE_LAYER_LEGACY = 2;
+var TILE_LAYER_LEGACY2 = 3;
+var TILE_LAYERS_RESERVED = 4;    //of the splat array
 
 ALand.runtime.director.TerrainDirector.prototype._ensureTileArrays = function(){
   if(this._tileArrays) return this._tileArrays;
@@ -28686,27 +29381,21 @@ ALand.runtime.director.TerrainDirector.prototype._ensureTileArrays = function(){
     format: THREE.RedFormat, type: THREE.FloatType,
     minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
   });
-  //LinearFilter on the weights: the shader reconstructs bilinear itself with texelFetch, but
+  //LinearFilter for the weights: the shader reconstructs bilinear itself with texelFetch, but
   //it also takes ONE filtered tap as an early-out for the empty upper half, and that tap
   //wants real filtering.
-  var weights = new TTA({
-    renderer: renderer, name: 'splat-weights', width: sN, height: sN,
-    capacity: cap * 2, reserved: 1, emptyFill: [0, 0, 0, 0],
+  //⚠ THE IDS IN THE SAME ARRAY MUST NEVER BE FILTERED, AND NOT NEGOTIABLE. mix(id 3, id 7, 0.5)
+  //is 5, an unrelated material. texelFetch bypasses the filter outright, so the shader reads id
+  //layers with nothing else; tests/test-splat-index/check-invariants.js holds it to that.
+  var splats = new TTA({
+    renderer: renderer, name: 'splat', width: sN, height: sN,
+    capacity: cap * 4, reserved: TILE_LAYERS_RESERVED, emptyFill: [0, 0, 0, 0],
     format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
     minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
   });
-  //⚠ NEAREST, AND NOT NEGOTIABLE. These bytes are material IDS. mix(id 3, id 7, 0.5) is 5,
-  //an unrelated material -- so nothing may ever filter them. The shader reads them with
-  //texelFetch, which bypasses filtering outright; this is the belt to that's braces.
-  var indices = new TTA({
-    renderer: renderer, name: 'splat-index', width: sN, height: sN,
-    capacity: cap * 2, reserved: 3, emptyFill: [1, 1, 1, 1],   //255 = every slot empty
-    format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
-    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter
-  });
 
-  //⚠ A DEVICE MAY OFFER FEWER LAYERS THAN WE ASKED FOR (ES3 guarantees only 256, and the
-  //two shared arrays want 385). TileTextureArray clamps; if it did, bring the caches down to
+  //⚠ A DEVICE MAY OFFER FEWER LAYERS THAN WE ASKED FOR (ES3 guarantees only 256; the shared
+  //splat array wants 772, and Direct3D 11 and every desktop driver offer 2048). TileTextureArray clamps; if it did, bring the caches down to
   //match, or the LRU would keep asking for a layer that cannot exist and thrash every frame
   //on a full working set.
   function fit(arr, caches, reserved){
@@ -28717,15 +29406,15 @@ ALand.runtime.director.TerrainDirector.prototype._ensureTileArrays = function(){
     }
   }
   fit(heights, [this.heightCache], 1);
-  fit(weights, [this.splatCache, this.splat2Cache], 1);
-  fit(indices, [this.splatIdxCache, this.splatIdx2Cache], 3);
+  fit(splats, [this.splatCache, this.splat2Cache, this.splatIdxCache, this.splatIdx2Cache], TILE_LAYERS_RESERVED);
+  this.splatIdxCache.emptyFill = this.splatIdx2Cache.emptyFill = [1, 1, 1, 1];   //255 = every slot empty
 
-  //The reserved constants. Weights zero; index all-255.
-  weights.fill(TILE_LAYER_EMPTY, 0, 0, 0, 0);
+  //The reserved constants. Weights zero; ids all-255.
   heights.fill(TILE_LAYER_EMPTY, 0, 0, 0, 0);
-  indices.fill(TILE_LAYER_EMPTY, 1, 1, 1, 1);
+  splats.fill(TILE_LAYER_EMPTY, 0, 0, 0, 0);
+  splats.fill(TILE_LAYER_NO_IDS, 1, 1, 1, 1);
 
-  this._tileArrays = {height: heights, weights: weights, index: indices};
+  this._tileArrays = {height: heights, splat: splats};
   this._legacyLayersWritten = false;
 
   //⚠⚠ TILES ALREADY IN THE CACHES GET LAYERS NOW. Streaming begins at map load; this cannot,
@@ -28733,10 +29422,10 @@ ALand.runtime.director.TerrainDirector.prototype._ensureTileArrays = function(){
   //layer, which reads as the reserved ZERO layer -- flat ground, at full CPU-side accuracy,
   //so the navmesh is right and only the picture is wrong. See TileCache.adoptArray.
   var adopted = this.heightCache.adoptArray(heights)
-              + this.splatCache.adoptArray(weights)
-              + this.splat2Cache.adoptArray(weights)
-              + this.splatIdxCache.adoptArray(indices)
-              + this.splatIdx2Cache.adoptArray(indices);
+              + this.splatCache.adoptArray(splats)
+              + this.splat2Cache.adoptArray(splats)
+              + this.splatIdxCache.adoptArray(splats)
+              + this.splatIdx2Cache.adoptArray(splats);
   if(adopted) console.info('[a-land] tile arrays built after ' + adopted
                          + ' tiles were already resident; adopted them.');
   } catch(e){
@@ -28761,8 +29450,8 @@ ALand.runtime.director.TerrainDirector.prototype._ensureLegacyLayers = function(
   if(!a || this._legacyLayersWritten) return;
   var legacy = this._legacyIndexTextures();
   if(!legacy) return;
-  a.index.blit(TILE_LAYER_LEGACY,  legacy.idx);
-  a.index.blit(TILE_LAYER_LEGACY2, legacy.idx2);
+  a.splat.blit(TILE_LAYER_LEGACY,  legacy.idx);
+  a.splat.blit(TILE_LAYER_LEGACY2, legacy.idx2);
   this._legacyLayersWritten = true;
 };
 
@@ -28771,15 +29460,15 @@ ALand.runtime.director.TerrainDirector.prototype._ensureLegacyLayers = function(
 //mapping, else all-empty. The EDITOR authors real per-texel indices into these caches even
 //for a project that has none on disk, which is why "has its own" is asked first.
 ALand.runtime.director.TerrainDirector.prototype._idxLayersFor = function(tileIdInt){
-  if(!this._tileArrays || !this.splatIdxCache) return {idx: TILE_LAYER_EMPTY, idx2: TILE_LAYER_EMPTY};
+  if(!this._tileArrays || !this.splatIdxCache) return {idx: TILE_LAYER_NO_IDS, idx2: TILE_LAYER_NO_IDS};
   var a = this.splatIdxCache.get(tileIdInt);
   if(a && a.layer >= 0){
     var b = this.splatIdx2Cache.get(tileIdInt);
-    return {idx: a.layer, idx2: (b && b.layer >= 0) ? b.layer : TILE_LAYER_EMPTY};
+    return {idx: a.layer, idx2: (b && b.layer >= 0) ? b.layer : TILE_LAYER_NO_IDS};
   }
   this._ensureLegacyLayers();
   if(this._legacyLayersWritten) return {idx: TILE_LAYER_LEGACY, idx2: TILE_LAYER_LEGACY2};
-  return {idx: TILE_LAYER_EMPTY, idx2: TILE_LAYER_EMPTY};
+  return {idx: TILE_LAYER_NO_IDS, idx2: TILE_LAYER_NO_IDS};
 };
 
 //Index textures are only ever read with texelFetch, so filtering is moot — but Nearest is
@@ -29571,7 +30260,6 @@ ALand.runtime.director.TerrainDirector.prototype._applyCsmUniforms = function(ma
   //Before the early return: a world can have a moving object and no cascade caster at all. All
   //of it BY REFERENCE — the CSM edits these in place every frame, so no patch is touched again.
   if(s.movers && u.u_moverInfo){
-    u.u_moverArray.value = s.movers.map;
     u.u_moverInfo.value = s.movers.info;
     u.u_moverRight.value = s.movers.right;
     u.u_moverUp.value = s.movers.up;
@@ -29941,6 +30629,9 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   //Same lazy-retry shape, for the same reason: adoptExportedLighting runs at map load and a
   //standalone runtime may not have a renderer yet, which would leave the bake uploaded to two
   //DataTextures that nothing samples.
+  //This is the world's renderer: the small fields the shaders read are packed on it. (Each material
+  //checks again as it draws, for a sibling that writes a field after this.)
+  if(ALand.runtime.FieldAtlas) ALand.runtime.FieldAtlas.flush(this.sceneEl && this.sceneEl.renderer, true);
   //Residency changed under a patch that kept its node? Re-resolve its layers. See the banner.
   this._refreshTileLayers();
   if(this._lightTex && !this._lightArray){
@@ -30880,16 +31571,12 @@ ALand.runtime.director.TerrainDirector.prototype._applyImpressionUniforms = func
   //the field draws its windows on the GPU (once per change, however many patches ask)
   var tex = f ? f.ensureTextures(this.sceneEl && this.sceneEl.renderer) : null;
   if(!tex || !tex.near){ u.u_impressionOn.value = 0; return; }
-  u.u_impressionTex.value = tex.near;
   u.u_impressionOrigin.value.set(f.originX, f.originZ);
   u.u_impressionExtent.value.set(f.extentM, f.extentM);
-  var far = !!(tex.far && u.u_impressionFarTex);
+  var far = !!tex.far;
   if(far){
-    u.u_impressionFarTex.value = tex.far;
     u.u_impressionFarOrigin.value.set(f.farOriginX, f.farOriginZ);
     u.u_impressionFarExtent.value.set(f.farExtentM, f.farExtentM);
-  } else if(u.u_impressionFarTex){
-    u.u_impressionFarTex.value = tex.near;        //never an unbound sampler
   }
   u.u_impressionOn.value = far ? 2 : 1;
 };
@@ -49571,8 +50258,9 @@ ALand.runtime = ALand.runtime || {};
       var dir = L.aimDir(_aimInst(inst, pos));
       lt.target.position.set(pos.x + dir[0] * 10, pos.y + dir[1] * 10, pos.z + dir[2] * 10);
       lt.target.updateMatrixWorld();
-      var cookie = (inst.spot.cookieId && st.opts.resolveCookie) ? st.opts.resolveCookie(inst.spot.cookieId) : null;
-      if(lt.map !== (cookie || null)) lt.map = cookie || null;
+      //Whether the cookie is PROJECTED is the budget's call too (_spendUnits).
+      rec.cookie = ((inst.spot.cookieId && st.opts.resolveCookie) ? st.opts.resolveCookie(inst.spot.cookieId) : null) || null;
+      if(!rec.cookieOff && lt.map !== rec.cookie) lt.map = rec.cookie;
     }
     //Shadow params are set unconditionally; whether the light CASTS is the budget's
     //call (_applyBudget) — castShadow ∧ picked.
@@ -49614,6 +50302,46 @@ ALand.runtime = ALand.runtime || {};
     if(director && director.invalidateLightShadows) director.invalidateLightShadows();
   }
 
+  //TEXTURE UNITS. Each light that casts a shadow, and each spot with a cookie, adds a sampler to
+  //every lit program in the scene. Where the device allows 16 (Windows, through Direct3D) there is
+  //room for two or four of those, and one too many does not cost a shadow: the program does not
+  //link and the ground is gone. So the shadows and cookies past the room are switched off, said
+  //once. The visitor's torch and anybody else's lights are counted first, they are not ours to cut.
+  //Returns {shadow(rec), cookie(rec)}: spend a unit, or refuse.
+  var _unitsWarned = false;
+  function _unitsLeft(director, st){
+    var TM = ALand.runtime.TerrainMaterial, scene = director && director.sceneEl;
+    var left = (TM && TM.freeTextureUnits) ? TM.freeTextureUnits(scene && scene.renderer) : Infinity;
+    if(isFinite(left) && scene.object3D){
+      scene.object3D.traverseVisible(function(o){
+        if(!o.isLight || o.parent === st.group) return;
+        if(o.castShadow) left--;
+        if(o.isSpotLight && o.map) left--;
+      });
+    }
+    return left;
+  }
+  function _spendUnits(director, st){
+    var left = st._unitsLeft = _unitsLeft(director, st);
+    function spend(){
+      if(left >= 1){ left--; return true; }
+      if(!_unitsWarned){
+        _unitsWarned = true;
+        console.warn('[a-land] this device allows 16 textures per shader, and the placed lights want more: '
+                   + 'some of their shadows and cookies are switched off.');
+      }
+      return false;
+    }
+    return {
+      shadow: spend,
+      cookie: function(rec, vis){
+        rec.cookieOff = !!(vis && rec.cookie && !spend());
+        var map = rec.cookieOff ? null : rec.cookie;
+        if(rec.budgetKind === 'spot' && rec.light.map !== map) rec.light.map = map;
+      }
+    };
+  }
+
   //Re-run the pure budget picker and flip .visible/.castShadow accordingly.
   function _applyBudget(director, st, cam){
     var L = _L(), entries = [], id, rec, i;
@@ -49627,15 +50355,16 @@ ALand.runtime = ALand.runtime || {};
       });
     }
     st.budget = L.pickActiveLights(entries, cam || { x: 0, y: 0, z: 0 }, st.opts.caps || L.DEFAULT_CAPS, st.budget);
-    var changed = false;
+    var changed = false, units = _spendUnits(director, st);
     for(id in st.byId){
       rec = st.byId[id];
       var vis = !!st.budget.visibleIds[id];
-      var cast = !!(rec.wantsShadow && st.budget.shadowIds[id]);
+      var cast = !!(rec.wantsShadow && st.budget.shadowIds[id]) && units.shadow();
       if(rec.light.visible !== vis || rec.light.castShadow !== cast) changed = true;
       rec.light.visible = vis;
       rec.light.castShadow = cast;
     }
+    for(id in st.byId) units.cookie(st.byId[id], !!st.budget.visibleIds[id]);   //what the shadows left
     //Only when the arrangement actually moved. _applyBudget runs off a camera-motion timer, and
     //asking for a shadow pass on every tick would put back most of what autoUpdate cost.
     if(changed) _shadowsStale(director);
@@ -49675,6 +50404,8 @@ ALand.runtime = ALand.runtime || {};
     var cam = getCam ? getCam() : null;
     if(!cam) return;
     var lc = st._lastCam;
+    //A torch or the sky's clouds arriving takes units whether or not the visitor has moved.
+    if(lc && _unitsLeft(director, st) !== st._unitsLeft) lc = null;
     if(lc){
       var dx = cam.x - lc.x, dy = (cam.y || 0) - (lc.y || 0), dz = cam.z - lc.z;
       if(dx * dx + dy * dy + dz * dz < BUDGET_MOVE * BUDGET_MOVE) return;

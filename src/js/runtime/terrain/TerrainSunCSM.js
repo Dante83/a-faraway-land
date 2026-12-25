@@ -1097,6 +1097,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     M.scene.children = [];
     M.info.x = n;
     M.info.y = this.cfg.blurTexels / cfg.mapSize;
+    //The receivers read the tiles out of the field atlas (shading/FieldAtlas.js).
+    if(ALand.runtime.FieldAtlas) ALand.runtime.FieldAtlas.putMovers(M.target.texture, n);
 
     arr.sourceArray.value = prevSrc;
     fill.value = prevFill;
@@ -3059,6 +3061,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this._blurs = {};
     if(this._movers){
       this._dropMoverMaterials();
+      if(ALand.runtime.FieldAtlas) ALand.runtime.FieldAtlas.putMovers(null, 0);
       this._movers.target.dispose();
       this._movers.scratch.dispose();
       this._movers = null;

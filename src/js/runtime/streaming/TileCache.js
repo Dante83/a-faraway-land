@@ -57,6 +57,9 @@ ALand.runtime.streaming.TileCache = function(maxEntries, array){
   //Optional TileTextureArray. Without one the cache behaves exactly as it always did, which
   //is what keeps a pre-array caller (and every test) working unchanged.
   this.array = array || null;
+  //What an empty layer of THIS cache holds, when its array is shared with a family that means
+  //something else by empty (splat weights: 0, splat ids: 255). null = the array's own.
+  this.emptyFill = null;
 };
 
 //Retro-fit layers onto tiles that were ALREADY RESIDENT when the array appeared.
@@ -78,7 +81,7 @@ ALand.runtime.streaming.TileCache.prototype.adoptArray = function(array){
     tile.layer = self.array.allocate();
     if(tile.layer < 0) return;              //full; the LRU will sort it out on the next set
     tile._array = self.array;
-    if(!self.array.blit(tile.layer, tile.texture)) self.array.clearLayer(tile.layer);
+    if(!self.array.blit(tile.layer, tile.texture)) self.array.clearLayer(tile.layer, self.emptyFill);
     adopted++;
   });
   if(adopted) this.version = (this.version || 0) + 1;
@@ -195,7 +198,7 @@ ALand.runtime.streaming.TileCache.prototype.set = function(tileId, tile){
     //{data: null, texture: null} and fills them on the first fold, so there is genuinely
     //nothing to copy — and a layer is RECYCLED, so leaving it alone would render the
     //previous tenant's ground under this tile. Clear it to the family's empty constant.
-    if(!this.array.blit(tile.layer, tile.texture)) this.array.clearLayer(tile.layer);
+    if(!this.array.blit(tile.layer, tile.texture)) this.array.clearLayer(tile.layer, this.emptyFill);
   }
   this.map.set(tileId, {tile: tile, lastUsed: ++this._tick});
   tile._cache = this;     //so tileTouched can bump THIS cache's contentVersion (below)

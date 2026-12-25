@@ -8,8 +8,6 @@ A-Faraway-Land (*a-land*) é um **construtor de terrenos e mundos em streaming**
 
 > **Aviso:** este é um renderizador pesado em tempo real. Ele foi feito para uma GPU de desktop razoavelmente potente (pense em RTX 4070 ou superior). Não é destinado a celulares.
 
-**Requisito de GPU:** o seu navegador precisa informar pelo menos 32 unidades de textura (`MAX_TEXTURE_IMAGE_UNITS`). O WebGL2 garante apenas 16, e em um dispositivo com 16 unidades partes da cena não serão desenhadas. Você pode conferir em [webglreport.com](https://webglreport.com/?v=2), em "Max Texture Image Units".
-
 Quase tudo é configurado **dentro do editor**, que tem seu próprio livro de documentação integrado (**Ajuda ▸ Documentação**). Este README cobre apenas como fazer o editor rodar, como colocar um mundo em uma página e os poucos ajustes que ficam no HTML.
 
 ## Trabalhando com outras bibliotecas

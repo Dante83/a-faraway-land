@@ -14,8 +14,6 @@ faire des kilomètres d'étendue tout en commençant à s'afficher en un instant
 > **Attention :** il s'agit d'un moteur de rendu temps réel exigeant. Il est conçu pour un GPU de bureau
 > raisonnablement puissant (pensez à une RTX 4070 et plus). Il n'est pas destiné aux téléphones mobiles.
 
-**Configuration GPU requise :** votre navigateur doit annoncer au moins 32 unités de texture (`MAX_TEXTURE_IMAGE_UNITS`). WebGL2 n’en garantit que 16, et sur un appareil à 16 unités certaines parties de la scène ne s’afficheront pas. Vérifiez la vôtre sur [webglreport.com](https://webglreport.com/?v=2), à la ligne « Max Texture Image Units ».
-
 Presque tout se configure **dans l'éditeur**, qui dispose de son propre livre de documentation intégré
 (**Aide ▸ Documentation**). Ce README couvre uniquement la mise en route de l'éditeur, la mise en ligne
 d'un monde sur une page, et les quelques réglages qui se trouvent dans le HTML.

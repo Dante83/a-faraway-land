@@ -1,11 +1,10 @@
 #!/bin/bash
 # run.sh — the sampler budget gate.
 #
-# THE INVARIANT: every program a-land compiles must fit in 32 texture units. WebGL2 only
-# guarantees 16, but a-land targets desktop GPUs that report 32, so 32 is the floor. A program
-# that wants more than the device offers DOES NOT LINK: no degraded path, no warning the user
-# can act on. A later version may cut the worst variant to 16 (pass 16 as the floor to see how
-# far over it is; today it needs 23).
+# THE INVARIANT: every program a-land compiles must fit in 16 texture units. That is what WebGL2
+# guarantees and all that Windows offers, whatever the GPU: browsers there run on Direct3D 11,
+# which has 16 a stage. A program that wants more DOES NOT LINK: no degraded path, no warning the
+# user can act on. The small field maps share two atlases for this (runtime/shading/FieldAtlas.js).
 #
 # The count cannot come from the GLSL. TerrainMaterial compiles three programs off one .frag
 # (lit, caster, surface-capture), and `lights: true` makes three add directionalShadowMap[],
@@ -13,9 +12,9 @@
 # on a real project in headless Chrome and counts samplers on the LINKED PROGRAM.
 #
 # Usage:
-#   tests/test-sampler-budget/run.sh                  # project 'greenfield', floor 32
+#   tests/test-sampler-budget/run.sh                  # project 'greenfield', floor 16
 #   tests/test-sampler-budget/run.sh island-sholes    # another world (objects, water, ...)
-#   tests/test-sampler-budget/run.sh greenfield 16    # tighten the floor
+#   tests/test-sampler-budget/run.sh greenfield 32    # loosen the floor
 #   SWIFTSHADER=1 tests/test-sampler-budget/run.sh    # software rasterizer
 #
 # ⚠ Measure HEAD as well as your branch. A program that already failed to link is not
@@ -23,7 +22,7 @@
 set -e
 cd "$(dirname "$0")"
 PROJECT="${1:-greenfield}"
-FLOOR="${2:-32}"
+FLOOR="${2:-16}"
 PORT="${ALAND_EDITOR_PORT:-5179}"
 
 if ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null \
@@ -52,6 +51,10 @@ trap cleanup EXIT
 # is not the format it was asked for).
 echo "=== check-layer-lifecycle ==="
 node check-layer-lifecycle.js
+
+echo
+echo "=== check-fields ==="
+node check-fields.js
 
 echo
 echo "=== check-array-target ==="

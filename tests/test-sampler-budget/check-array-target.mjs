@@ -70,6 +70,9 @@ for (const c of value.cases) {
   }
 }
 
+for (const c of value.director || []) ok(c.ok, 'director: ' + c.what, 'got ' + c.got);
+ok((value.director || []).length > 0, 'the director built its arrays');
+
 console.log('');
 console.log(failed ? ('✗ check-array-target: ' + passed + ' passed, ' + failed + ' failed')
                    : ('✓ check-array-target: ' + passed + ' passed, 0 failed'));

@@ -17,7 +17,7 @@ import { evaluateInPage } from '../test-water-lbm/gpu-harness.mjs';
 const args = process.argv.slice(2);
 const url = args[0];
 const floorIdx = args.indexOf('--floor');
-const FLOOR = floorIdx >= 0 ? Number(args[floorIdx + 1]) : 32;
+const FLOOR = floorIdx >= 0 ? Number(args[floorIdx + 1]) : 16;
 
 //⚠ WAIT FOR PROGRAMS, NOT FOR LOAD. three compiles lazily, so renderer.info.programs is
 //empty until something has actually been drawn, and a-land streams its first tiles

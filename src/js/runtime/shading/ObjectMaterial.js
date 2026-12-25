@@ -95,7 +95,6 @@ ALand.runtime = ALand.runtime || {};
     u_alandCsmOn:     {value: 0},
     //Mover tiles: one array layer per moving object. Held BY REFERENCE (setSunShadow), because
     //the CSM edits them in place every frame.
-    u_alandMoverArray: {value: null},
     u_alandMoverInfo:  {value: _v4(0, 0, 0, 0)},
     u_alandMoverRight: {value: _v3()},
     u_alandMoverUp:    {value: _v3()},
@@ -196,7 +195,6 @@ ALand.runtime = ALand.runtime || {};
     //(setPrintWindows); 0 = off. The NEAR window only (5 mm, ~10 m round the visitor): one
     //texture unit on every object, where texture units are already counted (see GLSL3 below),
     //and near is where a wet print on a plank is looked at.
-    u_alandPrintTex:       {value: null},
     u_alandPrintOrigin:    {value: _v2()},
     u_alandPrintExtent:    {value: _v2(1, 1)},
     u_alandPrintOn:        {value: 0}
@@ -271,6 +269,52 @@ ALand.runtime = ALand.runtime || {};
   //removes its SpotLight projector (which recompiles them anyway and gives the two units back).
   var _causticsArmed = false;
   var _photometryCaustics = [];   //materials that asked ensurePhotometry for the caustics (recompiled on arming)
+  //THE FIELD ATLAS (FieldAtlas.js): its uniforms ride the bus, by reference, and its lookups go in
+  //ahead of every chunk that reads it (PRINT_GLSL, SUN_GLSL, the caustic span).
+  var FA = R.FieldAtlas || null;
+  if(FA) for(var _fk in FA.uniforms) _bus[_fk] = FA.uniforms[_fk];
+  function _fieldGlsl(){ return FA ? FA.GLSL : ''; }
+
+  //FEWER TEXTURES FOR THREE'S OWN CHUNKS, so an object with every map still fits in 16 with ours.
+  //(1) glTF packs occlusion, roughness and metalness into ONE image, and three binds it once per
+  //slot. Where the slots hold the same texture object its UVs are the same too, so read it once.
+  //(2) The area lights' two tables are in the field atlas.
+  //(3) scene.environment, where it is the sky SkyEnvironment captured, is in there too. A material
+  //with an envMap of its own (a reflection probe), or a scene lit by somebody else's, keeps three's.
+  //What a material shares is decided as it is about to draw (_wantShare, from the hook below),
+  //because only then is its scene known; three builds the program right after. The key names it.
+  var _shareWant = new WeakMap();
+  function _wantShare(m, scene){
+    var r = m.roughnessMap, was = _shareWant.get(m), env = was & 4;
+    if(m.envMap || !FA) env = 0;
+    //(a pass that stands the environment down does not decide it: no recompile there and back)
+    else if(scene && scene.environment) env = scene.environment === FA.H.source('ENV') ? 4 : 0;
+    return (r && m.metalnessMap === r ? 1 : 0) + (r && m.aoMap === r ? 2 : 0) + env;
+  }
+  function _shareOf(m){ return _shareWant.has(m) ? _shareWant.get(m) : _wantShare(m, null); }
+  function _shareKey(m){ return '-sh' + _shareOf(m); }
+  function _shareSamplers(shader, m, withFields){
+    var C = THREE.ShaderChunk, share = m ? _shareOf(m) : 0;
+    var swap = function(chunk, pairs){
+      var src = C && C[chunk], inc = '#include <' + chunk + '>';
+      if(typeof src !== 'string' || shader.fragmentShader.indexOf(inc) === -1) return;
+      for(var i = 0; i < pairs.length; i++) src = src.split(pairs[i][0]).join(pairs[i][1]);
+      shader.fragmentShader = shader.fragmentShader.replace(inc, function(){ return src; });
+    };
+    var ORM = 'texture2D( roughnessMap, vRoughnessMapUv )';
+    if(share & 1) swap('metalnessmap_fragment', [['texture2D( metalnessMap, vMetalnessMapUv )', ORM]]);
+    if(share & 2) swap('aomap_fragment', [['texture2D( aoMap, vAoMapUv )', ORM]]);
+    if(withFields && FA) swap('lights_physical_pars_fragment', [
+      ['texture2D( ltc_1, uv )', 'alandFieldF(FF_LTC1, uv)'], ['texture2D( ltc_2, uv )', 'alandFieldF(FF_LTC2, uv)']]);
+    if(withFields && FA && (share & 4)){
+      swap('envmap_physical_pars_fragment', [['textureCubeUV( envMap, ', 'alandEnvAt( ']]);
+      var CUBE = '#include <cube_uv_reflection_fragment>';
+      shader.fragmentShader = shader.fragmentShader.replace(CUBE, function(){
+        return [CUBE, '#ifdef ENVMAP_TYPE_CUBE_UV', FA.ENV_GLSL, '#endif'].join('\n');
+      });
+    }
+  }
+
   var _causticSpanCache = null;
   function _causticSpan(){
     if(_causticSpanCache !== null) return _causticSpanCache || null;
@@ -355,8 +399,17 @@ ALand.runtime = ALand.runtime || {};
     if(_offscreenToneHooked.has(m)) return;
     _offscreenToneHooked.add(m);
     var prev = m.onBeforeRender;
-    m.onBeforeRender = function(renderer){
+    m.onBeforeRender = function(renderer, scene){
       if(prev) prev.apply(this, arguments);
+      if(FA) FA.flush(renderer);
+      //What it can share is a program choice (_shareSamplers). It changes when the sky's capture
+      //arrives, or when a map is swapped without needsUpdate (three allows that; here it can
+      //split an ORM set).
+      var share = _wantShare(m, scene);
+      if(_shareWant.get(m) !== share){
+        _shareWant.set(m, share);
+        m.needsUpdate = true;
+      }
       var TM = ALand.runtime.TerrainMaterial;
       var r = TM && TM.resolveOffscreenTone ? TM.resolveOffscreenTone(renderer) : {exposure: 1, mode: 0};
       _offscreenToneUniform.value.set(r.exposure, r.mode);
@@ -367,15 +420,13 @@ ALand.runtime = ALand.runtime || {};
   //which covers anything seen underwater or beside a bank); beyond it there is no water.
   //highp: the level is a world Y, and a default-precision sampler reads it at ~fp16.
   var OBJ_CAUSTIC_LOOKUPS = [
-    'precision highp sampler2D;',
-    'uniform sampler2D u_waterFieldCascade0;',
     'uniform vec2  u_waterFieldCenter[3];',
     'uniform float u_waterFieldHalfWidth[3];',
     'uniform float u_waterFieldOn;',
     'vec4 alandObjWaterField(vec2 xz, out float inside) {',
     '  vec2 uv = (xz - u_waterFieldCenter[0]) / (2.0 * u_waterFieldHalfWidth[0]) + 0.5;',
     '  inside = (u_waterFieldOn > 0.5 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) ? 1.0 : 0.0;',
-    '  return texture(u_waterFieldCascade0, uv);',
+    '  return alandFieldF(FF_WATER0, uv);',
     '}',
     'float alandCausticLevelAt(vec2 xz) {',
     '  float inside; vec4 f = alandObjWaterField(xz, inside);',
@@ -600,7 +651,6 @@ ALand.runtime = ALand.runtime || {};
   //rock's shoulder take it, a wall or a deck's underside never does. Wet wood and stone darken
   //(water fills the grain) and gloss a little.
   var PRINT_GLSL = [
-    'uniform sampler2D u_alandPrintTex;',
     'uniform vec2 u_alandPrintOrigin;',
     'uniform vec2 u_alandPrintExtent;',
     'uniform float u_alandPrintOn;',
@@ -612,7 +662,7 @@ ALand.runtime = ALand.runtime || {};
     '  // faded out over the window\'s last 10 %: no hard edge where it recentres',
     '  vec2 e = min(un, 1.0 - un);',
     '  float edge = smoothstep(0.0, 0.1, min(e.x, e.y));',
-    '  return smoothstep(0.6, 0.85, wn.y) * edge * clamp(textureLod(u_alandPrintTex, un, 0.0).a, 0.0, 1.0);',
+    '  return smoothstep(0.6, 0.85, wn.y) * edge * clamp(alandFieldH(FH_IMP_NEAR, un).a, 0.0, 1.0);',
     '}'
   ].join('\n');
 
@@ -823,7 +873,6 @@ ALand.runtime = ALand.runtime || {};
     //alandCsmCascades lifts his own body out of the cascade term first — read the note there
     //before changing either half, because the naive version of this silently keeps the acne.
     //MOVER TILES, the twin of terrain.frag's moverShadow (which explains it). Keep them identical.
-    'uniform sampler2DArray u_alandMoverArray;',
     'uniform vec4 u_alandMoverInfo;',
     'uniform vec3 u_alandMoverRight;',
     'uniform vec3 u_alandMoverUp;',
@@ -843,7 +892,7 @@ ALand.runtime = ALand.runtime || {};
     '    vec2 uv = (lp.xy - b.xy) / (2.0 * b.z) + 0.5;',
     '    float z = (lp.z - b.w) / u_alandMoverAux[i].x;',
     '    if (z < 0.0 || min(uv.x, uv.y) < lo || max(uv.x, uv.y) > 1.0 - lo) continue;',
-    '    vec4 m = textureLod(u_alandMoverArray, vec3(uv, float(i)), 0.0);',
+    '    vec4 m = alandFieldH(FH_MOVER0 + i, uv);',
     '    vis = min(vis, mix(1.0, alandCsmFromMoments(m, vec3(uv, min(z, 1.0))), u_alandMoverAux[i].y));',
     '  }',
     '  return vis;',
@@ -2840,7 +2889,6 @@ ALand.runtime = ALand.runtime || {};
         if(causticsOn){
           var W = ALand.runtime.TerrainMaterial.sharedWaterUniforms();
           for(k in W.caustics) shader.uniforms[k] = W.caustics[k];
-          shader.uniforms.u_waterFieldCascade0  = W.field.u_waterFieldCascade0;
           shader.uniforms.u_waterFieldCenter    = W.field.u_waterFieldCenter;
           shader.uniforms.u_waterFieldHalfWidth = W.field.u_waterFieldHalfWidth;
           shader.uniforms.u_waterFieldOn        = W.field.u_waterFieldOn;
@@ -2850,6 +2898,8 @@ ALand.runtime = ALand.runtime || {};
           shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>',
             MIP_ALPHA_FRAGMENT + '\n#include <alphatest_fragment>');
         }
+
+        _shareSamplers(shader, m, true);
 
         //--- the GLSL3 output shim -------------------------------------------------
         //⚠⚠ THREE DOES NOT SUPPLY pc_fragColor WHEN glslVersion IS SET EXPLICITLY. Its GLSL3
@@ -2957,6 +3007,7 @@ ALand.runtime = ALand.runtime || {};
             'varying vec3 vAlandWorldNormal;',
             SKY_VARYINGS,
             'uniform float u_alandTime;',
+            _fieldGlsl(),
             PROBE_GLSL,
             GROUND_GLSL,
             PRINT_GLSL,
@@ -3178,7 +3229,7 @@ ALand.runtime = ALand.runtime || {};
         //names all three cases and is the single source of truth for both halves.
         var TM = ALand.runtime.TerrainMaterial;
         var fog = TM && TM.starryFogVariant ? TM.starryFogVariant() : 'aland-std-fog';
-        return 'aland-object-' + _generation + '-' + fog + (_mipAlphaWanted(m) ? '-mipa' : '');
+        return 'aland-object-' + _generation + '-' + fog + (_mipAlphaWanted(m) ? '-mipa' : '') + _shareKey(m);
       };
       _hookOffscreenTone(m);
       m.needsUpdate = true;
@@ -3324,12 +3375,11 @@ ALand.runtime = ALand.runtime || {};
     },
 
     //The footprint windows (ImpressionField.ensureTextures' { near, far }: objects read the
-    //near one) and the field for its placement, or null: off. The director calls it every
+    //near one, out of the field atlas) and the field for its placement, or null: off. The director calls it every
     //frame a field lives.
     setPrintWindows: function(tex, f){
       var u = _bus;
-      if(!tex || !tex.near || !f){ u.u_alandPrintOn.value = 0; u.u_alandPrintTex.value = null; return; }
-      u.u_alandPrintTex.value = tex.near;
+      if(!tex || !tex.near || !f){ u.u_alandPrintOn.value = 0; return; }
       u.u_alandPrintOrigin.value.set(f.originX, f.originZ);
       u.u_alandPrintExtent.value.set(f.extentM, f.extentM);
       u.u_alandPrintOn.value = 1;
@@ -3391,7 +3441,9 @@ ALand.runtime = ALand.runtime || {};
         //avatar's reflection probe) keeps it un-occluded; read at compile, keyed below.
         var o2 = opts;
         if(this.userData && this.userData.alandLocalReflection) o2 = Object.assign({}, opts || {}, {localReflection: true});
-        if(self.applyPhotometry(shader, o2)){
+        var landed = self.applyPhotometry(shader, o2);
+        if(landed) _shareSamplers(shader, m, !!(o2 && o2.sunShadow));
+        if(landed){
           _photometryLanded.add(m);
           _photometrySrc.set(m, shader.fragmentShader);
           _photometryShader.set(m, shader);
@@ -3405,7 +3457,7 @@ ALand.runtime = ALand.runtime || {};
       var prevKey = m.customProgramCacheKey;
       //⚠ THE KEY HAS TO NAME THE VARIANT, not just the fact of patching. three hands two
       //materials with matching parameters the SAME compiled program, and a shadowed and an
-      //unshadowed patch are different programs — one carries SUN_GLSL and three samplers, the
+      //unshadowed patch are different programs — one carries SUN_GLSL and its samplers, the
       //other does not. Sharing a key between them means whichever compiled first wins, and the
       //other silently renders with the wrong one.
       var keyTag = '-alandsi' + (opts && opts.sunShadow ? '-sunshadow' : '');
@@ -3413,7 +3465,7 @@ ALand.runtime = ALand.runtime || {};
       if(wantsCaustics) _photometryCaustics.push(m);
       m.customProgramCacheKey = function(){
         return (prevKey ? prevKey.call(this) : 'stock') + keyTag + (wantsCaustics && _causticsArmed ? '-caustics' : '') +
-               (this.userData && this.userData.alandLocalReflection ? '-lrefl' : '');
+               (this.userData && this.userData.alandLocalReflection ? '-lrefl' : '') + _shareKey(m);
       };
       _hookOffscreenTone(m);
       _photometrySet.add(m);
@@ -3718,7 +3770,7 @@ ALand.runtime = ALand.runtime || {};
       //The caustics: the very span adopt() splices (cut from terrain.frag) and its lookups, after SUN_GLSL.
       var caustics = wantSun && !!(opts && opts.caustics) && _causticsArmed && !!_causticSpan();
 
-      shader.fragmentShader = heroDef + (wantSun ? SUN_GLSL + '\n' + SKYVOL_GLSL : [
+      shader.fragmentShader = heroDef + (wantSun ? _fieldGlsl() + '\n' + SUN_GLSL + '\n' + SKYVOL_GLSL : [
         'uniform vec3 u_alandSunLuxRGB;',
         'uniform float u_alandSunLuxOn;',
         'uniform vec3 u_alandEnvScale;'
@@ -3742,7 +3794,6 @@ ALand.runtime = ALand.runtime || {};
       if(caustics){
         var Wc = ALand.runtime.TerrainMaterial.sharedWaterUniforms();
         for(var ck in Wc.caustics) shader.uniforms[ck] = Wc.caustics[ck];
-        shader.uniforms.u_waterFieldCascade0  = Wc.field.u_waterFieldCascade0;
         shader.uniforms.u_waterFieldCenter    = Wc.field.u_waterFieldCenter;
         shader.uniforms.u_waterFieldHalfWidth = Wc.field.u_waterFieldHalfWidth;
         shader.uniforms.u_waterFieldOn        = Wc.field.u_waterFieldOn;
@@ -3855,7 +3906,6 @@ ALand.runtime = ALand.runtime || {};
     setSunShadow: function(s){
       var u = _bus;
       if(s && s.movers){
-        u.u_alandMoverArray.value = s.movers.map;
         u.u_alandMoverInfo.value = s.movers.info;
         u.u_alandMoverRight.value = s.movers.right;
         u.u_alandMoverUp.value = s.movers.up;
@@ -4047,6 +4097,7 @@ ALand.runtime = ALand.runtime || {};
         fragmentShader: [
           'precision highp sampler2D;',
           'layout(location = 0) out highp vec4 wlOut;',
+          _fieldGlsl(),
           SUN_GLSL,
           'uniform sampler2D u_waterFieldCascade0;',
           'uniform vec2  u_waterFieldCenter[3];',
@@ -4085,6 +4136,7 @@ ALand.runtime = ALand.runtime || {};
       //Render through the target's own viewport and restore the host's from getViewport(): see
       //WindBendField.update for the pixel-ratio bug the other ways of doing this bought.
       var r = this.renderer;
+      if(FA) FA.flush(r, true);                    //the moving objects' shadow tiles, for SUN_GLSL
       var prevTarget = r.getRenderTarget();
       var prevScissor = r.getScissorTest();
       r.getViewport(this._savedViewport);
@@ -4096,11 +4148,13 @@ ALand.runtime = ALand.runtime || {};
       r.setScissor(this._savedScissor);
       r.setScissorTest(prevScissor);
       W.caustics.u_waterLight.value = this.target.texture;
+      if(FA) FA.H.put('WATERLIGHT', this.target.texture, {dirty: true, mips: true});
       W.caustics.u_waterLightFrame.value.set(c.x, c.y, hw);
       return true;
     };
 
     P.dispose = function(){
+      if(FA) FA.H.put('WATERLIGHT', null);
       if(this.target) this.target.dispose();
       if(this._mat) this._mat.dispose();
       var W = ALand.runtime.TerrainMaterial && ALand.runtime.TerrainMaterial.sharedWaterUniforms

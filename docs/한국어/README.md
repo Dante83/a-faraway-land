@@ -8,8 +8,6 @@ A-Faraway-Land(*a-land*)는 [A-Frame Web Framework](https://aframe.io/)를 위�
 
 > **경고:** 이것은 무거운 실시간 렌더러예요. 성능이 꽤 좋은 데스크톱 GPU(RTX 4070 이상)를 기준으로 만들어졌어요. 모바일 폰은 대상이 아니에요.
 
-**GPU 요구 사항:** 브라우저가 보고하는 텍스처 유닛(`MAX_TEXTURE_IMAGE_UNITS`)이 32개 이상이어야 해요. WebGL2는 16개만 보장하며, 16개짜리 기기에서는 장면의 일부가 그려지지 않아요. [webglreport.com](https://webglreport.com/?v=2)의 "Max Texture Image Units" 항목에서 확인할 수 있어요.
-
 거의 모든 설정은 **에디터 안에서** 이루어져요. 에디터에는 자체 내장 문서(**도움말 ▸ 문서**)가 있어요. 이 README는 에디터를 실행하는 방법, 월드를 페이지에 올리는 방법, 그리고 HTML에 있는 몇 가지 설정만 다뤄요.
 
 ## 다른 라이브러리와 함께 사용하기

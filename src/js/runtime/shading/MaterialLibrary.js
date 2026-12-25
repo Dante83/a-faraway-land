@@ -80,7 +80,7 @@ ALand.runtime.MaterialLibrary = function(materials, baseUrl, opts){
     this.dispScale[j]   = (mj.displacementScale !== undefined) ? mj.displacementScale : 0.15;
   }
 
-  //Per-material parameter table, sampled by the terrain shader as texelFetch(u_matParams,
+  //Per-material parameter table, sampled by the terrain shader as alandFieldFTexel(FF_MATPARAMS,
   //ivec2(id,0),0) — see _buildParamsTex. A texture rather than a uniform array because
   //addMaterial grows the library at runtime and a statically-sized uniform array would
   //force a shader recompile on every import.

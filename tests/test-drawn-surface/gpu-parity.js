@@ -110,6 +110,9 @@ const glsl = cut('bool matStochastic', '}') + '}\n' + cut('const float HEX_GRID_
     const vs2 = `#version 300 es
       precision highp float; precision highp sampler2DArray;
       uniform sampler2DArray u_heightArray; uniform sampler2D u_pts; uniform int u_n; uniform sampler2D u_matParams;
+      //the terrain reads its material table out of the field atlas; here it is a texture of its own
+      #define FF_MATPARAMS 0
+      vec4 alandFieldFTexel(int slot, ivec2 p){ return texelFetch(u_matParams, p, 0); }
       ${glsl}
       flat out float v_h;
       void main(){

@@ -260,6 +260,15 @@ function _moverVecs(z){
   return a;
 }
 
+//Bind a field to its slot in the shared atlas the shaders read it from (FieldAtlas.js: why). The
+//u_* texture entries above stay the record of what was handed over, for WaterLightField and the
+//siblings; the terrain and object programs no longer sample them. Every put here is `dirty`: these
+//are render targets their owner redraws, and a render target carries no version to compare.
+function _field(kind, slot, tex, opts){
+  var A = ALand.runtime.FieldAtlas;
+  if(A) A[kind].put(slot, tex, Object.assign({dirty: true}, opts || {}));
+}
+
 ALand.runtime.TerrainMaterial = function(opts){
   opts = opts || {};
 
@@ -380,11 +389,10 @@ ALand.runtime.TerrainMaterial = function(opts){
       //--- body impressions (ImpressionField; null until an avatar walks) -------
       //Two world-space RGBA16F windows following the visitor (near 1 cm, far 4 cm), drawn
       //on the GPU from the field's prints: dent / water / rim. u_impressionOn: 0 off, 1 the
-      //near window only, 2 both (TerrainDirector._applyImpressionUniforms).
-      u_impressionTex:      {value: null},
+      //near window only, 2 both (TerrainDirector._applyImpressionUniforms). The windows
+      //themselves are in the field atlas; ImpressionField puts them there as it draws them.
       u_impressionOrigin:   {value: new THREE.Vector2(0, 0)},
       u_impressionExtent:   {value: new THREE.Vector2(1, 1)},
-      u_impressionFarTex:   {value: null},
       u_impressionFarOrigin:{value: new THREE.Vector2(0, 0)},
       u_impressionFarExtent:{value: new THREE.Vector2(1, 1)},
       u_impressionOn:       {value: 0.0},
@@ -395,7 +403,6 @@ ALand.runtime.TerrainMaterial = function(opts){
       //only exists in the vertex shader. 0 = off, 1 = composite over, 2 = replace with a
       //neutral soundscape map view. Like u_impression* above, harmless to a pre-regen
       //shader: the editor writes them only when it finds them.
-      u_bedTex:             {value: null},
       u_bedOrigin:          {value: new THREE.Vector2(0, 0)},
       u_bedExtent:          {value: new THREE.Vector2(1, 1)},
       u_bedOn:              {value: 0.0},
@@ -438,9 +445,8 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_csmSlab:            {value: new THREE.Vector3(0, 0, 0)},
       u_csmTexel:           {value: new THREE.Vector3(0, 0, 0)},
       u_csmSoften:          {value: new THREE.Vector2(0.0093, 6.0)},
-      //Mover tiles (core/csm.DEFAULTS.movers): one array layer per moving object. The director
-      //points these at the CSM's own live vectors once the first mover exists.
-      u_moverArray:         {value: null},
+      //Mover tiles (core/csm.DEFAULTS.movers): one field atlas slot per moving object. The
+      //director points these at the CSM's own live vectors once the first mover exists.
       u_moverInfo:          {value: new THREE.Vector4(0, 0, 0, 0)},
       u_moverRight:         {value: new THREE.Vector3(1, 0, 0)},
       u_moverUp:            {value: new THREE.Vector3(0, 1, 0)},
@@ -460,15 +466,15 @@ ALand.runtime.TerrainMaterial = function(opts){
       //to eight-per-TEXEL: the id is the DataArrayTexture layer directly. Sampled
       //with texelFetch (never filtered — a lerped id is an unrelated material), so
       //the shader reconstructs bilinear by merging the 2x2 neighbourhood BY ID.
-      u_splatIdxArray:      {value: null},
-      u_splatIdxLayers:     {value: new THREE.Vector4(0, 0, 0, 0)},
+      //They are layers of the SAME array as the weights: one sampler for both.
+      u_splatIdxLayers:     {value: new THREE.Vector4(1, 1, 1, 1)},
       u_albedoArray:        {value: null},
       u_normalArray:        {value: null},
       u_ormArray:           {value: null},
       u_heightArray:        {value: null},
 
       //Per-material parameter table (MaterialLibrary.paramsTex), N x 4 RGBA32F, read as
-      //texelFetch(u_matParams, ivec2(id, row), 0):
+      //alandFieldFTexel(FF_MATPARAMS, ivec2(id, row)):
       //  row 0: r = 1/tiling  g = heightBlend strength  b = displacementScale (m)  a = hasHeight
       //  row 1: r = heightLo  g = height gain 1/(hi-lo)  — the measured span of this
       //         material's height map, which the height blend normalizes by so a narrow
@@ -477,8 +483,8 @@ ALand.runtime.TerrainMaterial = function(opts){
       //  row 3: r = stochastic tiling, 1 on / 0 plain (MaterialLibrary.stochasticOf)
       //A texture rather than uniform arrays because the library grows at runtime and a
       //statically-sized array would force a shader recompile on every material import.
-      u_matParams:          {value: null},
-      //Number of valid rows in u_matParams. Any slot id >= this is treated as empty,
+      //It lives in the field atlas, slot FF_MATPARAMS (CDLODPatch.setMaterials puts it there).
+      //Number of valid columns in that table. Any slot id >= this is treated as empty,
       //which is what makes a stale/baked splat referencing a deleted material harmless.
       u_materialCount:      {value: 0},
 
@@ -634,6 +640,11 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_swashFarMap   = _waterFieldUniforms.u_swashFarMap;
   this.uniforms.u_swashFarFrame = _waterFieldUniforms.u_swashFarFrame;
   this.uniforms.u_swashLook  = _waterFieldUniforms.u_swashLook;
+  //...and the field atlas those textures are read out of. See _field above.
+  var FA = ALand.runtime.FieldAtlas;
+  if(FA) for(var fk in FA.uniforms) this.uniforms[fk] = FA.uniforms[fk];
+  else console.error('[a-land] FieldAtlas.js was not loaded: the terrain has no materials table, '
+                   + 'water, sky or footprints. Check the page\'s <script> list.');
 
   var vertexSrc = ALand.runtime.shaders.terrainVert;
   var fragmentSrc = ALand.runtime.shaders.terrainFrag;
@@ -709,9 +720,14 @@ ALand.runtime.TerrainMaterial = function(opts){
   //this uniform only steers the one that three left unhandled. Writing a #define here instead
   //would rebuild every patch material twice a frame.
   //
-  //⚠ THE CASTER TWIN DELIBERATELY HAS NO HOOK. It shares this.uniforms by identity but never
+  //⚠ THE CASTER TWIN DELIBERATELY SETS NO TONE. It shares this.uniforms by identity but never
   //shades — it rasterizes EVSM moments — so a tone map there would corrupt the moments.
+  //
+  //The field atlas is brought up to date first, here and in both twins: a sibling hands its fields
+  //over in its own tick and may draw us before ours comes round.
+  function flushFields(renderer){ if(FA) FA.flush(renderer); }
   this.material.onBeforeRender = function(renderer){
+    flushFields(renderer);
     var t = _envUniforms.u_offscreenTone.value;
     if(!t) return;
     var r = ALand.runtime.TerrainMaterial.resolveOffscreenTone(renderer);
@@ -756,6 +772,7 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.casterMaterial.customProgramCacheKey = function(){
     return ALand.runtime.TerrainMaterial.starryFogVariant();
   };
+  this.casterMaterial.onBeforeRender = flushFields;
   //⚠ THE ONLY WAY BACK TO THE TWIN. TerrainDirector's patch factory returns `m.material` and
   //drops this wrapper on the floor, so CDLODPatch never sees a TerrainMaterial — it holds the
   //bare ShaderMaterial. userData is how TerrainSunCSM finds the caster for a patch it is handed.
@@ -792,6 +809,7 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.surfaceCaptureMaterial.customProgramCacheKey = function(){
     return 'capture|' + ALand.runtime.TerrainMaterial.starryFogVariant();
   };
+  this.surfaceCaptureMaterial.onBeforeRender = flushFields;
   //Same reachability problem as the caster — the director hands out `m.material`
   //and drops this wrapper, so userData is the only way back.
   this.material.userData.alandSurfaceCaptureMaterial = this.surfaceCaptureMaterial;
@@ -809,6 +827,7 @@ ALand.runtime.TerrainMaterial.ENV_CUBE_SIZE = ENV_CUBE_SIZE;
 //— it would sample the wrong rows and paint the terrain with smeared garbage. Failing loudly
 //and staying off is the only honest option.
 ALand.runtime.TerrainMaterial.setEnvironment = function(tex){
+  _field('H', 'ENV', null);
   if(!tex){ _envUniforms.u_envMap.value = null; _envUniforms.u_envOn.value = 0; return false; }
   var want = 4 * ENV_CUBE_SIZE;
   var got = tex.image && tex.image.height;
@@ -819,6 +838,7 @@ ALand.runtime.TerrainMaterial.setEnvironment = function(tex){
     return false;
   }
   _envUniforms.u_envMap.value = tex;
+  _field('H', 'ENV', tex);
   _envUniforms.u_envOn.value = 1;
   return true;
 };
@@ -842,6 +862,8 @@ ALand.runtime.TerrainMaterial.setOceanFog = function(params){
   var V = params.volume, F = _oceanFogUniforms;
   if(V && V.atlas && F.u_uwVolViewProj.value){
     F.u_uwVolAtlas.value = V.atlas;
+    //(froxels across, down, slices, tiles across): the sheet is re-tiled to fit an atlas layer.
+    _field('H', 'UWVOL', V.atlas, {tile: {w: V.grid.x, h: V.grid.y, count: V.grid.z, across: V.grid.w}});
     F.u_uwVolViewProj.value.copy(V.viewProj);
     F.u_uwVolCam.value.copy(V.cam);
     F.u_uwVolGrid.value.copy(V.grid);
@@ -953,10 +975,12 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
   var ff = params.flowField;
   if(ff && ff.map && ff.halfWidth > 0){
     U.u_causticFlowMap.value = ff.map;
+    _field('F', 'FLOW', ff.map);
     U.u_causticFlowFrame.value.set(ff.centerX, ff.centerZ, ff.halfWidth, ff.period || 0);
     U.u_causticFlowTune.value.set(ff.flowLo, Math.max(ff.flowHi, ff.flowLo + 1e-3), ff.minTileM, ff.minTileFlowingM);
   } else {
     U.u_causticFlowMap.value = null;
+    _field('F', 'FLOW', null);
     U.u_causticFlowFrame.value.set(0, 0, 0, 0);
   }
   U.u_causticsOn.value = 1.0;
@@ -1046,11 +1070,13 @@ ALand.runtime.TerrainMaterial.setBedOverlayEnabled = function(on){
 ALand.runtime.TerrainMaterial.setRoadReliefField = function(params){
   if(!params || !params.texture){
     _roadReliefUniforms.u_roadFlatTex.value = null;
+    _field('H', 'ROADFLAT', null);
     _roadReliefUniforms.u_roadFlatOn.value = 0.0;
     return false;
   }
   if(!_roadReliefUniforms.u_roadFlatCenter.value) _roadReliefUniforms.u_roadFlatCenter.value = new THREE.Vector2();
   _roadReliefUniforms.u_roadFlatTex.value = params.texture;
+  _field('H', 'ROADFLAT', params.texture, {dirty: false});    //uploaded data: it carries a version
   _roadReliefUniforms.u_roadFlatCenter.value.set(params.center.x, params.center.z);
   _roadReliefUniforms.u_roadFlatHalfWidth.value = params.halfWidth;
   _roadReliefUniforms.u_roadFlatOn.value = 1.0;
@@ -1062,11 +1088,13 @@ ALand.runtime.TerrainMaterial.setRoadReliefField = function(params){
 ALand.runtime.TerrainMaterial.setRoadUVField = function(params){
   if(!params || !params.texture){
     _roadReliefUniforms.u_roadUVTex.value = null;
+    _field('F', 'ROADUV', null);
     _roadReliefUniforms.u_roadUVOn.value = 0.0;
     return false;
   }
   if(!_roadReliefUniforms.u_roadUVCenter.value) _roadReliefUniforms.u_roadUVCenter.value = new THREE.Vector2();
   _roadReliefUniforms.u_roadUVTex.value = params.texture;
+  _field('F', 'ROADUV', params.texture, {dirty: false});
   _roadReliefUniforms.u_roadUVCenter.value.set(params.center.x, params.center.z);
   _roadReliefUniforms.u_roadUVHalfWidth.value = params.halfWidth;
   _roadReliefUniforms.u_roadUVOn.value = 1.0;
@@ -1078,6 +1106,7 @@ ALand.runtime.TerrainMaterial.setWaterField = function(params){
     _waterFieldUniforms.u_waterFieldCascade0.value = null;
     _waterFieldUniforms.u_waterFieldCascade1.value = null;
     _waterFieldUniforms.u_waterFieldCascade2.value = null;
+    for(var nc = 0; nc < 3; nc++) _field('F', 'WATER' + nc, null);
     _waterFieldUniforms.u_waterClipOn.value = 0.0;
     _waterFieldUniforms.u_waterDispFlattenBandM.value = 0.0;
     _waterFieldUniforms.u_wetOn.value = 0.0;
@@ -1094,6 +1123,7 @@ ALand.runtime.TerrainMaterial.setWaterField = function(params){
   _waterFieldUniforms.u_waterFieldCascade0.value = params.cascades[0] || null;
   _waterFieldUniforms.u_waterFieldCascade1.value = params.cascades[1] || null;
   _waterFieldUniforms.u_waterFieldCascade2.value = params.cascades[2] || null;
+  for(var wc = 0; wc < 3; wc++) _field('F', 'WATER' + wc, params.cascades[wc] || null);
   for(var i = 0; i < 3; i++){
     if(params.centers && params.centers[i]){
       _waterFieldUniforms.u_waterFieldCenter.value[i].set(params.centers[i].x, params.centers[i].y);
@@ -1133,10 +1163,12 @@ ALand.runtime.TerrainMaterial.setSwashSurface = function(params){
   var sw = ALand.runtime.TerrainMaterial.swash;
   var on = !!(params && params.map && sw && sw.enabled);
   U.u_swashMap.value = on ? params.map : null;
+  _field('F', 'SWASH', U.u_swashMap.value);
   if(on) U.u_swashFrame.value.set(params.center.x, params.center.y, params.halfWidth, 1.0);
   else U.u_swashFrame.value.w = 0.0;
   var far = on && params.far && params.far.map && sw.far !== false ? params.far : null;
   U.u_swashFarMap.value = far ? far.map : null;
+  _field('F', 'SWASH_FAR', U.u_swashFarMap.value);
   if(far) U.u_swashFarFrame.value.set(far.center.x, far.center.y, far.halfWidth, 1.0);
   else U.u_swashFarFrame.value.w = 0.0;
   if(sw) U.u_swashLook.value.set(+sw.memoryWetness, +sw.memoryFilm, +sw.memoryFadeM, 0.0);
@@ -1309,6 +1341,21 @@ ALand.runtime.TerrainMaterial.casterParams = function(){
   var b = _casterUniforms.u_casterBias.value;
   return {expC: _casterUniforms.u_expC.value,
           k: b ? b.x : null, slopeClamp: b ? b.y : null, constant: b ? b.z : null};
+};
+
+//HOW MANY TEXTURES A PLACED LIGHT MAY STILL ADD on this device. The lit terrain binds
+//SAMPLERS_USED by itself and a-starry-sky's clouds two more; every light that casts a shadow and
+//every spot with a cookie adds one to EVERY lit program. Past the limit the program does not link
+//and the ground disappears, so LightInstancer spends only what this returns. Infinity where the
+//device has room to spare (32 on most Linux and Mac drivers; 16 on Windows, through Direct3D).
+//Objects are kept at or under the same number (ObjectMaterial).
+//tests/test-sampler-budget/check-shader-compiles.mjs holds SAMPLERS_USED to the linked program.
+ALand.runtime.TerrainMaterial.SAMPLERS_USED = 12;
+ALand.runtime.TerrainMaterial.freeTextureUnits = function(renderer){
+  var max = renderer && renderer.capabilities && renderer.capabilities.maxTextures;
+  if(!max || max >= 32) return Infinity;
+  return Math.max(0, max - ALand.runtime.TerrainMaterial.SAMPLERS_USED -
+                     (ALand.runtime.TerrainMaterial.starryWorldLighting() ? 2 : 0));
 };
 
 ALand.runtime.TerrainMaterial.starryFogActive = function(){

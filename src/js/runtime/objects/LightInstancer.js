@@ -171,8 +171,9 @@ ALand.runtime = ALand.runtime || {};
       var dir = L.aimDir(_aimInst(inst, pos));
       lt.target.position.set(pos.x + dir[0] * 10, pos.y + dir[1] * 10, pos.z + dir[2] * 10);
       lt.target.updateMatrixWorld();
-      var cookie = (inst.spot.cookieId && st.opts.resolveCookie) ? st.opts.resolveCookie(inst.spot.cookieId) : null;
-      if(lt.map !== (cookie || null)) lt.map = cookie || null;
+      //Whether the cookie is PROJECTED is the budget's call too (_spendUnits).
+      rec.cookie = ((inst.spot.cookieId && st.opts.resolveCookie) ? st.opts.resolveCookie(inst.spot.cookieId) : null) || null;
+      if(!rec.cookieOff && lt.map !== rec.cookie) lt.map = rec.cookie;
     }
     //Shadow params are set unconditionally; whether the light CASTS is the budget's
     //call (_applyBudget) — castShadow ∧ picked.
@@ -214,6 +215,46 @@ ALand.runtime = ALand.runtime || {};
     if(director && director.invalidateLightShadows) director.invalidateLightShadows();
   }
 
+  //TEXTURE UNITS. Each light that casts a shadow, and each spot with a cookie, adds a sampler to
+  //every lit program in the scene. Where the device allows 16 (Windows, through Direct3D) there is
+  //room for two or four of those, and one too many does not cost a shadow: the program does not
+  //link and the ground is gone. So the shadows and cookies past the room are switched off, said
+  //once. The visitor's torch and anybody else's lights are counted first, they are not ours to cut.
+  //Returns {shadow(rec), cookie(rec)}: spend a unit, or refuse.
+  var _unitsWarned = false;
+  function _unitsLeft(director, st){
+    var TM = ALand.runtime.TerrainMaterial, scene = director && director.sceneEl;
+    var left = (TM && TM.freeTextureUnits) ? TM.freeTextureUnits(scene && scene.renderer) : Infinity;
+    if(isFinite(left) && scene.object3D){
+      scene.object3D.traverseVisible(function(o){
+        if(!o.isLight || o.parent === st.group) return;
+        if(o.castShadow) left--;
+        if(o.isSpotLight && o.map) left--;
+      });
+    }
+    return left;
+  }
+  function _spendUnits(director, st){
+    var left = st._unitsLeft = _unitsLeft(director, st);
+    function spend(){
+      if(left >= 1){ left--; return true; }
+      if(!_unitsWarned){
+        _unitsWarned = true;
+        console.warn('[a-land] this device allows 16 textures per shader, and the placed lights want more: '
+                   + 'some of their shadows and cookies are switched off.');
+      }
+      return false;
+    }
+    return {
+      shadow: spend,
+      cookie: function(rec, vis){
+        rec.cookieOff = !!(vis && rec.cookie && !spend());
+        var map = rec.cookieOff ? null : rec.cookie;
+        if(rec.budgetKind === 'spot' && rec.light.map !== map) rec.light.map = map;
+      }
+    };
+  }
+
   //Re-run the pure budget picker and flip .visible/.castShadow accordingly.
   function _applyBudget(director, st, cam){
     var L = _L(), entries = [], id, rec, i;
@@ -227,15 +268,16 @@ ALand.runtime = ALand.runtime || {};
       });
     }
     st.budget = L.pickActiveLights(entries, cam || { x: 0, y: 0, z: 0 }, st.opts.caps || L.DEFAULT_CAPS, st.budget);
-    var changed = false;
+    var changed = false, units = _spendUnits(director, st);
     for(id in st.byId){
       rec = st.byId[id];
       var vis = !!st.budget.visibleIds[id];
-      var cast = !!(rec.wantsShadow && st.budget.shadowIds[id]);
+      var cast = !!(rec.wantsShadow && st.budget.shadowIds[id]) && units.shadow();
       if(rec.light.visible !== vis || rec.light.castShadow !== cast) changed = true;
       rec.light.visible = vis;
       rec.light.castShadow = cast;
     }
+    for(id in st.byId) units.cookie(st.byId[id], !!st.budget.visibleIds[id]);   //what the shadows left
     //Only when the arrangement actually moved. _applyBudget runs off a camera-motion timer, and
     //asking for a shadow pass on every tick would put back most of what autoUpdate cost.
     if(changed) _shadowsStale(director);
@@ -275,6 +317,8 @@ ALand.runtime = ALand.runtime || {};
     var cam = getCam ? getCam() : null;
     if(!cam) return;
     var lc = st._lastCam;
+    //A torch or the sky's clouds arriving takes units whether or not the visitor has moved.
+    if(lc && _unitsLeft(director, st) !== st._unitsLeft) lc = null;
     if(lc){
       var dx = cam.x - lc.x, dy = (cam.y || 0) - (lc.y || 0), dz = cam.z - lc.z;
       if(dx * dx + dy * dy + dz * dz < BUDGET_MOVE * BUDGET_MOVE) return;

@@ -150,12 +150,12 @@ function _layerOr(layer, fallback){
   return (layer >= 0) ? layer : fallback;
 }
 
-//Layer 0 is the reserved constant in both splat arrays, which is what a patch with no splat
-//tile binds. Nothing may be left unset: patches are POOLED, so a reused one would otherwise
+//The splat array's reserved constants, which is what a patch with no splat tile binds: layer 0 is
+//zero weight, layer 1 all-255 ids (TerrainDirector's TILE_LAYER_EMPTY and TILE_LAYER_NO_IDS). Nothing may be left unset: patches are POOLED, so a reused one would otherwise
 //inherit the previous tenant's layers and draw its materials.
 function _setSplatLayers(u, w, w2, i, i2){
   u.u_splatLayers.value.set(_layerOr(w, 0), _layerOr(w2, 0), _layerOr(w, 0), _layerOr(w2, 0));
-  u.u_splatIdxLayers.value.set(_layerOr(i, 0), _layerOr(i2, 0), _layerOr(i, 0), _layerOr(i2, 0));
+  u.u_splatIdxLayers.value.set(_layerOr(i, 1), _layerOr(i2, 1), _layerOr(i, 1), _layerOr(i2, 1));
 }
 
 //Per-node uniform update. Called when the director assigns this patch to a
@@ -273,7 +273,7 @@ ALand.runtime.CDLODPatch.prototype.setMaterials = function(library){
   u.u_normalArray.value = library.normalArray;
   u.u_ormArray.value    = library.ormArray;
   u.u_heightArray.value = library.heightArray;
-  u.u_matParams.value   = library.paramsTex;
+  if(ALand.runtime.FieldAtlas) ALand.runtime.FieldAtlas.F.put('MATPARAMS', library.paramsTex);
   u.u_materialCount.value = library.materials ? library.materials.length : 0;
 };
 
@@ -289,7 +289,7 @@ ALand.runtime.CDLODPatch.prototype.refreshHeightLayers = function(self, parent, 
   u.u_heightLayers.value.z = _layerOr(grand, u.u_heightLayers.value.y);
 };
 
-//The three streamed-tile arrays (TileTextureArray), bound once per patch. Deliberately
+//The two streamed-tile arrays (TileTextureArray), bound once per patch. Deliberately
 //separate from setTile: the ARRAYS are shared by every patch and never change for the life
 //of a world, while the LAYERS change on every LOD reassignment. Splitting them is what makes
 //a morph re-point cost three integers instead of eleven texture bindings.
@@ -297,8 +297,7 @@ ALand.runtime.CDLODPatch.prototype.setTileArrays = function(arrays){
   if(!arrays) return;
   var u = this.material.uniforms;
   u.u_tileHeightArray.value = arrays.height.texture;
-  u.u_splatArray.value      = arrays.weights.texture;
-  u.u_splatIdxArray.value   = arrays.index.texture;
+  u.u_splatArray.value      = arrays.splat.texture;       //weights and ids both
 };
 
 //Editor (Phase E). Re-point just the splat uniforms at the given textures, keeping

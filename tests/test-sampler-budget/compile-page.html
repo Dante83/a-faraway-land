@@ -44,14 +44,20 @@ try {
   await loadClassic('/src/js/runtime/shading/shaders.js');
   ALand.runtime.shaders.terrainVert = vert;
   ALand.runtime.shaders.terrainFrag = frag;
+  await loadClassic('/src/js/runtime/shading/FieldAtlas.js');
   await loadClassic('/src/js/runtime/shading/TerrainMaterial.js');
+  await loadClassic('/src/js/vendor/rect-area-lights.js');
 
   out.stage = 'renderer';
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   document.body.appendChild(canvas);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
-  const gl = renderer.getContext();
+  //A WINDOWS MACHINE, AS FAR AS THREE KNOWS: 16 units a stage, so its own over-budget warning
+  //(caught below) and LightInstancer's budget both run here.
+  const gl = canvas.getContext('webgl2', { antialias: false });
+  const realLimit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS), getParameter = gl.getParameter.bind(gl);
+  gl.getParameter = p => (p === gl.MAX_TEXTURE_IMAGE_UNITS || p === gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) ? 16 : getParameter(p);
+  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false });
 
   //Collect three's own shader errors rather than only watching the console: a failed
   //compile is reported and then swallowed, and the process would otherwise "pass".
@@ -59,7 +65,7 @@ try {
   console.error = (...a) => { out.errors.push(a.map(String).join(' ')); realError(...a); };
   const realWarn = console.warn.bind(console);
   console.warn = (...a) => { const m = a.map(String).join(' ');
-                             if (/shader|glsl|program/i.test(m)) out.errors.push(m); realWarn(...a); };
+                             if (/shader|glsl|program|texture units/i.test(m)) out.errors.push(m); realWarn(...a); };
 
   out.stage = 'material';
   //The bed overlay is a #define the editor sets; compile BOTH variants, because the
@@ -132,7 +138,10 @@ try {
       units += info.size;
       names.push(info.name.replace(/\[0\]$/, ''));
     }
-    out.programs.push({ units, names: names.sort(), tag,
+    //PER STAGE is what a device limits (three also complains once the UNION passes the fragment limit).
+    const stage = (type) => { const sh = gl.getAttachedShaders(p.program).find(s => gl.getShaderParameter(s, gl.SHADER_TYPE) === type);
+      const src = sh ? gl.getShaderSource(sh).replace(/\/\/.*$/gm, '').replace(/uniform[^;]*;/g, '') : ''; return names.filter(n => new RegExp('\\b' + n + '\\b').test(src)); };
+    out.programs.push({ units, frag: stage(gl.FRAGMENT_SHADER), vert: stage(gl.VERTEX_SHADER), names: names.sort(), tag,
                         linked: !!gl.getProgramParameter(p.program, gl.LINK_STATUS) });
   }
   };
@@ -194,7 +203,118 @@ try {
       collect('caustics+waterLight');
     }
   }
-  out.limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
+
+  //--- THE WORST CASE: everything that can add a texture, at once -------------------------
+  //This is the program that has to fit in 16. Fog, an area light, a torch (a spot with a cookie
+  //and a shadow map), a-starry-sky's clouds, and an object with every glTF map, skinned, under a
+  //sky environment. The clouds are a stand-in with the sky's own two samplers and the three
+  //functions terrain.frag calls; three's chunks get it the way WorldLightingRenderer gives it.
+  out.stage = 'worst case';
+  if (ALand.runtime.ObjectMaterial) {
+    const OM = ALand.runtime.ObjectMaterial;
+    const px = () => { const t = new THREE.DataTexture(new Uint8Array([200, 180, 160, 255]), 1, 1); t.needsUpdate = true; return t; };
+    THREE.ShaderChunk.starry_world_lighting_pars = `
+      precision highp sampler2DArray;
+      uniform sampler2DArray starryCloudShadowMap;
+      uniform sampler2D starryCloudSkyMap;
+      uniform vec3 starryLightDirectionWorld;
+      vec3 starryCloudDominantShadow(vec3 p){ return vec3(texture(starryCloudShadowMap, vec3(p.xz, 0.0)).r + texture(starryCloudSkyMap, p.xz).r); }
+      float starryCloudSkyVisibilityFrom(vec3 c){ return c.y; }
+      float starryCloudSkyContrastFrom(vec3 c){ return c.z; }`;
+    THREE.ShaderChunk.lights_pars_begin += '\n#ifdef STARRY_WORLD_LIGHTING\n#include <starry_world_lighting_pars>\n#endif\n';
+    THREE.ShaderChunk.opaque_fragment += '\n#ifdef STARRY_WORLD_LIGHTING\ngl_FragColor.rgb *= starryCloudDominantShadow(vAlandWorldPos);\n#endif\n';
+    const cloud = new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1); cloud.needsUpdate = true;
+    window.StarrySky = { worldLighting: { uniforms: { starryCloudShadowMap: { value: cloud }, starryCloudSkyMap: { value: px() },
+                                                      starryLightDirectionWorld: { value: new THREE.Vector3(0, 1, 0) } } } };
+
+    const world = new THREE.Scene();
+    world.fog = new THREE.Fog(0x8899aa, 1, 90);
+    world.add(new THREE.HemisphereLight(0xffffff, 0x888888, 1), new THREE.DirectionalLight(0xffffff, 1));
+    //three needs its two area-light tables before it will compile an area light
+    if (window.THREE_RectAreaLightInit) window.THREE_RectAreaLightInit();
+    const N = 64 * 64 * 4, table = () => { const t = new THREE.DataTexture(new Float32Array(N).fill(0.5), 64, 64, THREE.RGBAFormat, THREE.FloatType);
+      t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
+    THREE.UniformsLib.LTC_FLOAT_1 = THREE.UniformsLib.LTC_FLOAT_1 || table();
+    THREE.UniformsLib.LTC_FLOAT_2 = THREE.UniformsLib.LTC_FLOAT_2 || table();
+    world.add(new THREE.RectAreaLight(0xffffff, 1, 1, 1));
+    const torch = new THREE.SpotLight(0xffffff, 1); torch.castShadow = true; torch.map = px(); torch.shadow.mapSize.set(16, 16);
+    world.add(torch, torch.target);
+    renderer.shadowMap.enabled = true;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    //the size SkyEnvironment makes (ENV_CUBE_SIZE), handed over the way it hands it over
+    const sky = new THREE.DataTexture(new Float32Array(256 * 128 * 4).fill(0.5), 256, 128, THREE.RGBAFormat, THREE.FloatType);
+    sky.mapping = THREE.EquirectangularReflectionMapping; sky.needsUpdate = true;
+    world.environment = pmrem.fromEquirectangular(sky).texture;
+    if (!ALand.runtime.TerrainMaterial.setEnvironment(world.environment)) out.errors.push('setEnvironment refused the PMREM');
+
+    for (const bed of [false, true]) {
+      ALand.runtime.TerrainMaterial.setBedOverlayEnabled(bed);
+      const tm = new ALand.runtime.TerrainMaterial({});
+      for (const mat of [tm.material, tm.casterMaterial, tm.surfaceCaptureMaterial]) {
+        const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; world.add(mesh);
+      }
+    }
+    //glTF's five maps in four images (occlusion, roughness and metalness share one)
+    const orm = px();
+    const full = () => new THREE.MeshStandardMaterial({ map: px(), normalMap: px(), roughnessMap: orm, metalnessMap: orm, aoMap: orm, emissiveMap: px() });
+    const skinned = (mat) => {
+      const g = new THREE.BoxGeometry(1, 1, 1), n = g.attributes.position.count;
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(n * 4), 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(n * 4).fill(0.25), 4));
+      const m = new THREE.SkinnedMesh(g, mat), b = new THREE.Bone(); m.add(b); m.bind(new THREE.Skeleton([b])); m.receiveShadow = true;
+      return m;
+    };
+    const withClouds = (mat) => {        //as WorldLightingRenderer arms three's own materials
+      const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+      mat.onBeforeCompile = function (s, r) { prev.call(this, s, r); Object.assign(s.uniforms, StarrySky.worldLighting.uniforms);
+        s.fragmentShader = '#define STARRY_WORLD_LIGHTING\n' + s.fragmentShader; };
+      mat.customProgramCacheKey = function () { return key.call(this) + '|clouds'; };
+      return mat;
+    };
+    world.add(skinned(withClouds(OM.adopt(full()))));
+    const avatar = full(); OM.ensurePhotometry(avatar, { sunShadow: true, hero: true, caustics: true });
+    world.add(skinned(withClouds(avatar)));
+
+    renderer.render(world, cam);
+    collect('worst case');
+    out.fields = ALand.runtime.FieldAtlas.report();
+    out.samplersUsed = ALand.runtime.TerrainMaterial.SAMPLERS_USED;
+
+    //--- placed lights spend only what is left ---------------------------------------------
+    //Three spots, each wanting a shadow and a cookie: six units. 16 - 12 leaves 4; the clouds
+    //take 2 more; and a light somebody else owns (the torch) is counted before ours.
+    out.stage = 'light budget';
+    await loadClassic('/src/js/core/lights.js');
+    await loadClassic('/src/js/runtime/objects/LightInstancer.js');
+    out.budget = [];
+    const cookie = px(), LI = ALand.runtime.LightInstancer;
+    const instances = [0, 1, 2].map(i => ALand.core.lights.normalizeLight(
+      { id: 'l' + i, kind: 'spot', lightKind: 'rt', x: i, z: 0, castShadow: true, intensity: 100, range: 20, spot: { cookieId: 'c' } }));
+    const spent = (sky, torchOn, units) => {
+      const hidden = window.StarrySky; if (!sky) window.StarrySky = undefined;
+      const root = new THREE.Scene();
+      if (torchOn) { const t = new THREE.SpotLight(); t.castShadow = true; t.map = cookie; root.add(t); }
+      const director = { parentObject3D: root, getHeightAt: () => 0,
+        sceneEl: { object3D: root, renderer: { capabilities: { maxTextures: units } } } };
+      LI.sync(director, [{ layerId: 'a', instances }], { resolveCookie: () => cookie, getCamera: () => ({ x: 0, y: 0, z: 0 }) });
+      const ours = director._lightInstancer, r = { shadows: 0, cookies: 0 };
+      for (const id in ours.byId) { const l = ours.byId[id].light; if (!l.visible) continue; r.shadows += +l.castShadow; r.cookies += +!!l.map; }
+      clearInterval(ours._timer); window.StarrySky = hidden;
+      return r;
+    };
+    //it says so on the console, once: expected here, so taken back out of the errors
+    const errorsBefore = out.errors.length;
+    const free = spent(false, false, 32), expect = (what, r, n) => out.budget.push({ what: what + ': ' + r.shadows + ' shadows + ' + r.cookies + ' cookies, room for ' + n,
+      ok: r.shadows + r.cookies === Math.min(n, free.shadows + free.cookies) });
+    out.budget.push({ what: '32 units: nothing is held back (' + free.shadows + ' shadows + ' + free.cookies + ' cookies)', ok: free.shadows > 0 && free.cookies === 3 });
+    expect('16 units', spent(false, false, 16), 4);
+    expect('16 units under clouds', spent(true, false, 16), 2);
+    expect('16 units under clouds with the torch lit', spent(true, true, 16), 0);
+    const said = out.errors.splice(errorsBefore);
+    out.budget.push({ what: 'and it says so once', ok: said.length === 1 && /placed lights/.test(said[0]) });
+  }
+
+  out.limit = realLimit;
   out.stage = 'done';
   out.ok = out.errors.length === 0 && out.programs.every(p => p.linked);
 } catch (e) {

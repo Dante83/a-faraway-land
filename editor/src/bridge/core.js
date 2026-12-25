@@ -578,7 +578,7 @@ window.ALandEditor = window.ALandEditor || {};
     var m = p && p.mesh && p.mesh.material, u = m && m.uniforms;
     if(!u || !u.u_bedOn) return false;          //pre-regen shader: no bed uniforms yet
     var o = B._bedOverlay;
-    u.u_bedTex.value = o.tex;
+    if(ALand.runtime.FieldAtlas) ALand.runtime.FieldAtlas.H.put('BED', o.tex);   //where the shader reads it
     u.u_bedOrigin.value.set(o.origin[0], o.origin[1]);
     u.u_bedExtent.value.set(o.extent[0], o.extent[1]);
     u.u_bedOn.value = o.tex ? o.mode : 0;

@@ -8,8 +8,6 @@ A-Faraway-Land (*a-land*) là một **công cụ dựng địa hình và thế g
 
 > **Cảnh báo:** đây là một bộ kết xuất thời gian thực nặng. Nó được xây dựng cho một GPU máy tính đủ mạnh (ví dụ RTX 4070 trở lên). Không dành cho điện thoại di động.
 
-**Yêu cầu GPU:** trình duyệt phải báo cáo ít nhất 32 đơn vị texture (`MAX_TEXTURE_IMAGE_UNITS`). WebGL2 chỉ đảm bảo 16, và trên thiết bị chỉ có 16 đơn vị, một số phần của cảnh sẽ không được vẽ. Bạn có thể kiểm tra tại [webglreport.com](https://webglreport.com/?v=2), mục "Max Texture Image Units".
-
 Hầu hết mọi thứ đều được cấu hình **bên trong trình soạn thảo**, vốn có sổ tài liệu tích hợp riêng (**Trợ giúp ▸ Tài liệu**). README này chỉ đề cập đến việc chạy trình soạn thảo, đưa một thế giới lên trang, và vài tùy chọn nằm trong HTML.
 
 ## Làm việc với các thư viện khác

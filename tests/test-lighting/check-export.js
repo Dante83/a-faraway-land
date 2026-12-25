@@ -606,7 +606,7 @@ const wrote = {};
   assert(save.includes("'lighting-sky.bin'") && save.includes('skyVolume: park.skyVolumeManifest'), 'exportLightTiles writes lighting-sky.bin and registers lighting.skyVolume');
   assert(comp.includes("'lighting-sky.bin'"), 'Compile ships lighting-sky.bin');
   assert(schema.includes('skyVolume:') && schema.includes('terrain-following'), 'schema documents skyVolume');
-  assert(om.includes("wantSun ? SUN_GLSL + '\\n' + SKYVOL_GLSL") && om.includes("alandSkyVolAt(' + wpos + ')"), 'the sunShadow (character) path reads the sky volume');
+  assert(om.includes("wantSun ? _fieldGlsl() + '\\n' + SUN_GLSL + '\\n' + SKYVOL_GLSL") && om.includes("alandSkyVolAt(' + wpos + ')"), 'the sunShadow (character) path reads the sky volume');
   assert(om.includes("'-lrefl'") && om.includes('alandLocalReflection'), 'a material with its own local reflection opts its reflection out, in its own program');
   assert(om.includes('t.unpackAlignment = 1'), 'the R8 volume uploads with unpackAlignment 1 (rows are not 4-byte aligned)');
   assert((om.match(/#ifndef ALAND_SKY_MB/g) || []).length === 1, 'the multi-bounce function is defined once, behind a guard');

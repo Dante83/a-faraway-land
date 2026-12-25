@@ -318,8 +318,8 @@ delete global.window;
 
   //The irradiance fetch: the dome at roughness 1.0 (PMREM's irradiance mip), along N — not
   //along a reflection vector, which would be the specular term a second time.
-  var irr = /textureCubeUV\s*\(\s*u_envMap\s*,\s*N\s*,\s*1\.0\s*\)/.exec(frag);
-  ok(!!irr, 'terrain.frag samples the environment for IRRADIANCE — textureCubeUV(u_envMap, N, 1.0)');
+  var irr = /alandEnvAt\s*\(\s*N\s*,\s*1\.0\s*\)/.exec(frag);
+  ok(!!irr, 'terrain.frag samples the environment for IRRADIANCE — alandEnvAt(N, 1.0)');
 
   var line = irr ? frag.slice(frag.lastIndexOf('\n', irr.index) + 1,
                               frag.indexOf('\n', irr.index)) : '';
@@ -634,9 +634,9 @@ delete global.window;
 
   //--- the environment's magnitude ---
   ok(/uniform\s+vec3\s+u_envScale/.test(frag), 'terrain declares u_envScale');
-  ok(/textureCubeUV\(u_envMap, N, 1\.0\)\.rgb \* u_envScale/.test(frag),
+  ok(/alandEnvAt\(N, 1\.0\)\.rgb \* u_envScale/.test(frag),
      'terrain scales the environment DIFFUSE sample');
-  ok(/textureCubeUV\(u_envMap, reflect\(-V, N\), roughness\)\.rgb \* u_envScale/.test(frag),
+  ok(/alandEnvAt\(reflect\(-V, N\), roughness\)\.rgb \* u_envScale/.test(frag),
      'terrain scales the environment SPECULAR sample');
 
   ok(/uniform vec3 u_alandEnvScale/.test(obj), 'objects declare u_alandEnvScale');

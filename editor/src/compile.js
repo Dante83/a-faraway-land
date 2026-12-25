@@ -70,7 +70,7 @@
     //land-terrain.js builds the sun from map.json's `sun` block through this.
     'core/sun-cycle.js',
     'runtime/shading/shaders.js', 'runtime/shading/wind-shaders.js',
-    'runtime/shading/WindBendField.js', 'runtime/shading/TerrainMaterial.js',
+    'runtime/shading/WindBendField.js', 'runtime/shading/FieldAtlas.js', 'runtime/shading/TerrainMaterial.js',
     'runtime/shading/MaterialLibrary.js', 'runtime/shading/MaterialKTX2.js', 'runtime/shading/ObjectMaterial.js',
     //Must follow TerrainMaterial — it reads ENV_CUBE_SIZE at load to size its equirect.
     'runtime/shading/SkyPhotometry.js',

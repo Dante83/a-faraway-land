@@ -13,8 +13,6 @@ estendersi per chilometri e iniziare comunque a essere disegnato in un istante.
 > **Avvertenza:** si tratta di un renderer in tempo reale pesante. È progettato per una GPU desktop ragionevolmente potente
 > (pensa a una RTX 4070 o superiore). Non è destinato ai telefoni cellulari.
 
-**Requisito GPU:** il browser deve segnalare almeno 32 unità texture (`MAX_TEXTURE_IMAGE_UNITS`). WebGL2 ne garantisce solo 16, e su un dispositivo con 16 unità alcune parti della scena non verranno disegnate. Puoi controllare il tuo valore su [webglreport.com](https://webglreport.com/?v=2) alla voce "Max Texture Image Units".
-
 Quasi tutto si configura **dentro l'editor**, che dispone di un proprio libro di documentazione integrato
 (**Aiuto ▸ Documentazione**). Questo README riguarda solo l'avvio dell'editor, la pubblicazione di un mondo su una pagina
 e le poche opzioni che si trovano nell'HTML.

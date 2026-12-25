@@ -146,6 +146,37 @@ try {
     });
     arr.dispose();
   }
+
+  //--- THE DIRECTOR'S OWN ARRAYS: weights and ids are layers of one ------------------------
+  //Two families that mean different things by "empty" (0, and 255) share a free list, so the
+  //risks are a recycled layer keeping the other family's empty, and an id read off a weight.
+  {
+    await loadClassic('/src/js/runtime/streaming/TileCache.js');
+    await loadClassic('/src/js/runtime/director/TerrainDirector.js');
+    const n = 16, cap = 3, Cache = ALand.runtime.streaming.TileCache;
+    const flat = (v) => { const t = new THREE.DataTexture(new Uint8Array(n * n * 4).fill(v), n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+                          t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
+    const d = Object.create(ALand.runtime.director.TerrainDirector.prototype);
+    Object.assign(d, { sceneEl: { renderer }, heightSource: { tileSize: n }, splatSource: { tileSize: n }, patches: [], patchPool: [],
+      heightCache: new Cache(cap), splatCache: new Cache(cap), splat2Cache: new Cache(cap), splatIdxCache: new Cache(cap), splatIdx2Cache: new Cache(cap),
+      _legacyIds: new Uint8Array([10, 11, 12, 13, 14, 15, 16, 17]) });
+    d.splatCache.set(1, { texture: flat(40) });            //resident before the array exists: adopted
+    const made = d._ensureTileArrays(), a = made && made.splat, checks = out.director = [];
+    const is = (what, layer, want) => { const px = readLayer(a, layer, n, Uint8Array);
+      checks.push({ what: what + ' (layer ' + layer + ')', ok: want.length === 1 ? px.every(v => v === want[0]) : want.every((v, i) => px[i] === v), got: Array.from(px.slice(0, 4)).join() }); };
+    checks.push({ what: 'the director builds two arrays, height and splat', ok: !!a && Object.keys(made).length === 2 });
+    const none = d._idxLayersFor(99);
+    is('no weights is zero', 0, [0]); is('no ids is 255', 1, [255]);
+    is('a tile that was resident first is adopted', d.splatCache.get(1).layer, [40]);
+    is('the legacy id pair', none.idx, [10, 11, 12, 13]); is('...and its second half', none.idx2, [14, 15, 16, 17]);
+    for (let i = 1; i <= cap; i++) { d.splatIdxCache.set(i, { texture: flat(100 + i) }); d.splat2Cache.set(i, { texture: flat(50 + i) }); }
+    for (let i = 1; i <= cap; i++) { is('ids of tile ' + i, d._idxLayersFor(i).idx, [100 + i]); is('weights 4-7 of tile ' + i, d.splat2Cache.get(i).layer, [50 + i]); }
+    checks.push({ what: 'a tile with ids but no second half points that half at the empty ids', ok: d._idxLayersFor(1).idx2 === 1 });
+    //fill every cache, then go round again: layers recycle ACROSS families
+    for (let i = 1; i <= 3 * cap; i++) { d.splatCache.set(i, { texture: null }); d.splatIdx2Cache.set(i, { texture: null }); }
+    for (let i = 2 * cap + 1; i <= 3 * cap; i++) { is('recycled, weights with no picture', d.splatCache.get(i).layer, [0]); is('recycled, ids with no picture', d.splatIdx2Cache.get(i).layer, [255]); }
+    checks.push({ what: 'the reserved layers are never handed out', ok: [d.splatCache, d.splat2Cache, d.splatIdxCache, d.splatIdx2Cache].every(c => [...c.map.values()].every(e => e.tile.layer > 3)) });
+  }
 } catch (e) {
   out.errors.push(String(e && e.stack || e));
 }

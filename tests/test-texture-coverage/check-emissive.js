@@ -93,7 +93,7 @@ const ML = ALand.runtime.MaterialLibrary;
 //--- 3. the shader reads what the library writes --------------------------------------
 {
   const frag = fs.readFileSync(path.join(ROOT, 'src/glsl/terrain/terrain.frag'), 'utf8');
-  check(/texelFetch\(u_matParams, ivec2\(id, 2\), 0\)/.test(frag), 'terrain.frag reads row 2 (matParams3)');
+  check(/alandFieldFTexel\(FF_MATPARAMS, ivec2\(id, 2\)\)/.test(frag), 'terrain.frag reads row 2 (matParams3)');
   check(/u_heightArray[^;]*\)\.gba/.test(frag), 'terrain.frag samples emissive from the height array’s .gba');
   check(/if \(ep\.a > 0\.0\)/.test(frag), 'only materials with an emissive map pay for the taps');
   const iAdd = frag.indexOf('lit += emissive;'), iClamp = frag.indexOf('lit = max(lit, 0.0);');

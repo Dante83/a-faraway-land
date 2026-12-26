@@ -30,6 +30,11 @@
 * Fixed walkers standing on the **underside of a kit bridge** when its deck was a little above
   step height.
 
+**Footprints**
+
+* Fixed a visitor sometimes leaving **two prints for one footstep**. The avatar was sending both, so the
+  fix is in a-loveable-avatar and needs a version that has it; nothing changed here.
+
 **Sun shadows**
 
 * Fixed terrain that should cast a shadow being skipped when the sun is exactly on the horizon.

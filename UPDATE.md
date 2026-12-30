@@ -1,4 +1,4 @@
-**Version 0.1.1**
+**Version 0.1.2**
 
 **Windows**
 
@@ -14,6 +14,8 @@
   before `TerrainMaterial.js`. The `dist` builds already include it.
 * `test-sampler-budget` now fails above 16, and checks the worst case: fog, clouds, a torch, an
   area light and an object with every map.
+
+**Version 0.1.1**
 
 **Terrain and water**
 

@@ -128,3 +128,6 @@ tests/test-water-lbm/.cache/
 !editor/tips/*.png
 #  the editor snapshot shutter, from archive.org/details/CameraShutterSound (openly licensed, confirmed by the author)
 !editor/ui/sounds/photo.ogg
+
+#From future
+tests/webgpu
